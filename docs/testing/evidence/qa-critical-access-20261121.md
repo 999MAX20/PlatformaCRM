@@ -2,7 +2,7 @@
 
 ## Q1 follow-up 26.11.2026 (in progress)
 
-### Publication gate 26.11, 16:06 UTC — blocked on environment
+### Publication gate 26.11 — environment recovered, bundle budget blocked
 
 Candidate 975341c8dd140424370eef74457e77baf992e81a committed on the unchanged
 branch; parent/publication base 2a41a9b2a0233011bad965681439baee3fedff07 was already
@@ -12,19 +12,36 @@ shared STATUS/frontend/CRM docs staged by owned hunks; QA-018 and foreign WIP ex
 test labels in committed-backend.log: 164 tests PASS, system/drift and all
 committed/working/index diff hygiene stages PASS. Added local docs links exist.
 
-Required frontend mode FAILED at npm ci: EPERM unlink lightningcss native module.
+Initial frontend mode FAILED at npm ci: EPERM unlink lightningcss native module.
 Existing canonical Vite PID16956 (parent10948, started11:45 local, port5173)
 holds lightningcss and rolldown native modules; it is not this task's process.
 No foreign process stopped. Initial dependency repair with package-lock=false
 was interrupted because it ignores locked versions; locked repair
 `npm install --ignore-scripts --no-save --no-audit --no-fund` also failed EBUSY
 on loaded rolldown. Manifest/lockfile still match their starting foreign WIP.
-node_modules is only partially restored: do not reuse the previous build PASS
-as current dependency validation. Logs: committed-frontend.log,
+These attempts left node_modules only partially restored. Logs: committed-frontend.log,
 dependency-repair.log, dependency-repair-locked.log. All are under output/qa-q1-20261126.
-User permission requested to stop/restart that Vite, restore using npm ci, rerun
-frontend gate and then publish. No push, CI or deployment; backend runner finished.
-Earlier focused browser/build results retain their named pre-install boundary.
+Owner permission to stop/restart this Vite was explicitly relayed by the
+orchestrator. Verified port5173/PID16956/canonical source, stopped only that process.
+Repeated full frontend gate: npm ci, gate-environment tests, i18n8619, TypeScript
+and app/widget build PASS. Native dependencies are restored from the lockfile.
+Manifest/lock Git hashes remain 4873b99c8ec30987e3465b2cdb494e3b73a41082 and
+02542d8a7edc4cce2be5167de0a475e29deb2228, matching the starting foreign WIP.
+Vite restarted hidden from canonical frontend with the original host/port/strictPort
+arguments: PID9740. GET /login and /src/main.tsx return200 (entry3284 bytes);
+restored-vite-check.json and restored-vite.*.log retain the checks. The root URL
+is the landing surface, so source-entry verification used /login. This dev server
+is intentionally left running as requested; no working DB or backend process touched.
+
+Final frontend gate FAILED at check:bundle: app-shell-0FXPwXof.js459.9kB exceeds
+the unchanged400kB limit (gzip136.4kB). Full log committed-frontend-recovery.log.
+No baseline or foreign-WIP attribution is claimed; this is the current shared
+working-tree build. The gate remains mandatory: no push, CI or deployment.
+Coordinator/CRM acceptance notified that frontend checks can resume; coordinator
+asked to relay readiness to Formy. Next required result: resolve the bundle budget
+in its owned source scope, rerun affected gate, then normal-push the reviewed range.
+Earlier focused browser results retain their named pre-install boundary; the
+post-recovery build now proves restored dependencies, but not a full gate PASS.
 
 ### Candidate verification 26.11, 15:54 UTC
 
