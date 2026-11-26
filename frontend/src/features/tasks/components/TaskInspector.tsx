@@ -22,11 +22,13 @@ import { taskDateISO, taskDateLabel, taskGroup } from "../workspaceUtils";
 import { TaskEditor } from "./TaskEditor";
 import { TaskStatus } from "./TaskStatus";
 import { TaskDraftGuard } from "./TaskDraftGuard";
+import { useAuth } from "../../auth/AuthProvider";
 
 export function TaskInspector({ id, business, zone, expanded = false, returnTo = "/app/tasks", suspendGuard = false, onClose, onBusyChange }: {
   id: Id; business: Id; zone: string; expanded?: boolean; returnTo?: string; suspendGuard?: boolean; onClose: () => void; onBusyChange?: (busy: boolean) => void;
 }) {
   const { t, language } = useI18n();
+  const { user } = useAuth();
   const queryClient = useQueryClient();
   const confirm = useActionConfirm();
   const [tab, setTab] = useState("comments");
@@ -86,10 +88,11 @@ export function TaskInspector({ id, business, zone, expanded = false, returnTo =
     if ((!reason && !until) || (await confirm({ title: t("taskWorkspace.discardTitle"), confirmLabel: t("taskWorkspace.discard"), cancelLabel: t("taskWorkspace.keepEditing"), tone: "warning" })).confirmed) { setDialog(null); setReason(""); setUntil(""); command.reset(); }
   };
   const allowed = (name: string) => task?.available_actions?.includes(name);
+  const watching = Boolean(user && task?.watchers.includes(user.id));
   const actionItems: ActionMenuItem[] = [
     { key: "wait", label: t("taskWorkspace.wait"), icon: Pause, onSelect: () => openDialog("wait") },
     { key: "snooze", label: t("taskWorkspace.snooze"), icon: Clock, onSelect: () => openDialog("snooze") },
-    { key: "watch", label: t("taskWorkspace.watch"), icon: Eye, onSelect: () => command.mutate({ action: "add-watcher" }) },
+    { key: "watch", label: t(watching ? "taskWorkspace.watching" : "taskWorkspace.watch"), icon: Eye, disabled: watching, onSelect: () => command.mutate({ action: "add-watcher" }) },
     { key: "cancel", label: t("taskWorkspace.cancel"), icon: X, tone: "warning", onSelect: () => openDialog("cancel") },
   ].filter(item => allowed(item.key)) as ActionMenuItem[];
   const format = (value?: string | null) => taskDateLabel(value, zone, language);

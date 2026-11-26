@@ -74,6 +74,15 @@ function ManagementCatalogPage({ section }: { section: Exclude<ManagementSection
   const createKey = { services: "management.addService", staff: "management.addSpecialist", rooms: "management.addRoom", branches: "management.addBranch" }[kind];
   const canCreate = kind === "services" || kind === "branches" ? data.can_create_service : data.can_create_resource;
   const branchName = (id: Id) => data.branches.find(row => row.id === id)?.name || "";
+  const scheduleHref = (row: ManagementResource) => {
+    const assignments = data.assignments.filter(link => link.resource === row.id && link.is_active && data.branches.some(branch => branch.id === link.branch && !branch.archived_at));
+    const targetBranch = row.resource_type === "staff"
+      ? (assignments.find(link => link.branch === branchId) || assignments[0])?.branch || branchId
+      : row.branch || branchId;
+    const target = new URLSearchParams({ view: row.resource_type === "staff" ? "staff" : "physical", resource: String(row.id) });
+    if (targetBranch) target.set("branch", String(targetBranch));
+    return `/app/business/working-hours?${target}`;
+  };
   const names = (ids: Id[], pool: { id: Id; name: string }[]) => pool.filter(row => ids.includes(row.id)).map(row => row.name).join(", ") || t("management.notAssigned");
   const cell = (label: string, children: ReactNode, className = "") => <td data-label={t(label)} className={className}>{children}</td>;
   const actions = (row: ManagementService | ManagementResource) => <EntityActions business={business.id} kind={kind} id={row.id} name={row.name} active={row.is_active} archived={"is_archived" in row ? row.is_archived : !!row.archived_at}
@@ -105,7 +114,7 @@ function ManagementCatalogPage({ section }: { section: Exclude<ManagementSection
         </> : <>
           {cell(section === "staff" ? "management.profession" : "branches.branch", section === "staff" ? row.profession || t("management.notSpecified") : row.branch ? branchName(row.branch) : t("management.notAssigned"))}
           {cell("nav.services", names(section === "staff" ? data.assignments.filter(link => link.resource === row.id && link.is_active && (!branchId || link.branch === branchId)).flatMap(link => link.service_ids) : data.room_options.filter(link => link.resource_id === row.id).map(link => link.service_id), data.services))}
-          {cell("nav.workingHours", <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-brand-700 underline" to={`/app/business/working-hours?view=${section === "staff" ? "staff" : "physical"}&resource=${row.id}${branchId || row.branch ? `&branch=${branchId || row.branch}` : ""}`}>{t(section === "staff" ? "management.editSchedule" : row.inherit_schedule ? "management.inheritHours" : "management.individualHours")}</Link>)}
+          {cell("nav.workingHours", <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-brand-700 underline" to={scheduleHref(row)}>{t(section === "staff" ? "management.editSchedule" : row.inherit_schedule ? "management.inheritHours" : "management.individualHours")}</Link>)}
         </>}
         {cell("management.state", status(row))}{cell("management.actions", actions(row))}
       </tr>)}</tbody></table> : <div className="space-y-3 border-t border-platforma-border py-12 text-center"><p className="text-sm text-platforma-subtle">{t("management.noResults")}</p>{canCreate && <Button variant="secondary" onClick={() => open(kind)}>{t(createKey)}</Button>}</div>}

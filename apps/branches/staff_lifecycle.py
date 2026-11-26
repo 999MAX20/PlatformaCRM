@@ -8,7 +8,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from apps.businesses.access import Actions, Resources, assert_can
 from apps.businesses.models import Business, BusinessMember
 from apps.core.audit import write_actor_audit_log
-from apps.core.domain_errors import InvalidTransition
+from apps.core.domain_errors import FutureAppointmentsConflict, InvalidTransition
 from apps.core.models import AuditLog
 from apps.scheduling.availability import business_zone
 from apps.scheduling.models import Appointment, Resource
@@ -89,7 +89,7 @@ def add_absence(*, resource, actor, starts_on, ends_on, branch=None, reason="una
     if branch is not None:
         affected = affected.filter(branch=branch)
     if affected.exists():
-        raise InvalidTransition("Reschedule or cancel appointments in this absence period first.")
+        raise FutureAppointmentsConflict("Reschedule or cancel appointments in this absence period first.")
     if absence_id is not None:
         absence = SpecialistAbsence.objects.filter(business=resource.business, resource=resource, pk=absence_id).first()
         if absence is None:

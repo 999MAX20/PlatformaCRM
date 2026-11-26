@@ -3,6 +3,7 @@ import math
 import uuid
 
 from django.conf import settings
+from django.http import Http404
 from rest_framework.exceptions import (
     AuthenticationFailed,
     MethodNotAllowed,
@@ -29,6 +30,8 @@ logger = logging.getLogger("zani.api")
 
 
 def api_exception_handler(exc, context):
+    if isinstance(exc, Http404):
+        exc = NotFound()
     request = context.get("request")
     request_id = _request_id(request)
     response = drf_exception_handler(exc, context)

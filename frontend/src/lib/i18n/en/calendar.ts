@@ -47,6 +47,7 @@ export const calendar: Record<string, string> = {
   "records.all": "All",
   "records.pipeline": "Appointment workflow",
   "records.planned": "Scheduled",
+  "records.notCancelled": "Excluding cancelled",
   "records.completed": "Completed",
   "records.cancelled": "Cancelled",
   "records.no_show": "No-show",

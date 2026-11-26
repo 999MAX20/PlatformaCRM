@@ -56,6 +56,20 @@ class RecordQueueTests(TestCase):
         self.assertFalse(result["available"]["appointments"])
         self.assertFalse(any(item["type"] == "appointment" for item in result["attention"]))
 
+    def test_today_metric_matches_non_cancelled_workspace_records(self):
+        records = [self.record(status=status) for status in ("created", "confirmed", "rescheduled", "completed", "no_show")]
+        self.record(status="cancelled")
+        result = build_work_queues(business=self.business, user=self.owner, workflow="appointments", now=self.now)
+        day = self.now.date()
+        response = self.api.get("/api/appointments/workspace/", {
+            "business": self.business.pk, "workflow": "not_cancelled",
+            "start_from": day.isoformat(), "start_to": (day + timedelta(days=1)).isoformat(),
+        })
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["count"], result["summary"]["today_appointments"])
+        self.assertEqual({row["id"] for row in response.data["results"]}, {record.pk for record in records})
+        self.assertEqual(response.data["summary"]["cancelled"], 1)
+
     def test_endpoint_validates_workflow_and_current_membership(self):
         self.assertEqual(self.api.get("/api/work-queues/", {"business": self.business.pk, "workflow": "appointments"}).status_code, 200)
         self.assertEqual(self.api.get("/api/work-queues/", {"business": self.business.pk, "workflow": "unknown"}).status_code, 400)

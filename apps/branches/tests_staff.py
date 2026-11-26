@@ -46,6 +46,7 @@ class StaffLifecycleTests(TestCase):
         self.assertEqual(visit.status_code, 201, visit.data)
         response = self.absence()
         self.assertEqual(response.status_code, 409, response.data)
+        self.assertEqual(response.data["code"], "future_appointments_conflict")
         self.assertFalse(SpecialistAbsence.objects.exists())
         self.assertEqual(Appointment.objects.get(pk=visit.data["id"]).status, "created")
         cancelled = self.api.post(f'/api/appointments/{visit.data["id"]}/cancel/', {"reason": "Reschedule before absence"})

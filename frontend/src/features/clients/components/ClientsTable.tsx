@@ -5,6 +5,7 @@ import type { useCustomColumns } from "../../../components/crm/CustomFieldColumn
 import type { ClientTableColumn, ClientTableRow, Translate } from "../types";
 import { ClientRow } from "./ClientRow";
 import { MobileClientCards } from "./MobileClientCards";
+import { ClientCustomFieldValue } from "./ClientCustomFieldValue";
 
 export function ClientsTable({ rows, ordering, onOrderingChange, onOpenClient, hasFilters, onResetFilters, onCreateClient, visibleColumns, customColumns, t }: {
   rows: ClientTableRow[];
@@ -48,7 +49,7 @@ export function ClientsTable({ rows, ordering, onOrderingChange, onOpenClient, h
             {customColumns.map(column => <th key={column.id} role="columnheader" className="px-4 py-3 font-medium">{column.header}</th>)}
           </tr></thead>
           <tbody>{rows.map(row => <ClientRow key={row.client.id} row={row} visibleColumns={visibleColumns} onOpen={() => onOpenClient(row.client.id)} t={t}
-            customCells={customColumns.map(column => <td key={column.id} role="gridcell" className="max-w-64 break-words px-4 py-3">{column.cell(row.client)}</td>)} />)}</tbody>
+            customCells={customColumns.map(column => <td key={column.id} role="gridcell" className="max-w-64 break-words px-4 py-3"><ClientCustomFieldValue label={column.header} value={column.cell(row.client)} /></td>)} />)}</tbody>
         </table>
       </div>
       <MobileClientCards rows={rows} onOpenClient={onOpenClient} customColumns={customColumns} t={t} />

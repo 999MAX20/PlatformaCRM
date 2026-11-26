@@ -33,6 +33,8 @@ MFA-OPTIONAL-20261121: voluntary business-user MFA implemented and locally verif
 AUTH-HALVES-20261119: /login, /signup, /mfa centered in equal desktop halves;
 mobile layout retained. Browser geometry/screenshots, navigation/validation/focus,
 RU/KK/EN sampled; build/types/i18n/bundle PASS. Follow-up: login/signup decorative
+Q1/Q2-20261126 IN PROGRESS (§24): QA-005/008/010/011/012/019/020/022/029 locally verified in their scoped flows; QA-019 RU/KK/EN desktop/mobile. QA-025/026/027 current controls PASS, original environment unproven. QA-018 client editor blocked; QA-009 needs approved legal content; QA-007 central live pending; QA-003/028 evidence and QA-014/015 scope remain open. Candidate publication/independent acceptance pending. Base c15454bf; foreign WIP preserved. Local-only; no CI/working DB/deployment/provider spend. [Current checkpoint](docs/testing/evidence/qa-critical-access-20261121.md#q1-follow-up-26112026-in-progress).
+
 top stripe removed, including MFA; expired MFA return centered with 24/32px spacing.
 Desktop/mobile screenshots and fresh build PASS. Compact signup implemented:
 five44px fields, unified background, internal card scrolling; phone/niche in settings.

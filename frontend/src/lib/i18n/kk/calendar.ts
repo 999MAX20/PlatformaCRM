@@ -47,6 +47,7 @@ export const calendar: Record<string, string> = {
   "records.all": "Барлығы",
   "records.pipeline": "Жазбалардың күйі",
   "records.planned": "Жоспарланған",
+  "records.notCancelled": "Бас тартылғандарсыз",
   "records.completed": "Аяқталған",
   "records.cancelled": "Бас тартылған",
   "records.no_show": "Келмеді",

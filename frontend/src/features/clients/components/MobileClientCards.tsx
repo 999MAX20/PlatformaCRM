@@ -4,6 +4,7 @@ import { useActiveBusiness } from "../../../hooks/useBusiness";
 import type { useCustomColumns } from "../../../components/crm/CustomFieldColumns";
 import type { ClientTableRow, Translate } from "../types";
 import { ClientStatusBadge } from "./ClientPrimitives";
+import { ClientCustomFieldValue } from "./ClientCustomFieldValue";
 
 export function MobileClientCards({ rows, onOpenClient, customColumns, t }: {
   rows: ClientTableRow[];
@@ -19,8 +20,8 @@ export function MobileClientCards({ rows, onOpenClient, customColumns, t }: {
       <span className="block break-all text-xs text-platforma-subtle">{row.client.phone || row.client.email || t("clients.noContacts")}</span>
       {row.lastContactAt && <span className="block text-xs text-platforma-subtle">{t("clients.lastActivity")}: {formatDateTime(row.lastContactAt, business?.timezone || "Asia/Qyzylorda", true, language)}</span>}
       {row.nextStep.title && <span className="block text-sm">{row.nextStep.title}</span>}
-      {customColumns.map(column => <span key={column.id} className="block break-words text-sm"><span className="text-platforma-subtle">{column.header}: </span>{column.cell(row.client)}</span>)}
     </button>
+    {customColumns.map(column => <div key={column.id} className="mt-2 min-w-0 text-sm"><span className="text-platforma-subtle">{column.header}: </span><ClientCustomFieldValue label={column.header} value={column.cell(row.client)} /></div>)}
     {row.client.phone && <a href={`tel:${row.client.phone}`} className="platforma-focus-ring mt-2 inline-flex min-h-11 items-center rounded px-2 text-sm text-brand-700 underline-offset-4 hover:underline">{t("clients.call")}</a>}
   </li>)}</ul>;
 }

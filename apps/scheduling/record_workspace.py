@@ -19,7 +19,7 @@ class RecordWorkspaceQuery(serializers.Serializer):
     responsible_user = serializers.IntegerField(min_value=1, required=False)
     q = serializers.CharField(max_length=200, required=False, allow_blank=True)
     attention = serializers.ChoiceField(choices=("pending_result",), required=False)
-    workflow = serializers.ChoiceField(choices=("planned", "completed", "cancelled", "no_show"), required=False)
+    workflow = serializers.ChoiceField(choices=("planned", "completed", "cancelled", "no_show", "not_cancelled"), required=False)
     confirmed = serializers.BooleanField(required=False)
     ordering = serializers.ChoiceField(choices=("start_at", "-start_at"), default="start_at")
     start_from = serializers.DateField(required=False)
@@ -62,7 +62,9 @@ def record_workspace(queryset, *, actor, filters):
     summary = {"planned": sum(counts.get(status, 0) for status in PLANNED_STATUSES),
                **{status: counts.get(status, 0) for status in ("completed", "cancelled", "no_show")}}
     workflow = filters.get("workflow")
-    if workflow:
+    if workflow == "not_cancelled":
+        queryset = queryset.exclude(status="cancelled")
+    elif workflow:
         queryset = queryset.filter(status__in=PLANNED_STATUSES) if workflow == "planned" else queryset.filter(status=workflow)
     ordering = filters["ordering"]
     return queryset.order_by(ordering, "-pk" if ordering.startswith("-") else "pk"), summary

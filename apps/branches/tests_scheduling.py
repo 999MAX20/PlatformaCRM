@@ -144,6 +144,30 @@ class BranchSchedulingTests(TestCase):
         self.second.save()
         self.assertEqual(self.book(self.second, 13).status_code, 400)
 
+    def test_almaty_slots_follow_date_override_and_booked_capacity(self):
+        params = {"business_id": self.business.pk, "service_id": self.service.pk,
+                  "resource_id": self.staff.pk, "branch_id": self.second.pk,
+                  "date": self.start.date().isoformat()}
+        def slots():
+            response = self.api.get("/api/appointments/available-slots/", params)
+            self.assertEqual(response.status_code, 200, response.data)
+            return response.data
+
+        available = slots()
+        self.assertTrue(available)
+        self.assertEqual(datetime.fromisoformat(available[0]["start_at"]).astimezone(ZoneInfo("Asia/Almaty")).hour, 13)
+        self.assertEqual(self.book(self.second, 13).status_code, 201)
+        self.assertNotIn(available[0], slots())
+        Appointment.objects.filter(business=self.business).delete()
+        result = self.post(self.second, "schedule", {"resource": self.staff.pk,
+                           "date": params["date"], "intervals": []})
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(slots(), [])
+        result = self.post(self.second, "schedule", {"resource": self.staff.pk,
+                           "date": params["date"], "remove": True})
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(slots(), available)
+
     def test_cross_branch_busy_time_cannot_be_hidden_by_scope(self):
         # Imported/legacy appointment can outlive a schedule change. It must
         # still block another branch, including the configured travel buffer.

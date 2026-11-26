@@ -37,6 +37,26 @@ class TaskWorkspaceTests(TestCase):
     def command(self, action, data=None, **headers):
         return self.api.post(f"/api/tasks/{self.task.id}/{action}/", data or {}, format="json", **headers)
 
+    def test_inaccessible_and_missing_tasks_have_same_not_found_contract(self):
+        manager = User.objects.create_user(username="qa020-manager")
+        BusinessMember.objects.create(business=self.business, user=manager, role="manager")
+        role = BusinessRole.objects.create(business=self.business, name="QA020 own tasks")
+        RolePermission.objects.create(business_role=role, resource="tasks", action="view", scope="own", is_allowed=True)
+        BusinessMember.objects.filter(business=self.business, user=manager).update(business_role=role)
+        other = Business.objects.create(name="Other tenant", slug="qa020-other", owner=self.owner)
+        foreign = Task.objects.create(business=other, title="Private foreign task", created_by=self.owner, assignee=self.owner)
+        self.assertEqual(self.api.get(f"/api/tasks/{self.task.pk}/").status_code, 200)
+        self.api.force_authenticate(manager)
+        for task_id in (self.task.pk, foreign.pk, foreign.pk + 99999):
+            with self.subTest(task_id=task_id):
+                response = self.api.get(f"/api/tasks/{task_id}/", {"business": self.business.pk})
+                self.assertEqual(response.status_code, 404, response.data)
+                self.assertEqual(response.data["code"], "not_found")
+                self.assertEqual(response.data["category"], "not_found")
+                self.assertEqual(response.data["errors"], {})
+                self.assertNotIn(self.task.title, str(response.data))
+                self.assertNotIn(foreign.title, str(response.data))
+
     def test_wait_resume_complete_reopen_preserves_deadline_and_history(self):
         due = self.task.due_at
         response = self.command("wait", {"reason": "Waiting for client", "waiting_until": (timezone.now()+timedelta(days=1)).isoformat()})

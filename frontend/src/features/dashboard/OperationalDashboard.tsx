@@ -45,7 +45,7 @@ export function OperationalDashboard({ data, error, loading, refreshing, retry, 
   const formatTime = (value: string) => formatDateTime(value, data.timezone, false, language);
   const todayLabel = new Intl.DateTimeFormat(language, { day: "numeric", month: language === "kk" ? "2-digit" : "long", timeZone: data.timezone }).format(new Date(data.generated_at));
   const metrics = [
-    { key: "today_appointments", resource: "appointments", label: "dashboard.todayBookings", href: `/app/appointments?from=${data.day}`, hint: `${todayLabel} · ${scopeLabel("appointments")}` },
+    { key: "today_appointments", resource: "appointments", label: "dashboard.todayBookings", href: `/app/appointments?from=${data.day}&to=${data.day}&workflow=not_cancelled`, hint: `${todayLabel} · ${scopeLabel("appointments")}` },
     { key: "today_confirmations", resource: "appointments", label: "dashboard.todayConfirmations", href: `/app/appointments?from=${data.day}&confirmed=false&workflow=planned`, hint: `${todayLabel} · ${scopeLabel("appointments")}` },
     { key: "waiting_conversations", resource: "conversations", label: "dashboard.waitingConversations", href: "/app/conversations?status=open", hint: scopeLabel("conversations") },
     { key: "overdue_tasks", resource: "tasks", label: "dashboard.overdueTasks", href: "/app/tasks?tab=overdue", hint: scopeLabel("tasks") },

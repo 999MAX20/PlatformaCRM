@@ -9,7 +9,7 @@ def timeline_objects(events, actor):
     from apps.clients.models import Client
     from apps.crm.models import Deal
     from apps.leads.models import Lead
-    from apps.scheduling.models import Appointment
+    from apps.scheduling.models import Appointment, Resource
     from apps.tasks.models import Task
     from apps.conversations.models import Conversation
 
@@ -19,6 +19,7 @@ def timeline_objects(events, actor):
         "deal": (Deal, Resources.DEALS, "title"),
         "task": (Task, Resources.TASKS, "title"),
         "appointment": (Appointment, Resources.APPOINTMENTS, None),
+        "resource": (Resource, Resources.SETTINGS, "name"),
         "conversation": (Conversation, Resources.CONVERSATIONS, None),
     }
     groups = defaultdict(list)

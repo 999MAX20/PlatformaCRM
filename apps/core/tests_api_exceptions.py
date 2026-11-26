@@ -1,5 +1,6 @@
 from unittest.mock import MagicMock, patch
 
+from django.http import Http404
 from django.test import SimpleTestCase, override_settings
 from rest_framework.exceptions import APIException, Throttled, ValidationError
 from rest_framework.test import APIRequestFactory
@@ -19,6 +20,16 @@ class UnknownFailureView(APIView):
 class SafeApiExceptionContractTests(SimpleTestCase):
     def setUp(self):
         self.factory = APIRequestFactory()
+
+    def test_django_missing_object_uses_safe_not_found_contract(self):
+        request = self.factory.get("/api/tasks/999999/")
+        response = api_exception_handler(Http404("Private task lookup"), {"request": request})
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.data["code"], "not_found")
+        self.assertEqual(response.data["category"], "not_found")
+        self.assertEqual(response.data["detail"], "The requested resource was not found.")
+        self.assertEqual(response.data["errors"], {})
+        self.assertNotIn("Private task", str(response.data))
 
     def test_unknown_exception_renders_canonical_json_without_technical_details(self):
         request = self.factory.get("/api/test/unknown-failure/")

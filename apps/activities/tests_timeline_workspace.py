@@ -49,6 +49,27 @@ class TimelineWorkspaceTests(TestCase):
             self.assertEqual(row["entity_name"], "Call supplier")
             self.assertTrue(row["entity_available"])
 
+    def test_resource_name_uses_settings_access_and_tenant_boundary(self):
+        from apps.activities.timeline_projection import timeline_objects
+        from apps.businesses.models import BusinessRole
+        from apps.scheduling.models import Resource
+
+        resource = Resource.objects.create(business=self.business, name="Schedule specialist")
+        foreign = Resource.objects.create(business=self.other, name="Foreign specialist secret")
+        event = ActivityEvent.objects.create(business=self.business, event_type="resource_created", entity_type="Resource", entity_id=str(resource.pk))
+        for response in (self.get(), self.get(f"{event.pk}/")):
+            self.assertEqual(response.status_code, 200)
+            row = next(item for item in response.data["results"] if item["id"] == event.pk) if "results" in response.data else response.data
+            self.assertEqual(row["entity_name"], resource.name)
+            self.assertTrue(row["entity_available"])
+        reader = User.objects.create_user(username="timeline-no-settings")
+        role = BusinessRole.objects.create(business=self.business, name="No settings")
+        BusinessMember.objects.create(business=self.business, user=reader, role="operator", business_role=role)
+        self.assertEqual(timeline_objects([event], reader), {})
+        for identifier in (str(foreign.pk), "999999"):
+            hidden = ActivityEvent(business=self.business, entity_type="Resource", entity_id=identifier)
+            self.assertEqual(timeline_objects([hidden], self.owner), {})
+
     def test_projection_does_not_trust_cross_tenant_missing_or_unknown_entities(self):
         from apps.activities.timeline_projection import timeline_objects
         for kind, identifier in (("Client", str(self.other_client.pk)), ("Client", "999999"), ("Client", "9" * 30), ("Provider", "1")):

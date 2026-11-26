@@ -47,6 +47,7 @@ export const calendar: Record<string, string> = {
   "records.all": "Все",
   "records.pipeline": "Состояние записей",
   "records.planned": "Запланировано",
+  "records.notCancelled": "Без отменённых",
   "records.completed": "Завершено",
   "records.cancelled": "Отменено",
   "records.no_show": "Неявка",

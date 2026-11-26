@@ -1,5 +1,251 @@
 # QA critical access follow-up — 21.11.2026
 
+## Q1 follow-up 26.11.2026 (in progress)
+
+### Candidate verification 26.11, 15:54 UTC
+
+QA-005: 30 isolated timeline/history tests PASS (`qa005-backend.log`); owner
+list/detail resolve Resource name, denied settings and foreign/missing IDs do not.
+Browser attempt7: 6/6 desktop/mobile PASS for QA-005/010/012. QA-010 checks
+409, retained dates, no mutation, successful retry after cancellation and error
+text inside viewport. Earlier clipped screenshot was an animation frame;
+stable screenshot inspected, no notification production change needed.
+QA-012 preserves branch/resource URL and displays the assigned specialist in
+desktop grid/mobile day view; the test now targets day controls in both layouts.
+QA-005 displays the authorized current resource name in list and details.
+
+Attempt5: 13 PASS for QA-022 desktop/mobile, QA-019 RU/KK/EN desktop/mobile,
+QA-008 desktop/mobile, QA-010 desktop/mobile, QA-012 desktop. Last mobile QA-012
+assertion incorrectly expected a desktop table row; replaced with the actual day
+button and verified in attempt7. Attempt6 corrected a duplicate hidden/visible
+table test locator for QA-005. These are fixture/locator failures, not waived gates.
+Logs/screenshots: output/qa-q1-20261126/browser-finalqa-{5,6,7}.log and matching
+browser-results-finalqa-* directories. Final i18n/TypeScript/app+widget build PASS
+(`build.log`), no dependency changes by this executor. Local-only; CI not run.
+
+Visual review: affected list/dialog/inspector screenshots inspected for geometry,
+labels and long values; QA-019 representative RU/KK/EN desktop/mobile layouts,
+keyboard open/Escape/focus return PASS. QA-005/008/010/012/022 desktop/mobile
+screenshots inspected. Existing horizontal records toolbar remains scrollable;
+no unrelated redesign. QA-022 verifies the current shared dirty client page,
+not ownership/publication of that page. Loading/failure/recovery acceptance is
+covered where changed (QA-020 unavailable/retry, QA-010 conflict/retry); no new
+async state is introduced by preview/filter/link changes. Ordinary data/empty
+states remain existing components. All owned browser/build processes finished.
+Current frontend/CRM contracts updated; product/AI/integration/environment and
+capability passports require no behavior change: no new capability, dependency,
+permission policy, migration, notification or BusinessEvent. Existing registered
+QA evidence is the task passport; no competing backlog created.
+
+Remaining: QA-018 UI editor is absent from the current full client route (foreign
+work); backend fix/tests remain uncommitted WIP. QA-007 real-provider evidence
+awaits central Acceptance Formy operator (our spend $0). QA-009 needs approved
+legal content. QA-014/015 are visit-plan items under deferred dental scope;
+owner scope decision requested. QA-003 and QA-028 require further current-flow
+evidence; no closure claimed. QA-025/026/027 original environment remains unproven
+despite the local session/access/availability control tests. Candidate publication
+and independent acceptance are pending; this is not closure of all 29 QA IDs.
+
+Restore 15:47 UTC: shared HEAD advanced to 2a41a9b2 through other writers' Formy
+commits; no QA commit made. Browser attempt3 passed five desktop cases then
+failed fixture service creation (required price_from absent); corrected fixture,
+attempt4 focuses absence/schedule before remaining mobile checks.
+
+QA-005: prior task/client history projection preserved → Resource events are not
+mapped although ResourceViewSet uses settings access → minimally add Resource
+names through the same readable_queryset/settings boundary. Risk: name disclosure;
+check owner list/detail, denied settings, foreign/missing resource and existing
+timeline/history suites, then reachable timeline UI. No permission or event-policy change.
+
+Authorized source: desktop technical specification §23–24, QA-020/025/026/027;
+then independent Q2 IDs. Executor owns shared auth/branch/appointment changes.
+Canonical root C:/Users/user/Desktop/PlatformaCRM; branch codex/ui-testing-toolkit,
+starting HEAD c15454bfb918f42b4f86283893edec9fbfbd2b51. Existing dirty files are
+foreign WIP; starting status/diff retained in output/qa-q1-20261126. No CI,
+working DB, deployment, Market, deferred dental work or Scribe calls.
+
+Prior result: QA-023/024 locally closed, QA-025/026/027 original environment
+unproven → new DOCX scenarios and current code inspection → reproduce Q1 only;
+do not reopen accepted history/branch changes without a regression.
+
+Gap: QA-020 suspected code defect (Django Http404 classified as validation);
+QA-025/026/027 evidence/configuration until reproduced. Reuse canonical error
+handler, task scope, session tests, Resource.linked_user and branch scheduling.
+Acceptance: inaccessible task has safe not-found feedback, allowed task works;
+fresh login survives navigation/reload; linked specialist sees own permitted
+appointment only; branch grants restrict writes, while CRM history read follows
+record scope (CRM-MB01 decision12.10); availability follows branch/service/specialist configuration.
+
+Risk/checks: shared error contract requires isolated exception tests plus real
+task denial/foreign/missing controls and representative endpoint regressions.
+Run session browser controls and scheduling/access tests on fresh isolated data.
+For changes: affected suites, system/drift, reachable desktop/mobile flow;
+frontend build/types if UI changes. Preserve status codes, access policy and
+safe details; no new notifications, BusinessEvent, AI, migration or environment
+configuration. Skills: zani-review-access, zani-run-verification, Anti Slop during.
+Keep existing UI and translations; verify unavailable/retry behavior without
+inventing new copy or redesign. Candidate handoff includes hashes and limits.
+
+This section is current work; results below remain historical evidence.
+
+### Q2 independent slice after Q1 candidate handoff
+
+QA-020 handler candidate sent to acceptance with SHA256
+05765C0C8478562E57A2C1A80C6B41721BCD18B0C539B32BFA6A0B222E317609;
+8 exception-contract tests PASS, affected/browser gates pending. First task fixture
+used a duplicate empty business slug; corrected fixture, not a product defect.
+Browser startup exceeded240s during disposable migrations; retry prepares the
+same isolated runtime explicitly before browser startup, with600s startup budget.
+First affected run118:116 passed, duplicate-slug fixture error (loaded before its
+fix) and one incorrect new branch-read expectation. CRM-MB01 preserves shared CRM
+history under record/field scope; branch grants narrow writes. Corrected test to
+assert linked-user read and branch-limited update, without changing production ACL.
+
+Q2 QA-018/029: prior observations remain open → current validator accepts any
+phone string and terminal task bucket overrides a visible active-status filter →
+minimal validation/control correction. Reuse custom-field normalization and task
+filters. No new country/length phone policy: reject nonempty values with no digit,
+preserve formatting and optional clearing. Hide inapplicable active-status control
+on terminal buckets; preserve existing active filtering and terminal selection.
+No ACL, lifecycle, notification, BusinessEvent, AI, provider, migration or env changes.
+Focused validation before/after; affected custom-field API/tenant/permission suite;
+task filter browser checks, invalid-save retention/recovery, desktop/mobile screenshots,
+frontend types/build once at completion. Skills: zani-change-crm-domain,
+zani-review-frontend, antislop-human plus core during. Applied requirements:
+retain approved Select/Input/tokens, no invented copy; show only applicable controls;
+retain failed input and allow recovery; verify keyboard and scoped responsive flow.
+
+### Iteration evidence (26.11; superseded by candidate verification above)
+
+QA-011: open report → TaskInspector always labels add-watcher as Watch, despite
+serialized watchers → derive current-user membership and reuse Watching label.
+Scope: existing menu only; no unsubscribe endpoint or watcher policy change.
+Skills: zani-review-frontend, antislop-human, antislop-copywriting. Preserve tokens
+and existing RU/KK/EN strings, reflect API state, prevent redundant action.
+Acceptance: first add, response refresh, reopen/reload and keyboard menu controls;
+desktop/mobile screenshots and final frontend build. Existing Q1 unavailable task
+case reruns because TaskInspector is shared. No backend/event/ACL changes.
+
+QA-019 next diagnostic: original report is5000-character multiline client custom
+field causing11145px row height. Existing cell renders the entire string. Measure
+current desktop row/mobile card before changing it. Skills antislop-ui and
+antislop-layoutmobile read in full; retain table/cards/tokens, bound previews while
+keeping full text reachable by keyboard/touch, no data truncation. If reproduced,
+verify long/short values, full-text access/close/focus, neighbor reachability and
+desktop/mobile screenshots; rerun frontend build for any production UI delta.
+Reproduced desktop height3364.5px with5000 characters; before screenshot inspected,
+log browser-longtext-before.log. Minimal delta: scoped ClientCustomFieldValue
+preview, existing Modal for full content, existing Show more translation; mobile
+expansion sits outside the client navigation button. No stored text is truncated.
+Browser long-text after and rebuilt frontend pending. React review uses
+vercel:react-best-practices: derived membership/length, no mirrored state effect,
+existing hooks and modal, no new fetch/dependency or global listener.
+QA-022 next evidence-only check: current navigation intentionally opens full client
+page. Verify operator list entry → edit → persisted name → reload on desktop/mobile;
+do not resurrect the prior drawer. No client-page production edits planned.
+
+QA-008: dashboard excludes cancelled records, link only supplies day → workspace
+defaults to all statuses → explicit not_cancelled workflow selection preserves
+the established metric. Reuse scoped workspace filtering and existing status
+Select; add RU/KK/EN label, no count/lifecycle/ACL changes. Backend count/IDs and
+denial/tenant regressions before dependent UI; then dashboard click/list parity,
+date retention and status selection, screenshots and final build. Shared API is
+owned by this executor under Q1/Q2; no migration/notification/BusinessEvent.
+
+QA-010: add_absence detects affected future appointments but raises generic
+InvalidTransition; existing FutureAppointmentsConflict already maps to RU/KK/EN
+reschedule/cancel guidance. Minimal delta selects that existing error class,
+preserves409, blocking rule, draft form and transaction. Existing absence
+deny/no-write/cancel/retry tests gain code assertion; affected staff/management
+and exception suites plus reachable error/retained date/recovery evidence required.
+
+QA-012: current ManagementPage schedule link still omits branch for staff when
+the list has no branch filter; staff Resource.branch is null despite assignments.
+Reuse loaded active assignments and visible nonarchived branches to choose the
+selected valid assignment or first valid assignment. Preserve resource/view URL,
+no extra API, permissions or schedule writes. Browser second-branch-only staff
+link → selected branch and visible staff on desktop/mobile, build and screenshots.
+
+QA-009 diagnosis: all four public legal document routes intentionally render empty
+article; frontend/src/features/documents/documents.ts states that bodies await
+owner-supplied lawyer-approved copy. No approved bodies were found in this route.
+Owner/content blocker reported; do not fabricate legal terms. QA-014/015 original
+DOCX concerns visit-plan stage editor/status, not sales pipeline. Deferred dental
+scope boundary reported to orchestrator before any dependent edits.
+
+- `run_backend.py`:146 isolated tests PASS (custom-field normalization/API/import,
+  canonical exceptions, task workspace/history, appointment workspace/calendar,
+  specialist schedule, branch scheduling/grants, canonical business roles).
+  System check and migration drift PASS (no changes); log output/qa-q1-20261126/backend.log.
+- `run_browser.py`:13 PASS: QA-020 desktop/mobile,11 session-persistence desktop;
+  11 mobile session cases deliberately skipped by that suite. Real local API,
+  fresh disposable data, no working database/provider access. Desktop/mobile
+  screenshots visually inspected: unavailable message and read retry fit, no
+  private title or misleading form feedback. No UI styles/copy changed for QA-020.
+- QA-018 before:3 invalid samples accepted; after:2 focused test methods PASS,
+  including formatted number, short digit string and optional clearing.146-suite
+  includes API invalid-save retention, permission/tenant controls and import paths.
+- `run_build.py`:i18n8617 keys, TypeScript, isolated app/widget builds PASS.
+  Existing dependencies reused; shared build output untouched. Repeated after
+  QA-011 TaskInspector change: PASS. Recheck if relevant build inputs change.
+- QA-029: `run_browser.py --q2 --grep terminal`,2 desktop/mobile cases PASS.
+  Terminal bucket, retained active filter, keyboard selection and empty result
+  exercised. Both screenshots inspected: controls fit and selected bucket is clear;
+  no misleading active-status control. Log browser-q2.log and browser-results-q2.
+- QA-011 plus shared QA-020: `run_browser.py --watch`,4 desktop/mobile tests PASS.
+  Add-watcher response, reopen/reload, disabled repeat and Escape focus return
+  verified. All four screenshots visually inspected. TaskInspector SHA256
+  38D31405D45CA5A6D03ECE02B0C3B45F4E42C7E6F3D0C653E992244326E3645F.
+- QA-008:43 isolated record queue/workspace/work queue tests PASS; check/drift PASS,
+  qa008-backend.log. Backend parity precedes new UI link/selector. UI gate pending.
+- QA-010:40 isolated staff/management/specialist-schedule/error tests PASS;
+  check/drift PASS, qa010-backend.log. Error-code change only, UI gate pending.
+- QA-019 initial after:2 desktop/mobile PASS; full-text content, bounded height,
+  keyboard opening/Escape/focus and no page overflow. List screenshots inspected;
+  RU/KK/EN extension and dialog screenshots still pending final review.
+- QA-022 first attempt stopped at fixture creation403: default seeded operator
+  cannot create clients. Corrected fixture provisions an explicit custom operator
+  role with client VIEW/CREATE/UPDATE through owner APIs in the disposable DB.
+  This does not change production permissions. Retained failure log
+  browser-clientedit-permission-fixture.log; combined client rerun pending.
+  Second attempt provisioned role successfully but reused the owner's logged-in
+  page for operator login; /login redirected correctly and email field never
+  appeared. Corrected test to use a separate owner browser context, preserving
+  browser-clientedit.log. No product auth change. Final combined runner retains
+  its disposable DB on a diagnosed test failure to avoid repeating migrations;
+  each attempt has separate log/results. Session82010 owns finalqa runner.
+
+Checkpoint15:35UTC: task remains Q1→independent Q2 in this chat. No commit/push yet;
+fetch origin/main confirmed0/0 divergence at c15454bf. Foreign WIP/index preserved.
+Backend146, QA00843, QA01040, AI mocked15 PASS; system/drift PASS. Browser Q1/session13,
+watch/unavailable4, task filters2 and initial long-text2 PASS within named inputs.
+Latest build8618 keys/types/app/widget PASS after QA008 UI changes. Final combined
+browser covers QA022 permitted operator, QA019 RU/KK/EN and QA008/010 desktop/mobile.
+Next: inspect results/screenshots, fix scoped defects, update contracts/evidence,
+review task-owned diff and publish only after required gates. QA018 client editor,
+QA009 approved legal content, QA007 central live correlation remain open. QA014/015
+deferred dental boundary pending; QA003/005/012/028 remain to evaluate. No owned
+live server/working-DB process or external-provider spend.
+
+- QA-007: isolated `apps.bots.tests_preview apps.bots.tests_scenarios`,15 tests
+  PASS; log output/qa-q1-20261126/qa007-preview.log. Provider calls mocked;
+  real-provider correlation remains with the authorized central budget operator.
+- QA-018 browser attempt failed before editing: client drawer navigation now
+  redirects to ClientReferenceView, which has no client CustomFieldsEditor.
+  The screenshot was inspected: full client page, no Details/custom-field editor.
+  Log browser-q2-client-route-failure.log retains the failed assumption. Backend
+  acceptance remains PASS; reachable client editing/visual acceptance is unverified.
+  Shared client-page changes belong to another owner; conflict reported to CRM
+  acceptance and orchestrator. Do not restore the retired drawer to satisfy a test.
+  QA-029 is checked independently while this affected UI path is unresolved.
+
+QA-026 current code follows existing CRM-MB01: responsible_user alone does not
+establish specialist OWN read; Resource.linked_user does. Branch grants constrain
+writes; losing one does not erase otherwise allowed shared CRM history. No ACL
+changes were necessary. QA-027 synthetic Almaty slots, booked capacity and date
+override/restoration pass; original resource116 configuration remains unknown.
+QA-025 current session controls pass; original MFA/deployed sequence remains unproven.
+
 User scope: continue remaining QA specification defects by severity; no working DB.
 Base 493fd243bfc06a3c68418cf607fcdd42abf32b84, branch codex/ui-testing-toolkit,
 canonical C:/Users/user/Desktop/PlatformaCRM. Existing auth/WhatsApp/module docs WIP

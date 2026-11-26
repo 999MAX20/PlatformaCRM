@@ -107,6 +107,31 @@ class RecordWorkspaceTests(TestCase):
         self.assertEqual(sum(response.data["summary"].values()), 0)
         self.assertEqual(self.workspace(client=self.client_record.pk).data["count"], 0)
 
+    def test_personal_record_link_controls_read_and_branch_grant_controls_write(self):
+        from apps.branches.models import Branch, BranchAccess
+
+        branch = Branch.objects.create(business=self.business, name="QA026 Astana")
+        other = Branch.objects.create(business=self.business, name="QA026 Other")
+        member = self.staff.business_memberships.get(business=self.business)
+        grant, _ = BranchAccess.objects.get_or_create(member=member)
+        grant.branches.set([branch])
+        record = self.record(branch=branch, responsible_user=self.staff)
+        other_record = self.record(branch=other, responsible_user=self.staff)
+        self.api.force_authenticate(self.staff)
+        self.assertEqual(self.workspace().data["count"], 0)
+        self.assertEqual(self.api.get(f"/api/appointments/{record.pk}/").status_code, 404)
+        self.resource.linked_user = self.staff
+        self.resource.save(update_fields=["linked_user"])
+        self.assertEqual([row["id"] for row in self.workspace().data["results"]], [record.pk, other_record.pk])
+        self.assertEqual(self.api.get(f"/api/appointments/{record.pk}/").status_code, 200)
+        from apps.businesses.access import can
+        self.assertTrue(can(self.staff, self.business, "appointments", "update", obj=record).allowed)
+        self.assertFalse(can(self.staff, self.business, "appointments", "update", obj=other_record).allowed)
+        grant.branches.clear()
+        self.assertEqual(self.workspace().data["count"], 2)
+        self.assertEqual(self.api.get(f"/api/appointments/{record.pk}/").status_code, 200)
+        self.assertFalse(can(self.staff, self.business, "appointments", "update", obj=record).allowed)
+
     def test_pending_results_keep_past_records_and_exclude_future_and_terminal(self):
         from django.utils import timezone
         self.start = timezone.now() - timedelta(days=4)
