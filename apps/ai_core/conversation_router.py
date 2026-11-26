@@ -113,6 +113,12 @@ For a standalone social greeting or "how are you?" addressed to the assistant, u
 question="", steps=[], period=null, read=null. The server will supply a localized courtesy reply.
 Never use greeting for a CRM question, business assessment or action, even when preceded by a greeting.
 For intent=answer, read may be null or {"entity":"one permitted entity","query":"short search text","archive":"active|archived|all"}.
+For today's schedule ("Что у меня сегодня?", "What do I have today?", "Бүгін менде не бар?"),
+use intent=answer, period=null, read={"entity":"appointments","query":"","schedule":"today"}.
+This returns the actor's accessible calendar records for the business-local day,
+including earlier records and their statuses, within the current branch context.
+Do not put today/date/status into a name search or use historical creation analytics.
+For another day or a specifically named specialist/branch, clarify rather than use schedule=today.
 Use archive=archived when the employee asks for archived records, all for both active and archived,
 and active otherwise. Archive is record state, not a separate source or a permission denial.
 For an explicit record ID keep the correct entity; the server will resolve the ID within current access.
@@ -220,9 +226,14 @@ def parse_route(text, context, message=""):
             if dependency is not None and (type(dependency) is not int or not 0 <= dependency < index):
                 raise ValueError
         read = value.get("read")
-        if read is not None and (intent != "answer" or not isinstance(read, dict) or set(read) - {"entity", "query", "archive"}
+        if read is not None and (intent != "answer" or not isinstance(read, dict) or set(read) - {"entity", "query", "archive", "schedule"}
                                 or read.get("entity") not in ENTITIES or not isinstance(read.get("query", ""), str) or len(read.get("query", "")) > 200
                                 or read.get("archive", "active") not in ("active", "archived", "all")):
+            raise ValueError
+        if read is not None and "schedule" in read and (
+                read["schedule"] != "today" or read["entity"] != "appointments"
+                or read.get("query", "") or read.get("archive", "active") != "active"
+                or value.get("period") is not None):
             raise ValueError
         period = value.get("period")
         if period is not None:

@@ -15687,3 +15687,95 @@ QA-owned app-shell budget459.9/400kB unresolved); full F1 language/provider and
 remaining command-map acceptance; F2 approved robot implementation after F1 boundary;
 F3 agreed scenario set. Local scoped task-fields acceptance has no code/evidence
 remainder. No full F1/F2/F3 closure claimed. Provider spending remains0.
+
+
+## F1 candidate3: today schedule read
+
+Owner continuation via Orchestrator: «Что у меня сегодня?» in voice/text, same
+calendar data and existing timezone/role/tenant/branch visibility, empty/error,
+ordinary UI and independent acceptance. Preserve accepted7dc0348f. Canonical root,
+codex/ui-testing-toolkit, base7dc0348f; starting foreign WIP snapshot at
+output/formy-f1-schedule-20261126/starting-status.txt. No shared entry/import changes.
+Prior read path exists: build_crm_context gives only8 future planned appointments;
+read_entities searches text without a day boundary. New code gap: cannot provide
+complete today calendar data, including earlier/overlapping visits. Minimal delta:
+bounded appointments read schedule=today, business-local day computed server-side,
+calendar overlap (end>start, start<next day), existing scoped_entities and selected
+branch context. Preserve calendar VIEW policy (BranchAccess narrows writes; do not
+invent new read rights or personal-assignee policy). State accessible calendar
+scope explicitly; include existing statuses, exclude archive as calendar does.
+Reuse source/reference redaction, ordinary read-only turn response, existing UI.
+Skills reused AI grounding, verification, Anti Slop copy/human/layout only as
+applicable to changed visible answer. Requirements: actual sources/count, correct
+local date, no hidden client details, no silent eight-record completeness claim.
+No money, notification, BusinessEvent mutation, approval, schema or environment
+change. Paid router/STT acceptance belongs separate operator, use deterministic
+mock router and audio adapter only for local pipeline proof.
+Gates: failing bounded route regression; focused day/offset boundary,>8 rows,
+role/tenant/branch/client redaction,empty,provider failure,calendar API equality;
+affected conversation/voice tests +check/drift; final build and isolated browser
+text/audio pipeline,source-backed answer and same calendar fixture. Local-only,
+no CI/workingDB/deploy. QA coordinates outgoing range/app-shell separately.
+
+Baseline bounded-read regression failed with invalid_action_plan (no DB setup).
+Focused11 PASS in7.882s, system/drift PASS; added DST and denied selected-branch
+coverage before final completion. Calendar VIEW scope intentionally unchanged.
+
+Scoped local acceptance PASS on HEAD127e5779 plus candidate4-file SHA256 manifest
+(output/formy-f1-schedule-20261126/candidate-hashes.json, unchanged after UI/checker).
+Command `.venv/Scripts/python.exe tmp/formy-schedule-verify.py completion apps.ai_core.tests_voice_today apps.ai_core.tests_conversation_targets apps.ai_core.tests_conversation_complex apps.ai_core.tests_conversation_archive apps.ai_core.tests_voice_direct apps.ai_core.tests_voice_task_updates apps.ai_core.tests_voice_task_transitions apps.ai_core.tests_voice_policy apps.ai_core.tests_speech apps.ai_core.tests_voice_interface`:
+119 tests PASS in186.289s; Django check clean, makemigrations --check --dry-run no
+changes, exit0. Isolated DB/config/network; completion.log retains full output.
+`npm run build` in frontend PASS: i18n8619/types/app/widget; build.log. QA released
+shared outputs first. No duplicate install/full gate. Existing chunk advisory and
+QA app-shell FAIL459.9/400KiB remain, not relabeled PASS. QA Git-overlay diagnosis:
+committed7dc0348f399.05KiB vs dirty459.86KiB from foreign medical imports; no edits
+made there. These scoped tests do not certify the foreign working-tree changes.
+
+Own Playwright CLI session formy-today, isolated canonical runtime56551/56552:
+actual text and synthetic audio submit produce identical calendar IDs1..10,
+North branch, date2026-11-26 Asia/Qyzylorda, cancelled10 included, South11 excluded.
+Actual recorder creates validated1,229,526-byte WAV; mocked transcription fills
+editable question, explicit Send dispatches ordinary text turn. No physical mic,
+real STT or model language accuracy claim. Fixtures/readbacks in
+output/formy-f1-schedule-20261126: browser-fixture.json,text-readback.txt,
+audio-readback.txt,audio-received.json,empty-recovery-readback.txt,kk-readback.txt.
+Controlled turns503 preserves input and truthful error; retry in Empty branch
+returns0/no sources. Keyboard Tab/Enter submission exercised. Calendar and history
+snapshots preserve same dataset and read-only result (no executed CRM action).
+
+Captured AND visually inspected: text-ru-desktop.png,recording.png,
+audio-transcript.png,audio-answer-mobile.png,answer-mobile-scrolled.png,
+request-503.png,empty-after-retry.png,empty-en-mobile.png,answer-kk-top.png,
+answer-kk-bottom.png,history-kk.png. RU desktop/mobile390, ENempty390, KKpopulated320.
+Long answer scroll reaches last row and sources; labels/date/count/status wrap.
+Initial KK screenshot caught loading (answer-kk-mobile.png); replaced acceptance
+proof with stable top/bottom screenshots. Early mobile bottom capture did not
+reach last row; actual wheel scroll verified it. No horizontal clipping in these
+changed areas. Actual empty/loading/error/recovery/history reached. Independent
+keyboard/focus evidence below supplements own send evidence. Dark mode/unrelated
+screens N/A: no shared frontend source changed. ENpopulated/live speech not claimed.
+Own runtime48150 exited0 and disposable DB removed; own browser closed only.
+
+Independent acceptance report tmp/formy-acceptance-20261126/acceptance.md:
+34 tests PASS89.305s/check clean, including actual101 records/cap100/stable order,
+inactive branch denial and KKempty. Source hashes stable before/after. Separate
+runtime50408/50409, RU1440/390 UI text/synthetic audio870444 bytes/calendar equality,
+503/input/retry/empty/history PASS; full appointment objects unchanged before/after.
+Screenshots inspected by checker; output/playwright/formy-independent-schedule-20261126.
+Independent build reused inspected author log. Checker runtime stopped; these34
+are independent evidence, not added to own119 count. No candidate defect found.
+
+Contracts ai.md and voice-assistant.md updated in their active text. Existing
+passport/README require no changes: no API/schema/setup/permission framework change;
+this internal route and acceptance boundary are documented in those contracts and
+this existing checkpoint. No roadmap scope expansion. Notification/BusinessEvent,
+money, migration and working-DB changes N/A (read only). No paid calls,CI or deploy.
+
+Remaining in this candidate: no local code/evidence gap within the named scope;
+publication blocked by foreign outgoing975341c8/609f36b0/0394cb93/127e5779 plus
+QA-owned app-shell/source integration gate. Fetch origin/main still2a41a9b2;
+no foreign commits pushed. Preserve accepted7dc0348f. Real routing/STT acceptance,
+remaining F1 command matrix, F2 approved robot and F3 scenarios remain open outside
+this scoped result. Rerun affected checks on source/dependency/config/fixture changes;
+unchanged docs alone do not invalidate application evidence.

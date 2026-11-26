@@ -123,6 +123,9 @@ def prepare_actions(turn, plan, memory, language):
 
 def prepare_answer(turn, plan, memory, language):
     thread, user = turn.conversation, turn.conversation.owner
+    if (plan.get("read") or {}).get("schedule") == "today":
+        from apps.ai_core.schedule_answer import today_schedule_answer
+        return today_schedule_answer(turn, language)
     if plan["intent"] == "analytics":
         from apps.ai_core.history import explain_history
         result = explain_history(business=thread.business, user=user, start=date.fromisoformat(plan["period"]["start"]),
