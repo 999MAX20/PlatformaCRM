@@ -30,15 +30,67 @@ Formy executor confirmed exact7dc0348f55ccfa84c2804b69fe5df8fb139a1164 ready wit
 PRIMARY-SESSION candidate2 and output/formy-f1-edit-20261126. All six current file
 SHA256 values match its candidate-hashes.json. Future schedule work is separate.
 
-Exact-candidate full gate remains unavailable under current source-isolation rules:
+Historical blocker, now resolved by explicit owner exception: exact-candidate
+gate was unavailable under the default source-isolation rules:
 codex_verify.py ROOT/FRONTEND bind to physical canonical files; base-ref selects
 only diff hygiene, not runtime sources. isolated_runtime isolates DB/env/ports,
 not Django/npm/i18n/TypeScript source reads. AGENTS.md disallows alternate source
 trees, and foreign WIP cannot be replaced. Vite overlay plus bundle check is
 diagnostic/stage evidence only, not a full gate. No mixed-snapshot PASS or push.
-Next: owner resolves the synchronous medical dependency in its owned WIP, or
-explicitly accepts immutable source-snapshot verification. Constraint reported
-to coordinator; no CI/deployment/working-DB changes. Vite5173 remains running.
+Owner subsequently explicitly authorized a temporary exact-commit snapshot solely
+for local verification and normal publication of that checked SHA if it passes.
+No medical WIP edits, CI or deployment are authorized. Vite5173 remains running.
+
+Exact-snapshot contract: candidate7dc0348f55ccfa84c2804b69fe5df8fb139a1164,
+base2a41a9b2a0233011bad965681439baee3fedff07; environment/evidence gap only.
+Detached clean temporary snapshot path is recorded in
+output/qa-q1-20261126/exact-snapshot-path.txt. No source edits in that snapshot.
+Use canonical Python interpreter, isolated DB/env/ports and deterministic snapshot
+npm ci. Required checks: official backend gate with 13 QA and 10 Formy labels,
+official frontend gate including unchanged bundle budget, targeted desktop/mobile
+QA browser flows and visual evidence. Existing Formy candidate evidence remains
+scoped to its recorded inputs. Review the four-commit outgoing range and confirm
+fast-forward before pushing exact7dc, never current HEAD or foreign WIP. Read back
+remote SHA; no CI trigger/poll or deployment. Full logs use exact-*.log in task output.
+
+Exact snapshot results: official backend gate PASS306 tests in383.653s, system
+check/migration drift/diff hygiene PASS; frontend gate PASS deterministic npm ci,
+gate-env tests, i18n8493 keys, TypeScript/app/widget build and app-shell408630bytes
+(399.05KiB, unchanged400KiB budget). Snapshot remains Git-clean.
+First exact browser run FAILED:10 desktop PASS,1 QA011 failure,33 not run after
+max-failures1. At qa-task-watching.spec.ts:24–26, consecutive hard navigations
+interrupt cookie refresh: server200/Broken pipe at17:14:48UTC, then401 at17:14:49;
+failure screenshot shows login/session-ended, not a missing watcher. Watcher was
+saved and its disabled menu state was visible before navigation. Trace/screenshot
+are in exact-browser-results/qa-task-watching-watching--73dcb-ives-task-reopen-and-reload-desktop-chromium.
+Publication is blocked, no push. Separate remaining/order diagnostic completed:
+desktop12 PASS (QA011 plus11 session controls), mobile11 PASS/11 predefined desktop-only
+session cases skipped. Logs exact-browser-remaining-{desktop,mobile}.log; unchanged
+snapshot assertions, no retries configured, no backend suite running concurrently.
+Thus33 distinct cases have passing observations, with one additional observed
+QA011 session-loss failure retained. This is not an unconditional browser gate PASS.
+Affected desktop/mobile screenshots captured and visually inspected: truncated
+list/full-text dialog, RU/KK/EN representative layouts, retained conflict input,
+history object, branch context, task filters/unavailable/watching, saved client.
+Keyboard close/focus return and changed actions are exercised by the tests.
+Formy142+12 and independent49/RU/EN/KK evidence remains separately attributed to its
+executor/acceptance; this task newly ran the306-test union, not live-provider tests.
+AuthProvider/accounts auth files carry foreign WIP and were only read. Candidate
+token.ts uses ordinary Axios refresh; device_sessions rotates/blacklists atomically.
+Interrupted refresh delivery is the current causal hypothesis, not a waived failure.
+Sanitized exact-refresh-trace-summary.json records browser status-1 at17:14:48.505UTC,
+followed by401. token.ts, AuthProvider, auth_views, device_sessions and relevant
+settings are unchanged between base2a41 and candidate7dc; no runtime baseline
+reproduction is claimed. Next required result is a bounded session-interruption fix
+and reverified candidate, with scope/ownership resolved before changing shared auth.
+No source changes were made during snapshot verification. All owned check processes
+exited; Vite5173/PID9740 remains running. Temporary source snapshot retained clean
+for evidence/reproduction, never used as an implementation checkout. Canonical
+branch remains codex/ui-testing-toolkit; another executor committed8a7fd6b meanwhile,
+which is outside this exact7dc publication boundary. Remote main readback remains
+2a41a9b2a0233011bad965681439baee3fedff07. Other open QA criteria above are unchanged.
+All three candidate GitHub workflows are workflow_dispatch only. Hooks API returned
+404, so external hooks configuration is unverified; no CI/deployment calls made.
 
 Owner directs measured baseline comparison and minimal bundle fix, unchanged400kB
 budget. Base origin/main2a41a9b2, current HEAD7dc0348f (includes Formy candidate;
