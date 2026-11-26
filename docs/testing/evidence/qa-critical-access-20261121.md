@@ -2,6 +2,30 @@
 
 ## Q1 follow-up 26.11.2026 (in progress)
 
+### Publication gate 26.11, 16:06 UTC — blocked on environment
+
+Candidate 975341c8dd140424370eef74457e77baf992e81a committed on the unchanged
+branch; parent/publication base 2a41a9b2a0233011bad965681439baee3fedff07 was already
+origin/main (fetch confirmed 0/0 before the QA commit). Own 32-file range reviewed;
+shared STATUS/frontend/CRM docs staged by owned hunks; QA-018 and foreign WIP excluded.
+`codex_verify.py --mode backend --base-ref 2a41a9b2...` with the 13 affected
+test labels in committed-backend.log: 164 tests PASS, system/drift and all
+committed/working/index diff hygiene stages PASS. Added local docs links exist.
+
+Required frontend mode FAILED at npm ci: EPERM unlink lightningcss native module.
+Existing canonical Vite PID16956 (parent10948, started11:45 local, port5173)
+holds lightningcss and rolldown native modules; it is not this task's process.
+No foreign process stopped. Initial dependency repair with package-lock=false
+was interrupted because it ignores locked versions; locked repair
+`npm install --ignore-scripts --no-save --no-audit --no-fund` also failed EBUSY
+on loaded rolldown. Manifest/lockfile still match their starting foreign WIP.
+node_modules is only partially restored: do not reuse the previous build PASS
+as current dependency validation. Logs: committed-frontend.log,
+dependency-repair.log, dependency-repair-locked.log. All are under output/qa-q1-20261126.
+User permission requested to stop/restart that Vite, restore using npm ci, rerun
+frontend gate and then publish. No push, CI or deployment; backend runner finished.
+Earlier focused browser/build results retain their named pre-install boundary.
+
 ### Candidate verification 26.11, 15:54 UTC
 
 QA-005: 30 isolated timeline/history tests PASS (`qa005-backend.log`); owner
