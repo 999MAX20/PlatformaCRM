@@ -1,4 +1,9 @@
 export const voice = {
+  "voice.formyThinking": "Обрабатываю запрос",
+  "voice.details": "Подробнее",
+  "voice.formy": "Formy",
+  "voice.formyReady": "Введите или запишите запрос",
+  "voice.formyError": "Проверьте сообщение об ошибке",
   "voice.liveConnecting": "Подключаем распознавание…",
   "voice.listening": "Слушаю",
   "voice.speakNow": "Произнесите запрос",
@@ -57,7 +62,7 @@ export const voice = {
   "voice.error.device": "Микрофон недоступен. Проверьте устройство или введите текст.",
   "voice.error.voice_action_unavailable": "Это действие недоступно в голосовой панели. Измените запрос или откройте нужную карточку CRM.",
   "voice.error.voice_one_operation": "Отправьте одну операцию. Клиент и его запись или план посещений создаются вместе.",
-  "voice.visible": "Показывать микрофон в верхней панели",
+  "voice.visible": "Показывать Formy в верхней панели",
   "voice.language": "Язык распознавания",
   "voice.auto": "Определять автоматически",
   "voice.device": "Микрофон этого устройства",

@@ -1,4 +1,9 @@
 export const voice = {
+  "voice.formyThinking": "Processing your request",
+  "voice.details": "View details",
+  "voice.formy": "Formy",
+  "voice.formyReady": "Type or record a request",
+  "voice.formyError": "Check the error message",
   "voice.liveConnecting": "Connecting speech recognition…",
   "voice.listening": "Listening",
   "voice.speakNow": "Speak your request",
@@ -57,7 +62,7 @@ export const voice = {
   "voice.error.device": "Microphone unavailable. Check your device or type your request.",
   "voice.error.voice_action_unavailable": "This action is unavailable in the voice panel. Change your request or open the relevant CRM record.",
   "voice.error.voice_one_operation": "Send one operation. The client and their appointment or visit plan are created together.",
-  "voice.visible": "Show microphone in the header",
+  "voice.visible": "Show Formy in the header",
   "voice.language": "Recognition language",
   "voice.auto": "Detect automatically",
   "voice.device": "Microphone on this device",

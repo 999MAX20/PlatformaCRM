@@ -1,0 +1,42 @@
+.formy-portrait {
+  display: inline-block;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: url("./assets/formy-approved.png") -49px -132px / 256px 170.667px;
+}
+.formy-avatar { display: block; flex: none; width: 94px; height: 84px; overflow: hidden; }
+.formy-robot {
+  display: block;
+  position: relative;
+  width: 134px;
+  height: 119px;
+  background: url("./assets/formy-approved.png") -140px -382px / 768px 512px;
+  transform: scale(.7);
+  transform-origin: top left;
+}
+.formy-robot[data-state="listening"] { background-position: -296px -382px; animation: formy-listen 1.25s ease-in-out 3; }
+.formy-robot[data-state="listening"]::after { content: ""; position: absolute; left: 47px; top: 16px; width: 17px; height: 14px; border-radius: 50%; background: #f1a91a; animation: formy-lamp 1.8s ease-in-out infinite; }
+.formy-robot[data-state="thinking"] { background-position: -454px -382px; animation: formy-think 1.3s ease-in-out 3; }
+.formy-robot[data-state="replying"] { background-position: -610px -382px; animation: formy-reply 650ms ease-out 1; }
+.formy-blink { position: absolute; left: 64px; top: 54px; width: 10px; height: 15px; background: #10443e; border-radius: 50%; box-shadow: 19px 0 #10443e; opacity: 0; animation: formy-blink 7s infinite; }
+@keyframes formy-blink { 0%, 95%, 100% { opacity: 0; } 96%, 98% { opacity: 1; } }
+@keyframes formy-lamp { 0%,100% { opacity: .15; } 50% { opacity: .65; } }
+@keyframes formy-listen { 0%,100% { transform: scale(.7); } 50% { transform: scale(.7) rotate(-6deg) translateY(-3px); } }
+@keyframes formy-think { 0%,100% { transform: scale(.7); opacity: 1; } 50% { transform: scale(.7) translateY(-3px); opacity: .88; } }
+@keyframes formy-reply { 0% { transform: scale(.672); } 40% { transform: scale(.728) translateY(-7px); } 100% { transform: scale(.7); } }
+.formy-window {
+  position: fixed;
+  z-index: var(--platforma-z-drawer);
+  right: 12px;
+  bottom: var(--formy-bottom, calc(5.5rem + env(safe-area-inset-bottom)));
+  width: min(400px, calc(100% - 24px));
+  max-height: var(--formy-height, calc(100dvh - 10rem));
+}
+@media (min-width: 1024px) {
+  .formy-window { right: 24px; width: min(400px, calc(100% - 48px)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .formy-robot[data-state], .formy-robot[data-state]::after, .formy-blink { animation: none; }
+}

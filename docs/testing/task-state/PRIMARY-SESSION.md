@@ -15842,8 +15842,8 @@ crm_action_plan corrected, original attempt logs retained, first runtime stopped
 No product failure inferred from that fixture error. Existing backend and all prior
 F1 fixes preserved. Independent checker received exact VoiceTurnResult SHA256
 414c2f86bea40b314acd16c1a05a8b2e052e48a5b6728f9f4f0105604cc2d60b; source held stable.
-Remaining candidate4: synthetic audio/browser close-focus checks, independent result,
-docs/commit and publication decision. F1 remainder/F2/F3 still open; no whole goal PASS.
+At this intermediate snapshot audio/focus and independent checks were pending;
+results below close those local gaps. Publication remains blocked; no whole goal PASS.
 
 Candidate4 audio/focus follow-up PASS: actual browser recorder synthesized2.5s
 WAV145024bytes, backend validate_audio passed, deterministic STT supplied editable
@@ -15851,6 +15851,24 @@ text; Send produced same booking review for existing client, zero additional
 appointments before/discard. Escape closed panel and returned focus to trigger.
 Captured+inspected audio-transcript/audio-review RU390; audio.txt/audio-discard.txt
 and audio-received.json record boundary. Live STT/router still unverified here.
+
+Candidate4 independent closure:9 backend PASS31.218s/check;13 dependency hashes
+stable; own scenarios slot conflict after review, external time change, actor disabled.
+Separate runtime53441/53442; syntheticWAV407424bytes→editable text→UI review/discard
+zero clients/appointments→text/TabEnter/Confirm exactly1+1. RU1440/EN390/KK320
+screenshots inspected;503/discard preserve full original appointment;44px link.
+Exact same revision/fingerprint API replay unchanged. F2 HMR interrupted original
+UI-confirm attempt; saved proposal first confirmed throughAPI (not called a click),
+then only checker fixture reset through normalAPI and final UI-confirm passed on
+frozen F2 shell. Freeze hashes stable; scope is candidate4 integration, NOT F2 PASS.
+Full independent report tmp/formy-acceptance-20261126/acceptance.md and
+output/playwright/formy-independent-booking-20261126. Window released; own F2 resumes.
+VoiceTurnResult SHA414c2f86bea40b314acd16c1a05a8b2e052e48a5b6728f9f4f0105604cc2d60b
+still matches. Candidate4 local code/evidence remainder none in this scoped review;
+publication remains foreign outgoing range/QA011session gate. No CI run/claim.
+voice-assistant contract updated; ai.md/CRM/passport/README need no changes for this
+UI-only comparison fix: API/schema/permissions/domain/setup unchanged. At that snapshot F2 was in progress and F3/KPI decisions pending; final F2 result
+and newly approved F3 boundary follow below.
 
 ## F2 approved robot C compact panel — implementation contract
 
@@ -15874,20 +15892,85 @@ types/i18n and relevant frontend tests. Shared files kept out of this bounded ed
 Prior F1 commands remain accepted; this is authorized F2 shell change, not redesign
 of CRM pages. F3 scenario/KPI decision requested from main, pending independently.
 
-Candidate4 independent closure:9 backend PASS31.218s/check;13 dependency hashes
-stable; own scenarios slot conflict after review, external time change, actor disabled.
-Separate runtime53441/53442; syntheticWAV407424bytes→editable text→UI review/discard
-zero clients/appointments→text/TabEnter/Confirm exactly1+1. RU1440/EN390/KK320
-screenshots inspected;503/discard preserve full original appointment;44px link.
-Exact same revision/fingerprint API replay unchanged. F2 HMR interrupted original
-UI-confirm attempt; saved proposal first confirmed throughAPI (not called a click),
-then only checker fixture reset through normalAPI and final UI-confirm passed on
-frozen F2 shell. Freeze hashes stable; scope is candidate4 integration, NOT F2 PASS.
-Full independent report tmp/formy-acceptance-20261126/acceptance.md and
-output/playwright/formy-independent-booking-20261126. Window released; own F2 resumes.
-VoiceTurnResult SHA414c2f86bea40b314acd16c1a05a8b2e052e48a5b6728f9f4f0105604cc2d60b
-still matches. Candidate4 local code/evidence remainder none in this scoped review;
-publication remains foreign outgoing range/QA011session gate. No CI run/claim.
-voice-assistant contract updated; ai.md/CRM/passport/README need no changes for this
-UI-only comparison fix: API/schema/permissions/domain/setup unchanged. F2 contract
-above is planned/in-progress only; F3/KPI decisions still pending main/owner.
+F2 own current evidence: npm run build PASS (i18n8626/types/app/widget),
+output/formy-f2-20261126/build.log. Focused node tests voice-audio/voice-speech-errors/
+ai-review-value12PASS; unchanged helper inputs, final browser verifies shell behavior.
+Source9-file SHA manifest candidate-hashes.json handed to independent checker,
+then frozen. Asset copied unchanged from approved PNG, external image URL not used.
+
+Playwright formy-booking on disposable50352/50353: RU320/390/768/1440 idle geometry
+captured+inspected; underlying appointment history and client tabs remain usable,
+Escape restores triggerfocus; contextcheckbox startsunchecked; list/calendar no
+invented cardcontext. EN390/KK320 long text/labels inspected without horizontal
+scroll. Explicit record displays listening, close ends tracks. Reduced-motion test
+caught lamp CSS specificity defect; fixed and rerun robot/lamp animationName none.
+Micdenial still permits text→actualreview. Controlledsend503 caught globalnotice
+coveringSend; scoped placement now raisesFormyabove active notices. Rerun retained
+exacttext,clickretry→review, no appointmentwrites before/discard, truthful discard
+summary/details. Pending review remains expanded. Underlying shared notification
+host unchanged; selectors already present atHEAD.
+VisualViewport height400 simulation at390x844 keeps window within64..388; captured
+and inspected. Physical mobile keyboard/OS device is not claimed. This own simulation checks
+panel bounds; control scrolling is not inferred from bounds alone. Production
+artifact and final interaction evidence are recorded below.
+Evidence idle.txt,microphone.txt,request.txt,keyboard.txt,client.txt,en.txt,kk.txt,
+surfaces.txt and namedPNGs. HMR/i18n during own edits requiredreload and is recorded,
+not a runtimeproduction claim. Candidate4 source preserved/committed58cb4f6a;
+postcommit diffhygiene PASS, normalpush withheld afterfetch foreignrangeconfirmed.
+Stagehelper empty-patch retry failed before docsreordering was staged; committed
+candidate4 content still valid, own reorderedcheckpoint remains fornextdocscommit.
+
+At the pre-acceptance snapshot independent review and final checks were pending.
+These F2 evidence gaps are closed below; the full onboarding sequence is still pending.
+Ownruntime20905 retained forchecks; noCI/liveprovider/workingDB/publication/deploy.
+
+
+F2 closure 2026-11-27: independent scoped PASS on final nine-file manifest,
+VoicePanel64f31138cb0690fbc0dbb358c1654bc8830d735a08141796d64eb72b61ae3fb1.
+F2-UI-01 reproduced lost focus after Record removed its button; minimal effect
+moves focus from BODY to audio Cancel or restored composer only at audio-control
+transitions. Own and independent keyboard/click Record→Escape end tracks and
+restore original trigger. Outside search focus+Escape stays with CRM, not hijacked.
+Independent exact report tmp/formy-acceptance-20261126/acceptance.md F2 final:
+normal forms review→confirm1client/1appointment;503 retry/discard unchanged entity;
+context/nonmodal calendar/client/history, one panel/old track cleanup; pending
+getUserMedia late resolve cleanup; validated synthetic WAV1874304bytes→editable
+text; RU/EN/KK; reduced motion; controlled no-data/long response details and scrolling.
+That no-data response is frontend simulation, actual server no-data remains F1
+candidate3 evidence. Independent13PNG captured AND inspected, dependency hashes
+unchanged. No independent full product/dark theme/live provider certification.
+
+Final npm run build PASS output/formy-f2-20261126/build-final.log (types/i18n/app/
+widget). Focused12PASS unchanged helpers; focus delta verified by actual browser.
+Own final compiled check preview-check.txt: index-DsT28ZDS.js/27assets,
+Record→Stop→transcribing Cancel focus→Escape closes/all tracks ended. Ordinary
+vite preview50354 served canonical dist; API proxy used disposable50352 with its
+trusted fixture origin50353. Not authentication/security acceptance. Earlier
+page.route asset serving failed AudioWorklet MIME (HTML from dev server), twice;
+small module diagnostic proved serving cause. New ordinary preview resolved it,
+no product recorder rewrite. Initial preview refresh403 was untrusted fixture
+origin; proxy adapter scoped only to disposable test. Preview stopped, QA dist
+window released. built-idle320/768/1440, built-transcribing-focus and single-panel
+PNG captured+visually inspected. Notification visible below panel, controls clear.
+Own single-panel attempt had wrong KK selector then interrupted synthetic capture;
+correct selector/cleaned synthetic source produced PASS, no hidden product fix.
+
+Scoped Anti Slop during Delivery Gate PASS: approved robot/tokens, meaningful
+state/review/composer/history only; geometry inspected320/390/768/1440; loading,
+empty, error/retry, long values, mic denial; keyboard focus/close and safe repeats;
+RU/KK/EN neutral copy and reduced motion. Physical keyboard/live ASR/TTS/full app
+E2E are outside this local shell acceptance. AI/backend/API/permissions/notification
+contracts unchanged; ai.md/CRM/passport/README need no updates for this UI change.
+voice-assistant and frontend main scenario corrected; foreign docs preserved.
+No code/evidence remainder in this F2 scoped shell. Publication remains blocked by
+foreign outgoing range and separate QA011 gate; CI not run per owner instruction.
+
+F3 scope update from main with owner approval27Nov, external Formy TZ exact section:
+only two configuration-error hints, through ordinary forms: confirmed existing
+active invitation→permission-scoped status link/no duplicate; shift outside selected
+branch hours→exact boundary explanation/edit-time or permitted hours settings.
+Preserve entered data; employee saves correction, no automatic mutation. Support
+requests separate, full onboarding sequence and KPI/reward source still unapproved.
+Next inspect current services/forms/contracts and tests; record minimal implementation
+contract before edits. Current canonical root/branch unchanged, base58cb4f6a; keep
+other writers' WIP, no CI/paid provider/working DB/deployment.

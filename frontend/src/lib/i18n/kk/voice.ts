@@ -1,4 +1,9 @@
 export const voice = {
+  "voice.formyThinking": "Сұрауды өңдеп жатырмын",
+  "voice.details": "Толығырақ",
+  "voice.formy": "Formy",
+  "voice.formyReady": "Сұрауды енгізіңіз немесе жазыңыз",
+  "voice.formyError": "Қате туралы хабарды тексеріңіз",
   "voice.liveConnecting": "Сөйлеуді тануға қосылуда…",
   "voice.listening": "Тыңдап тұрмын",
   "voice.speakNow": "Сұрауыңызды айтыңыз",
@@ -57,7 +62,7 @@ export const voice = {
   "voice.error.device": "Микрофон қолжетімсіз. Құрылғыны тексеріңіз немесе мәтін енгізіңіз.",
   "voice.error.voice_action_unavailable": "Бұл әрекет дауыстық панельде қолжетімсіз. Сұрауды өзгертіңіз немесе қажетті CRM карточкасын ашыңыз.",
   "voice.error.voice_one_operation": "Бір әрекет жіберіңіз. Клиент пен оның қабылдауы немесе қабылдау жоспары бірге жасалады.",
-  "voice.visible": "Жоғарғы панельде микрофонды көрсету",
+  "voice.visible": "Жоғарғы панельде Formy көрсету",
   "voice.language": "Сөйлеуді тану тілі",
   "voice.auto": "Автоматты анықтау",
   "voice.device": "Осы құрылғының микрофоны",
