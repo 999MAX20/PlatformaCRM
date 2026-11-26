@@ -2,6 +2,57 @@
 
 ## Q1 follow-up 26.11.2026 (in progress)
 
+### Bundle follow-up authorized 26.11
+
+Measured result (same installed lock SHA256
+fa6f3aa6b2e6bbb77a20445c24b1ef9ef8ecddf570006dcdec22913d348ea0f0,
+Node24.18.0, same isolated environment/production config): final emitted app-shell
+origin/main2a41a9b2 =408634bytes/399.06KiB; HEAD7dc0348f =408630bytes/399.05KiB;
+dirty =470894bytes/459.86KiB. Unmodified check-bundle.mjs returns0/0/1 respectively.
+Reports bundle-{base,head,dirty}.json, build logs and budget-*.log under the task
+output directory; run_bundle_compare.py and bundle-compare.mjs preserve method.
+Git blobs are read in memory by Vite load hook; no checkout switch/source copy or
+shared-file substitution. URL-import worklet remains asset-loaded after verifying
+its source matches the reference; the first overlay attempt incorrectly treated
+that URL asset as JS, failed, and was corrected before all three measurements.
+Actual emitted file sizes above are used, not pre-finalization plugin byte counts.
+
+Largest new shell module is untracked medical/dentalAppointmentCopy.ts42585
+rendered characters, synchronously imported by patientTerminology.ts used in
+PatientWorkspaceScope. Smaller deltas include StateViews1377 and RecoveryNotice969
+characters. The accepted QA+Formy committed chain does not increase app-shell in
+this controlled comparison; the failing size is the shared working-tree boundary.
+No medical/shared production files changed. Coordinator explicitly instructed
+not to edit those WIP paths because their owner's agreement is not established.
+
+Formy executor confirmed exact7dc0348f55ccfa84c2804b69fe5df8fb139a1164 ready with
+142 affected +12 reminder tests, independent49 and RU/EN/KK browser evidence in
+PRIMARY-SESSION candidate2 and output/formy-f1-edit-20261126. All six current file
+SHA256 values match its candidate-hashes.json. Future schedule work is separate.
+
+Exact-candidate full gate remains unavailable under current source-isolation rules:
+codex_verify.py ROOT/FRONTEND bind to physical canonical files; base-ref selects
+only diff hygiene, not runtime sources. isolated_runtime isolates DB/env/ports,
+not Django/npm/i18n/TypeScript source reads. AGENTS.md disallows alternate source
+trees, and foreign WIP cannot be replaced. Vite overlay plus bundle check is
+diagnostic/stage evidence only, not a full gate. No mixed-snapshot PASS or push.
+Next: owner resolves the synchronous medical dependency in its owned WIP, or
+explicitly accepts immutable source-snapshot verification. Constraint reported
+to coordinator; no CI/deployment/working-DB changes. Vite5173 remains running.
+
+Owner directs measured baseline comparison and minimal bundle fix, unchanged400kB
+budget. Base origin/main2a41a9b2, current HEAD7dc0348f (includes Formy candidate;
+exact SHA/evidence requested from its executor before any publication). Preserve
+all foreign WIP/current branch/canonical checkout. Reuse current locked install,
+Vite production config and isolated environment; compare base/HEAD/dirty modules
+through a read-only Git-source overlay in Vite, not another source checkout or
+temporary writes to shared files. Capture app-shell bytes and module contribution.
+Skills zani-review-performance + prior verification/Anti Slop requirements apply.
+Risk: lazy loading/loading/error recovery and shared shell consumers. No change
+to permissions/API/domain/migrations/events/provider behavior. After measurement,
+agree concrete conflicting paths with owner, test affected flows and run required
+local gates; no CI/deployment/working DB. No higher budget or weaker checks.
+
 ### Publication gate 26.11 — environment recovered, bundle budget blocked
 
 Candidate 975341c8dd140424370eef74457e77baf992e81a committed on the unchanged
@@ -33,10 +84,10 @@ restored-vite-check.json and restored-vite.*.log retain the checks. The root URL
 is the landing surface, so source-entry verification used /login. This dev server
 is intentionally left running as requested; no working DB or backend process touched.
 
-Final frontend gate FAILED at check:bundle: app-shell-0FXPwXof.js459.9kB exceeds
+Working-tree frontend gate FAILED at check:bundle: app-shell-0FXPwXof.js459.9kB exceeds
 the unchanged400kB limit (gzip136.4kB). Full log committed-frontend-recovery.log.
-No baseline or foreign-WIP attribution is claimed; this is the current shared
-working-tree build. The gate remains mandatory: no push, CI or deployment.
+The later controlled comparison above separates the passing committed candidate
+from the failing shared WIP. The full gate remains mandatory: no push, CI or deployment.
 Coordinator/CRM acceptance notified that frontend checks can resume; coordinator
 asked to relay readiness to Formy. Next required result: resolve the bundle budget
 in its owned source scope, rerun affected gate, then normal-push the reviewed range.
