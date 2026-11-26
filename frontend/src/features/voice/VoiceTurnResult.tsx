@@ -36,11 +36,12 @@ export function VoiceTurnResult({ turn, busy, canExecute, onAction, readOnly = f
       const record = object(action.output_json.record); const entity = String(action.output_json.entity || action.input_json.entity || "");
       const target = action.output_json.entity_id || action.input_json.entity_id; const route = paths[entity];
       const taskUpdate = entity === "tasks" && action.tool_name === "crm_update";
+      const appointmentTransition = entity === "appointments" && action.tool_name === "crm_transition";
       const displayField = (field: string, value: unknown, side: "values" | "before") => {
-        if (!taskUpdate) return fieldValue(field, value);
-        if (field === "priority" && typeof value === "string") return t(`taskWorkspace.priority.${value}`);
+        if (!taskUpdate && !appointmentTransition) return fieldValue(field, value);
+        if (taskUpdate && field === "priority" && typeof value === "string") return t(`taskWorkspace.priority.${value}`);
         const formatted = reviewValue(field, value, side, action.review, language, t("aiCRM.referenceUnavailable"));
-        return ["due_at", "reminder_at"].includes(field) && value
+        return ["due_at", "reminder_at", "start_at"].includes(field) && value
           ? `${formatted} (${action.review?.timezone || "UTC"})` : formatted;
       };
       if (action.tool_name === "crm_schedule") {
@@ -71,9 +72,9 @@ export function VoiceTurnResult({ turn, busy, canExecute, onAction, readOnly = f
           className="platforma-focus-ring block min-h-11 break-words py-2 underline underline-offset-4" to={`/app/tasks?task=${target}`}>
           {String(before.title || `#${target}`)} · #{target}
         </Link>}
-        {pending && action.tool_name === "crm_transition" && entity === "appointments" && <p className="break-words">
+        {(pending || discarded) && appointmentTransition && <p className="break-words">
           {String(object(action.input_json.preview).client_name || "")} · {visitLabel(object(action.input_json.preview))}
-          {typeof target === "number" && <Link className="platforma-focus-ring ml-2 underline" to={`/app/calendar?appointment=${target}`}>#{target}</Link>}
+          {typeof target === "number" && <Link className="platforma-focus-ring inline-flex min-h-11 min-w-11 items-center justify-center underline" to={`/app/calendar?appointment=${target}`}>#{target}</Link>}
         </p>}
         {action.status === "executed" && route && typeof target === "number" ? <Link className="platforma-focus-ring break-words underline"
           to={`/app/${route[0]}?${route[1]}=${target}`}>{String(record.full_name || record.title || record.message || `#${target}`)}</Link>

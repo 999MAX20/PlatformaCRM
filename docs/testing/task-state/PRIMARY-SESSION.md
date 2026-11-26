@@ -15779,3 +15779,115 @@ no foreign commits pushed. Preserve accepted7dc0348f. Real routing/STT acceptanc
 remaining F1 command matrix, F2 approved robot and F3 scenarios remain open outside
 this scoped result. Rerun affected checks on source/dependency/config/fixture changes;
 unchanged docs alone do not invalidate application evidence.
+
+
+## F1 candidate4: create and reschedule appointment
+
+Owner continuation (Orchestrator,26 Nov): complete F1 then approved F2/F3 in one
+cycle; continue independent scenarios after candidate handoff, preserve7dc0348f
+and8a7fd6b9. Canonical root/branch unchanged, starting HEAD0ad21af5; foreign dirty
+snapshot output/formy-f1-schedule-20261126/continuation-status.txt. No CI/deploy/
+workingDB/paid provider calls. F3 sequences and KPI source requested early from
+main; not a blocker for independent F1/F2.
+Prior result: create/clarify/confirm/replay and reschedule transition exist, with
+schedule/review/concurrency suites. Initial gap classification evidence; verify
+before rewriting. Observable result: voice/text create or reschedule exact visible
+appointment only after review, current rights/timezone/availability checked again,
+conflict/failure retains safe recovery, matching calendar record afterward.
+Reuse voice_schedule planner/commands, crm_transition, domain schedule services,
+existing ApprovalRequest/fingerprint and UI/history. No new permission policy,
+money logic, schema or shared app entry/import changes. Domain notifications and
+BusinessEvents remain existing service effects; assert no writes before approval.
+Risk: booking uniqueness, role/tenant/branch denial, stale approval, rollback and
+repeat. Focused existing booking/review tests first; reproduce any concrete defect
+before minimal fix. Completion: affected suites+check/drift, concurrency proof on
+supported isolated DB if booking code changes, final build for UI edits, ordinary
+UI create/reschedule/recovery/calendar with captured inspected desktop/mobile and
+localized review; independent exact manifest acceptance. Existing UI tokens/flow
+preserved; Anti Slop requirements exact target/named specialist/time, readable
+review, keyboard/recovery, truthful state. Applied skills AI grounding/verification;
+UI modules selected for actual change when demonstrated. Remaining F1 command
+matrix and approved F2 may proceed while independent acceptance runs; no broad
+release claim. Publication foreign range/session QA blocker remains independent.
+
+Code evidence: VoiceTurnResult.displayField bypasses existing action.review for
+appointment transitions and prints resource IDs. Minimal UI delta consumes same
+permission-scoped reviewValue labels/timezone as task updates, retains appointment
+identity after discard and makes its existing ID link44px. No backend payload or
+save policy change. Skills antislop-ui/human/layoutmobile and frontend applied:
+retain neutral/emerald tokens, ENERGY/RHYTHM/MOTION1/1/1; factual old/new labels,
+keyboard target size, localized wrapping/recovery. Existing task fixes preserved.
+
+Candidate4 own verification (26Nov, isolated SQLite/browser, deterministic provider):
+`.venv/Scripts/python.exe tmp/formy-booking-verify.py baseline apps.ai_core.tests_voice_schedule apps.ai_core.tests_voice_review apps.ai_core.tests_voice_locations apps.ai_core.tests_voice_booking_intent`:53 PASS143.854s; system check and dry migration drift PASS.
+`node --test frontend/scripts/tests/ai-review-value.test.mjs`:2 PASS.
+`npm run build` from frontend PASS (i18n/types/app/widget); shared outputs released.
+Full logs output/formy-f1-booking-20261126/{baseline,build}.log. Backend unchanged;
+historical PostgreSQL concurrency evidence is not a new run. No workingDB migration.
+
+Own Playwright runtime50352/50353, supervisor20905, sessionformy-booking:
+text create review zero appointments; discard zero; keyboard confirm creates one
+client/appointment#1. Reschedule review Anna→Мария Сергеева, local7Nov12:00→8Nov13:00
+Asia/Qyzylorda;503 confirm and discard leave full appointment JSON unchanged;
+discard retains client/date/targetlink; repeat proposal+keyboard confirm updates
+same#1/resource2/start08:00Z, no duplicate. Result link reaches appointment#1;
+card and history show13:00/new specialist and dated reschedule event/reason.
+RU1440/EN390/KK320 screenshots captured and visually inspected; localized wrapping,
+no horizontal overflow;44px targetlink and confirmation keyboard exercised.
+Evidence create-confirm.txt,move-review.txt,move-recovery.txt,move-en.txt,move-kk.txt,
+move-confirm.txt and corresponding PNGs in that output directory. A503 toast was
+captured mid-entry; that PNG proves retained review, not final toast geometry.
+First runtime attempt fixture used wrong mocked prompt_type voice_schedule; actual
+crm_action_plan corrected, original attempt logs retained, first runtime stopped.
+No product failure inferred from that fixture error. Existing backend and all prior
+F1 fixes preserved. Independent checker received exact VoiceTurnResult SHA256
+414c2f86bea40b314acd16c1a05a8b2e052e48a5b6728f9f4f0105604cc2d60b; source held stable.
+Remaining candidate4: synthetic audio/browser close-focus checks, independent result,
+docs/commit and publication decision. F1 remainder/F2/F3 still open; no whole goal PASS.
+
+Candidate4 audio/focus follow-up PASS: actual browser recorder synthesized2.5s
+WAV145024bytes, backend validate_audio passed, deterministic STT supplied editable
+text; Send produced same booking review for existing client, zero additional
+appointments before/discard. Escape closed panel and returned focus to trigger.
+Captured+inspected audio-transcript/audio-review RU390; audio.txt/audio-discard.txt
+and audio-received.json record boundary. Live STT/router still unverified here.
+
+## F2 approved robot C compact panel — implementation contract
+
+Approved external Platforma_Formy_CRM_TZ.md and Formy-Preview/Formy-animation.html
+supply composition/robot C sprite states; unchanged approved sprite extracted to
+output/formy-f2-20261126/approved-sheet.png and visually inspected. Existing full
+height modal and hidden-until-click text input are the actual gap. Keep F1 source
+VoiceTurnResult stable for independent acceptance; reuse recorder/live/conversation,
+review, history, permissions/context opt-in and error/retry layers. No new provider,
+backend, permission or dependency. Domain/notification/BusinessEvent unchanged.
+Skills design-taste-frontend+app-screens, Anti Slop core/ui/layoutmobile/human/copy,
+frontend and React review: approved neutral/emerald tokens and robot,44px controls,
+nonmodal page interaction, visible keyboard focus and reduced motion; status follows
+actual recording/transcribing/request/result/error (never timer-success). Desktop
+lower-right panel; mobile above navigation and visual keyboard; close stops audio.
+Risk focus/parallel triggers, retained request/retry, lazy app bundle, context/scope
+change cleanup. Checks: focused meaningful widget interactions with deterministic
+backend/audio, mic denial/close cleanup, one panel, confirmation regression, keyboard,
+RU/EN/KK desktop/tablet/mobile and reduced-motion captured+inspected; final build/
+types/i18n and relevant frontend tests. Shared files kept out of this bounded edit.
+Prior F1 commands remain accepted; this is authorized F2 shell change, not redesign
+of CRM pages. F3 scenario/KPI decision requested from main, pending independently.
+
+Candidate4 independent closure:9 backend PASS31.218s/check;13 dependency hashes
+stable; own scenarios slot conflict after review, external time change, actor disabled.
+Separate runtime53441/53442; syntheticWAV407424bytes→editable text→UI review/discard
+zero clients/appointments→text/TabEnter/Confirm exactly1+1. RU1440/EN390/KK320
+screenshots inspected;503/discard preserve full original appointment;44px link.
+Exact same revision/fingerprint API replay unchanged. F2 HMR interrupted original
+UI-confirm attempt; saved proposal first confirmed throughAPI (not called a click),
+then only checker fixture reset through normalAPI and final UI-confirm passed on
+frozen F2 shell. Freeze hashes stable; scope is candidate4 integration, NOT F2 PASS.
+Full independent report tmp/formy-acceptance-20261126/acceptance.md and
+output/playwright/formy-independent-booking-20261126. Window released; own F2 resumes.
+VoiceTurnResult SHA414c2f86bea40b314acd16c1a05a8b2e052e48a5b6728f9f4f0105604cc2d60b
+still matches. Candidate4 local code/evidence remainder none in this scoped review;
+publication remains foreign outgoing range/QA011session gate. No CI run/claim.
+voice-assistant contract updated; ai.md/CRM/passport/README need no changes for this
+UI-only comparison fix: API/schema/permissions/domain/setup unchanged. F2 contract
+above is planned/in-progress only; F3/KPI decisions still pending main/owner.
