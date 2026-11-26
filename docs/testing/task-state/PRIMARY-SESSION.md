@@ -16206,3 +16206,16 @@ password hunks/panel/otherWIP excluded. Source review covered full intended delt
 new files/synthetic testdata, i18n parity/neutral labels, no secrets or external calls.
 Ownruntimes allcleaned; no foreignprocess stopped. Commit and committed-range hygiene
 follow; remote publication prohibited until outgoing range separately authorized.
+
+
+F3 implementation committed0113d856d26d0e9c0171a9fc5ac2b5a40ebe78a6 (28 reviewed
+paths), canonical C:/Users/user/Desktop/PlatformaCRM, branchcodex/ui-testing-toolkit.
+Working/index/newfile and real committed range HEAD^..HEAD diff hygiene PASS;
+22source manifests stable, added Markdown links/anchors verified. Independent final
+reply confirmed scopedPASS and ownprocess cleanup. Readback git ls-remote origin
+refs/heads/main remains2a41a9b2a0233011bad965681439baee3fedff07. No push attempted:
+five foreign/unverified outgoing commits listed above lack integration/publication
+authorization. Retain local implementation; no merge/rebase/cherry-pick/worktree or
+CI/deploy. This evidence-only closeout changes no tested source; application gates
+reuse unchanged manifests/build inputs. Remaining publication requires an owner-
+authorized outgoing range; separate newF2shell/liveprovider work is not claimed.
