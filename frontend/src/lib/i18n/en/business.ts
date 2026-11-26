@@ -1,4 +1,10 @@
 export const business: Record<string, string> = {
+  "business.formyHoursWarning": "Part of the shift is outside the hours of branch “{branch}”.",
+  "business.formyOpening": "Branch hours: {hours}",
+  "business.formyOutside": "Outside branch hours: {hours}",
+  "business.formyHoursAdvisory": "You can save the shift. Client slots are limited to the overlap of shift and branch hours; other scheduling restrictions still apply.",
+  "business.formyEditTime": "Edit time",
+  "business.formyOpenHours": "Branch hours (new tab)",
   "branches.grantOutsideScope": "This employee has access to branches outside your scope. The owner or an administrator with access to those branches can change these assignments.",
   "branches.futureGrantRestricted": "You can assign only branches within your scope. Access to all current and future branches requires network-wide permissions.",
   "branches.ownerAccessFixed": "The owner retains access to every branch.",

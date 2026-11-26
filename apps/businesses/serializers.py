@@ -6,6 +6,7 @@ from rest_framework import serializers
 from apps.accounts.models import User
 from apps.accounts.passwords import enforce_password_policy
 from apps.businesses.access import Actions, PERMISSION_CATALOG, Resources, can
+from apps.businesses.invitation_errors import PendingInvitationExists
 from apps.businesses.profiles import (
     PROFILE_FIELDS, reject_profile_input, assert_business_type_change_allowed,
     update_business_capability,
@@ -450,7 +451,7 @@ class BusinessInvitationSerializer(serializers.ModelSerializer):
             revoked_at__isnull=True,
             expires_at__gt=timezone.now(),
         ).exclude(id=getattr(self.instance, "id", None)).exists():
-            raise serializers.ValidationError("A pending invitation already exists for this user.")
+            raise PendingInvitationExists()
         if role == BusinessMember.Roles.OWNER:
             raise serializers.ValidationError("Invite admins or staff from this screen. Ownership transfer must be explicit.")
         return attrs

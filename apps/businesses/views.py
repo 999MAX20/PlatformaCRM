@@ -358,6 +358,10 @@ class BusinessInvitationViewSet(TeamAccessMixin, ModelViewSet):
     serializer_class = BusinessInvitationSerializer
     queryset = BusinessInvitation.objects.select_related("business", "business_role", "invited_by")
 
+    def create(self, request, *args, **kwargs):
+        self.check_team_permission(Actions.MANAGE)
+        return super().create(request, *args, **kwargs)
+
     def get_permissions(self):
         if getattr(self, "action", "") in {"accept", "preview"}:
             return [AllowAny()]

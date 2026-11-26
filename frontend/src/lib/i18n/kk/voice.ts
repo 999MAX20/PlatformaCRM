@@ -1,4 +1,10 @@
 export const voice = {
+  "voice.invitationExists": "CRM осы email үшін жарамды шақыру бар екенін растады. Қайталама шақыру жасалмады. Енгізілген деректер пішінде сақталды.",
+  "voice.invitationOpenStatus": "Шақыру күйін ашу",
+  "voice.invitationHideStatus": "Шақыру күйін жасыру",
+  "voice.invitationCurrentStatus": "Ағымдағы күйі: {status}",
+  "voice.invitationExpires": "{date} дейін жарамды",
+  "voice.invitationNotFound": "Шақыру қолжетімді тізімнен табылмады. Қайта жібермес бұрын шақырулар тізімін тексеріңіз.",
   "voice.formyThinking": "Сұрауды өңдеп жатырмын",
   "voice.details": "Толығырақ",
   "voice.formy": "Formy",

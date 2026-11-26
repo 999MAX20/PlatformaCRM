@@ -1,4 +1,10 @@
 export const voice = {
+  "voice.invitationExists": "CRM confirmed an active invitation for this email. No duplicate was created. Your entries remain in the form.",
+  "voice.invitationOpenStatus": "Open invitation status",
+  "voice.invitationHideStatus": "Hide invitation status",
+  "voice.invitationCurrentStatus": "Current status: {status}",
+  "voice.invitationExpires": "Valid until {date}",
+  "voice.invitationNotFound": "The invitation is no longer in the accessible list. Check invitations before sending again.",
   "voice.formyThinking": "Processing your request",
   "voice.details": "View details",
   "voice.formy": "Formy",

@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router";
 import { branchesApi, type Branch, type BranchConfiguration, type Interval } from "../../../api/branches";
 import { scheduleExceptionsApi, workingHoursApi } from "../../../api/workingHours";
@@ -14,6 +14,8 @@ import { useI18n } from "../../../lib/i18n";
 import type { ScheduleException, WorkingHours } from "../../../types";
 import type { ScheduleTarget } from "../BusinessSchedulePage";
 import { scheduleCell, weekdayKeys, weekdayOf } from "../schedule";
+import { FormyScheduleHint } from "../../voice/FormyScheduleHint";
+import { scheduleComparisonDates } from "../../voice/scheduleWarnings";
 
 export function ScheduleDayDialog({ branch, target, targets, date, weekly, config, hours, exceptions, onClose }: {
   branch: Branch; target: ScheduleTarget; targets: ScheduleTarget[]; date: string; weekly: boolean;
@@ -22,6 +24,7 @@ export function ScheduleDayDialog({ branch, target, targets, date, weekly, confi
   const { t } = useI18n();
   const confirm = useActionConfirm();
   const cache = useQueryClient();
+  const form = useRef<HTMLFormElement>(null);
   const automatic = !!branch.uses_business_defaults;
   const [selectedTarget, setSelectedTarget] = useState(target);
   const [isWeekly, setIsWeekly] = useState(weekly);
@@ -67,7 +70,7 @@ export function ScheduleDayDialog({ branch, target, targets, date, weekly, confi
     || sorted.some((interval, index) => index > 0 && sorted[index - 1].end > interval.start);
   return <Modal title={`${selectedTarget.name} · ${isWeekly ? t("workingHours.weekTitle") : date}`} open onClose={() => void close()} closeOnBackdrop={!mutation.isPending}>
     <DraftGuard dirty={dirty} pending={mutation.isPending} />
-    <form className="space-y-4" onSubmit={event => { event.preventDefault(); mutation.mutate(false); }}>
+    <form ref={form} className="space-y-4" onSubmit={event => { event.preventDefault(); mutation.mutate(false); }}>
       {mutation.error && <ErrorState error={mutation.error} />}
       <Select label={t("branches.scheduleFor")} value={selectedTarget.id ?? "opening"} disabled={mutation.isPending}
         options={targets.map(item => ({ value: item.id ?? "opening", label: item.name }))}
@@ -88,6 +91,9 @@ export function ScheduleDayDialog({ branch, target, targets, date, weekly, confi
         {!intervals.length && <p className="text-sm text-platforma-subtle">{t("workingHours.dayOff")}</p>}
         {(!automatic || !intervals.length) && <Button type="button" variant="secondary" disabled={intervals.length >= 24} onClick={() => { setDirty(true); setIntervals([...intervals, { start: "09:00", end: "18:00" }]); }}>{t("branches.addInterval")}</Button>}
         {invalid && <p role="alert" className="text-sm text-platforma-danger">{t("business.invalidIntervals")}</p>}
+        {!invalid && selectedTarget.kind === "staff" && <FormyScheduleHint branch={branch} config={config} hours={hours} exceptions={exceptions}
+          dates={isWeekly ? scheduleComparisonDates(effectiveFrom, days) : [date]} intervals={intervals} canEdit={canManage} disabled={mutation.isPending}
+          onEdit={() => form.current?.querySelector<HTMLInputElement>('input[type="time"]')?.focus()} />}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" isLoading={mutation.isPending} disabled={invalid || (isWeekly && !days.length)}>{t("common.save")}</Button>
           {!isWeekly && current.override && <Button type="button" variant="secondary" onClick={async () => {

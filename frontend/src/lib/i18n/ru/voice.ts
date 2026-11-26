@@ -1,4 +1,10 @@
 export const voice = {
+  "voice.invitationExists": "CRM подтвердила действующее приглашение на этот email. Повторное приглашение не создано. Введённые данные сохранены в форме.",
+  "voice.invitationOpenStatus": "Открыть статус приглашения",
+  "voice.invitationHideStatus": "Скрыть статус приглашения",
+  "voice.invitationCurrentStatus": "Текущий статус: {status}",
+  "voice.invitationExpires": "Действует до {date}",
+  "voice.invitationNotFound": "Приглашение больше не найдено среди доступных. Проверьте список приглашений перед повторной отправкой.",
   "voice.formyThinking": "Обрабатываю запрос",
   "voice.details": "Подробнее",
   "voice.formy": "Formy",

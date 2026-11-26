@@ -1,4 +1,10 @@
 export const business: Record<string, string> = {
+  "business.formyHoursWarning": "Часть смены выходит за часы филиала «{branch}».",
+  "business.formyOpening": "Часы филиала: {hours}",
+  "business.formyOutside": "Вне часов филиала: {hours}",
+  "business.formyHoursAdvisory": "Смену можно сохранить. Клиентские слоты ограничены пересечением смены и часов филиала; остальные ограничения расписания сохраняются.",
+  "business.formyEditTime": "Исправить время",
+  "business.formyOpenHours": "Часы филиала (новая вкладка)",
   "branches.grantOutsideScope": "У сотрудника есть доступ к филиалам вне ваших полномочий. Изменить назначения может владелец или администратор с доступом к этим филиалам.",
   "branches.futureGrantRestricted": "Вы можете назначить только доступные вам филиалы. Для доступа ко всем текущим и будущим филиалам нужны полномочия на всю сеть.",
   "branches.ownerAccessFixed": "Владелец сохраняет доступ ко всем филиалам.",

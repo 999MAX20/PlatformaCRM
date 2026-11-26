@@ -15974,3 +15974,235 @@ requests separate, full onboarding sequence and KPI/reward source still unapprov
 Next inspect current services/forms/contracts and tests; record minimal implementation
 contract before edits. Current canonical root/branch unchanged, base58cb4f6a; keep
 other writers' WIP, no CI/paid provider/working DB/deployment.
+
+
+## F3 two configuration-error hints — bounded contract
+Base2c15f948, canonical PlatformaCRM/current codex/ui-testing-toolkit. Mode implement;
+gap invitation code/evidence, branch-hours policy interpretation pending main. Owner
+approved27Nov external Formy TZ. Reuse issue_invitation Business lock/revalidation,
+TeamAccessMixin, permission-scoped invitation API/settings state/ordinary Dialog,
+Formy portrait and existing buttons/errors. Prior duplicate rejection preserved;
+new explicit error code enables grounded Formy hint rather than guessing from text.
+Invitation submit refusal preserves all draft fields; permitted status action reads
+existing invitation through current API, displays current state, no resend/create.
+No invitation IDs/tokens exposed in new error, no extra provider/LLM request.
+Backend role/tenant checks unchanged; no schema/migration/notification/BusinessEvent
+change. Issuing/revoking policies and email delivery unchanged. Add focused denial/
+tenant/active-vs-expired/repeat/no-side-effect tests; affected invitation suites,
+system/drift checks in isolated DB. Frontend build/types/i18n and ordinary form UI
+error/status/back-to-input/keyboard/locales/mobile with captured+inspected screenshots.
+Skills domain+verification/frontend, AntiSlop during UI/human/layout/copy: approved
+portrait/tokens only, factual localized reason, >=44px actions, retained input and
+focus, error/no-data/recovery, permission-gated status without bearer links. No new
+screen/art direction. Register domain error in existing registry; meaningful helper
+and API tests only, no CSS mirrors. Foreign businesses/serializers.py has unrelated
+WIP: edit/stage only own invitation exception import+raise, preserve foreign changes.
+Branch schedule currently intersects hours at read/availability, does not reject
+out-of-hours shifts at save. Asked main whether advisory or new blocking policy;
+no dependent schedule change before decision. Full onboarding/KPI/support excluded.
+
+
+F2 committed2c15f948 (13ownsource/docs paths), real committed-range diffcheck PASS.
+Fetch origin/main remains foreign outgoing range; no push/CI. Own oldbookingbrowser
+closed, supervisor20905 exit0 cleanup, preview47491 stopped. No foreign processes stopped.
+
+F3 invitation candidate1 own implementation/evidence: explicit domain error HTTP400
+with same non_field_errors detail, no IDs/tokens. New early create permission check
+prevents validating duplicate existence for denied/foreign actors; existing service
+Business lock and duplicate recheck preserved. Foreign serializers password hunks
+unchanged. Source manifest12files output/formy-f3-20261127/candidate-hashes.json,
+base2c15f948; frozen for independent acceptance. No branch schedule policy change.
+Commands .venv/Scripts/python.exe tmp/formy-guidance-verify.py invitation-focused
+apps.businesses.tests_invitation_guidance:6PASS0.255s/check/drift. Affected samehelper
+invitation-affected apps.businesses.tests_invitation_guidance
+apps.businesses.tests_invitation_delivery apps.businesses.tests_invitation_preview_access
+apps.businesses.tests_invitation_token:29PASS5.076s/check/drift, isolated disposableDB.
+These cover permitted repeat/case-normalization/unchanged rows+audits/no delivery,
+expired/revoked allowed, wrong business/role denial before reason, active member
+separate error, duplicate inserted between initialvalidation and locked write.
+No PostgreSQL concurrency rerun claimed; locking unchanged, existing test separate.
+node --test scripts/tests/formy-invitation-status.test.mjs
+scripts/tests/app-error-normalization.test.mjs:10PASS. npm run build initialFAIL
+newcomponent wrongly read locale from useI18n; fixed to existing language→locale
+mapping. Final build-final.log PASS (8632i18n/types/app/widget), no remainingTSerror.
+
+Own ordinary Playwright formy-guidance on disposable61538/61539: actual login,
+Settings→Employees→Invite, duplicate rejection→Formy reason/status→unchanged1row;
+name/email/role retained; editing email hides old hint. No bearer fields in evidence.
+KeyboardEnter status, visible focus, Escape returns Invitebutton. ControlledGET503
+uses existing global recovery portal; initial locator incorrectly scoped to hint,
+timedout, diagnostic identified portal. Actual globalRetry recovered currentstatus
+and preserved draft. No product error-helper rewrite. RU1440/390,EN390,KK320
+screenshots captured AND viewed; widths within dialog, longlabels wrap, >=44px new
+action, mobile form scroll/footer accessible. Evidence invitation-ui.txt,
+recovery-diagnostic.txt/recovery-final.txt,en.txt,kk.txt and namedPNG files.
+No-data/denied-status UI edges pending independent check; backend rights PASS.
+No physical keyboard/liveprovider or paidemail test, existing manualfixture only.
+Independent candidate sent; own runtime15852 retained. voice-assistant/access main
+contracts updated, frontend generalcontract/CRM/passport/README unchanged because
+no schedule/domain/route/setup change; existing form adds grounded refusal guidance.
+Main asked owner advisory-vs-prohibition decision for schedule; pending independently.
+
+
+F3 schedule owner clarification27Nov received via main and reread external TZ:
+advisory only; preserve save and existing branch/staff intersection for client slots.
+Implement minimal hint in ordinary ScheduleDayDialog and reused BranchScheduleEditor,
+using existing scoped branch configuration/scheduleCell and exact uncovered intervals
+(including split opening hours/date exceptions); no new endpoint/domain restriction.
+State which selected date/day/opening interval is compared, distinguish unconfigured
+hours/dayoff. Edit action only focuses input; hours settings opens separate tab to
+preserve unsaved shift, only with branch management and route SETTINGS VIEW rights.
+No auto-correction/save. Reuse Formy portrait/buttons, scopedneutral RU/KK/EN copy in
+business dictionaries (invitation12manifest frozen). New pure interval tests for
+boundaries/gaps/fullycontained/dayoff and same-source server regression: out-of-hours
+shift saved, no outside slots/bookings, scoped roles/tenant unaffected. Actual ordinary
+form warning/save/readback/settingsrole/draftretention/mobile/keyboard screenshots;
+final build/types + affected scheduling checks. Existing F1/F2 and invitation result
+preserved; no workingDB/provider/CI/deployment. Independent schedule candidate follows
+invitation acceptance; full onboarding/KPI/support still outside approved scope.
+
+F3 invitation independent acceptance27Nov: tmp/formy-acceptance-20261126/acceptance.md
+section F3 candidate1 scoped PASS. 9 backend tests+check (6 authored +3 independent),
+12/12 manifest stable. Normal repeated/casefold form denial preserves full invitation
+row hash/count/delivery/audits; controlledGET403/empty/retry status recovery and mobile
+EN390/KK320 inspected. Independent runtime cleaned. No live email/provider claimed.
+Optional own status-edges locator failed after foreign VoicePanel HMR closed form;
+this is not a PASS; independent checks supply corresponding evidence. Foreign panel
+composer/history changes preserved, excluded from own source/result.
+
+F3 schedule candidate own result27Nov (still uncommitted): 9-file SHA manifest
+output/formy-f3-schedule-20261127/candidate-hashes.json. Backend product unchanged.
+.venv/Scripts/python.exe tmp/formy-guidance-verify.py schedule-focused
+apps.branches.tests_formy_schedule_guidance:3PASS0.328s +check/drift isolatedDB.
+node --test scripts/tests/formy-schedule-warning.test.mjs:4PASS. Both logs in
+output/formy-f3-20261127/schedule-*.log. npm run build final exit0, 8638i18n keys,
+types/app/widget, output/formy-f3-schedule-20261127/build-final.log. This supersedes
+prior build only for final automatic-branch guard; no unrelated gate rerun.
+Browser runtime52796/52797 source canonical; ordinary explicit-branch form saved
+08–20 against09–19 opening, exact readback unchanged opening/20client slots within
+intersection, no write beforeSave. Edit keyboard focus and hours new-tab link work;
+original input retained. flow.txt plus warning-ru1440/hours-settings-new-tab PNG
+captured AND visually inspected. RU390 EN390 KK320 screenshots captured/viewed:
+hint within viewport, text/actions wrap, modal scroll exposes actions. Escape closes
+clean form. Mobile logs named mobile-ru/en/kk.txt. No screenshots alone used to claim
+backend correctness. Viewer and independent checks continue.
+
+Boundary discovered before closure: apps/scheduling/availability.py automatic
+uses_business_defaults calls legacy _working_hours_for (specialist hours replace
+business hours), explicit branch _windows intersects. Existing domain preserved;
+FormyScheduleHint returns null for automatic primary branch to avoid false statement.
+Main requested owner decision: broader intersection policy vs explicit-branch F3
+scope. Pending, no full F3 acceptance/automatic availability change claimed.
+Current voice-assistant/crm/STATUS state explicit boundary; README no setup change.
+Own runtimes15852 (invitation),5031 (schedule) remain active pending remaining UI;
+no foreign process touched. Independent checker received9-file manifest/finalbuild;
+invitation12-file freeze remains. Publication still blocked foreign outgoing range,
+local acceptance only/noCI. Next: finish readonly UI, independent schedule findings,
+owner boundary decision, then scoped docs consistency/review/commit/publication check.
+
+Follow-up route audit: active merchantRoutes mounts ManagementPage, using
+management/BranchEditor rather than old business/BranchEditor; active schedule path
+is ManagementPage -> BusinessSchedulePage -> ScheduleDayDialog. Owner ordinary route:
+Управление -> График работы -> explicit branch -> Специалисты -> date cell. Old
+BranchScheduleEditor tab=schedule has no active navigation route; current page uses
+it only tab=travel. Removed own unnecessary delta after manifest SHA check, saved
+legacy-editor-own.patch, manifest now8files. Other source hashes unchanged. No new
+route/dead-component acceptance claim. Independent checker/main informed.
+Real manager fixture login readonly UI PASS: readonly-manager.txt/PNG inspected,
+warning visible/no action or settings link, Save/time inputs disabled. Existing
+backend denial covers actual enforcement, no permission framework change.
+Final scoped rebuild FAIL at i18n: missing common.help referenced by foreign new
+frontend/src/features/voice/FloatingFormy.tsx:189,193. build-scoped-final.log retained.
+Previous build-final.log PASS is earlier snapshot, not final acceptance. Main and
+checker informed; owner of foreign change must resolve it before current fullbuild
+can pass. No foreign edits or silent key addition, no CI. Own UI source frozen8/12.
+
+Owner decision received27Nov via main, reread external TZ F3: automatic primary
+location also uses shift intersection with business opening; saving wider shift
+remains allowed. This replaces pending policy boundary, authorizes minimal shared
+availability change plus enabling same hint. High risk booking: reuse availability
+read/validation functions used by create/reschedule, keep no-branch compatibility
+and explicit branch unchanged. Focused automatic tests: regular/exception/closed/
+missing/disjoint hours, duration boundaries, actual create/reschedule rejection and
+rollback, roles/tenant, inside-slot success; then affected scheduling/branch suites,
+check/drift and ordinary automatic UI warning/save/readback. No schema/new permission/
+notification or BusinessEvent behavior; denied writes must leave existing effects
+unchanged. Independent explicit candidate can continue, automatic delta follows.
+
+Automatic candidate10files frozen in output/formy-f3-automatic-20261127/candidate-hashes.json.
+Working window shared by get_available_slots/validate_appointment_availability intersects
+only automatic Branch; no-Branch compatibility and explicit branch paths unchanged.
+First focused9 tests:8PASS/1test-expectation FAIL (foreign available-slots existing400
+Business is not available, views.py validates tenant before scoped data). Assertion
+corrected to exact400+message; no product access change, denied writes/effects retained.
+Rerun automatic-affected includes9 + scheduling core/specialist/resource booking/
+working-hours integrity and branches single-location/compatibility/scheduling/weekdays;
+check/drift PASS, tests still running. No reuse of failed assertion as PASS.
+Final14frontendhelper/error testsPASS. Invitation12 manifest unchanged.
+
+Foreign FloatingFormy common.help reference fixed separately (not claimed). New
+npm run build exit0: output/formy-f3-automatic-20261127/build.log,8638i18n/types/app/widget.
+Owned runtimes15852/5031 exited0 and disposableDBcleanup; their3browser sessions
+closed. New automatic runtime49605 ports55904/55905 canonical source, isolatedDB.
+Ordinary form actual date exception08–20 saved; no write beforeSave, general/staff
+regular hours unchanged.20client slots within09–19; omitted branch_id and explicit
+branch_id agree. Editkeyboardfocus/newtabsettings/draftretention PASS. flow.txt and
+warning/opening PNG captured AND viewed. Foreign floating robot visible in screenshot
+is not part of this task or scoped acceptance. Updated candidate/evidence sent checker.
+No migration/schema/workingDB/provider/CI/deploy. Voice/CRM/capability contracts updated
+for owner automatic-policy decision; old pending-boundary notes above are chronology,
+not current decision. Final acceptance still awaits affected suite and independent run.
+
+Final denial-test fixture review: replaced invalid legacy test role string viewer
+with canonical BusinessMember.Roles.SPECIALIST. Product code unchanged; new10manifest
+SHA updated for testfile only. .venv/Scripts/python.exe tmp/formy-guidance-verify.py
+automatic-role-final apps.scheduling.tests_automatic_opening.AutomaticOpeningIntersectionTests.test_denied_role_cannot_change_shift_or_book
+PASS1test0.293s +check/drift. Broad133run uses precedingtestfixture, so final role
+coverage comes from this focused repeat, not invalid role case. Remaining migration
+regression still running; process CPU advancing, not a repeated job. Final automatic
+UI supervisor49605 exited0/DBcleanup, browserformy-automatic closed. All owned browser
+runtimes now stopped; only automatic-affected verification remains active.
+
+Own final backend completion: automatic-affected exit0;133tests in576.488s,
+132PASS/1SKIP. Skip existing ScheduleWeekdaysConcurrencyTests.test_competing_branch_templates_cannot_interleave_days
+requires PostgreSQL has_select_for_update; SQLite does not provide it. Locking and
+schedule template writes unchanged; no new PostgreSQL concurrency claim. Includes
+migration forward/reverse/duplicate integrity regression PASS; check/drift PASS.
+Canonical specialist-denial focused repeat1PASS supersedes oldfixturecase. No other
+failed/skipped test. Runtime11671 exited0/disposableDB removed. Final14frontendtests,
+8638i18n/types/build and own explicit/automatic UI PASS. Independent automatic final
+acceptance remains outstanding.23source/ownvoice-doc paths staged after manifest
+checks, indexdiffcheck PASS; serializers contains only2own hunks, foreignpassword
+hunks remain unstaged. Final docs/status will be staged after independent result.
+Fetch origin/main unchanged; outgoing foreign commits975341c8,609f36b0,0394cb93,
+127e5779,0ad21af5 remain unapproved publication boundary. No push/CI/deploy.
+
+
+F3 FINAL SCOPED LOCAL ACCEPTANCE27Nov: independent report
+`tmp/formy-acceptance-20261126/acceptance.md`, heading F3 schedule including automatic
+point scoped independent PASS.16backend/check PASS3.210s; corrected SPECIALIST role
+repeat1PASS0.160s/check, product9filesstable/final10manifest match. Explicit ordinary
+UI includes controlledSave503/no write then retry, future weeklyeffectiveJan14,
+readonlymanager, keyboard/focus/draftCancel/Discard, EN390/KK320 and screenshots.
+Independent fresh automatic runtime56515/56516:16baseline slots10–18; wider08–20
+saved onlyas1dateException, business09–19/staff10–18 unchanged; no write beforeSave,
+settingsnewtab/draftretained;20slots09–19, omitted==explicitbranch.9combinedPNG
+captured AND inspected bychecker. No remaining in-scope UI/backend defect reported.
+Invitation independent12filePASS retained unchanged. Own132PASS/1SQLiteunsupported
+PostgreSQLconcurrencySKIP +correctedrole1,14frontend/build/types/check/drift PASS as
+above. No full-project/provider/PostgreSQL/CI/deployment claim.
+
+Both approved F3 hints are implemented and independently verified. Accepted scope
+has no remaining code/evidence/environment/owner-decision item. Publication remains
+blocked by unrelated outgoing commits, not hidden as completed push. Full onboarding,
+KPI/rewards and support deferred byowner, no new phase. Foreign replacement F2floating
+shell needs its own exactcandidate acceptance; historicalF2commit2c15 result is not
+proof for that separateWIP. Existing liveprovider acceptance remains separate;0calls.
+Voice/CRM/access contracts, capabilities passport, STATUS/checkpoint reconciled;
+README unchanged: no new setup/route/dependency. No schema/env/newnotification or
+BusinessEvent behavior; invalid writes roll back existing effects. Own28path change
+set prepared on codex/ui-testing-toolkit/base2c15f948 canonicalPlatformaCRM; foreign
+password hunks/panel/otherWIP excluded. Source review covered full intended deltas,
+new files/synthetic testdata, i18n parity/neutral labels, no secrets or external calls.
+Ownruntimes allcleaned; no foreignprocess stopped. Commit and committed-range hygiene
+follow; remote publication prohibited until outgoing range separately authorized.

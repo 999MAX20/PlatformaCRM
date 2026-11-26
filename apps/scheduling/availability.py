@@ -74,6 +74,19 @@ def _overlaps(start, end, busy_start, busy_end):
     return start < busy_end and end > busy_start
 
 
+def _working_window(business, date, resource, branch):
+    hours = _working_hours_for(business, date.weekday(), resource=resource, date=date)
+    if not hours or hours.is_day_off:
+        return None
+    start, end = hours.start_time, hours.end_time
+    if branch is not None and branch.uses_business_defaults:
+        opening = _working_hours_for(business, date.weekday())
+        if not opening or opening.is_day_off:
+            return None
+        start, end = max(start, opening.start_time), min(end, opening.end_time)
+    return (start, end) if start < end else None
+
+
 def apply_working_hours_preset(business, preset_key, resource=None):
     if preset_key not in WORKING_HOURS_PRESETS:
         raise ValueError("Unknown working hours preset.")
@@ -120,17 +133,16 @@ def get_available_slots(business, service, date, resource=None, after_time=None,
         slots = filter_slots(business, resource, slots, minutes)
         return filter_resource_slots(business, service, branch, slots, minutes, exclude_appointment=exclude_appointment)
 
-    weekday = date.weekday()
     from apps.branches.schedule import resource_absent
     if resource_absent(resource, date, branch):
         return []
-    working_hours = _working_hours_for(business, weekday, resource=resource, date=date)
-    if not working_hours or working_hours.is_day_off:
+    window = _working_window(business, date, resource, branch)
+    if window is None:
         return []
 
     tz = business_zone(business)
-    day_start = timezone.make_aware(datetime.combine(date, working_hours.start_time), tz)
-    day_end = timezone.make_aware(datetime.combine(date, working_hours.end_time), tz)
+    day_start = timezone.make_aware(datetime.combine(date, window[0]), tz)
+    day_end = timezone.make_aware(datetime.combine(date, window[1]), tz)
 
     if after_time:
         if isinstance(after_time, datetime):
@@ -203,15 +215,15 @@ def validate_appointment_availability(business, service, start_at, resource=None
     duration = timedelta(minutes=minutes)
     end_at = start_at + duration
 
-    working_hours = _working_hours_for(business, local_start.date().weekday(), resource=resource, date=local_start.date())
-    if not working_hours or working_hours.is_day_off:
+    window = _working_window(business, local_start.date(), resource, branch)
+    if window is None:
         raise ScheduleConflict(
             "The requested appointment time is outside working hours.",
             errors={"start_at": "Select a time inside configured working hours."},
         )
 
-    day_start = timezone.make_aware(datetime.combine(local_start.date(), working_hours.start_time), tz)
-    day_end = timezone.make_aware(datetime.combine(local_start.date(), working_hours.end_time), tz)
+    day_start = timezone.make_aware(datetime.combine(local_start.date(), window[0]), tz)
+    day_end = timezone.make_aware(datetime.combine(local_start.date(), window[1]), tz)
     local_end = end_at.astimezone(tz)
     if local_start < day_start or local_end > day_end:
         raise ScheduleConflict(

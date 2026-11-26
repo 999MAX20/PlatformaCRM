@@ -1,6 +1,7 @@
 import { Check, ChevronRight, Copy, Plus, Search } from "lucide-react";
 import { useState } from "react";
 import { getApiFieldErrors } from "../../../api/client";
+import { normalizeAppError } from "../../../api/appError";
 import { Button } from "../../../components/ui/Button";
 import { Input } from "../../../components/ui/Input";
 import { Select } from "../../../components/ui/Select";
@@ -12,6 +13,7 @@ import { SettingsQueryState } from "../components/SettingsQueryState";
 import { TeamAccessControl } from "../components/TeamAccessControl";
 import { settingsRoleName } from "../roleAccess";
 import type { SettingsModel } from "../useSettingsModel";
+import { FormyInvitationHint } from "../../voice/FormyInvitationHint";
 
 export function TeamSection({ model }: { model: SettingsModel; }) {
   const { t, activeSettingsSection, canManageTeam, teamMembers, teamRoles, invitations, departments, members, roles, selectedMember, selectedMemberRole, setSelectedMemberId, editableTeamRoleOptions,
@@ -21,6 +23,10 @@ export function TeamSection({ model }: { model: SettingsModel; }) {
   const [drawer, setDrawer] = useState<"invite" | "member" | null>(null);
   const [roleDrafts, setRoleDrafts] = useState<Record<number, BusinessMembershipSummary["role"]>>({});
   const [copyTarget, setCopyTarget] = useState<number | null>(null);
+  const [submittedInvite, setSubmittedInvite] = useState<{ email: string; business: string } | null>(null);
+  const duplicateInvite = normalizeAppError(inviteMutation.error).code === "pending_invitation_exists"
+    && submittedInvite?.business === String(model.business?.id)
+    && submittedInvite?.email === inviteForm.email.trim().toLocaleLowerCase();
   const inviteRole = roles.find(role => role.preset_key === inviteForm.role);
   const createdInvite = invitations.data?.find(invitation => invitation.id === lastCreatedInvite?.id) || lastCreatedInvite;
   const assignedRole = roles.find(role => String(role.id) === String(selectedMember?.business_role));
@@ -119,11 +125,12 @@ export function TeamSection({ model }: { model: SettingsModel; }) {
     </div>
     <Dialog size="lg" className="sm:!max-w-[960px]" mobileFullScreen backdropClassName="p-0 sm:p-5 !bg-black/25" backdropBlur={false} closeOnBackdrop={false} testId="invitation-dialog" open={drawer === "invite" && activeSettingsSection === "team-access"} onClose={() => { if (!inviteMutation.isPending) setDrawer(null); }} title={t("settings.redesign.invite")}
       footer={<div className="flex flex-wrap items-center justify-end gap-3">
-        <div className="w-full"><SettingsFeedback error={!inviteHasFieldErrors ? inviteMutation.error : undefined} /></div>
+        <div className="w-full"><SettingsFeedback error={!inviteHasFieldErrors && !duplicateInvite ? inviteMutation.error : undefined} /></div>
         <Button type="button" variant="secondary" disabled={inviteMutation.isPending} onClick={() => setDrawer(null)}>{t(lastCreatedInvite ? "common.close" : "common.cancel")}</Button>
         {!lastCreatedInvite && <Button type="submit" form="settings-invitation-form" isLoading={inviteMutation.isPending} disabled={!canManageTeam || teamRoles.isLoading || teamRoles.isError}>{t("invite.send")}</Button>}
       </div>}>
-      {createdInvite ? <div className="space-y-4"><p role="status" className="text-base font-semibold text-platforma-success">{t("settings.inviteCreatedTitle")}</p><p className="break-all text-sm">{createdInvite.email} · {t(`settings.role.${createdInvite.role}`)} · {t(`status.${createdInvite.status}`)}</p>{invitationActions(createdInvite)}</div> : <form id="settings-invitation-form" onSubmit={event => { event.preventDefault(); inviteMutation.mutate(undefined, { onError: () => window.requestAnimationFrame(() => document.querySelector<HTMLElement>('#settings-invitation-form [aria-invalid="true"]')?.focus()) }); }}>
+      {createdInvite ? <div className="space-y-4"><p role="status" className="text-base font-semibold text-platforma-success">{t("settings.inviteCreatedTitle")}</p><p className="break-all text-sm">{createdInvite.email} · {t(`settings.role.${createdInvite.role}`)} · {t(`status.${createdInvite.status}`)}</p>{invitationActions(createdInvite)}</div> : <form id="settings-invitation-form" onSubmit={event => { event.preventDefault(); setSubmittedInvite({ email: inviteForm.email.trim().toLocaleLowerCase(), business: String(model.business?.id) }); inviteMutation.mutate(undefined, { onError: () => window.requestAnimationFrame(() => document.querySelector<HTMLElement>('#settings-invitation-form [aria-invalid="true"]')?.focus()) }); }}>
+        {duplicateInvite && model.business && <FormyInvitationHint key={`${model.business.id}:${submittedInvite?.email}`} business={model.business.id} email={submittedInvite!.email} canViewStatus={canManageTeam} />}
         <fieldset disabled={!canManageTeam || inviteMutation.isPending} className="grid items-start gap-6 md:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
           <div className="min-w-0 space-y-4">
           <Input label={t("settings.fullName")} name="full_name" value={inviteForm.full_name} error={inviteErrors.full_name?.join(" ")} onChange={event => setInviteForm({ ...inviteForm, full_name: event.target.value })} />

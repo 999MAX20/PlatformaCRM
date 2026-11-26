@@ -37,6 +37,7 @@ function errorCode(
 
 export const appErrorCodeRegistry: readonly AppErrorCodePolicy[] = [
   errorCode("validation_error", "validation"),
+  errorCode("pending_invitation_exists", "validation"),
   errorCode("google_flow_invalid", "validation", { messageKey: "googleAuth.expired" }),
   errorCode("google_flow_required", "validation", { messageKey: "googleAuth.expired" }),
   errorCode("google_link_conflict", "conflict", { messageKey: "googleAuth.conflict" }),
