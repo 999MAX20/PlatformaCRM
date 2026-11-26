@@ -15465,7 +15465,7 @@ Command-map details after scoped inspection:
 | §5 request | Existing layer and input | Voice/text boundary and remaining evidence |
 | --- | --- | --- |
 | Create task | crm_tools ENTITIES.tasks, TaskSerializer; title, optional due_at/reminder_at/assignee/links | Existing reviewed create, direct tests retained; current transition gate does not certify all creation language variants |
-| Change task | crm_update fields and crm_transition; TASKS UPDATE and scoped target | Staff tool exists; voice accepts only description notes, other field edits remain a code gap |
+| Change task | crm_update fields and crm_transition; TASKS UPDATE and scoped target | Candidate2 now locally verifies title/description/priority/due_at/reminder_at; non-description edits require review. Assignment/links unchanged; live-language matrix remains open |
 | Complete/cancel task | crm_transition → complete_task/cancel_task; exact ID/title, cancel reason >=3 chars | This candidate; TASKS VIEW/UPDATE and AI_PIPELINE APPROVE/EXECUTE, exact version/fingerprint, explicit review |
 | Reminder | Task.reminder_at, apps/tasks/reminders.py and TaskReminderDelivery | Available as task creation input; recurring/background delivery not newly certified; standalone reminder semantics not invented |
 | Read schedule/records | conversation_router/read_entities/assistant and existing scoped selectors | Current voice sources clients/tasks/appointments; no hidden-entity expansion, fresh language/read evidence remains |
@@ -15570,3 +15570,120 @@ Latest owner decision verified in Orchestrator: robot C, static header portrait,
 animated idle/listening/thinking/responding and reduced-motion static states;
 references in `C:/Users/user/Desktop/Platforma_Formy_CRM_TZ.md` are accepted F2
 direction. No character invention/approval blocker remains. F3 scenario set still open.
+
+## F1 candidate2: existing task fields
+
+Owner continuation: edit existing tasks through text/voice, one complete scenario,
+rights/isolation/preservation, independent acceptance; continue independent F1.
+Base2a41a9b2, same canonical root/branch. Starting WIP snapshot:
+`output/formy-f1-edit-20261126/starting-status.txt`; task-owned product paths clean.
+Prior task transitions candidate remains closed. New code gap: voice rejects all
+task updates except description, while crm_update already uses validated task
+details; the ordinary task API uses the domain service. Minimal delta: title/description/priority/due_at/
+reminder_at with exact target, old/new values and review for non-description edits.
+Preserve existing direct description-note behavior. Assignment/lifecycle/links
+not implicitly added; no shared rights, new endpoint/schema/provider or working DB.
+Skills reused: AI grounding, verification, frontend, Anti Slop during UI/human.
+Requirements: bounded fields, server UPDATE/tenant/version, no write before review,
+localized readable dates and preserved task identity. Existing tokens/design retained.
+Focused gates: failing regression then isolated updates suite (valid/invalid/null,
+permission/tenant/stale/replay/discard/ambiguity/rollback); affected voice/task suites,
+check/drift; final build/types/i18n and real isolated browser proposal→confirm→readback.
+Provider plans mocked; live operator alone owns natural-language/STT acceptance.
+Reuse activity/audit and notification semantics of existing service. No CI/deploy.
+Baseline reproducer failed as expected with voice_action_unavailable, no task write:
+`tmp/formy-edit-verify.py baseline apps.ai_core.tests_voice_task_updates.VoiceTaskUpdateTests.test_deadline_and_reminder_require_review_then_save_once`.
+Inspection found crm_writes used serializer.save for task updates instead of the
+normal API's update_task_details. Include minimal delegation to that existing
+service for field history/audit, retaining current AI open/in_progress boundary.
+No domain policy change. Added layoutmobile checks for wrapping long old/new dates;
+reuse reviewValue business-timezone formatter and existing localized field labels.
+Focused isolated run PASS26:15 new task-update tests +11 imported transition tests;
+then changed test import to module namespace to avoid duplicate discovery. Completion
+selects both modules explicitly. System/drift passed in focused run. UI now passes
+raw task-update payloads from history to common renderer, preventing double date
+formatting; selected react-best-practices applied (pure derived display, direct
+helper import, no new state/effects/fetch or dependency).
+First build/browser attempt stopped by external node_modules installation: missing
+typescript package/vite entry. Logs retained, no parallel install or other process
+stopped. Observed npm installer PID20536 followed by17144; wait for stable dependencies.
+Own failed fixture supervisor cleaned its processes/database. No browser PASS yet.
+Completion backend PASS142 in238.000s, check/drift PASS; exact labels in completion.log.
+Second UI attempt after files reappeared: i18n PASS, tsc shim missing and Vite config
+loader failed. Orchestrator confirmed QA owns recovery after npm ci EPERM. No further
+UI retries until QA confirms restoration; no independent installer started.
+Candidate2 six-file SHA manifest and product patch sent to acceptance for stable
+backend/source review, explicitly UI BLOCKED, not a complete ready candidate.
+
+Independent F1 evidence while candidate2 is stable: reminder creation already uses
+Task.reminder_at and reviewed crm_create, and tasks/tests_reminders.py covers durable
+delivery/rearm/rollback. Gap is end-to-end AI review→task→existing reminder dispatcher.
+Add a focused integration proof for review-before-write/one delivery and discard;
+reuse existing reminder suite. No product changes or provider calls; no natural-language
+accuracy claim. This is evidence work for the existing reminder path, not a new engine.
+
+Reminder integration first run:12 tests,1 error in new test replay helper (empty
+action list after execution); product dispatcher assertions passed before that line.
+Fixed test to retain original action IDs/fingerprints and call confirmation API
+with the same payload. Explicit timestamp used in mocked request; rerun pending.
+QA now restoring dependencies after owner-approved server stop; still wait for
+completion signal, no competing installer or Vite process started.
+Publication also needs outgoing-range resolution: current HEAD609f36b0 includes
+foreign975341c8/609f36b0 beyond last published2a41a9b2. No authorization inferred
+to publish those commits; main informed. No task commit/staging yet.
+
+Independent candidate2 backend PASS49 + Django check; all six hashes matched
+before/after, report tmp/formy-acceptance-20261126/acceptance.md. New independent
+cases: mixed title+description review, invalid priority, deactivated confirmer.
+Own reminder integration rerun PASS12 in11.206s, check/drift PASS; log
+output/formy-f1-edit-20261126/reminder-integration-fixed.log. No product fix needed.
+QA confirmed npm ci recovery; own npm run build now PASS (i18n8619 keys, types,
+main/widget builds), build-final.log. Existing large-chunk advisory retained;
+QA separately owns check:bundle app-shell limit failure, not waived here.
+Own isolated runtime51076 and Playwright formy-edit started; UI verification pending.
+
+Candidate2 local scoped acceptance complete (26.11.2026): source manifest unchanged,
+142 own affected/backend tests +12 reminder integration/dispatcher tests; check and
+migration drift PASS. Independent49 backend + inspected own browser evidence PASS.
+Build/types/i18n/main/widget PASS after QA dependency recovery. No schema/env/API
+change; no working DB, paid provider, CI or deployment. No README/passport update
+required: setup/endpoints unchanged; AI/voice contracts describe bounded behavior.
+
+Own Playwright formy-edit: actual text input/send→review→confirm→task drawer,
+backend51163/frontend51164 and disposable DB from canonical root. Synthetic task1,
+Dec1 15:00/14:00→Dec2 15:00/14:00 Asia/Qyzylorda, normal→high; description/status/
+links retained. Before-confirm and controlled503 readbacks unchanged; proposal
+retained, retry by keyboard Enter succeeds. API replay same exact action fingerprint
+leaves entire task including updated_at unchanged. New API-prepared no-op proposal
+then actual UI discard leaves entire task unchanged; panel/history give no-changes
+status and retain real task link. Stronger changed-values discard independently
+proved below. Main flow provider output mocked, not NLP/STT quality evidence.
+
+Anti Slop during scoped delivery: geometry/wrapping PASS RU1440x1000, RU/EN390x844,
+KK320x900; labels/meaning/date timezone PASS; initial empty, pending,503 recovery,
+completed/discard states PASS; text send/keyboard confirm, visible link focus and
+Escape→opener focus return PASS. No new decorative/copy blocks/assets/dependencies.
+Screenshots captured AND inspected under output/formy-f1-edit-20261126:
+review-ru-desktop,review-503,review-ru-mobile,review-en-mobile,review-kk-mobile,
+history-kk-mobile,history-ru-scrolled,history-en-scrolled,completed-kk-mobile,
+task-after,discard-en,discard-history-en.png. Earlier full-page history RU/EN
+screenshots had fixed bottom navigation over some rows; scrolled screenshots
+prove those values reachable/readable, not a blanket full-page-image PASS.
+Readback/replay exact task data: readback-replay.txt; task-after-snapshot.txt.
+Browser console startup connection refusals predate backend readiness, favicon404,
+unrelated procurement403 and controlled503; no zero-error claim. Original page
+recovered and full scenario completed. Dark mode/full product/live microphone
+outside this changed-flow boundary. Own runtime51076 exited0 and removed temp DB;
+formy-edit browser closed (CLI exit0); no owned browser/runtime remains.
+
+Independent browser report read in tmp/formy-acceptance-20261126/acceptance.md:
+RU1440/EN390/KK320, separate runtime51181/51182,49 backend and review/discard/
+503/retry/exact save/history/task drawer PASS; all six hashes stable. Evidence:
+output/playwright/formy-independent-edit-20261126. These are checker-owned checks,
+not counted as our runs. No concrete candidate defect reproduced.
+
+Remaining: candidate2 publication (foreign outgoing975341c8/609f36b0/0394cb93 and
+QA-owned app-shell budget459.9/400kB unresolved); full F1 language/provider and
+remaining command-map acceptance; F2 approved robot implementation after F1 boundary;
+F3 agreed scenario set. Local scoped task-fields acceptance has no code/evidence
+remainder. No full F1/F2/F3 closure claimed. Provider spending remains0.

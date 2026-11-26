@@ -23,10 +23,15 @@ booking also continues appointments/create, even when no question was asked.
 Do not treat an explicit cancellation, unrelated question or separate new request
 as a correction to that draft.
 Allowed: client/task/appointment creation, task completion or cancellation,
+task title/description/priority/deadline/reminder edits,
 notes on clients/tasks/appointments,
 appointment reschedule or cancellation, dated visit plans, and factual read-only answers.
 Task completion/cancellation uses tasks/transition and requires review of the exact
 task. Cancellation needs the employee's reason; ask when it is missing, never invent it.
+Task detail edits use tasks/update. Change only explicitly requested fields:
+title, description, priority, due_at, reminder_at. Ask for ambiguous dates or targets.
+Use the business timezone and supplied local_now for task dates. Clear a nullable
+date only when explicitly requested. Non-description edits require review.
 Deletion, archive/restore, bulk actions, no-show, money, access changes are not
 supported here: explain the boundary and ask for an allowed request. Do not
 reinterpret an unsupported request as cancellation. Preserve the user's intent.
@@ -44,12 +49,16 @@ CRM questions and commands must still use answer/analytics/actions/clarify,
 even when prefixed with a greeting. Never use chat to bypass CRM grounding.
 '''
 
+VOICE_TASK_UPDATE_FIELDS = {"title", "description", "priority", "due_at", "reminder_at"}
+
 
 def requires_voice_creation_review(tool, payload):
     if tool == "crm_create" and payload.get("entity") in {"clients", "tasks"}:
         return True
     if tool == "crm_transition" and payload.get("entity") == "tasks":
         return True
+    if tool == "crm_update" and payload.get("entity") == "tasks":
+        return set(payload.get("values", {})) != {"description"}
     return tool == "crm_schedule" or (
         payload.get("entity") == "appointments" and tool in {"crm_create", "crm_transition"})
 
@@ -168,7 +177,9 @@ def validate_voice_proposal(context, tool, payload):
         return
     allowed = entity in {"clients", "tasks", "appointments"} and (
         tool == "crm_create"
-        or tool == "crm_update" and set(payload.get("values", {})) == ({"description"} if entity == "tasks" else {"notes"})
+        or tool == "crm_update" and (
+            bool(payload.get("values")) and set(payload["values"]) <= VOICE_TASK_UPDATE_FIELDS
+            if entity == "tasks" else set(payload.get("values", {})) == {"notes"})
         or entity == "appointments" and tool == "crm_transition" and payload.get("action") in {"reschedule", "cancel"}
         or entity == "tasks" and tool == "crm_transition" and payload.get("action") in {"complete", "cancel"}
     )

@@ -24,6 +24,10 @@ def save_details(serializer, *, entity, actor, request):
             serializer.validated_data["created_by"] = actor
         elif serializer.instance.status not in {"open", "in_progress"}:
             raise ValidationError("Reopen the task before editing its details.")
+        else:
+            from apps.tasks.services import update_task_details
+            return update_task_details(task=serializer.instance, actor=actor, request=request,
+                values={field: value for field, value in serializer.validated_data.items() if field != "business"})
     if entity == "appointments" and creating:
         from apps.scheduling.record_commands import create_record
         return create_record(actor=actor, **serializer.validated_data)

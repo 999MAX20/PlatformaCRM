@@ -3,6 +3,7 @@ import type { AgentTurn } from "../../api/aiConversations";
 import { Button } from "../../components/ui/Button";
 import { useI18n } from "../../lib/i18n";
 import { formatDateTime } from "../../lib/format";
+import { reviewValue } from "../assistant/reviewValue";
 
 const paths: Record<string, [string, string]> = { clients: ["clients", "client"], tasks: ["tasks", "task"], appointments: ["calendar", "appointment"] };
 const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -34,6 +35,14 @@ export function VoiceTurnResult({ turn, busy, canExecute, onAction, readOnly = f
       const fields = object(action.input_json.values); const before = object(action.input_json.before);
       const record = object(action.output_json.record); const entity = String(action.output_json.entity || action.input_json.entity || "");
       const target = action.output_json.entity_id || action.input_json.entity_id; const route = paths[entity];
+      const taskUpdate = entity === "tasks" && action.tool_name === "crm_update";
+      const displayField = (field: string, value: unknown, side: "values" | "before") => {
+        if (!taskUpdate) return fieldValue(field, value);
+        if (field === "priority" && typeof value === "string") return t(`taskWorkspace.priority.${value}`);
+        const formatted = reviewValue(field, value, side, action.review, language, t("aiCRM.referenceUnavailable"));
+        return ["due_at", "reminder_at"].includes(field) && value
+          ? `${formatted} (${action.review?.timezone || "UTC"})` : formatted;
+      };
       if (action.tool_name === "crm_schedule") {
         const rows = Array.isArray(action.output_json.records) ? action.output_json.records.map(object) : [];
         const preview = object(action.input_json.preview);
@@ -58,7 +67,7 @@ export function VoiceTurnResult({ turn, busy, canExecute, onAction, readOnly = f
       }
       return <section key={action.id} className="space-y-2 border-l-2 border-platforma-border pl-3" aria-label={t("aiCRM.review")}>
         <p className="font-medium">{t(`aiWorkflow.tool.${action.tool_name}`)} · {t(`aiWorkflow.source.${entity}`)}</p>
-        {(pending || discarded) && action.tool_name === "crm_transition" && entity === "tasks" && typeof target === "number" && <Link
+        {(pending || discarded) && (action.tool_name === "crm_transition" || taskUpdate) && entity === "tasks" && typeof target === "number" && <Link
           className="platforma-focus-ring block min-h-11 break-words py-2 underline underline-offset-4" to={`/app/tasks?task=${target}`}>
           {String(before.title || `#${target}`)} · #{target}
         </Link>}
@@ -69,7 +78,7 @@ export function VoiceTurnResult({ turn, busy, canExecute, onAction, readOnly = f
         {action.status === "executed" && route && typeof target === "number" ? <Link className="platforma-focus-ring break-words underline"
           to={`/app/${route[0]}?${route[1]}=${target}`}>{String(record.full_name || record.title || record.message || `#${target}`)}</Link>
           : <dl className="space-y-1">{Object.entries(fields).map(([field, value]) => <div key={field} className="flex flex-wrap gap-x-2">
-            <dt className="text-platforma-subtle">{t(`aiCRM.field.${field}`)}:</dt><dd className="min-w-0 break-words">{field in before ? `${fieldValue(field, before[field])} → ` : ""}{fieldValue(field, value)}</dd>
+            <dt className="text-platforma-subtle">{t(`aiCRM.field.${field}`)}:</dt><dd className="min-w-0 break-words">{field in before ? `${displayField(field, before[field], "before")} → ` : ""}{displayField(field, value, "values")}</dd>
           </div>)}</dl>}
         {action.tool_name === "crm_transition" && action.input_json.action ? <p>{t(`aiCRM.action.${String(action.input_json.action)}`)}</p> : null}
         {action.input_json.reason ? <p className="break-words">{printable(action.input_json.reason)}</p> : null}

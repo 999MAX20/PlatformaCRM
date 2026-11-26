@@ -120,7 +120,8 @@ export default function VoiceHistoryPage() {
             </header>
             <h2 className="text-lg font-semibold">{copy.result}</h2>
             <div className={`rounded-control border p-4 ${turn.status === "clarifying" ? "border-platforma-warning/[0.22] bg-amber-50" : "border-platforma-border bg-surface-muted"}`}>
-              <VoiceTurnResult turn={{ ...turn, actions: turn.actions.map(action => action.tool_name === "crm_schedule" ? action : {
+              <VoiceTurnResult turn={{ ...turn, actions: turn.actions.map(action => action.tool_name === "crm_schedule"
+                || action.tool_name === "crm_update" && action.input_json.entity === "tasks" ? action : {
                 ...action, input_json: { ...action.input_json,
                   ...Object.fromEntries((["values", "before"] as const).map(side => [side,
                     Object.fromEntries(Object.entries((action.input_json[side] || {}) as Record<string, unknown>).map(([key, value]) =>
