@@ -1,5 +1,219 @@
 # QA critical access follow-up — 21.11.2026
 
+## CRM roles/access — owner continuation 27.11.2026
+
+Scope: finish the role/action/screen/API/record/branch/Business matrix, ordinary
+browser login and direct URLs for owner/admin/manager/operator/specialist/custom
+and doctor/assistant/reception/head; reproduce and minimally fix only violations
+of approved access rules. No expansion of permissions without an owner decision.
+Prior first report: code/configuration inventory plus reception UI and 70 isolated
+tests PASS → missing all-role reachable scenarios → evidence-first continuation.
+Canonical root C:/Users/user/Desktop/PlatformaCRM, branch codex/ui-testing-toolkit,
+starting HEAD b98a5a61; existing auth/medical/forms/UI WIP belongs to other work.
+Reuse businesses/access, branches/access and medical role/basis services. Initial
+gap is evidence/environment, not a demonstrated code defect. Skills: access review
+and verification; Anti Slop during, preserve existing UI, no redesign. Acceptance:
+normal login, allowed and denied direct pages, own/assigned/foreign records,
+Business/branch isolation, assistant acceptance/revocation, separate clinical
+confirmation/signature/issuance. Isolated mutable fixtures only; working database
+configuration inspection uses a read-only transaction. No CI, deployment, working
+database migration or other-chat WIP changes. Focused backend regression before
+dependent fixes; affected suites/system/drift and reachable UI on changed paths;
+build/types only if frontend changes. Full-access and forced authentication are
+not browser acceptance. Detailed results follow here; no parallel backlog.
+
+### Матрица фактического доступа — 27.11.2026
+
+Это срез реализации и локальных проверок, не новое правило выдачи прав.
+`B` — свой Business, `T` — действующие участники своей команды, `O` — собственная
+или назначенная запись по правилам ресурса. VIEW, CREATE, UPDATE и управление
+проверяются отдельно. Пользователь должен оставаться активным участником B;
+кастомная роль, включённость модуля, поля и доменное состояние добавляют ограничения.
+CRM-роль `doctor` из compatibility не является медицинским назначением doctor.
+Медицинские строки описывают разрешённые действия при явно выданном action и
+действующем основании, а не автоматический комплект прав по названию роли.
+Синтетические medical fixtures выдают все допустимые для соответствующего kind
+действия через штатные role services (doctor/assistant OWN, reception/head B).
+Фактическая конфигурация рабочей acceptance-клиники уже: у её врачей нет SIGN/ISSUE.
+
+| Роль / назначение | Действия и область записей | Экран и API | Филиал / клиника, отказ и доказательство |
+| --- | --- | --- | --- |
+| owner | CRM wildcard MANAGE в B; управление сотрудниками/ролями. Это не медицинское полномочие | `/app/dashboard`, `/app/appointments/:id`, `/app/settings`; `/api/clients/`, `/api/appointments/`, `/api/team/members/`, `/api/branches/` | Все филиалы собственного B. Чужой клиент 404, чужая клиника medical 403. Прямой `/app/documents/patients` показывает отказ; backend registry/clinical 403 |
+| admin | CRM wildcard MANAGE в B; ограничения делегирования и филиала сохраняются | `/app/business/staff`, `/app/appointments/1`, `/app/documents/patients`; те же CRM API | В тесте только филиал A: административная карточка открыта, клинический блок закрыт. UI реестр закрыт, API clinical/registry 403. Создание специалиста видно; общая конфигурация не получает all_branches автоматически |
+| manager | Клиенты VIEW/CREATE/UPDATE B; leads/deals VIEW/UPDATE T, CREATE B; appointments VIEW/CREATE/UPDATE B; задачи VIEW/UPDATE T, CREATE B; payments VIEW/CREATE, analytics VIEW; conversations MANAGE B | `/app/tasks/3`, `/app/tasks/2`, `/app/documents/patients`; `/api/tasks/:id/`, `/api/clients/`, `/api/appointments/` | Задача оператора своей команды открыта с действиями; задача другого специалиста недоступна по URL и API 404. Клиника B, запись в разрешённых филиалах. Нет автоматического team.manage/медицинского доступа |
+| operator | Клиенты VIEW B, UPDATE O; leads VIEW/CREATE B, UPDATE O; appointments VIEW/CREATE/UPDATE B; conversations VIEW/CREATE B, UPDATE O; задачи CREATE/VIEW/UPDATE O | `/app/tasks/3`, `/app/tasks/4`, `/app/documents/patients`; `/api/tasks/:id/`, `/api/appointments/`, `/api/clients/` | Своя задача открыта, чужая недоступна по URL/API. Медреестр закрыт. У Client нет владельца: существующая семантика UPDATE для unowned Client сохранена, это прямо согласовано в access.md; не выдавать её за нарушение |
+| specialist | Клиенты VIEW B; leads VIEW/UPDATE O; appointments VIEW/UPDATE O; задачи CREATE/VIEW/UPDATE O | `/app/appointments/2`, `/app/appointments/1`, `/app/tasks/2`; `/api/appointments/:id/`, `/api/tasks/:id/` | OWN приёма определяется Resource.linked_user. Свой приём открыт без клинического блока; чужой URL недоступен, API 404. responsible_user сам по себе не даёт OWN. Медицинского назначения нет |
+| custom | Явные RolePermission перекрывают профиль; отсутствующая пара resource/action наследуется от member.role | `/app/patients/1`, `/app/appointments/1`; `/api/clients/`, `/api/clients/1/`, `/api/appointments/1/` | Тестовый оператор с явным clients.VIEW deny: UI 403, API список 200 с 0 строк, detail404. Приём доступен по базовой роли, имя пациента скрыто. Не считать HTTP200 пустого списка утечкой |
+| specialist + medical doctor | Своё клиническое рабочее место при наличии точного медицинского права и основания; черновик CREATE/UPDATE. APPROVE версии шаблона не даётся врачу | `/app/appointments/1`, `/app/settings#medical-templates`; `/api/medical/encounters/workspace/`, `/api/medical/encounters/versions/:id/`, `/api/medical/document-templates/` | Медицинские и CRM-филиалы пересекаются. Свой workspace200; чужой приём404. Через UI сохранены жалобы, проверена перезагрузка; личный шаблон отправлен руководителю. Подписание, подтверждение и выдача — отдельные команды, не следствие сохранения |
+| specialist + medical assistant | Личный аккаунт; invitation конкретного приёма → личное принятие → черновики этого приёма. Нет APPROVE/SIGN/ISSUE/EXPORT | `/app/medical/assistants`; `/api/medical/appointment-assistants/mine/`, `/:id/accept/`, `/:id/workspace/`, `/:id/revoke/` | Pending показывает только приглашение, после UI accept — назначенное рабочее место. Общий `/app/appointments/1` и медреестр остаются закрыты. Workspace проверяет действующую роль, филиал и приглашение заново, включая отзыв |
+| operator + medical reception | Регистрация/идентификация пациента и поручения своего филиала; ISSUE только отдельным разрешением и по правилам готового комплекта. Не чтение клинического текста | `/app/medical/reception`, `/app/appointments/1`, `/app/documents/patients`; `/api/reception/booking-requests/`, `/api/medical/document-grants/` | UI поручений филиала A открыт, административная карточка открыта без клинического блока; registry/clinical403. Пустая очередь не доказывает исполнение поручения или выдачу документа |
+| admin + medical head | Управление/утверждение медицинских шаблонов; медицинское подтверждение — отдельное точное право/основание. Не становится лечащим врачом чужого приёма | `/app/settings#medical-templates`, `/app/appointments/1`, `/app/documents/patients`; `/api/medical/document-templates/pending-reviews/`, `/versions/:id/decision/` | Через UI рассмотрена и утверждена версия другого автора. Врач не видит кнопки утверждения. Clinical чужого приёма403; реестр200 с0 строк, клинический блок чужого приёма закрыт. Это не blanket-доступ ко всем картам |
+
+Общие детали области: задачи доступны для VIEW также автору/наблюдателю, но это
+не выдаёт UPDATE чужой назначенной задачи. TEAM без действующих команд сужается
+до себя. BranchAccess ограничивает работу/запись; общая CRM-история B не исчезает
+из-за отсутствия права записи в филиале. Явный пустой grant отличается от отсутствия
+grant: последнее сохраняет согласованную совместимость primary/default branch.
+Owner не получает клинических полномочий только из-за собственности бизнеса.
+Для фактического owner действует отдельная owner-ветка `can()`; правило приоритета
+кастомной CRM-роли относится к обычным memberships, не отзывает собственность B.
+
+| Отдельное медицинское действие | Роль / основание | Экран / API | Отказ / граница доказательства |
+| --- | --- | --- | --- |
+| Завершение приёма | Основной врач с текущими правами, филиалом и основанием; заполненность и обязательные документы проверяются отдельно | Карточка `/app/appointments/:id`, «Завершить приём»; encounter completion services | Наличие кнопки не PASS завершения. В этой проверке сохранён draft; закрытие без заполненных требований не выполнялось, существующие completion gates не заменены |
+| Временное исправление | Утверждённое разрешение ровно на целевой encounter/document на24ч; текущее UPDATE/филиал остаются обязательны | Карточка записи/документа; `/api/medical/documents/versions/:id/correction/` | Scoped correction/access tests PASS; expiry/revoke/другой target запрещены. Не общее чтение пациента и не SIGN/APPROVE; новый UI-маршрут полного исправления в этом срезе не сертифицирован |
+| Подтверждение медицинских сведений | Назначенный head с точным APPROVE и отдельным основанием; не административный руководитель | Review конкретной версии; отдельные head-confirmation services | kind gate и focused suites; утверждение шаблона реально выполнено в UI, это не утверждение всех документов/сведений пациента |
+| Подпись и выдача | SIGN и ISSUE отдельно; ассистент не имеет обоих, reception может иметь ISSUE готового комплекта без чтения клиники | Документ/выдача; signing services, `/api/medical/document-grants/` | Сохранение draft не подписывает и не выдаёт. Реальный провайдер подписи и получение внешним пациентом требуют собственной приёмки; тестовый signing bypass не использован |
+
+### Исторические compatibility values
+
+Эти профили отдельно от пяти базовых; автоматическая миграция/расширение не выполнены.
+
+| Значение | Фактические права | Экран / API и основание |
+| --- | --- | --- |
+| staff, doctor | Клиенты VIEW B, приёмы VIEW B / UPDATE O, leads VIEW/UPDATE O, задачи VIEW/UPDATE O без canonical CREATE | `/app/appointments/1`, `/api/appointments/1/`; более широкий исторический VIEW намеренно сохранён в LEGACY_SPECIALIST_PERMISSIONS. Ни один не получает медицинскую роль |
+| marketer | Клиенты VIEW B, leads VIEW/CREATE B, analytics VIEW, automations VIEW/CREATE/UPDATE B; AI outreach execute B | `/app/patients`, `/app/analytics`; `/api/clients/`, `/api/appointments/1/`. Не базовый профиль приёма; клинические данные закрыты |
+| accountant | Клиенты/analytics/billing VIEW B; личные уведомления; AI analyst VIEW | `/app/patients`, `/app/analytics`; `/api/clients/`, `/api/appointments/1/`. Название не означает payment.CREATE или клинические права |
+| support | CRM VIEW B для clients/leads/deals/appointments/conversations; личные уведомления/AI suggestions | `/app/appointments/1`, `/api/appointments/1/`. Нет UPDATE приёма или медицинской роли |
+
+`business_manager`/`business_operator` нормализуются к manager/operator в коде;
+это compatibility aliases, не дополнительные назначения.
+
+Все пять compatibility-профилей проверены отдельными обычными UI-входами:
+staff/doctor/support открыли административную карточку чужого приёма без
+редактирования и без клинических данных; marketer/accountant получили403 на этот
+URL и открыли разрешённый список пациентов. Скриншоты каждого профиля просмотрены.
+Они не смешаны с медицинскими doctor/assistant/reception/head.
+
+### Остальные CRM-ресурсы: граница проверки
+
+Ниже — чтение действующего ROLE_PRESETS, не новый end-to-end PASS каждой функции.
+owner/admin имеют wildcard MANAGE B, но команды дополнительно проверяют доменные
+условия и делегирование. Неуказанное право запрещено; явная кастомная permission
+может изменить результат. Эти строки дополняют основные сценарии выше.
+
+| Ресурс / действие | manager | operator | specialist | Экран / API |
+| --- | --- | --- | --- | --- |
+| settings | VIEW B | нет | нет | `/app/settings`; собственные медицинские workspace-access могут отдельно открыть соответствующую секцию без settings.UPDATE |
+| team / billing / integrations / audit_logs | нет | нет | нет | Сотрудники/тариф/подключения в настройках; `/api/team/members/` возвращает пустую разрешённую проекцию при отсутствии VIEW, не разрешает MANAGE |
+| notifications | VIEW/UPDATE B | VIEW/UPDATE O | VIEW/UPDATE O | `/app/notifications`, `/api/notifications/`; личные настройки уведомлений не передают доступ к данным чужого события |
+| automations | нет | нет | нет | Конфигурация автоматизаций требует своего права и филиального scope; marketer имеет VIEW/CREATE/UPDATE B |
+| ai_assistant | VIEW/SUGGEST/EXECUTE B | VIEW/SUGGEST O | VIEW/SUGGEST O | `/app/ai-agents`; право предложения не равно выполнению, изменение CRM повторно проходит доменную авторизацию |
+| ai_analyst | VIEW/SUGGEST B | нет | нет | Аналитические агенты; accountant имеет только VIEW B, marketer VIEW/SUGGEST B |
+| ai_pipeline | VIEW/SUGGEST B, EXECUTE O | VIEW/SUGGEST O | нет | Pipeline-агент; APPROVE/MANAGE не следуют из SUGGEST/EXECUTE |
+| ai_outreach / ai_automation | нет | нет | нет | Outreach у marketer VIEW/SUGGEST/EXECUTE B; AI_AUTOMATION только явно выданные права/wildcard |
+
+### Дополнительные фактические запреты и переходы
+
+`api_boundaries.py`:82 обычных HTTP-пробы PASS в disposable runtime. Для десяти
+основных профилей проверены PATCH чужого филиала (owner200, остальные403/404),
+чужая клиника/филиал403/404, clinical reception вне разрешённого филиала403,
+PATCH задачи специалиста (owner/admin/head/сам specialist200, остальные403/404),
+решение по шаблону (только head допускается до состояния версии; остальные403),
+точный assistant workspace (только приглашённый assistant200).
+Для пяти compatibility-профилей проверены VIEW/UPDATE приёма, отсутствие clinical
+и чужой Client404. Врач отозвал приглашение200; прежний assistant workspace403.
+UI после обычного повторного входа показывает «Доступ отозван» без кнопки открытия.
+Автор шаблона после повторного входа видит «Версия утверждена» и комментарий
+руководителя именно у версии1; дальнейшее изменение создаёт новую версию.
+Полный результат: `output/roles-access-20261127/api-boundaries.json`.
+Первый harness ожидал только403 на hidden branch, получил корректный404; уточнён
+допустимый контракт отказа403/404. Повторные входы дали429; Retry-After выдержан,
+rate limit не отключался. Ни один разрешающий ответ не переклассифицирован в отказ.
+
+### Среда и граница доказательств
+
+- Рабочая `dental-acceptance-local` сверена только read-only: owner без медицинского
+  назначения, head, два doctor, reception, assistant; dev full-access выключен.
+  Врачи там имеют VIEW/CREATE/UPDATE, а не автоматические SIGN/ISSUE. Ресепшен имеет
+  отдельную кастомную CRM-роль. `dental-demo-local` с обходом не использована для PASS.
+- Первый срез изменений тестовых данных и много-ролевых входов выполнен в disposable
+  SQLite через `scripts.codex_verify.isolated_runtime`; повтор — в отдельном
+  PostgreSQL, описанном ниже. Канонический source; Business1/2,
+  филиалы A/B/foreign, синтетические аккаунты и содержимое. Это не изменения рабочей БД.
+  Медицинский модуль включён штатным release flag; full-access и forced-auth в браузере
+  не использованы. Вход через обычные CSRF/token и форму, с сохранённым rate limit.
+- В многопоточном disposable сервере клинические чтения получили503; отдельный
+  запрос200. После перехода только этого сервера в `runserver --nothreading` обычные
+  UI запросы/сохранение прошли. Этот диагностический обход не принят как итоговая
+  приёмка: далее те же проблемные экраны повторены на отдельном PostgreSQL17 с
+  обычной многопоточной обработкой. Защиты и ролевые проверки не сняты.
+- Скриншоты отказов owner/admin/manager/operator/specialist/custom, приглашения и
+  рабочего места assistant, reception/head и рабочего места doctor визуально
+  просмотрены в Chrome. Источник кадров — текущая беседа; постоянные PNG не сохранены.
+- HTTP матрица:160 запросов, обычные логины десяти ролей; все чужие Client404,
+  чужой medical Business403, foreign assignee400; создание собственной задачи201.
+  team list200 для manager/operator/specialist/custom/doctor/assistant/reception
+  содержит0 строк, а не список команды. Owner/admin/head содержат разрешённые строки.
+  Результат: `output/roles-access-20261127/api-matrix.json` (локальный ignored artifact).
+- Первый focused запуск:70 PASS (`apps.businesses.tests_access`,
+  `apps.medical.tests_role_access`, `apps.medical.tests_assistant_access`). Дополнительный:
+  65 PASS за 22.249s (`apps.branches.tests_access`, `apps.medical.tests_appointment_access`,
+  `tests_assistant_acceptance`, `tests_assistant_lifecycle`, `tests_assistant_api`,
+  `tests_correction_access`, `tests_template_review_api`, `tests_role_api` в apps.medical).
+  `manage.py check` и `makemigrations --check --dry-run` PASS, drift нет.
+  Log: `output/roles-access-20261127/backend-gate.log`. Unit/API tests используют
+  свой isolated test DB и местами force_authenticate; их не называют обычным UI-входом.
+- Подтверждение, подпись, выпуск и временное исправление не объединены в одно право.
+  Existing correction/access suites проверяют exact target/24h/expiry/revocation;
+  реальная подпись и выдача внешнему пациенту этим аудитом не сертифицированы.
+- QA020 имеет scoped unavailable/retry evidence в этом же checkpoint; QA023/024
+  сохраняют прежнюю локальную приёмку. QA025–027: текущие scoped проверки не закрывают
+  исходные инциденты без исходной версии/сессии/MFA, resource.linked_user/branch,
+  даты/конфигурации/резерваций. Правила не расширены ради воспроизведения старого отчёта.
+
+
+### Итог локальной приёмки и воспроизводимость
+
+На отдельном PostgreSQL17 (новый собственный cluster в TEMP, loopback, отдельный
+порт, database `acl_roles`) повторены160 HTTP-проб основной матрицы и82 пограничные
+пробы: PASS. Логи результатов: `output/roles-access-20261127/api-matrix-pg.json`,
+`api-boundaries-pg.json`. Дополнительно24 параллельных чтения (6 workers) clinical
+appointment-context/version/managed-assistants: все200; `pg-concurrent.json`.
+Обычный многопоточный runserver, без отключения авторизации/аудита. UI doctor:
+повторный обычный вход → приём → сохранение → reload сохраняет новое значение,
+без503. UI assistant: новый ordinary login → приглашение2 → accept → workspace
+открыт; после API revoke обновление уже открытого workspace закрывает доступ и
+показывает сообщение об отзыве, reload оставляет только «Доступ отозван».
+Создание документа без подходящего разрешённого шаблона показало штатное пустое
+состояние; сохранение документа ассистентом в браузере здесь не заявлено.
+
+Первый перенос synthetic fixture в PostgreSQL остановился на Windows encoding;
+после UTF-8 выявилась потеря microseconds стандартным dumpdata. Encrypted metadata
+отвергла такую версию503. В test harness восстановлены точные DateTimeField из
+исходной одноразовой SQLite, повторный import и проверки прошли. Рабочая БД,
+crypto/integrity rules и продуктовый код не изменялись. Это не сертификат переноса
+рабочей БД. Ранние неуспешные попытки сохранены в postgres-runtime.log.
+
+Команды в каноническом root через `.venv/Scripts/python.exe`:
+`output/roles-access-20261127/runtime.py` (launcher/isolated_runtime),
+`api_matrix.py`, `api_boundaries.py`; отдельный native cluster —
+`postgres_runtime.py resume`, затем `pg_checks.py`, `api_matrix_pg.py`,
+`api_boundaries_pg.py`. Fixture scripts/logs остаются локальными ignored artifacts;
+секреты и реальные пациентские данные в документацию не помещены.
+Исходный `input-hashes.json` и итоговый `final-input-hashes.json`: проверенные
+backend ACL inputs не изменились; изменился чужой routeGuards.tsx (поверхности
+403/503), его итоговые прямые URL проверены текущим Chrome. Не заявлять этот
+snapshot проверкой всех параллельных auth/medical/UI изменений.
+
+Результат: завершена матрица базовых/custom/medical/compatibility ролей и локальная
+проверка указанных разрешений, отказов и оснований. Доказанных нарушений утверждённых
+ACL-правил в этом срезе не найдено; продуктовые исправления и расширение прав не
+потребовались. Изменения этой задачи — только этот раздел evidence и запись STATUS.
+Не закрываются чужие активные QA/form057/form058 работы, исходные QA025–027 без
+контекста, внешняя подпись/выдача и перечисленные выше непроверенные полные flows.
+Contract/spec/passport/README не меняются: продуктовые права и release status не
+изменены, нового roadmap-этапа нет. Build/types не запускались только ради Markdown.
+Документационные проверки: task-owned diff hygiene, ссылки и согласованность;
+локальная приёмка без CI и deployment.
+
+Публикация: после fetch origin/main исходящий диапазон содержит11 чужих ранее
+созданных коммитов 975341c8…b98a5a61 (CRM/QA/Formy). Эта задача не подтверждала
+и не получила полномочий интегрировать весь диапазон; normal-push не выполняется.
+Сохраняется только локальный task-owned docs commit, без чужих staged hunks.
+Собственные frontend/backend и PostgreSQL-процессы остановлены после приёмки;
+порты проверены свободными, чужие процессы не останавливались.
+
 ## Q1 follow-up 26.11.2026 (in progress)
 
 ### Bundle follow-up authorized 26.11
