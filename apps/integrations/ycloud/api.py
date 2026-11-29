@@ -32,12 +32,16 @@ class YCloudSetupView(APIView):
         if connection and state == "pending" and connection.expires_at <= timezone.now():
             state = "expired"
         from apps.integrations.ycloud.history import history_status
+        failed = connection.events.filter(status="failed") if connection else None
+        binding = connection.binding_events() if connection and connection.status == "pending" else None
         return Response({"available": client.configured(), "status": state,
             "history": history_status(connection),
             "channel_status": channel.status,
             "onboarding_type": connection.onboarding_type if connection else YCloudConnection.OnboardingTypes.PLATFORM,
             "expected_phone_number": connection.expected_phone_number if connection else "",
-            "failed_events": connection.events.filter(status="failed").count() if connection else 0,
+            "failed_events": failed.count() if failed is not None else 0,
+            "failed_binding_events": binding.filter(status="failed").count() if binding is not None else 0,
+            "pending_binding_events": binding.filter(status="pending").count() if binding is not None else 0,
             "phone_number": connection.phone_number if connection else "",
             "expires_at": connection.expires_at if connection else None,
             "error_code": connection.last_error if connection else ""})

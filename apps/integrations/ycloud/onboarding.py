@@ -182,13 +182,23 @@ def recover(channel, actor, action):
         connection.save()
         channel.config_json = {"provider_mode": "ycloud", "setup_revision": uuid4().hex, "connection_verified": False}
         channel.save(update_fields=["config_json", "updated_at"])
-    elif action == "retry_events":
+    elif action in {"retry_events", "retry_binding", "retry_history"}:
         from apps.integrations.ycloud.models import YCloudEvent
         if (channel.config_json or {}).get("setup_revision") != connection.setup_revision:
             raise ValidationError("Channel setup changed.")
-        YCloudEvent.objects.filter(connection=connection, status="failed").update(status="pending", attempts=0, next_attempt_at=timezone.now())
-        connection.last_error = ""
-        connection.save(update_fields=["last_error"])
+        failed = YCloudEvent.objects.filter(connection=connection, status="failed")
+        if action == "retry_history":
+            if connection.status != "connected" or connection.onboarding_type != YCloudConnection.OnboardingTypes.APP:
+                raise ValidationError("Connect WhatsApp Business App before retrying history import.")
+            failed = failed.filter(kind="whatsapp.smb.history")
+        elif action == "retry_binding":
+            if connection.status != "pending":
+                raise ValidationError("There is no current setup to retry.")
+            failed = connection.binding_events().filter(status="failed")
+        updated = failed.update(status="pending", attempts=0, next_attempt_at=timezone.now())
+        if action == "retry_events" or (action == "retry_binding" and updated):
+            connection.last_error = ""
+            connection.save(update_fields=["last_error"])
     else:
         raise ValidationError("Unknown recovery action.")
     write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=channel,

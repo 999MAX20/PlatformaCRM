@@ -126,11 +126,15 @@ class YCloudHistoryTests(TestCase):
         self.assertFalse(BotMessage.objects.exists())
         self.channel.config_json["setup_revision"] = "coexist"
         self.channel.save()
-        onboarding.recover(self.channel, self.owner, "retry_events")
+        unrelated = YCloudEvent.objects.create(connection=self.binding, kind="whatsapp.business_account.updated",
+            external_id="failed-account-update", payload={}, status="failed", attempts=6, next_attempt_at=timezone.now())
+        onboarding.recover(self.channel, self.owner, "retry_history")
         from apps.integrations.ycloud.events import process
         process(event.pk)
         event.refresh_from_db()
+        unrelated.refresh_from_db()
         self.assertEqual(event.status, "processed")
+        self.assertEqual((unrelated.status, unrelated.attempts), ("failed", 6))
         self.assertEqual(BotMessage.objects.count(), 1)
 
     def test_paused_channel_imports_but_platform_mode_rejects_history(self):

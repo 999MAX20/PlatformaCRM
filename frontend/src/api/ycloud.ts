@@ -11,10 +11,14 @@ export type YCloudStatus = {
   expires_at: string | null;
   error_code: string;
   failed_events: number;
+  failed_binding_events?: number;
+  pending_binding_events?: number;
   onboarding_type: YCloudOnboardingType;
   expected_phone_number: string;
   history?: { messages: number; pending_events: number; failed_events: number };
 };
+
+export const ycloudStatusKey = (channelId?: Id) => ["ycloud-status", channelId] as const;
 
 export const ycloudApi = {
   status: async (channelId: Id) => (await apiClient.get<YCloudStatus>(`/api/integrations/ycloud/channels/${channelId}/`)).data,
@@ -22,7 +26,7 @@ export const ycloudApi = {
     (await apiClient.post<{ onboarding_url: string; expires_at: string }>(`/api/integrations/ycloud/channels/${channelId}/`, {
       action: "start", onboarding_type: onboardingType, expected_phone_number: expectedPhoneNumber,
     })).data,
-  recover: async (channelId: Id, action: "cancel" | "retry_events") => {
+  recover: async (channelId: Id, action: "cancel" | "retry_binding" | "retry_history") => {
     await apiClient.post(`/api/integrations/ycloud/channels/${channelId}/`, { action });
   },
 };

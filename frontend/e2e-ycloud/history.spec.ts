@@ -8,7 +8,7 @@ for (const [lang, dictionary] of Object.entries({ ru, kk, en })) {
     let failed = true;
     await page.route("http://127.0.0.1:6027/api/**", async route => {
       if (route.request().method() === "POST") {
-        expect(route.request().postDataJSON()).toEqual({ action: "retry_events" });
+        expect(route.request().postDataJSON()).toEqual({ action: "retry_history" });
         failed = false;
         return route.fulfill({ json: { ok: true } });
       }
@@ -19,8 +19,11 @@ for (const [lang, dictionary] of Object.entries({ ru, kk, en })) {
     await page.goto(`/e2e-ycloud/fixture.html?lang=${lang}`);
     const count = dictionary["integrations.ycloud.historyCount"].replace("{count}", "1234");
     await expect(page.getByText(count, { exact: true })).toBeVisible();
-    await expect(page.getByRole("alert")).toContainText(dictionary["integrations.ycloud.needsAttention"]);
-    await page.getByRole("button", { name: { ru: "Повторить", kk: "Қайталау", en: "Retry" }[lang], exact: true }).click();
+    const history = page.getByRole("region", { name: dictionary["integrations.ycloud.historyTitle"] });
+    await expect(history.getByRole("alert")).toContainText(dictionary["integrations.ycloud.historyFailed"]);
+    await expect(page.getByRole("alert")).toHaveCount(1);
+    await page.screenshot({ path: info.outputPath(`${lang}-history-failed.png`), fullPage: true });
+    await history.getByRole("button", { name: dictionary["integrations.ycloud.retryHistory"], exact: true }).click();
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(page.getByText(dictionary["integrations.ycloud.historyPending"], { exact: false })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

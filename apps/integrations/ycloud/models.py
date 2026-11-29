@@ -23,6 +23,11 @@ class YCloudConnection(models.Model):
     last_error = models.CharField(max_length=64, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    def binding_events(self):
+        return self.events.filter(kind="whatsapp.business_account.updated",
+            payload__whatsappBusinessAccount__updateEvent="PARTNER_ADDED",
+            payload__whatsappBusinessAccount__partnerCustomerId=str(self.customer_id))
+
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["waba_id"], condition=~models.Q(waba_id=""), name="unique_ycloud_waba"),

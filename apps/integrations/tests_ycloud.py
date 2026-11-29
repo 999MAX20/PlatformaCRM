@@ -11,7 +11,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.integrations import tests as foundation
 from apps.integrations.ycloud import client, onboarding
-from apps.integrations.ycloud.models import YCloudConnection
+from apps.integrations.ycloud.models import YCloudConnection, YCloudEvent
 
 
 @override_settings(YCLOUD_ENABLED=True, YCLOUD_API_KEY="synthetic-key", YCLOUD_WEBHOOK_SECRET="synthetic-webhook-secret")
@@ -97,6 +97,31 @@ class YCloudOnboardingTests(TestCase):
         self.assertEqual(response.data["status"], "pending")
         self.assertNotIn("synthetic-key", str(response.data))
 
+    def test_retry_binding_requeues_only_failed_account_events(self):
+        self.begin()
+        connection = YCloudConnection.objects.get()
+        binding = YCloudEvent.objects.create(connection=connection, kind="whatsapp.business_account.updated",
+            external_id="binding-failed", payload={"whatsappBusinessAccount": {"updateEvent": "PARTNER_ADDED",
+                "partnerCustomerId": str(connection.customer_id)}}, status="failed", attempts=6, next_attempt_at=timezone.now())
+        stale = YCloudEvent.objects.create(connection=connection, kind="whatsapp.business_account.updated",
+            external_id="stale-binding", payload={"whatsappBusinessAccount": {"updateEvent": "PARTNER_ADDED",
+                "partnerCustomerId": str(uuid4())}}, status="failed", attempts=6, next_attempt_at=timezone.now())
+        history = YCloudEvent.objects.create(connection=connection, kind="whatsapp.smb.history",
+            external_id="history-failed", payload={}, status="failed", attempts=6, next_attempt_at=timezone.now())
+        url = f"/api/integrations/ycloud/channels/{self.channel.pk}/"
+        self.api.force_authenticate(self.owner)
+        status = self.api.get(url)
+        self.assertEqual(status.data["failed_binding_events"], 1)
+        self.assertEqual(status.data["history"]["failed_events"], 1)
+        self.assertEqual(self.api.post(url, {"action": "retry_binding"}, format="json").status_code, 200)
+        self.assertEqual(self.api.get(url).data["pending_binding_events"], 1)
+        binding.refresh_from_db()
+        stale.refresh_from_db()
+        history.refresh_from_db()
+        self.assertEqual((binding.status, binding.attempts), ("pending", 0))
+        self.assertEqual((history.status, history.attempts), ("failed", 6))
+        self.assertEqual((stale.status, stale.attempts), ("failed", 6))
+
 
 @override_settings(YCLOUD_ENABLED=True, YCLOUD_API_KEY="synthetic-key", YCLOUD_WEBHOOK_SECRET="synthetic-webhook-secret")
 class YCloudCurrentAuthorityTests(TestCase):
@@ -125,7 +150,7 @@ class YCloudCurrentAuthorityTests(TestCase):
         BusinessMember.objects.create(business=self.business, user=self.other_owner, role="specialist")
         self.api.force_authenticate(self.other_owner)
         with patch.object(client, "create_link") as create:
-            for action in ("start", "cancel", "retry_events"):
+            for action in ("start", "cancel", "retry_events", "retry_binding", "retry_history"):
                 response = self.api.post(f"/api/integrations/ycloud/channels/{self.channel.pk}/", {"action": action}, format="json")
                 self.assertEqual(response.status_code, 403)
         create.assert_not_called()

@@ -78,8 +78,10 @@ export function MessengerSetupShell({
   description,
   status,
   statusTone = "neutral",
+  statusAtTop = false,
   error,
   children,
+  afterControls,
   actions,
   instructions,
   advanced,
@@ -99,8 +101,10 @@ export function MessengerSetupShell({
   description: string;
   status: string;
   statusTone?: "neutral" | "progress" | "success" | "warning";
+  statusAtTop?: boolean;
   error?: ReactNode;
   children?: ReactNode;
+  afterControls?: ReactNode;
   actions?: ReactNode;
   instructions?: ReactNode;
   advanced?: ReactNode;
@@ -125,12 +129,14 @@ export function MessengerSetupShell({
     success: "success",
     warning: "warning",
   };
+  const statusBadge = <Badge variant={statusVariant[statusTone]}>{status}</Badge>;
 
   return (
     <div className="w-full min-w-0 space-y-5">
       {!inDialog ? <div className="flex items-center gap-3 border-b border-platforma-border pb-4">
         <ChannelLogo logo={logo} title={title} /><h2 className="text-xl font-bold text-platforma-text">{title}</h2>
       </div> : null}
+      {statusAtTop && !loading ? <div role="status">{statusBadge}</div> : null}
       {description ? <p className="text-sm leading-6 text-platforma-text">{description}</p> : null}
       {error}
       {loading ? <LoadingState /> : children}
@@ -145,12 +151,12 @@ export function MessengerSetupShell({
         </div>
       ) : null}
 
-      {!loading ? <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t border-platforma-border pt-4">
+      {!loading && (!statusAtTop || channelToggleVisible || actions) ? <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t border-platforma-border pt-4">
         <div className="flex flex-wrap items-center gap-3">
-          <Badge variant={statusVariant[statusTone]}>{status}</Badge>
+          {!statusAtTop ? statusBadge : null}
         {!loading && channelToggleVisible && onToggleChannel ? (
           <div className="flex items-center gap-3">
-            <span className="text-sm font-bold text-platforma-text">{t("integrations.setup.channelEnabled")}</span>
+            <span className="text-sm font-bold text-platforma-text">{t(statusAtTop ? "integrations.ycloud.channelControl" : "integrations.setup.channelEnabled")}</span>
             <ToggleSwitch
               checked={Boolean(channelEnabled)}
               disabled={!canManage}
@@ -160,12 +166,15 @@ export function MessengerSetupShell({
             />
           </div>
         ) : null}
-        {channelToggleVisible ? <Link className="platforma-focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-platforma-subtle hover:text-platforma-text" to={`/app/conversations?channel=${inboxChannel}`}>
+        {channelToggleVisible ? <Link className={cn("platforma-focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-semibold",
+          statusAtTop ? "rounded-control bg-brand-500 px-4 py-2 text-white hover:bg-brand-600" : "text-platforma-subtle hover:text-platforma-text")}
+          to={`/app/conversations?channel=${inboxChannel}`}>
           <Link2 size={16} aria-hidden="true" />{t("integrations.setup.openMessages")}
         </Link> : null}
         </div>
         {actions ? <div className="ml-auto flex flex-wrap justify-end gap-2 [&_button]:min-h-11">{actions}</div> : null}
       </div> : null}
+      {!loading ? afterControls : null}
     </div>
   );
 }
