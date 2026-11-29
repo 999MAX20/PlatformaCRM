@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import time, timedelta
 import re
 from apps.scheduling.availability import business_zone
 
@@ -7,6 +7,24 @@ from django.utils import timezone
 from apps.scheduling.models import Resource
 from apps.scheduling.services import get_available_slots
 from apps.services.models import Service
+
+
+def booking_search_window(messages, *, today, days):
+    """Resolve supported local-time preferences from recent inbound turns."""
+    latest = messages[0].casefold() if messages else ""
+    offsets = [2] if "послезавтра" in latest else [1] if "завтра" in latest else [0] if "сегодня" in latest else range(days)
+    weekdays_only = any(re.search(r"\b(?:по\s+будням|в\s+будни|в\s+будни[йе]\s+(?:день|дни)|weekdays)\b", text.casefold()) for text in messages)
+    cutoff = next((match for text in messages if (match := re.search(
+        r"\b(после|after)\s+([01]?\d|2[0-3])[:.]([0-5]\d)\b", text.casefold()))), None)
+    after = time(int(cutoff[2]), int(cutoff[3])) if cutoff else None
+    dates = [today + timedelta(days=offset) for offset in offsets]
+    return [day for day in dates if not weekdays_only or day.weekday() < 5], after
+
+
+def eligible_booking_starts(slots, *, after, zone, limit):
+    now = timezone.now()
+    return [slot for slot in slots if slot > now and (
+        after is None or timezone.localtime(slot, zone).time() > after)][:limit]
 
 
 def build_bot_scheduling_context(conversation, *, qualification=None, days=5, slots_per_resource=3, message_context=None, booking_only=False):
@@ -33,7 +51,8 @@ def build_bot_scheduling_context(conversation, *, qualification=None, days=5, sl
     booking_intent = getattr(qualification, "intent", None) == "appointment_request" if qualification else any(
         re.search(r"запис|брон|свободн.{0,12}(?:врем|окн)|слот|вариант|жазыл|бронда|бос.{0,12}уақыт|\bbook|appointment|available.{0,12}(?:time|slot)", message.casefold())
         for message in messages[:3])
-    today = timezone.localtime(timezone.now(), business_zone(business)).date()
+    zone = business_zone(business)
+    today = timezone.localtime(timezone.now(), zone).date()
 
     context = {
         "currency": business.currency,
@@ -60,22 +79,15 @@ def build_bot_scheduling_context(conversation, *, qualification=None, days=5, sl
         context["required_questions"].append("Передать запрос администратору: активный специалист не найден.")
         return context
 
-    offsets = range(days)
-    if "послезавтра" in message_text:
-        offsets = [2]
-    elif "завтра" in message_text:
-        offsets = [1]
-    elif "сегодня" in message_text:
-        offsets = [0]
-    context["searched_dates"] = [(today + timedelta(days=offset)).isoformat() for offset in offsets]
-    for day_offset in offsets:
-        slot_date = today + timedelta(days=day_offset)
+    dates, after = booking_search_window(messages, today=today, days=days)
+    context["searched_dates"] = [day.isoformat() for day in dates]
+    for slot_date in dates:
         for resource in slot_resources:
             try:
                 slots = get_available_slots(business, matched_service, slot_date, resource=resource)
             except ValueError:
                 continue
-            for slot in [slot for slot in slots if slot > timezone.now()][:slots_per_resource]:
+            for slot in eligible_booking_starts(slots, after=after, zone=zone, limit=slots_per_resource):
                 context["next_available_slots"].append(
                     {
                         "service_id": matched_service.id,
@@ -88,8 +100,7 @@ def build_bot_scheduling_context(conversation, *, qualification=None, days=5, sl
                         "end_at": (slot + timedelta(minutes=matched_service.duration_minutes)).isoformat(),
                     }
                 )
-            if len(context["next_available_slots"]) >= 8:
-                return context
+    context["next_available_slots"] = sorted(context["next_available_slots"], key=lambda slot: slot["start_at"])[:8]
     if not context["next_available_slots"]:
         context["required_questions"].append("Предложить клиенту другой день: свободных окон для выбранной услуги/специалиста не найдено.")
     return context

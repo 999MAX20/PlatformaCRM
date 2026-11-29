@@ -81,7 +81,9 @@ def remember_branch_reply(conversation, message):
 
 
 def build_branch_context(conversation, *, qualification=None, days=5, slots_per_resource=3, message_context=None, booking_only=False):
-    from apps.bots.scheduling_context import _match_service, _remembered_resource, _required_questions
+    from apps.bots.scheduling_context import (
+        _match_service, _remembered_resource, _required_questions, booking_search_window, eligible_booking_starts,
+    )
     branches = list(public_branches(conversation).order_by("name", "id"))
     messages = ([item["text"] for item in reversed(message_context) if item["direction"] == "inbound"]
                 if message_context is not None else list(conversation.messages.filter(direction="inbound")
@@ -89,7 +91,8 @@ def build_branch_context(conversation, *, qualification=None, days=5, slots_per_
     selection = selected_branch(conversation, branches, messages)
     selected = branches if selection == "any" else [branch for branch in branches if branch.pk == selection]
     business = conversation.business
-    today = timezone.localtime(timezone.now(), business_zone(business)).date()
+    zone = business_zone(business)
+    today = timezone.localtime(timezone.now(), zone).date()
     intent = getattr(qualification, "intent", None) == "appointment_request" if qualification else any(
         re.search(r"запис|брон|слот|вариант|жазыл|book|appointment", text.casefold()) for text in messages[:3])
     offers = booking_offers(selected or branches)
@@ -123,10 +126,9 @@ def build_branch_context(conversation, *, qualification=None, days=5, slots_per_
     context["required_questions"] = _required_questions(matched_service=matched, matched_resource=resource, resources=resources)
     if not matched:
         return context
-    latest = (messages[0] if messages else "").casefold()
-    offsets = [2] if "послезавтра" in latest else [1] if "завтра" in latest else [0] if "сегодня" in latest else range(days)
-    context["searched_dates"] = [(today + timedelta(days=offset)).isoformat() for offset in offsets]
-    for offset in offsets:
+    dates, after = booking_search_window(messages[:8], today=today, days=days)
+    context["searched_dates"] = [day.isoformat() for day in dates]
+    for day in dates:
         for assignment in assignments:
             if resource and assignment.resource_id != resource.pk:
                 continue
@@ -134,11 +136,11 @@ def build_branch_context(conversation, *, qualification=None, days=5, slots_per_
             if offer is None:
                 continue
             try:
-                slots = get_available_slots(business, matched, today + timedelta(days=offset),
+                slots = get_available_slots(business, matched, day,
                     resource=assignment.resource, branch=assignment.branch)
             except (ValueError, APIException):
                 continue
-            for start in [slot for slot in slots if slot > timezone.now()][:slots_per_resource]:
+            for start in eligible_booking_starts(slots, after=after, zone=zone, limit=slots_per_resource):
                 context["next_available_slots"].append({"service_id": matched.pk, "service_name": matched.name,
                     "resource_id": assignment.resource_id, "resource_name": assignment.resource.name,
                     "branch_id": assignment.branch_id, "branch_name": assignment.branch.name, "branch_address": assignment.branch.address,

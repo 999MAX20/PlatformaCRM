@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from django.test import TestCase
@@ -7,7 +7,7 @@ from apps.bots.models import BotMessage
 from apps.bots.scheduling_context import build_bot_scheduling_context
 from apps.bots.runtime_configuration import agent_runtime_fingerprint
 from apps.conversations.booking import maybe_create_appointment_from_reply, store_offered_slots, format_booking_offer
-from apps.scheduling.models import Appointment
+from apps.scheduling.models import Appointment, Resource
 from .models import BranchService, SpecialistAbsence
 from .services import create_branch
 from .bot_context import remember_branch_reply
@@ -42,6 +42,28 @@ class BranchBotTests(TestCase):
         self.assertIn("Address North", format_booking_offer(self.conversation, [slot]))
         self.inbound("Thanks")
         self.assertEqual(build_bot_scheduling_context(self.conversation)["branch_selection"], self.branches[0].pk)
+
+    def test_preferred_weekday_evening_slots_stay_with_named_specialist(self):
+        Resource.objects.create(business=self.business, name="Other specialist")
+        self.inbound("Book Cleaning at North with Doctor по будням")
+        self.inbound("Мне удобно после 18:00")
+        friday = datetime(2026, 12, 4, 7, tzinfo=timezone.utc)
+
+        def starts(business, service, day, *, resource, branch):
+            self.assertEqual(resource.pk, self.resource.pk)
+            self.assertEqual(branch.pk, self.branches[0].pk)
+            self.assertLess(day.weekday(), 5)
+            # UTC+5: 18:00 is outside "after 18:00", 18:30 is eligible.
+            start = datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc).replace(hour=13)
+            return [start - timedelta(minutes=30), start, start + timedelta(minutes=30)]
+
+        self.business.timezone = "Asia/Qyzylorda"
+        self.business.save(update_fields=["timezone"])
+        with patch("django.utils.timezone.now", return_value=friday), patch("apps.branches.bot_context.get_available_slots", side_effect=starts):
+            context = build_bot_scheduling_context(self.conversation, days=4, slots_per_resource=1)
+        self.assertEqual(context["searched_dates"], ["2026-12-04", "2026-12-07"])
+        self.assertEqual([row["start_at"] for row in context["next_available_slots"]],
+                         ["2026-12-04T13:30:00+00:00", "2026-12-07T13:30:00+00:00"])
 
     def prepare_offer(self):
         self.inbound("Book Cleaning at North")
