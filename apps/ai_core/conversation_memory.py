@@ -95,7 +95,7 @@ def inbox_memory(*, conversation, query="", limit=12):
     if thread is None:
         return {"messages": [], "summary": [], "pending": {}}
     fingerprint = memory_access_fingerprint(business=conversation.business, agent=conversation.bot)
-    messages = conversation.messages.all()
+    messages = conversation.messages.exclude(payload_json__booking_contact_input=True)
     if thread.memory_since:
         messages = messages.filter(created_at__gte=thread.memory_since)
     enabled = conversation.bot.settings_json.get("memory_enabled", True)

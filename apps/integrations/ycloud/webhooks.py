@@ -101,6 +101,18 @@ def accept(body, header):
          "status", "updateTime", "deliverTime", "readTime", "externalId", "errorCode"})
     from apps.integrations.sanitization import sanitize_config
     data = sanitize_config({name: value for name, value in data.items() if name in fields})
+    if kind == "whatsapp.inbound_message.received" and data.get("type") == "text":
+        from apps.bots.models import BotConversation
+        from apps.conversations.booking_contact import PRIVATE_MESSAGE, seal_intake_message
+        text = data.get("text")
+        sender = data.get("from")
+        if isinstance(sender, str) and isinstance(text, dict) and isinstance(text.get("body"), str) and 0 < len(text["body"]) <= 4096:
+            bot = connection.channel.bot
+            conversation = BotConversation.objects.filter(business_id=bot.business_id, bot=bot, channel="whatsapp",
+                external_user_id=sender, metadata_json__auto_booking__status="needs_intake").first()
+            if conversation:
+                data["booking_contact_encrypted"] = seal_intake_message(conversation, text["body"])
+                data["text"] = {"body": PRIVATE_MESSAGE}
     # Whitelist the provider object: do not retain arbitrary top-level secrets/headers.
     stored_payload = {key: data}
     if kind == "whatsapp.business_account.updated" and isinstance(payload.get("createTime"), str):

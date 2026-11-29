@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import copy
 from dataclasses import dataclass
 from typing import Any
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -16,7 +17,10 @@ from apps.bots.runtime_configuration import agent_runtime_fingerprint
 from apps.businesses.access import Resources
 from apps.businesses.capabilities import resource_is_enabled
 from apps.conversations.ai_qualification import ConversationQualification, qualify_conversation
-from apps.conversations.booking import BookingResult, format_booking_offer, maybe_create_appointment_from_reply, store_offered_slots
+from apps.conversations.booking import (
+    BookingResult, _select_offered_slot, format_booking_offer, maybe_create_appointment_from_reply, store_offered_slots,
+)
+from apps.conversations.booking_contact import intake_fields, intake_pending, open_intake_message
 from apps.conversations.pipeline import PIPELINE_META_KEY, run_conversation_pipeline
 from apps.integrations.sanitization import sanitize_error_text
 from apps.notifications.models import Notification
@@ -102,10 +106,18 @@ def _evaluate_auto_pipeline(*, conversation: BotConversation, message: BotMessag
     channel = conversation.bot.channels.filter(channel=conversation.channel).first()
     fingerprint = agent_runtime_fingerprint(conversation)
     config = resolve_auto_pipeline_config(conversation=conversation, channel=channel)
+    contact_pending = intake_pending(conversation)
     if not config.enabled or config.mode == "off":
+        if contact_pending:
+            _discard_contact_intake(conversation)
         decision = AutoPipelineDecision(status="skipped_disabled", reason="Auto CRM pipeline is disabled.")
         _save_auto_pipeline_decision(conversation, message, config, decision)
         return decision
+    contact_intake_enabled = (conversation.channel == BotConversation.Channels.WHATSAPP
+                              and bool(intake_fields(conversation)) and config.mode == "customer_actions"
+                              and config.create_appointment and config.auto_send_reply
+                              and config.appointment_creation_policy == "automatic"
+                              and resource_is_enabled(conversation.business, Resources.APPOINTMENTS))
     state_decision = _guard_conversation_state(conversation)
     if state_decision is not None:
         state_decision.confirmation_policy = _confirmation_policy(config)
@@ -114,6 +126,10 @@ def _evaluate_auto_pipeline(*, conversation: BotConversation, message: BotMessag
         return state_decision
 
     from apps.bots.customer_safety import before_inbound, qualification_boundary, safety_handoff
+    envelope = (message.payload_json or {}).get("booking_contact_encrypted")
+    if envelope and contact_pending and contact_intake_enabled:
+        message = copy(message)
+        message.text = open_intake_message(conversation, envelope)
     safety_reason = before_inbound(conversation, message)
     if safety_reason:
         decision = AutoPipelineDecision(status="skipped_duplicate_text" if safety_reason == "duplicate_text" else "safety_handoff", reason=safety_reason)
@@ -121,6 +137,25 @@ def _evaluate_auto_pipeline(*, conversation: BotConversation, message: BotMessag
             safety_handoff(conversation, safety_reason)
         _save_auto_pipeline_decision(conversation, message, config, decision)
         return decision
+    if (contact_pending or envelope) and (not contact_pending or not contact_intake_enabled):
+        if contact_pending:
+            _discard_contact_intake(conversation)
+        return AutoPipelineDecision(status="skipped_configuration_changed", reason="Booking intake is no longer enabled.")
+    if contact_intake_enabled and (contact_pending or _select_offered_slot(conversation=conversation, text=message.text)):
+        booking = maybe_create_appointment_from_reply(conversation=conversation, message=message)
+        if booking.status != "skipped":
+            decision = AutoPipelineDecision(status=booking.status, reason=booking.reason,
+                booking=booking, reply_message=booking.confirmation_message)
+            if booking.status == "requires_staff":
+                decision.status = "needs_review"
+                conversation.refresh_from_db()
+                if intake_pending(conversation):
+                    _discard_contact_intake(conversation)
+                handoff_conversation(conversation, reason=booking.reason)
+            conversation.refresh_from_db()
+            _save_auto_pipeline_decision(conversation, message, config, decision)
+            _write_decision_event(conversation, decision)
+            return decision
     try:
         qualification, ai_log = qualify_conversation(conversation=conversation, allow_mock=True)
     except AIClientError as exc:
@@ -190,6 +225,11 @@ def _evaluate_auto_pipeline(*, conversation: BotConversation, message: BotMessag
         return decision
 
     customer_actions = config.mode == "customer_actions"
+    if contact_intake_enabled and not conversation.client_id:
+        if _can_auto_reply(config=config, conversation=conversation, decision=decision):
+            _send_auto_reply(conversation=conversation, config=config, decision=decision)
+        _save_auto_pipeline_decision(conversation, message, config, decision)
+        return decision
     if customer_actions and not config.create_appointment and not any(tool in allowed_tools for tool in ("create_client", "create_task", "create_appointment")):
         if _can_auto_reply(config=config, conversation=conversation, decision=decision):
             _send_auto_reply(conversation=conversation, config=config, decision=decision)
@@ -269,6 +309,15 @@ def _evaluate_auto_pipeline(*, conversation: BotConversation, message: BotMessag
     _save_auto_pipeline_decision(result.conversation, message, config, decision)
     _write_decision_event(result.conversation, decision)
     return decision
+
+
+def _discard_contact_intake(conversation):
+    metadata = dict(conversation.metadata_json or {})
+    booking = dict(metadata.get("auto_booking") or {})
+    booking.update(status="intake_stopped", offered_slots=[])
+    metadata["auto_booking"] = booking
+    conversation.metadata_json = metadata
+    conversation.save(update_fields=["metadata_json", "updated_at"])
 
 
 def resolve_auto_pipeline_config(*, conversation: BotConversation, channel: BotChannel | None = None) -> AutoPipelineConfig:

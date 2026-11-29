@@ -26,6 +26,10 @@ def queue_inbound(*, conversation, message, channel=None):
     # Existing agents retain immediate processing without allocating a batch/thread.
     conversation.refresh_from_db()
     conversation.bot.refresh_from_db()
+    if ((conversation.metadata_json or {}).get("auto_booking") or {}).get("status") == "needs_intake":
+        message.payload_json = {**(message.payload_json or {}), "booking_contact_input": True}
+        message.save(update_fields=["payload_json"])
+        return None
     seconds = (conversation.bot.settings_json or {}).get("inbound_wait_seconds", 0)
     if type(seconds) is not int or seconds not in (2, 3, 5):
         return None

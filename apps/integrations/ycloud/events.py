@@ -94,7 +94,7 @@ def inbound(connection, data):
         "contact": {"id": sender, "name": str(profile.get("name") or "")[:255] if isinstance(profile, dict) else ""}}
     return save_whatsapp_inbound_message(payload, VerifiedWhatsAppWebhook(
         mode="ycloud", channel_id=channel.pk, bot_id=channel.bot_id, business_id=channel.bot.business_id,
-    ))
+    ), booking_contact_encrypted=data.get("booking_contact_encrypted", ""))
 
 
 def process_due(limit=100):

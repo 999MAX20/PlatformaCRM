@@ -35,6 +35,9 @@ def reset_inbox_memory(*, conversation, actor):
     booking = dict(metadata.get("auto_booking") or {})
     for key in ("offered_slots", "offered_at", "offer_message_id", "runtime_fingerprint"):
         booking.pop(key, None)
+    if booking.get("status") == "needs_intake":
+        booking.pop("status", None)
+        booking.pop("selected_slot", None)
     if booking:
         metadata["auto_booking"] = booking
     else:

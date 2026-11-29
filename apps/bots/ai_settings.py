@@ -8,6 +8,9 @@ def validate_ai_settings(value):
     if not isinstance(value, dict):
         raise ValidationError("Agent settings must be an object.")
     value = dict(value)
+    if "booking_contact_fields" in value:
+        from apps.conversations.booking_contact import validate_booking_contact_fields
+        value["booking_contact_fields"] = validate_booking_contact_fields(value["booking_contact_fields"])
     if "inbound_wait_seconds" in value:
         seconds = value["inbound_wait_seconds"]
         if type(seconds) is not int or seconds not in (0, 2, 3, 5):

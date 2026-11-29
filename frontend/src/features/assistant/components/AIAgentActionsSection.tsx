@@ -19,6 +19,15 @@ export function AgentActionsSection({ botDraft, setBotDraft, form, setForm, canM
 }) {
   const { t } = useI18n();
   const config = customerActionsFromSettings(botDraft.settings_json);
+  const bookingFields = ["full_name", "phone", "date_of_birth", "sex"] as const;
+  const savedFields = botDraft.settings_json.booking_contact_fields;
+  const contactFields = Array.isArray(savedFields) ? bookingFields.filter(field => savedFields.includes(field)) : [];
+  const bookingEnabled = config.enabled && config.auto_send_reply && config.create_appointment
+    && config.appointment_creation_policy === "automatic" && form.allowed_tools.includes("create_appointment");
+  const canEditIntake = canManage && bookingEnabled && form.allowed_tools.includes("create_client");
+  const setContactFields = (fields: readonly string[]) => setBotDraft(current => ({
+    ...current, settings_json: { ...current.settings_json, booking_contact_fields: fields },
+  }));
   const raw = botDraft.settings_json.auto_crm_pipeline as Record<string, unknown> | undefined;
   const legacy = raw?.mode !== "customer_actions" && (Boolean(raw && Object.keys(raw).length)
     || channels.some(channel => Boolean(channel.config_json?.auto_crm_pipeline)));
@@ -70,6 +79,21 @@ export function AgentActionsSection({ botDraft, setBotDraft, form, setForm, canM
           </div>;
         })}
       </div>
+    </section>
+    <section className="space-y-3 border-b border-platforma-border pb-5">
+      <ActionToggle title={t("aiAgents.actions.bookingContact")}
+        hint={t(canEditIntake || !canManage ? "aiAgents.actions.bookingContactHint" : "aiAgents.actions.bookingContactUnavailable")}
+        checked={contactFields.length > 0} disabled={!canEditIntake}
+        onChange={enabled => setContactFields(enabled ? bookingFields : [])} />
+      {contactFields.length > 0 && <fieldset className="grid min-w-0 gap-x-5 gap-y-2 sm:grid-cols-2" disabled={!canEditIntake}>
+        <legend className="mb-2 text-sm font-medium">{t("aiAgents.actions.bookingContactFields")}</legend>
+        {bookingFields.map(field => <label key={field} className="flex min-h-10 items-center gap-3 text-sm">
+          <input type="checkbox" className="platforma-focus-ring size-4 shrink-0 accent-brand-600" checked={contactFields.includes(field)}
+            disabled={field === "full_name"} onChange={event => setContactFields(bookingFields.filter(item =>
+              item === field ? event.target.checked : contactFields.includes(item)))} />
+          {t(`aiAgents.actions.bookingContactField.${field}`)}
+        </label>)}
+      </fieldset>}
     </section>
     <CustomerSafetySettings botDraft={botDraft} setBotDraft={setBotDraft} canManage={canManage}>
       <Input className="sm:min-h-9" type="number" min={120} max={2000} step={1}

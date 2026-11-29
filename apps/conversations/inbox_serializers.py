@@ -63,6 +63,7 @@ class InboxMessageSerializer(serializers.ModelSerializer):
     def to_representation(self, instance):
         data = super().to_representation(instance)
         data["payload_json"] = sanitize_config(data.get("payload_json") or {})
+        data["payload_json"].pop("booking_contact_encrypted", None)
         return data
 
 

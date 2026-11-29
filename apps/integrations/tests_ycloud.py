@@ -229,6 +229,21 @@ class YCloudWebhookTests(YCloudOnboardingTests):
         self.assertEqual(YCloudEvent.objects.get().status, "pending")
         self.assertEqual(YCloudConnection.objects.get().status, "pending")
 
+    def test_contact_intake_is_encrypted_before_durable_webhook_storage(self):
+        from apps.bots.models import BotConversation
+        from apps.conversations.booking_contact import PRIVATE_MESSAGE, open_intake_message
+        from apps.medical.tests_patient_services import key
+        self.bind()
+        conversation = BotConversation.objects.create(business=self.channel.bot.business, bot=self.channel.bot,
+            channel="whatsapp", external_user_id="+77012223344", metadata_json={"auto_booking": {"status": "needs_intake"}})
+        submitted = "Петров Иван\n15.02.2000\nмужской"
+        with override_settings(MEDICAL_DATA_KEYS={"test": key(7)}, MEDICAL_DATA_ACTIVE_KEY_ID="test"):
+            event = self.accept(self.incoming(text={"body": submitted}))
+            saved = event.payload["whatsappInboundMessage"]
+            self.assertEqual(saved["text"]["body"], PRIVATE_MESSAGE)
+            self.assertNotIn("15.02.2000", str(saved))
+            self.assertEqual(open_intake_message(conversation, saved["booking_contact_encrypted"]), submitted)
+
     def test_delayed_confirmation_uses_signed_event_time(self):
         from apps.integrations.ycloud.events import process
 

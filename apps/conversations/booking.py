@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from django.utils import timezone
@@ -21,6 +21,7 @@ from apps.scheduling.models import Appointment, Resource
 from apps.scheduling.services import handle_appointment_created, validate_appointment_availability
 from apps.scheduling.availability import business_zone
 from apps.services.models import Service
+from apps.conversations.booking_contact import assert_intake_allowed, existing_booking_client, intake_fields, intake_prompt, parse_intake
 
 
 BOOKING_META_KEY = "auto_booking"
@@ -58,13 +59,26 @@ def maybe_create_appointment_from_reply(*, conversation: BotConversation, messag
     if Branch.objects.filter(business=conversation.business).exists():
         from apps.branches.bot_context import remember_branch_reply
         remember_branch_reply(conversation, message)
-    slot = _select_offered_slot(conversation=conversation, text=message.text)
+    meta = (conversation.metadata_json or {}).get(BOOKING_META_KEY) or {}
+    collecting = bool(intake_fields(conversation) and meta.get("status") == "needs_intake")
+    if collecting and message.text.strip().casefold() in {"отмена", "отменить", "cancel", "бас тарту"}:
+        from apps.bots.customer_language import customer_reply_language
+        from apps.bots.inbox_service import send_outbound_message
+        store_offered_slots(conversation=conversation, scheduling_context={})
+        _save_booking_meta(conversation, status="intake_cancelled")
+        notice = {"ru": "Запись не создана. Если захотите записаться, напишите снова.",
+                  "kk": "Жазылу жасалмады. Жазылғыңыз келсе, қайта жазыңыз.",
+                  "en": "No appointment was made. Message us again whenever you are ready to book."}
+        reply = send_outbound_message(conversation, notice[customer_reply_language(conversation)], user=None,
+            sender_type=BotMessage.SenderTypes.SYSTEM, idempotency_key=f"booking-intake-cancel:{message.pk}")
+        return BookingResult(status="intake_cancelled", confirmation_message=reply)
+    slot = meta.get("selected_slot") if collecting else _select_offered_slot(conversation=conversation, text=message.text)
     if not slot:
         return BookingResult(status="skipped", reason="No offered slot matched the client reply.")
     from apps.conversations.auto_pipeline import resolve_auto_pipeline_config
     config = resolve_auto_pipeline_config(conversation=conversation)
     if config.appointment_creation_policy == "automatic":
-        return _commit_selected_slot(conversation=conversation, message=message, slot=slot)
+        return _commit_selected_slot(conversation=conversation, message=message, slot=slot, collecting=collecting)
     # A client reply selects a preference; only staff may commit a booking.
     _save_booking_meta(conversation, status="requires_staff", slot=slot,
                        reason="An authorized staff member must create the appointment.")
@@ -195,7 +209,7 @@ def format_booking_offer(conversation, slots):
 
 
 @transaction.atomic
-def _commit_selected_slot(*, conversation, message, slot):
+def _commit_selected_slot(*, conversation, message, slot, collecting=False):
     from apps.bots.automation_policy import automatic_creation_actor
     from apps.bots.inbox_service import send_outbound_message
     from rest_framework.exceptions import APIException
@@ -207,6 +221,10 @@ def _commit_selected_slot(*, conversation, message, slot):
     fingerprint = meta.get("runtime_fingerprint")
     if not fingerprint or slot not in (meta.get("offered_slots") or []):
         return BookingResult(status="requires_staff", reason="Review current booking options before creating an appointment.")
+    if collecting and (not meta.get("offered_at") or
+            datetime.fromisoformat(meta["offered_at"]) + timedelta(hours=1) <= timezone.now()):
+        _save_booking_meta(conversation, status="intake_expired")
+        return BookingResult(status="requires_staff", reason="The booking offer expired. Select a new slot.")
     if not conversation.messages.filter(pk=meta.get("offer_message_id"), direction="outbound", status=BotMessage.Statuses.SENT).exists():
         return BookingResult(status="requires_staff", reason="Booking options have not been delivered.")
     try:
@@ -228,12 +246,31 @@ def _commit_selected_slot(*, conversation, message, slot):
             branch = next((item for item in branches if item.pk == slot.get("branch_id")), None)
             if branch is None or choice not in ("any", branch.pk):
                 raise ValueError("Review the selected branch before booking.")
-        appointment = create_appointment_from_conversation(
-            conversation=conversation, service_id=slot["service_id"], resource_id=slot["resource_id"], start_at=start,
-            branch_id=slot.get("branch_id"),
-            expected_terms=slot,
-            actor=actor, update_lead_status=False, notes=f"Customer selected option in Inbox message #{message.id}",
-        )
+        with transaction.atomic():
+            if intake_fields(conversation) and not conversation.client_id:
+                client = existing_booking_client(conversation)
+                if client is None:
+                    automatic_creation_actor(conversation, {"create_client", "create_appointment"}, expected_fingerprint=fingerprint)
+                    assert_intake_allowed(conversation, actor=actor, slot=slot)
+                    data = parse_intake(conversation, message.text) if collecting else None
+                    if data is None:
+                        _save_booking_meta(conversation, status="needs_intake", slot=slot)
+                        prompt = send_outbound_message(conversation, intake_prompt(conversation), user=None,
+                            sender_type=BotMessage.SenderTypes.SYSTEM,
+                            idempotency_key=f"booking-intake:{message.pk}", runtime_fingerprint=fingerprint)
+                        return BookingResult(status="needs_intake", confirmation_message=prompt)
+                    from apps.conversations.booking_contact import create_booking_client
+                    client = create_booking_client(conversation, actor=actor, data=data, slot=slot)
+                from apps.businesses.access import Actions, assert_can
+                assert_can(actor, conversation.business, Resources.CLIENTS, Actions.VIEW, obj=client)
+                conversation.client = client
+                conversation.save(update_fields=["client", "updated_at"])
+            appointment = create_appointment_from_conversation(
+                conversation=conversation, service_id=slot["service_id"], resource_id=slot["resource_id"], start_at=start,
+                branch_id=slot.get("branch_id"),
+                expected_terms=slot,
+                actor=actor, update_lead_status=False, notes=f"Customer selected option in Inbox message #{message.id}",
+            )
     except (ValueError, APIException) as exc:
         _save_booking_meta(conversation, status="requires_staff", slot=slot, reason=str(exc))
         return BookingResult(status="requires_staff", reason="The selected slot needs staff review.")

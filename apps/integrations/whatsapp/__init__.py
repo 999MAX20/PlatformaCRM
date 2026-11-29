@@ -89,14 +89,15 @@ def _whatsapp_status_error(item):
     return str(error.get("title") or error.get("message") or error.get("code") or "WhatsApp delivery failed.")
 
 
-def save_whatsapp_inbound_message(payload, auth_context=None, headers=None):
+def save_whatsapp_inbound_message(payload, auth_context=None, headers=None, *, booking_contact_encrypted=""):
     routes = verified_whatsapp_routes(payload, auth_context)
     channel, _, payload = next((route for route in routes if route[1].get("messages")), routes[0])
     parsed = parse_inbound_message(payload, headers=headers)
-    return _save_parsed_inbound_message(channel, payload, parsed)
+    return _save_parsed_inbound_message(channel, payload, parsed, booking_contact_encrypted=booking_contact_encrypted)
 
 
-def _save_parsed_inbound_message(channel, payload, parsed):
+def _save_parsed_inbound_message(channel, payload, parsed, *, booking_contact_encrypted=""):
+    from apps.conversations.booking_contact import PRIVATE_MESSAGE, intake_pending, seal_intake_message
     safe_payload = sanitize_config(payload)
     business = channel.bot.business
 
@@ -114,6 +115,16 @@ def _save_parsed_inbound_message(channel, payload, parsed):
 
     external_message_id = parsed.get("message_id", "")
     existing_message = find_existing_inbound_message(conversation, external_message_id)
+    private_intake = (booking_contact_encrypted or intake_pending(conversation)
+                      or bool(existing_message and existing_message.payload_json.get("booking_contact_input")))
+    contact_payload = {}
+    text = parsed["text"]
+    if private_intake:
+        safe_payload = {"booking_contact_input": True}
+        if existing_message is None:
+            contact_payload = {"booking_contact_input": True,
+                "booking_contact_encrypted": booking_contact_encrypted or seal_intake_message(conversation, text)}
+        text = PRIVATE_MESSAGE
     if existing_message:
         IntegrationEventLog.objects.create(
             business=conversation.business,
@@ -132,9 +143,10 @@ def _save_parsed_inbound_message(channel, payload, parsed):
 
     message, created_message = create_inbound_message_once(
         conversation=conversation,
-        text=parsed["text"],
+        text=text,
         external_message_id=external_message_id,
         payload_json={
+            **contact_payload,
             "whatsapp_payload": safe_payload,
             "whatsapp_sender_id": parsed["sender_id"],
             "whatsapp_sender_name": parsed.get("sender_name", ""),
