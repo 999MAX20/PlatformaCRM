@@ -47,9 +47,19 @@ def start(channel, actor, *, onboarding_type=YCloudConnection.OnboardingTypes.PL
     connection = YCloudConnection.objects.filter(channel=channel).first()
     if connection and (connection.waba_id or connection.expires_at > timezone.now()):
         raise ValidationError("A connection already exists or signup is still pending.")
-    # Stable for this attempt; rotate on expiry so an old link cannot bind a new attempt.
     revision = uuid4().hex
-    customer_id = uuid4()
+    # A retry of the same Coexistence setup can receive confirmation from its
+    # original link. Only reuse the identity when the intended binding is unchanged.
+    same_setup = (
+        connection
+        and connection.status == "pending"
+        and onboarding_type == YCloudConnection.OnboardingTypes.APP
+        and connection.onboarding_type == onboarding_type
+        and connection.expected_phone_number == expected_phone_number
+        and connection.initiated_by_id == actor.pk
+        and connection.setup_revision == (channel.config_json or {}).get("setup_revision")
+    )
+    customer_id = connection.customer_id if same_setup else uuid4()
     result = client.create_link(customer_id, onboarding_type)
     try:
         raw_expiry = result["expiresAt"]

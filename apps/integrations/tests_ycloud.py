@@ -133,6 +133,30 @@ class YCloudCurrentAuthorityTests(TestCase):
 
 @override_settings(YCLOUD_ENABLED=True, YCLOUD_API_KEY="synthetic-key", YCLOUD_WEBHOOK_SECRET="synthetic-webhook-secret")
 class YCloudWebhookTests(YCloudOnboardingTests):
+    def test_expired_coexistence_link_reuses_customer_for_same_number(self):
+        from apps.integrations.ycloud.events import process
+
+        options = {"onboarding_type": "WHATSAPP_BUSINESS_APP",
+                   "expected_phone_number": self.number["phoneNumber"]}
+        with patch.object(client, "create_link", return_value=self.link) as create_link:
+            onboarding.start(self.channel, self.owner, **options)
+            connection = YCloudConnection.objects.get(channel=self.channel)
+            previous_customer = connection.customer_id
+            previous_revision = connection.setup_revision
+            YCloudConnection.objects.filter(pk=connection.pk).update(
+                expires_at=timezone.now() - timezone.timedelta(seconds=1))
+            onboarding.start(self.channel, self.owner, **options)
+            create_link.assert_called_with(previous_customer, "WHATSAPP_BUSINESS_APP")
+        connection.refresh_from_db()
+        self.assertNotEqual(connection.setup_revision, previous_revision)
+        event = self.accept({"id": "coexistence-after-retry", "type": "whatsapp.business_account.updated",
+                             "whatsappBusinessAccount": {"id": "waba-1", "updateEvent": "PARTNER_ADDED",
+                                 "partnerCustomerId": str(previous_customer), "paymentMethodAttached": True}})
+        with patch.object(client, "connected_number", return_value=self.number):
+            process(event.pk)
+        connection.refresh_from_db()
+        self.assertEqual(connection.status, "connected")
+
     # Inherits the onboarding controls as well as testing durable intake separately.
     def signed(self, payload, timestamp=None):
         body = json.dumps(payload).encode()
