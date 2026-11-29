@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from django.test import TestCase, override_settings
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.integrations import tests as foundation
@@ -232,11 +233,14 @@ class YCloudWebhookTests(YCloudOnboardingTests):
         from apps.integrations.whatsapp_credentials import get_whatsapp_connector
 
         connection = self.bind()
+        self.channel.refresh_from_db()
+        binding_time = parse_datetime(self.channel.config_json["binding_event_time"])
+        newer_time = binding_time + timezone.timedelta(seconds=1)
         for event_id, event_time, account, expected_status in (
-            ("wrong-customer", timezone.now(), {"partnerCustomerId": str(uuid4())}, "connected"),
-            ("wrong-waba", timezone.now(), {"id": "waba-other", "partnerCustomerId": str(connection.customer_id)}, "connected"),
-            ("old-removal", timezone.now() - timezone.timedelta(minutes=1), {}, "connected"),
-            ("current-removal", timezone.now(), {}, "disconnected"),
+            ("wrong-customer", newer_time, {"partnerCustomerId": str(uuid4())}, "connected"),
+            ("wrong-waba", newer_time, {"id": "waba-other", "partnerCustomerId": str(connection.customer_id)}, "connected"),
+            ("old-removal", binding_time - timezone.timedelta(minutes=1), {}, "connected"),
+            ("current-removal", newer_time, {}, "disconnected"),
         ):
             event = self.accept({
                 "id": event_id, "type": "whatsapp.business_account.updated",
