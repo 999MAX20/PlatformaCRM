@@ -4,6 +4,9 @@ import { crmSession } from "./support/crm-workspace";
 import { aiAgents as ru } from "../src/lib/i18n/ru/aiAgents";
 import { aiAgents as kk } from "../src/lib/i18n/kk/aiAgents";
 import { aiAgents as en } from "../src/lib/i18n/en/aiAgents";
+import { ai as safetyRu } from "../src/lib/i18n/ru/ai";
+import { ai as safetyKk } from "../src/lib/i18n/kk/ai";
+import { ai as safetyEn } from "../src/lib/i18n/en/ai";
 import type { Bot } from "../src/types";
 
 for (const locale of ["ru", "kk", "en"] as const) {
@@ -11,6 +14,7 @@ for (const locale of ["ru", "kk", "en"] as const) {
     test.skip(process.env.ZANI_QUALITY_GATE !== "1", "Disposable API required");
     const session = await crmSession(page);
     const dict = { ru, kk, en }[locale];
+    const safety = { ru: safetyRu, kk: safetyKk, en: safetyEn }[locale];
     const bot = await session.create<Bot>("bots", { name: "Actions acceptance", status: "draft", settings_json: {
       auto_crm_pipeline: { mode: "customer_actions", enabled: true, auto_send_reply: false,
         task_creation_policy: "staff_confirmation", appointment_creation_policy: "staff_confirmation", create_appointment: true },
@@ -30,13 +34,29 @@ for (const locale of ["ru", "kk", "en"] as const) {
       await page.keyboard.press("Escape");
       await expect(task).toBeFocused();
       await expect(page.getByRole("listbox")).toHaveCount(0);
-      const offTopic = editor.getByRole("combobox").nth(2);
+      const handoffReply = editor.getByRole("textbox", { name: safety["customerSafety.handoffReply"] });
+      await handoffReply.fill("Please wait for our reply.");
+      const abuse = editor.getByRole("combobox", { name: safety["customerSafety.directedAbuse"] });
+      await abuse.focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("option", { name: safety["customerSafety.abuseHandoff"] }).click();
+      await expect(abuse).toBeFocused();
+      const offTopic = editor.getByRole("combobox", { name: safety["customerSafety.offTopicLimit"] });
       await expect(offTopic).toContainText(dict["aiAgents.actions.offTopicSaved"].replace("{count}", "2"));
       await offTopic.click();
       await expect(page.getByRole("option")).toHaveCount(4);
       await page.getByRole("option", { name: dict["aiAgents.actions.offTopic2"], exact: true }).click();
       await expect(offTopic).toBeFocused();
       await expect(offTopic).toContainText(dict["aiAgents.actions.offTopic2"]);
+      await editor.getByRole("button", { name: dict["aiAgents.saveChanges"], exact: true }).click();
+      await expect.poll(async () => (await session.read(`bots/${bot.id}`)).settings_json.customer_safety).toMatchObject({
+        handoff_reply: "Please wait for our reply.", directed_abuse_action: "handoff",
+      });
+      await page.reload();
+      await expect(handoffReply).toHaveValue("Please wait for our reply.");
+      await expect(abuse).toContainText(safety["customerSafety.abuseHandoff"]);
+      await handoffReply.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: info.outputPath(`${locale}-handoff.png`) });
       await page.locator("summary").filter({ hasText: /Лимиты|шектеу|limits/i }).click();
       await expect(editor.getByRole("spinbutton")).toHaveCount(5);
       for (const zoom of locale === "ru" ? [100, 200] : [100]) {

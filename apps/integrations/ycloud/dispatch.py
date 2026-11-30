@@ -94,7 +94,6 @@ def send_text(channel, recipient_id, text, payload):
 def _project(attempt, message=None, data=None):
     message = message or BotMessage.objects.select_for_update().select_related("conversation").get(pk=attempt.message_id)
     data = data or {}
-    previous_status = message.status
     if attempt.state in {"submitting", "unknown"}:
         message.status = BotMessage.Statuses.DELIVERY_UNKNOWN
     elif attempt.state == "accepted":
@@ -117,9 +116,6 @@ def _project(attempt, message=None, data=None):
         message.delivery_next_retry_at = timezone.now() + timezone.timedelta(seconds=max(30, min(int(data.get("retry_after") or 0), 86400)))
     message.payload_json = {**(message.payload_json or {}), "ycloud_status": attempt.state, "ycloud_wamid": attempt.wamid}
     message.save(update_fields=["status", "sent_at", "delivered_at", "read_at", "external_message_id", "error_text", "delivery_locked_at", "delivery_next_retry_at", "payload_json"])
-    if previous_status != BotMessage.Statuses.SENT and message.status == BotMessage.Statuses.SENT and message.sender_type == BotMessage.SenderTypes.MANAGER:
-        from apps.bots.handoff_recovery import schedule_after_staff_delivery
-        schedule_after_staff_delivery(message)
 
 
 def _timestamp(value):

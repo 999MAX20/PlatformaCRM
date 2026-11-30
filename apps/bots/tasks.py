@@ -11,8 +11,8 @@ def process_due_inbound_batches_task():
 
 @shared_task(name="bots.resume_answered_handoffs", queue="default")
 def resume_answered_handoffs_task(limit=100):
-    from apps.bots.handoff_recovery import resume_due_conversations
-    return {"resumed": resume_due_conversations(limit=limit)}
+    # Old jobs may still be in the broker during rollout.
+    return {"resumed": 0}
 
 
 @shared_task(bind=True, name="bots.process_outbound_message", queue="integrations")

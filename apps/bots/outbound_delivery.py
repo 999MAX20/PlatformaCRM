@@ -326,9 +326,6 @@ def _finish_delivery(message, *, result):
             message.status = BotMessage.Statuses.FAILED
 
     message.save(update_fields=update_fields)
-    if message.status == BotMessage.Statuses.SENT and message.sender_type == BotMessage.SenderTypes.MANAGER:
-        from apps.bots.handoff_recovery import schedule_after_staff_delivery
-        schedule_after_staff_delivery(message)
     return message
 
 

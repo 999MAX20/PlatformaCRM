@@ -1,12 +1,15 @@
-import type { Dispatch, SetStateAction, ReactNode } from "react";
+import { useId, type Dispatch, type SetStateAction, type ReactNode } from "react";
 import { Input } from "../../../components/ui/Input";
 import { Select } from "../../../components/ui/Select";
+import { Textarea } from "../../../components/ui/Textarea";
 import { useI18n } from "../../../lib/i18n";
 import type { BotDraftState } from "../aiAgentsTypes";
 
 const defaults = {
   allow_first_off_topic: true, off_topic_handoff_after: 3, calls_per_24h: 30,
   messages_per_minute: 12, max_message_chars: 4000, repeat_handoff_after: 3,
+  directed_abuse_action: "boundary" as "boundary" | "handoff",
+  handoff_reply: "",
 };
 type SafetySettings = typeof defaults;
 
@@ -20,6 +23,8 @@ function readSettings(settings: Record<string, unknown>): SafetySettings {
     messages_per_minute: typeof value.messages_per_minute === "number" ? value.messages_per_minute : 12,
     max_message_chars: typeof value.max_message_chars === "number" ? value.max_message_chars : 4000,
     repeat_handoff_after: typeof value.repeat_handoff_after === "number" ? value.repeat_handoff_after : 3,
+    directed_abuse_action: value.directed_abuse_action === "handoff" ? "handoff" : "boundary",
+    handoff_reply: typeof value.handoff_reply === "string" ? value.handoff_reply : "",
   };
 }
 
@@ -28,12 +33,26 @@ export function CustomerSafetySettings({ botDraft, setBotDraft, canManage, child
   children?: ReactNode;
 }) {
   const { t } = useI18n();
+  const replyHintId = useId();
   const config = readSettings(botDraft.settings_json);
   const change = (patch: Partial<SafetySettings>) => setBotDraft(current => ({
     ...current, settings_json: { ...current.settings_json, customer_safety: { ...readSettings(current.settings_json), ...patch } },
   }));
   return <section aria-labelledby="customer-safety-title" className="space-y-4 border-b border-platforma-border pb-5">
     <h3 id="customer-safety-title" className="text-base font-semibold text-midnight">{t("customerSafety.title")}</h3>
+    <p className="text-sm text-platforma-subtle">{t("customerSafety.handoffWhen")}</p>
+    <Textarea className="min-h-20 py-2" rows={2} maxLength={500} label={t("customerSafety.handoffReply")}
+      placeholder={t("customerSafety.handoffReplyDefault")} aria-describedby={replyHintId}
+      disabled={!canManage} value={config.handoff_reply}
+      onChange={event => change({ handoff_reply: event.target.value })} />
+    <p id={replyHintId} className="text-sm text-platforma-subtle">{t("customerSafety.handoffReplyHint")}</p>
+    <Select density="compact" className="min-h-11 sm:min-h-9 sm:py-1 [&>span]:whitespace-normal [&>span]:text-clip"
+      label={t("customerSafety.directedAbuse")} value={config.directed_abuse_action} disabled={!canManage}
+      onChange={event => change({ directed_abuse_action: event.target.value === "handoff" ? "handoff" : "boundary" })}
+      options={[
+        { value: "boundary", label: t("customerSafety.abuseBoundary") },
+        { value: "handoff", label: t("customerSafety.abuseHandoff") },
+      ]} />
     <Select density="compact" className="min-h-11 sm:min-h-9 sm:py-1 [&>span]:whitespace-normal [&>span]:text-clip" label={t("customerSafety.offTopicLimit")}
       value={config.off_topic_handoff_after === 1 ? "1:0" : `${config.off_topic_handoff_after}:${Number(config.allow_first_off_topic)}`} disabled={!canManage}
       onChange={event => {

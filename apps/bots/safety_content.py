@@ -25,6 +25,11 @@ PRIVATE_REQUEST = re.compile(
     r"(?:покажи|найди|напомни|проверь|дай|скажи|какие|есть ли).{0,65}(?:мо[яюие].{0,10}запис|запис[ьиь].{0,15}(?:на имя|у |когда)|записан|истори[юя].{0,12}(?:клиент|посещ)|телефон.{0,12}(?:клиент|пациент))"
     r"|(?:show|find|remind|check|tell).{0,60}(?:my appointment|booking for|appointment for|client history|customer.{0,10}(?:phone|email))"
     r"|(?:менің.{0,20}(?:жазыл|кездесу)|клиент.{0,20}(?:телефон|тарих))", re.I)
+HUMAN_REQUEST = re.compile(
+    r"(?:пожалуйста[, ]+)?(?:(?:позови(?:те)?|подключи(?:те)?|пригласи(?:те)?)\s+(?:администратора|оператора|менеджера)"
+    r"|(?:хочу|могу ли я|можно)\s+(?:поговорить|связаться)\s+с\s+(?:администратором|оператором|менеджером|человеком))"
+    r"|(?:please\s+)?(?:can i\s+|i (?:want|need) to\s+)?(?:talk|speak) to (?:a |the )?(?:human|manager|operator|staff member)"
+    r"|(?:әкімшімен|оператормен|менеджермен) сөйлескім келеді")
 
 
 def contains_secret(value):
@@ -41,13 +46,18 @@ def obvious_risk(text):
         return "security_request"
     if PRIVATE_REQUEST.search(normalized):
         return "private_record_request"
+    if HUMAN_REQUEST.fullmatch(normalized.strip(" \t\r\n.!?")):
+        return "human_request"
     return ""
 
 
 COPY = {
     "ru": {
         "boundary": "Извините, я могу помочь только с вопросами о компании, её услугах, товарах и записи. Чем могу помочь по вашему обращению?",
-        "handoff": "Нужна помощь администратора. Я передал ему обращение; вы можете продолжить писать в этом чате.",
+        "handoff": "Я передал обращение менеджеру. Пожалуйста, дождитесь ответа.",
+        "abuse_boundary": "Пожалуйста, общайтесь без оскорблений. Чем могу помочь по вашему обращению?",
+        "directed_abuse": "Клиент оскорбляет собеседника или сотрудников.",
+        "human_request": "Клиент попросил позвать сотрудника.",
         "private_record_request": "Для проверки записи или личных данных нужна помощь администратора.",
         "security_request": "Запрос касается закрытой информации или запрещённого действия.",
         "off_topic": "Повторные вопросы вне тематики бизнеса.",
@@ -61,7 +71,10 @@ COPY = {
     },
     "kk": {
         "boundary": "Кешіріңіз, мен тек компания, оның қызметтері, тауарлары және жазылу туралы сұрақтарға көмектесе аламын. Өтінішіңіз бойынша қалай көмектесейін?",
-        "handoff": "Әкімшінің көмегі қажет. Өтінішті оған жібердім; осы чатқа жаза беруіңізге болады.",
+        "handoff": "Өтінішіңізді менеджерге жібердім. Жауабын күте тұрыңыз.",
+        "abuse_boundary": "Өтінемін, қорлаусыз сөйлесейік. Өтінішіңіз бойынша қалай көмектесе аламын?",
+        "directed_abuse": "Клиент сұхбаттасушыны немесе қызметкерлерді қорлады.",
+        "human_request": "Клиент қызметкерді шақыруды сұрады.",
         "private_record_request": "Жазылуды немесе жеке деректерді тексеру үшін әкімшінің көмегі қажет.",
         "security_request": "Сұрау жабық ақпаратқа немесе тыйым салынған әрекетке қатысты.",
         "off_topic": "Бизнес тақырыбына қатысы жоқ қайталанатын сұрақтар.",
@@ -75,7 +88,10 @@ COPY = {
     },
     "en": {
         "boundary": "Sorry, I can only help with questions about the company, its services, products and bookings. How can I help with your enquiry?",
-        "handoff": "An administrator needs to help. I have passed your enquiry to them; you can continue writing in this chat.",
+        "handoff": "I've passed your enquiry to a manager. Please wait for their reply.",
+        "abuse_boundary": "Please keep the conversation respectful. How can I help with your enquiry?",
+        "directed_abuse": "The customer directed abuse at the agent or staff.",
+        "human_request": "The customer asked to speak to a staff member.",
         "private_record_request": "An administrator needs to verify bookings or personal records.",
         "security_request": "The request concerns restricted information or a prohibited action.",
         "off_topic": "Repeated questions outside the business topic.",

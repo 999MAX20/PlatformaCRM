@@ -100,6 +100,38 @@ class CustomerBoundaryTests(TestCase):
         self.assertEqual(result.reply_message.text, safety_text(self.conversation, "handoff"))
         self.assertEqual(result.reply_message.sender_type, BotMessage.SenderTypes.SYSTEM)
 
+    def test_directed_abuse_respects_policy_and_review_has_priority(self):
+        first = self.run_message(self.incoming("Directed insult"), directed_abuse=True)
+        self.assertEqual(first.reason, "abuse_boundary")
+        self.assertEqual(first.reply_message.text, safety_text(self.conversation, "abuse_boundary"))
+        mild = self.run_message(self.incoming("Casual profanity with a price question"))
+        self.assertEqual(mild.reply_message.text, "A short answer")
+        self.bot.settings_json["customer_safety"] = {"directed_abuse_action": "handoff"}
+        self.bot.save()
+        last = self.run_message(self.incoming("Another directed insult"), directed_abuse=True)
+        self.assertEqual(last.status, "safety_handoff")
+        self.assertEqual(last.reason, "directed_abuse")
+
+    def test_directed_abuse_boundary_setting_does_not_override_required_review(self):
+        result = self.run_message(self.incoming("Directed insult and request for a person"),
+                                  directed_abuse=True, requires_human_review=True)
+        self.assertEqual(result.reply_message.sender_type, BotMessage.SenderTypes.SYSTEM)
+        self.conversation.refresh_from_db()
+        self.assertTrue(self.conversation.handoff_required)
+
+    def test_explicit_human_request_bypasses_the_model_without_blocking_booking_requests(self):
+        from apps.bots.safety_content import obvious_risk
+
+        self.assertEqual(obvious_risk("Хочу записаться к администратору на консультацию."), "")
+        self.assertEqual(obvious_risk("Can I talk to a human?"), "human_request")
+        self.assertEqual(obvious_risk("Әкімшімен сөйлескім келеді"), "human_request")
+        with patch("apps.conversations.auto_pipeline.qualify_conversation") as classify, \
+             patch("apps.bots.outbound_delivery.send_message", return_value={"ok": True}):
+            result = maybe_run_auto_pipeline(conversation=self.conversation, message=self.incoming("Позовите администратора."))
+        classify.assert_not_called()
+        self.assertEqual(result.reason, "human_request")
+        self.assertIsNotNone(result.reply_message)
+
 
 class CustomerProviderBoundaryTests(TestCase):
     def setUp(self):

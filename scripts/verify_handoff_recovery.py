@@ -1,4 +1,4 @@
-"""Reachable Inbox idle-recovery flow against a disposable local database."""
+"""Reachable agent handoff settings and Inbox manual resume flows against a disposable local database."""
 from pathlib import Path
 import argparse
 import shutil
@@ -21,7 +21,7 @@ with isolated_runtime(python=sys.executable) as runtime, log.open("w", encoding=
     runtime.environment["E2E_HANDOFF_RECOVERY"] = "1"
     commands = [
         [shutil.which("node"), "e2e/django-e2e.mjs", "prepare"],
-        [shutil.which("npx.cmd") or shutil.which("npx"), "playwright", "test", "e2e/handoff-recovery.spec.ts",
+        [shutil.which("npx.cmd") or shutil.which("npx"), "playwright", "test", "e2e/handoff-recovery.spec.ts", "e2e/ai-agent-actions.spec.ts",
          "--project=desktop-chromium", "--project=mobile-chromium"],
     ]
     if args.grep:

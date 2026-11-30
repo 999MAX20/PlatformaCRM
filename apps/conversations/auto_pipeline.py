@@ -195,11 +195,15 @@ def _evaluate_auto_pipeline(*, conversation: BotConversation, message: BotMessag
             elif qualification.requires_human_review or qualification.intent in {"spam", "support", "complaint"}:
                 safety_handoff(conversation, "uncertain")
                 decision.status = "safety_handoff"
-        elif boundary == "boundary_reply":
-            if config.auto_send_reply:
+        elif boundary in {"boundary_reply", "abuse_boundary"}:
+            if qualification.requires_human_review or qualification.intent in {"spam", "support", "complaint"}:
+                safety_handoff(conversation, "uncertain")
+                decision.status = "safety_handoff"
+            elif config.auto_send_reply:
                 from apps.bots.safety_content import safety_text
                 decision.reply_message = send_outbound_message(conversation=conversation,
-                    text=safety_text(conversation, "boundary"), user=None, sender_type=BotMessage.SenderTypes.BOT,
+                    text=safety_text(conversation, "abuse_boundary" if boundary == "abuse_boundary" else "boundary"),
+                    user=None, sender_type=BotMessage.SenderTypes.BOT,
                     idempotency_key=f"safety-boundary:{message.pk}", runtime_fingerprint=fingerprint)
         else:
             safety_handoff(conversation, boundary)

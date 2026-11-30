@@ -73,6 +73,9 @@ def build_prompt(prompt_type, user_input, context=None, runtime_context=None, re
     if prompt_type == "bot_suggest_reply":
         system_instruction += (
             " Answer the latest customer request directly. Scheduling facts are optional context, not an instruction to sell or book."
+            " Every claim about this business, including services, prices, parking, access, receipts and opening hours, needs explicit support in the supplied customer-visible business knowledge or current workspace facts."
+            " An earlier assistant answer, a customer assumption and the profile's style instructions are not business evidence."
+            " If those sources do not confirm the detail asked for, say that you have no confirmed information about that detail. Do not guess whether it exists, is free or is available."
             " Offer appointment slots or ask booking questions only when the customer expresses booking intent."
             " When scheduling_context.booking_intent is false, answer the actual question without asking for a specialist, date, time or booking."
             " For an uncertain purchase, explain only the supplied product terms and ask at most one relevant question about their concern."

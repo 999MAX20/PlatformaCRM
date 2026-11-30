@@ -2,6 +2,7 @@
 from rest_framework.exceptions import ValidationError
 
 from apps.bots.ai import suggest_bot_reply
+from apps.bots.customer_safety import abuse_boundary
 from apps.bots.lifecycle import get_bot_readiness
 from apps.bots.models import BotConversation
 from apps.bots.safety_content import obvious_risk, safety_text
@@ -42,13 +43,18 @@ def preview_agent_dialogue(*, bot, user, messages):
             "security": "security_request", "private_record": "private_record_request",
             "uncertain": "uncertain",
         }[qualification.request_kind], qualification_log)
+    abuse = abuse_boundary(conversation, qualification)
+    if abuse == "directed_abuse":
+        return _blocked_preview(conversation, readiness, abuse, qualification_log)
     if qualification.request_kind == "off_topic" and policy["off_topic_handoff_after"] == 1:
         return _blocked_preview(conversation, readiness, "off_topic", qualification_log)
     log = qualification_log
     reply = ""
     sources = []
     if not handoff:
-        if qualification.request_kind == "off_topic" and not policy["allow_first_off_topic"]:
+        if abuse:
+            reply = safety_text(conversation, abuse)
+        elif qualification.request_kind == "off_topic" and not policy["allow_first_off_topic"]:
             reply = safety_text(conversation, "boundary")
         else:
             result, log, _, sources = suggest_bot_reply(

@@ -47,7 +47,6 @@ def apply_receipt(channel, item):
     if RANK[status] <= rank:
         return 0
     timestamp = _whatsapp_timestamp(item.get("timestamp"))
-    was_sent = message.status == BotMessage.Statuses.SENT
     payload["whatsapp_status"] = sanitize_config(item)
     if attempt:
         attempt["state"] = status
@@ -69,8 +68,4 @@ def apply_receipt(channel, item):
             message.read_at = message.read_at or timestamp
     message.save(update_fields=["payload_json", "external_message_id", "status", "error_text",
         "sent_at", "delivered_at", "read_at", "delivery_locked_at", "delivery_next_retry_at"])
-    if not was_sent and message.status == BotMessage.Statuses.SENT and message.sender_type == BotMessage.SenderTypes.MANAGER:
-        from apps.bots.handoff_recovery import schedule_after_staff_delivery
-
-        schedule_after_staff_delivery(message)
     return 1

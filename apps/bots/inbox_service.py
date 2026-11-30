@@ -197,11 +197,8 @@ def handoff_conversation(conversation, reason="", *, actor=None):
             and (actor is not None or not conversation.handoff_resume_started_at)):
         original.refresh_from_db()
         return conversation
-    ordinary = bool(actor and conversation.bot_enabled and not conversation.handoff_required
-                    and not (conversation.ai_safety_state or {}).get("reason"))
+    new_handoff = not conversation.handoff_required
     cancel_recovery(conversation)
-    if ordinary:
-        conversation.handoff_resume_started_at = timezone.now()
     conversation.handoff_required = True
     conversation.handoff_reason = reason
     conversation.bot_enabled = False
@@ -220,27 +217,26 @@ def handoff_conversation(conversation, reason="", *, actor=None):
         event_type=ActivityEvents.CONVERSATION_HANDOFF_REQUESTED,
         metadata={"kind": "lifecycle", "reason": reason, "bot_enabled": False},
     )
+    if not new_handoff:
+        return conversation
     manager_members = conversation.business.members.filter(
         is_active=True,
         role__in=[BusinessMember.Roles.OWNER, BusinessMember.Roles.ADMIN, BusinessMember.Roles.MANAGER],
     ).select_related("user")
-    for member in manager_members:
-        recipient = available_fallback_user(member)
-        if recipient:
-            Notification.objects.get_or_create(
-                business=conversation.business,
-                recipient=recipient,
-                category=Notification.Categories.SALES,
-                action_url=f"/app/conversations?conversation={conversation.id}",
-                status=Notification.Statuses.PENDING,
-                defaults={
-                    "channel": Notification.Channels.SYSTEM,
-                    "priority": Notification.Priorities.HIGH,
-                    "text": f"Conversation handoff requires attention: {reason or 'operator requested manager help'}",
-                    "send_at": timezone.now(),
-                    "action_label": "Open",
-                },
-            )
+    recipients = {available_fallback_user(member) for member in manager_members}
+    for recipient in recipients - {None}:
+        Notification.objects.create(
+            business=conversation.business,
+            recipient=recipient,
+            category=Notification.Categories.SALES,
+            action_url=f"/app/conversations?conversation={conversation.id}",
+            status=Notification.Statuses.PENDING,
+            channel=Notification.Channels.SYSTEM,
+            priority=Notification.Priorities.HIGH,
+            text=f"Conversation handoff requires attention: {reason or 'operator requested manager help'}",
+            send_at=timezone.now(),
+            action_label="Open",
+        )
     return conversation
 
 

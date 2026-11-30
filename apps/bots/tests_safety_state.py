@@ -26,6 +26,11 @@ class CustomerSafetyStateTests(TestCase):
                 validate_safety_policy(settings)
         self.assertEqual(validate_safety_policy({})["calls_per_24h"], 30)
         self.assertEqual(validate_safety_policy({"off_topic_handoff_after": 1})["off_topic_handoff_after"], 1)
+        self.assertEqual(validate_safety_policy({"handoff_reply": "  Wait for a reply.  "})["handoff_reply"], "Wait for a reply.")
+        for value in ({"handoff_reply": "x" * 501}, {"handoff_reply": "api_key=restricted-value"},
+                      {"handoff_reply": None}, {"directed_abuse_action": "ignore"}):
+            with self.assertRaises(ValidationError):
+                validate_safety_policy(value)
 
     def test_call_limit_is_reserved_before_result_and_rolling(self):
         instant = timezone.now()

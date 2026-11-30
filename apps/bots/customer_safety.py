@@ -33,6 +33,9 @@ def qualification_boundary(conversation, message, qualification):
     kind = qualification.request_kind
     if kind in {"security", "private_record", "uncertain"}:
         return {"security": "security_request", "private_record": "private_record_request", "uncertain": "uncertain"}[kind]
+    abuse = abuse_boundary(conversation, qualification)
+    if abuse:
+        return abuse
     if kind == "off_topic":
         count = count_off_topic(conversation=conversation, message_id=message.pk)
         policy = safety_policy(conversation.bot)
@@ -40,6 +43,13 @@ def qualification_boundary(conversation, message, qualification):
             return "off_topic"
         return "first_off_topic" if count == 1 and policy["allow_first_off_topic"] else "boundary_reply"
     return "social_reply" if kind == "social" else ""
+
+
+def abuse_boundary(conversation, qualification):
+    if (qualification.directed_abuse and not qualification.requires_human_review
+            and qualification.intent not in {"complaint", "support", "spam"}):
+        return "directed_abuse" if safety_policy(conversation.bot)["directed_abuse_action"] == "handoff" else "abuse_boundary"
+    return ""
 
 
 def assert_customer_context(*, business, bot_id, conversation_id):
@@ -51,7 +61,7 @@ def assert_customer_context(*, business, bot_id, conversation_id):
 
 
 @transaction.atomic
-def set_customer_ai_state(*, conversation, actor, enabled, automatic_recovery=False):
+def set_customer_ai_state(*, conversation, actor, enabled):
     from apps.ai_core.models import AgentConversation, AgentTurn
     from apps.bots.safety_state import reset_behavior_for_staff
     from apps.businesses.access import Actions, Resources, assert_can
@@ -94,8 +104,7 @@ def set_customer_ai_state(*, conversation, actor, enabled, automatic_recovery=Fa
     current.messages.filter(direction="outbound", sender_type__in=["bot", "ai"],
                             status__in=["queued", "retry_scheduled"]).update(
         status="failed", error_text="AI state changed; stale automatic reply cancelled.", delivery_next_retry_at=None)
-    metadata = {"kind": "customer_ai_state", "enabled": enabled, "usage_preserved": True,
-                "automatic_recovery": automatic_recovery}
+    metadata = {"kind": "customer_ai_state", "enabled": enabled, "usage_preserved": True}
     write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=current, metadata=metadata)
     create_activity_event(business=current.business, actor=actor, instance=current, event_type="customer_ai_state",
                           source="inbox", metadata=metadata)

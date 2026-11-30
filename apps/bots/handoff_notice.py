@@ -13,6 +13,7 @@ def send_customer_handoff_notice(*, conversation, message, fingerprint, idempote
     from apps.bots.inbox_service import send_outbound_message
     from apps.bots.runtime_configuration import agent_runtime_fingerprint
     from apps.bots.safety_content import safety_text
+    from apps.bots.safety_policy import safety_policy
     from apps.bots.safety_state import _locked
     from apps.conversations.auto_pipeline import resolve_auto_pipeline_config
 
@@ -25,7 +26,8 @@ def send_customer_handoff_notice(*, conversation, message, fingerprint, idempote
         return None
     current.metadata_json = {**(current.metadata_json or {}), NOTICE_SOURCE: message.pk}
     current.save(update_fields=["metadata_json", "updated_at"])
-    return send_outbound_message(current, safety_text(current, "handoff"), user=None,
+    reply = safety_policy(current.bot)["handoff_reply"] or safety_text(current, "handoff")
+    return send_outbound_message(current, reply, user=None,
         sender_type=BotMessage.SenderTypes.SYSTEM, idempotency_key=idempotency_key,
         runtime_fingerprint=fingerprint, handoff_notice=True)
 

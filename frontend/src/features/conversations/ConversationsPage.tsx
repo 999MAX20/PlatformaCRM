@@ -6,7 +6,7 @@ import { useInboxFilterOptions } from "./useInboxFilterOptions";
 import { useInboxSending } from "./useInboxSending";
 import { createIdempotencyKey } from "./inboxIdempotency";
 import { InfiniteData, useMutation, useQueryClient } from "@tanstack/react-query";
-import { BellDot, CheckSquare, Link2, PauseCircle, Sparkles, UserRound, X } from "lucide-react";
+import { BellDot, CheckSquare, Link2, Sparkles, UserRound, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Navigate, Link, useNavigate, useParams, useSearchParams } from "react-router";
 
@@ -1026,24 +1026,6 @@ export function ConversationsPage() {
               handoffMutation.mutate({
                 conversationId: selected.id,
                 reason: "",
-              }),
-          },
-        ]
-      : []),
-    ...(canUpdate &&
-    canSuggestAi &&
-    selected?.status === "open" &&
-    selected.handoff_resume_started_at
-      ? [
-          {
-            key: "keep-ai-paused",
-            label: t("conversations.keepAiPaused"),
-            icon: PauseCircle,
-            disabled: toggleBotMutation.isPending,
-            onSelect: () =>
-              toggleBotMutation.mutate({
-                conversationId: selected.id,
-                botEnabled: false,
               }),
           },
         ]
