@@ -788,7 +788,12 @@ def queue_appointment_message(appointment, setting, *, responsible_user=None):
 
     if not setting.is_enabled:
         return None
-    channel = _appointment_notification_channel(appointment.client, setting.channel_policy)
+    channel = _appointment_notification_channel(appointment.client, setting.channel_policy, scenario=setting.scenario)
+    if setting.scenario == "confirmation" and channel == "whatsapp" and appointment.status == Appointment.Statuses.CONFIRMED:
+        from apps.notifications.channels import active_delivery_channel
+        bound = active_delivery_channel(appointment.business, "whatsapp", scenario="confirmation")
+        if bound and bound.config_json.get("provider_mode") == "ycloud":
+            return None
     recipient = None if channel != Notification.Channels.SYSTEM else (responsible_user or appointment_responsible_user(appointment))
     priority = Notification.Priorities.HIGH if setting.scenario == "confirmation" else Notification.Priorities.NORMAL
     if recipient is not None and not filter_notification_recipients(business=appointment.business, users=[recipient], category=Notification.Categories.SALES, priority=priority):
@@ -857,15 +862,15 @@ def render_appointment_message(appointment, template_text):
     return template_text.format_map(_SafeFormatDict(values))
 
 
-def _appointment_notification_channel(client, channel_policy):
+def _appointment_notification_channel(client, channel_policy, *, scenario=None):
     if channel_policy == AppointmentMessageSetting.ChannelPolicies.AUTO:
-        return _preferred_client_channel(client)
+        return _preferred_client_channel(client, scenario=scenario)
     return channel_policy
 
 
-def _preferred_client_channel(client):
+def _preferred_client_channel(client, *, scenario=None):
     from apps.notifications.channels import preferred_client_delivery_channel
-    return preferred_client_delivery_channel(client)
+    return preferred_client_delivery_channel(client, scenario=scenario)
 
 
 class _SafeFormatDict(dict):

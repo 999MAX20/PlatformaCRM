@@ -754,3 +754,35 @@ connected and paused channels cannot be replaced through this signup operation.
 No schema or credential changes. Partner approval, deployment, server secrets,
 webhook delivery and real handset authorization remain separate live acceptance.
 [Preparation and checks](../testing/evidence/ycloud-coexistence-20261109.md#2026-11-19-history-import-preparation).
+
+### YCloud visit confirmation — local implementation, 30.11.2026
+
+On the current WhatsApp channel, enable the existing customer Actions mode and
+automatic booking. With the YCloud confirmation route enabled, the default
+new-client intake requires `full_name`. Explicitly selected fields still apply. Name
+collection runs after a customer chooses an offered slot and before writing
+the new client and visit. The intake response is protected by the existing
+booking contact encryption. No patient fields beyond name are needed for this
+scenario. Existing contact matches retain their data.
+
+Only the standard appointment **confirmation** scenario can use this YCloud
+route. The server setting `YCLOUD_VISIT_CONFIRMATION_TEMPLATES` maps a connected
+WABA ID to `{"name": "appointment_confirm", "language": "ru"}`. Empty by default.
+Configure an approved UTILITY template on that WABA with body parameters in this
+order: visit date, local time, address. Its first button must be QUICK_REPLY
+with the localized confirmation label. Suggested copy: «Подтвердите, пожалуйста,
+визит на {{1}} в {{2}}. Адрес: {{3}}.» The template, including its language, is
+managed in YCloud. Editing the local plain-text copy does not modify it.
+Ordinary reminders and campaign delivery stay outside this route.
+
+The dispatch reserves a local request before HTTP. A YCloud queue acknowledgement
+does not count as sent. Signed receipts can settle uncertainty, and an attempted
+request cannot be blindly resent. The button UUID is scoped to the sender,
+connected WABA revision, notification and exact visit version. A quoted positive
+text can also match the known outbound WAMID. Bare affirmative WhatsApp texts
+on a YCloud route never update the nearest appointment. A repeat or stale click
+after cancellation/transfer does not mutate the visit. Existing signed Inbox
+webhooks and Coexistence continue to use the same connection.
+
+Activation requires the migration, operator-configured template and an authorized
+handset test. No template submission or deployment is implied.

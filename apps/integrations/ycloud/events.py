@@ -77,15 +77,20 @@ def inbound(connection, data):
     channel = current_channel(connection)
     if data.get("wabaId") != connection.waba_id or data.get("to") != connection.phone_number:
         raise client.YCloudError("binding_conflict")
-    if data.get("type") != "text":
-        raise client.YCloudError("unsupported_message_type")
-    text = (data.get("text") or {}).get("body") if isinstance(data.get("text"), dict) else None
     sender, message_id = data.get("from"), data.get("wamid") or data.get("id")
-    if not isinstance(text, str) or not text or len(text) > 4096 or not isinstance(sender, str) or not sender or not isinstance(message_id, str) or not 0 < len(message_id) <= 255:
+    if not isinstance(sender, str) or not sender or not isinstance(message_id, str) or not 0 < len(message_id) <= 255:
         raise client.YCloudError("invalid_message")
     sent_at = parse_datetime(data.get("sendTime", "")) if isinstance(data.get("sendTime"), str) else None
     if sent_at is None or not timezone.is_aware(sent_at) or sent_at > timezone.now() + timezone.timedelta(minutes=5):
         raise client.YCloudError("invalid_message_time")
+    from apps.integrations.ycloud.visit_confirmation import apply_reply
+    if apply_reply(connection, data):
+        return
+    if data.get("type") != "text":
+        raise client.YCloudError("unsupported_message_type")
+    text = (data.get("text") or {}).get("body") if isinstance(data.get("text"), dict) else None
+    if not isinstance(text, str) or not 0 < len(text) <= 4096:
+        raise client.YCloudError("invalid_message")
     from apps.integrations.whatsapp import save_whatsapp_inbound_message
     from apps.integrations.whatsapp_routing import VerifiedWhatsAppWebhook
     # Reuse the existing Inbox/CRM/AI path after the YCloud route has been verified.

@@ -105,6 +105,37 @@ class BookingContactTests(TestCase):
         self.assertFalse(Appointment.objects.exists())
         self.assertFalse(PatientProfile.objects.exists())
 
+    def test_name_only_setting_requires_first_and_last_name_before_releasing_booking(self):
+        self.bot.settings_json["booking_contact_fields"] = ["full_name"]
+        self.bot.save(update_fields=["settings_json", "updated_at"])
+        self.conversation.refresh_from_db()
+        store_offered_slots(conversation=self.conversation, scheduling_context={"next_available_slots": [self.slot]},
+                            runtime_fingerprint=agent_runtime_fingerprint(self.conversation), offer_message_id=self.offer.pk)
+        self.assertEqual(self.handle("1 вариант подходит").status, "needs_intake")
+        self.assertEqual(self.handle("Иван").status, "needs_intake")
+        self.assertFalse(Appointment.objects.exists())
+        self.assertEqual(self.handle("Петров Иван").status, "booked")
+        visit = Appointment.objects.get(source_conversation=self.conversation)
+        self.assertEqual(visit.client.full_name, "Петров Иван")
+        self.assertEqual(visit.client.whatsapp_id, self.conversation.external_user_id)
+        self.assertFalse(PatientProfile.objects.exists())
+
+    @override_settings(YCLOUD_ENABLED=True, YCLOUD_API_KEY="fake", YCLOUD_WEBHOOK_SECRET="fake",
+        YCLOUD_VISIT_CONFIRMATION_TEMPLATES={"test-waba": {"name": "confirm_visit", "language": "ru"}})
+    def test_ycloud_confirmation_default_requires_name_without_explicit_contact_settings(self):
+        from apps.conversations.booking_contact import intake_fields
+        from apps.integrations.ycloud.models import YCloudConnection
+
+        self.bot.settings_json.pop("booking_contact_fields")
+        self.bot.save(update_fields=["settings_json", "updated_at"])
+        self.channel.config_json["setup_revision"] = "test"
+        self.channel.save(update_fields=["config_json", "updated_at"])
+        YCloudConnection.objects.create(channel=self.channel, initiated_by=self.business.owner,
+            setup_revision="test", status="connected", expires_at=timezone.now(), waba_id="test-waba",
+            phone_id="test-phone", phone_number="+77010000000")
+        self.conversation.refresh_from_db()
+        self.assertEqual(intake_fields(self.conversation), ("full_name",))
+
     def test_returning_contact_books_without_asking_or_overwriting_details(self):
         self.client.phone = "+7 (700) 000-00-09"
         self.client.save(update_fields=["phone"])

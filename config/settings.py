@@ -460,6 +460,7 @@ CELERY_BEAT_SCHEDULE = {
     "medical-reception-escalation": {"task": "medical.escalate_reception", "schedule": 30.0},
     "google-retention": {"task": "integrations.cleanup_google_data", "schedule": 300.0,
                          "options": {"queue": "integrations"}},
+YCLOUD_VISIT_CONFIRMATION_TEMPLATES = env.json("YCLOUD_VISIT_CONFIRMATION_TEMPLATES", default={})
     "google-calendars": {"task": "integrations.process_google_calendars", "schedule": 60.0,
                          "options": {"queue": "integrations"}},
     "ycloud-events": {"task": "integrations.process_ycloud_events", "schedule": 30.0},

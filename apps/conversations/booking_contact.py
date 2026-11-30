@@ -52,9 +52,19 @@ def validate_booking_contact_fields(value):
 
 
 def intake_fields(conversation):
-    if conversation.channel == "whatsapp":
-        return tuple((conversation.bot.settings_json or {}).get("booking_contact_fields") or ())
-    return ()
+    if conversation.channel != "whatsapp":
+        return ()
+    fields = tuple((conversation.bot.settings_json or {}).get("booking_contact_fields") or ())
+    if fields:
+        return fields
+    from django.conf import settings
+    if not settings.YCLOUD_VISIT_CONFIRMATION_TEMPLATES:
+        return ()
+    from apps.integrations.ycloud.visit_confirmation import ready_binding
+    channel = conversation.bot.channels.select_related("bot").filter(
+        channel="whatsapp", status="active", config_json__provider_mode="ycloud",
+    ).first()
+    return ("full_name",) if channel and ready_binding(channel) else ()
 
 
 def sender_phone(conversation):

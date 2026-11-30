@@ -72,6 +72,9 @@ def retry_notification(notification, *, actor):
     assert_can(actor, business, Resources.NOTIFICATIONS, Actions.MANAGE, obj=notification)
     if notification.channel == Notification.Channels.SYSTEM or notification.kind == Notification.Kinds.ANNOUNCEMENT:
         raise ValidationError("Internal notifications cannot be retried through external delivery.")
+    from apps.integrations.ycloud.confirmation_models import YCloudVisitConfirmation
+    if YCloudVisitConfirmation.objects.filter(notification=notification).exists():
+        raise ValidationError("Check the outcome of the original WhatsApp confirmation request before sending again.")
     now = timezone.now()
     with transaction.atomic():
         # Compare the failure generation too: a stale request must not retry a
@@ -167,6 +170,8 @@ def deliver_notification(notification, *, claimed=False):
         status = _record_delivery_failure(notification, reason=reason, retryable=True)
         return {"notification_id": notification.id, "status": status, "reason": reason}
 
+    if result.get("deferred"):
+        return {"notification_id": notification.id, "status": Notification.objects.get(pk=notification.pk).status}
     if result.get("ok"):
         notification.status = Notification.Statuses.SENT
         notification.delivered_at = timezone.now()
@@ -228,6 +233,9 @@ def _is_retryable_result(result):
 
 
 def handle_appointment_followup_reply(*, business, channel, external_user_id, text):
+    if channel == "whatsapp" and BotChannel.objects.filter(bot__business=business, channel="whatsapp",
+            status="active", config_json__provider_mode="ycloud").exists():
+        return {"status": "skipped", "reason": "YCloud replies require a specific confirmation request."}
     client = _client_from_channel(business=business, channel=channel, external_user_id=external_user_id)
     if client is None:
         return {"status": "skipped", "reason": "Client was not found for reply."}
@@ -303,7 +311,8 @@ def handle_appointment_followup_reply(*, business, channel, external_user_id, te
 
 def _deliver(notification):
     from apps.scheduling.message_settings import appointment_notification_scenario
-    managed_followup = appointment_notification_scenario(notification) is not None
+    scenario = appointment_notification_scenario(notification)
+    managed_followup = scenario is not None
     if notification.channel == Notification.Channels.SYSTEM:
         return {"ok": True, "provider": "system"}
     if notification.channel == Notification.Channels.EMAIL:
@@ -323,9 +332,12 @@ def _deliver(notification):
         return {"ok": bool(sent), "provider": "email", "sent": sent}
     if notification.channel in {Notification.Channels.TELEGRAM, Notification.Channels.WHATSAPP}:
         from apps.notifications.channels import active_delivery_channel
-        channel = active_delivery_channel(notification.business, notification.channel) if managed_followup else _active_bot_channel(notification.business, notification.channel)
+        channel = active_delivery_channel(notification.business, notification.channel, scenario=scenario) if managed_followup else _active_bot_channel(notification.business, notification.channel)
         if channel is None:
             return {"ok": False, "reason": f"{notification.channel} channel is not connected."}
+        if scenario == "confirmation" and (channel.config_json or {}).get("provider_mode") == "ycloud":
+            from apps.integrations.ycloud.visit_confirmation import send
+            return send(channel, notification)
         recipient_id = _recipient_id(notification)
         if not recipient_id:
             return {"ok": False, "reason": "Client channel id is missing."}

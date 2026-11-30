@@ -100,7 +100,17 @@ def accept(body, header):
         {"id", "wamid", "wabaId", "from", "to", "type", "text", "customerProfile", "sendTime",
          "status", "updateTime", "deliverTime", "readTime", "externalId", "errorCode"})
     from apps.integrations.sanitization import sanitize_config
-    data = sanitize_config({name: value for name, value in data.items() if name in fields})
+    incoming = data
+    data = sanitize_config({name: value for name, value in incoming.items() if name in fields})
+    if kind == "whatsapp.inbound_message.received":
+        group_id = incoming.get("groupId")
+        if isinstance(group_id, str) and group_id:
+            data["groupId"] = group_id[:255]
+        for field, subkey in (("context", "id"), ("button", "payload")):
+            item = incoming.get(field)
+            value = item.get(subkey) if isinstance(item, dict) else None
+            if isinstance(value, str) and 0 < len(value) <= 255:
+                data[field] = {subkey: value}
     if kind == "whatsapp.inbound_message.received" and data.get("type") == "text":
         from apps.bots.models import BotConversation
         from apps.conversations.booking_contact import PRIVATE_MESSAGE, seal_intake_message

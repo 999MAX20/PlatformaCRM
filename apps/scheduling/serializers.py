@@ -354,9 +354,10 @@ class AppointmentMessageSettingSerializer(serializers.ModelSerializer):
     def get_available_channels(self, obj):
         from apps.notifications.channels import available_appointment_channels
         cache = self.context.setdefault("appointment_channels", {})
-        if obj.business_id not in cache:
-            cache[obj.business_id] = available_appointment_channels(obj.business)
-        return cache[obj.business_id]
+        key = obj.business_id, obj.scenario
+        if key not in cache:
+            cache[key] = available_appointment_channels(obj.business, scenario=obj.scenario)
+        return cache[key]
 
     class Meta:
         model = AppointmentMessageSetting

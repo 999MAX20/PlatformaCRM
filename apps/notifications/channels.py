@@ -22,10 +22,10 @@ def _has_usable_credential(channel, key):
     return bool((channel.config_json or {}).get(key))
 
 
-def active_delivery_channel(business, channel_type):
+def active_delivery_channel(business, channel_type, *, scenario=None):
     if channel_type == "telegram" and not settings.TELEGRAM_ENABLED:
         return None
-    if channel_type == "whatsapp" and not settings.WHATSAPP_ENABLED:
+    if channel_type == "whatsapp" and not settings.WHATSAPP_ENABLED and scenario != "confirmation":
         return None
     if channel_type not in {"telegram", "whatsapp"}:
         return None
@@ -35,8 +35,14 @@ def active_delivery_channel(business, channel_type):
     ).exclude(bot__settings_json__has_key="_deleted_at").order_by("-updated_at", "-pk")
     for channel in channels:
         config = channel.config_json or {}
-        if channel_type == "whatsapp" and (config.get("provider_mode") != "meta_cloud" or not (config.get("phone_number_id") or channel.external_id)):
-            continue
+        if channel_type == "whatsapp":
+            if scenario == "confirmation" and config.get("provider_mode") == "ycloud":
+                from apps.integrations.ycloud.visit_confirmation import ready_binding
+                if ready_binding(channel):
+                    return channel
+            if (not settings.WHATSAPP_ENABLED or config.get("provider_mode") != "meta_cloud"
+                    or not (config.get("phone_number_id") or channel.external_id)):
+                continue
         if _has_usable_credential(channel, "bot_token" if channel_type == "telegram" else "access_token"):
             return channel
     return None
@@ -50,18 +56,18 @@ def email_delivery_configured():
     } and bool(settings.EMAIL_HOST)
 
 
-def available_appointment_channels(business):
+def available_appointment_channels(business, *, scenario=None):
     result = ["auto", "system"]
-    result.extend(channel for channel in ("telegram", "whatsapp") if active_delivery_channel(business, channel))
+    result.extend(channel for channel in ("telegram", "whatsapp") if active_delivery_channel(business, channel, scenario=scenario))
     if email_delivery_configured():
         result.append("email")
     return result
 
 
-def preferred_client_delivery_channel(client):
+def preferred_client_delivery_channel(client, *, scenario=None):
     if client.telegram_id and active_delivery_channel(client.business, "telegram"):
         return "telegram"
-    if client.whatsapp_id and active_delivery_channel(client.business, "whatsapp"):
+    if client.whatsapp_id and active_delivery_channel(client.business, "whatsapp", scenario=scenario):
         return "whatsapp"
     if client.email and email_delivery_configured():
         return "email"

@@ -128,6 +128,9 @@ def apply_status(binding, data):
     current_channel(binding, active=False)  # Receipts remain useful while the channel is paused.
     if data.get("wabaId") != binding.waba_id or data.get("from") != binding.phone_number:
         raise client.YCloudError("binding_conflict")
+    from apps.integrations.ycloud.visit_confirmation import apply_receipt
+    if apply_receipt(binding, data):
+        return
     provider_id = data.get("id")
     if not isinstance(provider_id, str) or not 0 < len(provider_id) <= 255:
         raise client.YCloudError("invalid_message")
