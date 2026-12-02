@@ -157,6 +157,9 @@ function YCloudChannelSetup({ channel, canManage, onBack }: YCloudSetupProps) {
           {bindingNeedsAttention ? message(bindingErrorKey)
             : message(canContinue ? "continueHelp" : "pendingHelp")}
         </p>
+        {data.onboarding_type === "WHATSAPP_BUSINESS_APP" && !bindingNeedsAttention ? (
+          <p className="text-sm leading-6 text-platforma-subtle">{message("appStartHelp")}</p>
+        ) : null}
         <div className="flex flex-wrap items-center gap-2">
           {canManage && data.available && canContinue && signupLink ? <a
             className="platforma-focus-ring inline-flex min-h-11 max-w-full items-center gap-2 rounded-control bg-brand-500 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600"

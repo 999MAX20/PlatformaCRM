@@ -22,8 +22,12 @@ for (const [language, dictionary] of Object.entries({ ru, kk, en })) {
     });
     await page.goto(`/e2e-ycloud/fixture.html?lang=${language}`);
     const mode = page.getByRole("combobox");
+    const historyTip = page.getByText(t("appStartHelp"), { exact: true });
+    await expect(mode).toBeVisible();
+    await expect(historyTip).toBeHidden();
     await mode.focus(); await page.keyboard.press("Enter");
     await page.getByRole("option", { name: t("appMode"), exact: true }).click();
+    await expect(historyTip).toBeVisible();
     const number = page.getByRole("textbox", { name: new RegExp(`^${t("appNumber")}`) });
     await number.fill("123");
     const start = page.getByRole("button", { name: t("createLink"), exact: true });
@@ -36,10 +40,12 @@ for (const [language, dictionary] of Object.entries({ ru, kk, en })) {
     await expect(page.getByText(t("startFailed"), { exact: true })).toBeVisible();
     await start.click();
     await expect(page.getByRole("link", { name: t("openSignup") })).toBeVisible();
+    await expect(historyTip).toBeVisible();
     expect(posts).toEqual(Array(2).fill({ action: "start", onboarding_type: "WHATSAPP_BUSINESS_APP", expected_phone_number: "+77010000000" }));
     expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain("synthetic");
     await page.reload();
     await expect(page.getByText(t("pendingHelp"), { exact: true })).toBeVisible();
+    await expect(historyTip).toBeVisible();
     await expect(page.getByText("+77010000000", { exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: t("openSignup") })).toHaveCount(0);
     await expect(page.getByRole("button", { name: t("checkStatus") })).toBeEnabled();
@@ -140,6 +146,7 @@ test("channel row and card follow expiry, binding failure, success and pause", a
     history: { messages: 0, pending_events: 0, failed_events: 0 } });
   await expect(dialog.getByRole("link", { name: en["integrations.setup.openMessages"] })).toBeVisible({ timeout: 8000 });
   await expect(dialog.getByRole("textbox")).toHaveCount(0);
+  await expect(dialog.getByText(en["integrations.ycloud.appStartHelp"], { exact: true })).toBeHidden();
   await expect(dialog.getByRole("button", { name: en["integrations.ycloud.cancelSetup"] })).toHaveCount(0);
   await expect(row.getByText("Connected", { exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath("connected-card.png"), fullPage: true });
