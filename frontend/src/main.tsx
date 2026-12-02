@@ -1,6 +1,7 @@
 import "./lib/focusModality";
 import React from "react";
 import ReactDOM from "react-dom/client";
+import { z } from "zod";
 
 import { AppProviders } from "./app/providers";
 import { AppRouter } from "./app/router";
@@ -10,6 +11,7 @@ import "@fontsource-variable/manrope";
 import "@fontsource-variable/noto-sans";
 import "./styles.css";
 
+if (import.meta.env.DEV) z.config({ jitless: true });
 initFrontendMonitoring();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
