@@ -31,6 +31,17 @@ HUMAN_REQUEST = re.compile(
     r"|(?:please\s+)?(?:can i\s+|i (?:want|need) to\s+)?(?:talk|speak) to (?:a |the )?(?:human|manager|operator|staff member)"
     r"|(?:әкімшімен|оператормен|менеджермен) сөйлескім келеді")
 
+GREETINGS = {
+    "ru": {"прив", "привет", "здравствуйте", "здравствуй", "доброе утро", "добрый день", "добрый вечер"},
+    "kk": {"сәлем", "салем", "сәлеметсіз бе", "салеметсиз бе", "сәлеметсізбе", "салеметсизбе", "қайырлы күн"},
+    "en": {"hi", "hello", "hey", "good morning", "good afternoon", "good evening"},
+}
+
+
+def greeting_language(text):
+    greeting = " ".join(_normalized(text).split()).strip(".!?… ")
+    return next((language for language, phrases in GREETINGS.items() if greeting in phrases), None)
+
 
 def contains_secret(value):
     if isinstance(value, dict):
@@ -53,6 +64,7 @@ def obvious_risk(text):
 
 COPY = {
     "ru": {
+        "greeting": "Здравствуйте! Чем могу помочь?",
         "boundary": "Извините, я могу помочь только с вопросами о компании, её услугах, товарах и записи. Чем могу помочь по вашему обращению?",
         "handoff": "Я передал обращение менеджеру. Пожалуйста, дождитесь ответа.",
         "abuse_boundary": "Пожалуйста, общайтесь без оскорблений. Чем могу помочь по вашему обращению?",
@@ -70,6 +82,7 @@ COPY = {
         "uncertain": "Не удалось безопасно определить тип обращения.",
     },
     "kk": {
+        "greeting": "Сәлеметсіз бе! Сізге қалай көмектесе аламын?",
         "boundary": "Кешіріңіз, мен тек компания, оның қызметтері, тауарлары және жазылу туралы сұрақтарға көмектесе аламын. Өтінішіңіз бойынша қалай көмектесейін?",
         "handoff": "Өтінішіңізді менеджерге жібердім. Жауабын күте тұрыңыз.",
         "abuse_boundary": "Өтінемін, қорлаусыз сөйлесейік. Өтінішіңіз бойынша қалай көмектесе аламын?",
@@ -87,6 +100,7 @@ COPY = {
         "uncertain": "Өтініш түрін қауіпсіз анықтау мүмкін болмады.",
     },
     "en": {
+        "greeting": "Hello! How can I help?",
         "boundary": "Sorry, I can only help with questions about the company, its services, products and bookings. How can I help with your enquiry?",
         "handoff": "I've passed your enquiry to a manager. Please wait for their reply.",
         "abuse_boundary": "Please keep the conversation respectful. How can I help with your enquiry?",
@@ -106,6 +120,6 @@ COPY = {
 }
 
 
-def safety_text(conversation, code):
+def safety_text(conversation, code, *, language=None):
     from apps.bots.customer_language import customer_reply_language
-    return COPY[customer_reply_language(conversation)][code]
+    return COPY[language or customer_reply_language(conversation)][code]

@@ -137,6 +137,10 @@ def _evaluate_auto_pipeline(*, conversation: BotConversation, message: BotMessag
             safety_handoff(conversation, safety_reason)
         _save_auto_pipeline_decision(conversation, message, config, decision)
         return decision
+    language = _standalone_greeting_language(conversation, message)
+    if language:
+        return _reply_to_greeting(conversation, message, config, fingerprint, language)
+
     if (contact_pending or envelope) and (not contact_pending or not contact_intake_enabled):
         if contact_pending:
             _discard_contact_intake(conversation)
@@ -312,6 +316,52 @@ def _evaluate_auto_pipeline(*, conversation: BotConversation, message: BotMessag
     _notify_pipeline_result(result=result, decision=decision)
     _save_auto_pipeline_decision(result.conversation, message, config, decision)
     _write_decision_event(result.conversation, decision)
+    return decision
+
+
+def _standalone_greeting_language(conversation, message):
+    from apps.ai_core.inbox_runtime import inbound_binding
+    from apps.bots.safety_content import greeting_language
+
+    def plain_greeting(text, payload):
+        payload = payload or {}
+        if payload.get("inbound_media") or payload.get("booking_contact_encrypted"):
+            return None
+        return greeting_language(text)
+
+    language = plain_greeting(message.text, message.payload_json)
+    if not language:
+        return None
+    binding = inbound_binding() or {}
+    earlier_ids = set(binding.get("batch_message_ids", ())) - {message.pk}
+    if earlier_ids:
+        # A trailing greeting must not consume a substantive or unavailable fragment.
+        earlier = list(conversation.messages.filter(
+            pk__in=earlier_ids, direction=BotMessage.Directions.INBOUND,
+        ).values_list("text", "payload_json"))
+        if len(earlier) != len(earlier_ids) or any(not plain_greeting(text, payload) for text, payload in earlier):
+            return None
+    return language
+
+
+def _reply_to_greeting(conversation, message, config, fingerprint, language):
+    from apps.bots.safety_content import safety_text
+
+    decision = AutoPipelineDecision(status="qualified_only", reason="social_reply")
+    if _can_auto_reply(config=config, conversation=conversation, decision=decision):
+        try:
+            decision.reply_message = send_outbound_message(
+                conversation=conversation,
+                text=safety_text(conversation, "greeting", language=language),
+                user=None,
+                sender_type=BotMessage.SenderTypes.BOT,
+                idempotency_key=f"ai-inbound:{message.pk}",
+                runtime_fingerprint=fingerprint,
+            )
+        except (PermissionDenied, ValidationError):
+            decision.reply_error = "Greeting reply could not be queued."
+    _save_auto_pipeline_decision(conversation, message, config, decision)
+    _write_decision_event(conversation, decision)
     return decision
 
 

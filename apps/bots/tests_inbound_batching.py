@@ -189,7 +189,7 @@ class InboundBatchTests(TestCase):
 
     def test_staff_intervention_during_qualification_stops_reply(self):
         from apps.conversations.ai_qualification import ConversationQualification
-        self.enqueue()
+        self.enqueue("How much is a consultation?")
         self.due()
         def qualify(**kwargs):
             BotMessage.objects.create(conversation=self.conversation, direction="outbound", sender_type="manager", text="I'll help")
