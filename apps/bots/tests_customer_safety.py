@@ -77,6 +77,7 @@ class CustomerBoundaryTests(TestCase):
             ("website", "прив", "Здравствуйте!"),
             ("whatsapp", "  ПРИВЕТ!! ", "Здравствуйте!"),
             ("telegram", "Сәлеметсіз бе!", "Сәлеметсіз бе!"),
+            ("whatsapp", "Салам алейкум, братишка", "Сәлеметсіз бе!"),
             ("website", "Hi!", "Hello!"),
         ):
             with self.subTest(channel=channel, text=text):
@@ -118,15 +119,18 @@ class CustomerBoundaryTests(TestCase):
         qualification = ConversationQualification(
             intent="appointment_request", confidence=.99, summary="Requests a consultation.", request_kind="business",
         )
-        with patch("apps.conversations.auto_pipeline.qualify_conversation", return_value=(qualification, None)) as classify, \
-             patch("apps.conversations.auto_pipeline.suggest_bot_reply", return_value=(
-                 SimpleNamespace(output_text="На какой день вас записать?"), None, [], [])):
-            decision = maybe_run_auto_pipeline(
-                conversation=self.conversation, message=self.incoming("Привет, хочу записаться на консультацию"),
-            )
-        classify.assert_called_once()
-        self.assertEqual(decision.qualification.intent, "appointment_request")
-        self.assertEqual(decision.reply_message.text, "На какой день вас записать?")
+        for greeting in ("Привет", "Салам алейкум, братишка"):
+            with self.subTest(greeting=greeting), \
+                 patch("apps.conversations.auto_pipeline.qualify_conversation", return_value=(qualification, None)) as classify, \
+                 patch("apps.conversations.auto_pipeline.suggest_bot_reply", return_value=(
+                     SimpleNamespace(output_text="На какой день вас записать?"), None, [], [])):
+                decision = maybe_run_auto_pipeline(
+                    conversation=self.conversation,
+                    message=self.incoming(f"{greeting}, хочу записаться на консультацию"),
+                )
+                classify.assert_called_once()
+                self.assertEqual(decision.qualification.intent, "appointment_request")
+                self.assertEqual(decision.reply_message.text, "На какой день вас записать?")
 
     def test_waiting_batch_keeps_booking_before_a_greeting(self):
         from apps.ai_core.conversation_memory import inbox_memory
@@ -238,7 +242,8 @@ class CustomerBoundaryTests(TestCase):
         with patch("apps.conversations.auto_pipeline.qualify_conversation") as classify, \
              patch("apps.bots.outbound_delivery.send_message", return_value={"ok": True}):
             greeting = maybe_run_auto_pipeline(conversation=self.conversation, message=self.incoming("привет"))
-            result = maybe_run_auto_pipeline(conversation=self.conversation, message=self.incoming("Позовите оператора."))
+            result = maybe_run_auto_pipeline(conversation=self.conversation,
+                                             message=self.incoming("Салам алейкум, братишка, позовите оператора."))
             after_handoff = maybe_run_auto_pipeline(conversation=self.conversation, message=self.incoming("прив"))
         classify.assert_not_called()
         self.assertEqual(greeting.reason, "social_reply")

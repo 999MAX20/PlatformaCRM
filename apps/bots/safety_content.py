@@ -40,13 +40,16 @@ COMPLAINT_REQUEST = re.compile(
 
 GREETINGS = {
     "ru": {"прив", "привет", "здравствуйте", "здравствуй", "доброе утро", "добрый день", "добрый вечер"},
-    "kk": {"сәлем", "салем", "сәлеметсіз бе", "салеметсиз бе", "сәлеметсізбе", "салеметсизбе", "қайырлы күн"},
+    "kk": {"сәлем", "салем", "сәлеметсіз бе", "салеметсиз бе", "сәлеметсізбе", "салеметсизбе", "қайырлы күн",
+           "салам алейкум", "салям алейкум", "ассалаумағалейкум", "ассалаумагалейкум"},
     "en": {"hi", "hello", "hey", "good morning", "good afternoon", "good evening"},
 }
+GREETING_ADDRESS = re.compile(r"(?:\s*,\s*|\s+)(?:брат|братишка|бро|друг|бауырым|досым)$")
 
 
 def greeting_language(text):
     greeting = " ".join(_normalized(text).split()).strip(".!?… ")
+    greeting = GREETING_ADDRESS.sub("", greeting).rstrip(".!?… ")
     return next((language for language, phrases in GREETINGS.items() if greeting in phrases), None)
 
 
