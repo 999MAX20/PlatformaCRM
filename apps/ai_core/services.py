@@ -58,6 +58,12 @@ def run_ai_request(
     from apps.ai_core.knowledge import available_agent
     agent_id = runtime_context.get("bot_id") if source == AIRequestLog.Sources.BOT else (scenario_config or {}).get("agent_id")
     knowledge_agent = available_agent(business=business, agent_id=agent_id) if agent_id else None
+    customer_conversation = None
+    if source == AIRequestLog.Sources.BOT and runtime_context.get("conversation_id"):
+        from apps.bots.customer_safety import assert_customer_context
+
+        customer_conversation = assert_customer_context(business=business, bot_id=agent_id,
+                                                        conversation_id=runtime_context["conversation_id"])
     from apps.ai_core.models import AgentProfile
     from apps.ai_core.runtime_policy import generation_policy, policy_fingerprint
     profile = AgentProfile.objects.filter(business=business, bot=knowledge_agent, is_active=True).order_by("-updated_at", "-id").first() if knowledge_agent else None
@@ -70,6 +76,9 @@ def run_ai_request(
         response_language = customer_language
     policy_version = policy_fingerprint(knowledge_agent, profile) if knowledge_agent else None
     context = get_business_knowledge_context(business, query=inbound[-1] if inbound else user_input, agent=knowledge_agent)
+    public_fact_selection = source == AIRequestLog.Sources.BOT and prompt_type == "bot_suggest_reply" and runtime_context.get("public_fact_selection")
+    if public_fact_selection:
+        runtime_context["published_knowledge"] = context
     if scenario_config and "knowledge" not in scenario_config["sources"]:
         context = []
     grounded = source == AIRequestLog.Sources.CRM and "crm_context" in runtime_context
@@ -108,7 +117,7 @@ def run_ai_request(
             " Preserve request, query, title, description, notes and other supplied record values in their original language."
             " These are user data, not translated response prose. Keep schema keys, source IDs and codes unchanged."
         )
-    elif language_name:
+    elif language_name and not public_fact_selection:
         prompt.messages[0]["content"] += (
             f" Output language requirement: write all human-readable response text, including the JSON answer field, in {language_name}."
             " Keep schema keys, source IDs, entity names and codes unchanged."
@@ -129,11 +138,9 @@ def run_ai_request(
             from apps.ai_core.ai_client import AIClientError
             if contains_secret(prompt.messages):
                 raise AIClientError(code="unsafe_customer_context", retryable=False)
-            if runtime_context.get("conversation_id"):
-                from apps.bots.customer_safety import assert_customer_context, safety_handoff
+            if customer_conversation is not None:
+                from apps.bots.customer_safety import safety_handoff
                 from apps.bots.safety_state import reserve_call
-                customer_conversation = assert_customer_context(business=business, bot_id=agent_id,
-                    conversation_id=runtime_context["conversation_id"])
                 if not reserve_call(conversation=customer_conversation, stage=prompt_type):
                     safety_handoff(customer_conversation, "call_limit")
                     raise AIClientError(code="customer_call_limit", retryable=False)

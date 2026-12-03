@@ -22,7 +22,10 @@ def get_agent_profile(conversation):
 
 
 def suggest_bot_reply(*, conversation, user=None, auto_mode=False, qualification=None, message_context=None):
+    from apps.bots.customer_facts import FACT_SELECTION, needs_public_evidence, render_booking_reply, render_public_reply
+
     # Explicit context permits a draft-agent preview without persisted Inbox data.
+    agent_profile = get_agent_profile(conversation)
     memory = {}
     if message_context is None:
         from apps.ai_core.conversation_memory import inbox_memory
@@ -34,11 +37,13 @@ def suggest_bot_reply(*, conversation, user=None, auto_mode=False, qualification
     model = bot_settings.get("model") if isinstance(bot_settings.get("model"), str) else None
     model_tier = bot_settings.get("model_tier") if isinstance(bot_settings.get("model_tier"), str) else None
     temperature = _float_or_none(bot_settings.get("temperature"))
-    agent_profile = get_agent_profile(conversation)
     last_inbound = next(
         (message for message in reversed(message_context) if message["direction"] == BotMessage.Directions.INBOUND),
         None,
     )
+    question = last_inbound["text"] if last_inbound else ""
+    language = customer_reply_language(conversation, messages=message_context)
+    public_facts = auto_mode and needs_public_evidence(qualification, question)
     agent_instruction = ""
     agent_payload = None
     if agent_profile:
@@ -99,6 +104,7 @@ def suggest_bot_reply(*, conversation, user=None, auto_mode=False, qualification
             "conversation_id": conversation.id,
             "is_preview": conversation.pk is None,
             "off_topic_courtesy": bool(qualification and qualification.request_kind == "off_topic"),
+            "public_fact_selection": public_facts,
             "channel": conversation.channel,
             "messages": message_context,
             "conversation_memory": memory,
@@ -116,8 +122,21 @@ def suggest_bot_reply(*, conversation, user=None, auto_mode=False, qualification
         model=model,
         model_tier=model_tier,
         temperature=temperature,
-        response_language=customer_reply_language(conversation, messages=message_context),
+        response_language=language,
+        response_contract=FACT_SELECTION if public_facts else None,
     )
+    if public_facts or (auto_mode and scheduling_context.get("booking_intent")):
+        from apps.conversations.auto_pipeline import resolve_auto_pipeline_config
+
+        channel = conversation.bot.channels.filter(channel=conversation.channel).first()
+        config = resolve_auto_pipeline_config(conversation=conversation, channel=channel)
+    if public_facts:
+        result = render_public_reply(result, conversation, question=question, context=scheduling_context,
+                                     knowledge=log.input_json.get("context", []), language=language,
+                                     max_chars=config.max_auto_reply_chars)
+    elif auto_mode and scheduling_context.get("booking_intent"):
+        result = render_booking_reply(result, context=scheduling_context, language=language,
+                                      show_slots=config.create_appointment)
     sources = [
         {
             "type": "message",

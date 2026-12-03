@@ -54,8 +54,8 @@ def abuse_boundary(conversation, qualification):
 
 def assert_customer_context(*, business, bot_id, conversation_id):
     conversation = BotConversation.objects.select_related("bot", "business").filter(
-        pk=conversation_id, business=business, bot_id=bot_id).first()
-    if conversation is None:
+        pk=conversation_id, business=business, bot_id=bot_id, bot__business=business).first()
+    if conversation is None or conversation.bot.scenario != "inbox" or conversation.bot.is_deleted:
         raise PermissionDenied("Customer conversation is unavailable.")
     return conversation
 

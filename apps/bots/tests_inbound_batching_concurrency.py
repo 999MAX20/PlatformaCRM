@@ -39,7 +39,7 @@ class InboundBatchConcurrencyTests(TransactionTestCase):
         return ConversationQualification(intent="price_question", confidence=.99, summary="Price"), None
 
     def test_two_workers_admit_one_due_group_and_replay_without_effects(self):
-        message = self.enqueue()
+        message = self.enqueue("How much does a consultation cost?")
         self.due()
         ready = Barrier(2)
 
@@ -66,7 +66,7 @@ class InboundBatchConcurrencyTests(TransactionTestCase):
         send.assert_called_once()
 
     def run_with_committed_intervention(self, intervene):
-        self.enqueue()
+        self.enqueue("How much does a consultation cost?")
         self.due()
         generating, release = Event(), Event()
 

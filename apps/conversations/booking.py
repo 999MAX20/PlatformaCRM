@@ -200,12 +200,27 @@ def format_booking_offer(conversation, slots):
     language = customer_reply_language(conversation)
     title = {"ru": "Для записи выберите номер варианта:", "kk": "Жазылу үшін нұсқа нөмірін таңдаңыз:", "en": "To book, choose an option number:"}.get(language, "To book, choose an option number:")
     lines = [title]
+    from_label = {"ru": "от", "kk": "бастап", "en": "from"}[language]
     for index, slot in enumerate(slots, 1):
         local = datetime.fromisoformat(slot["start_at"]).astimezone(zone)
         location = f" · {slot['branch_name']} · {slot['branch_address']}" if slot.get("branch_id") else ""
-        terms = f" · {slot['price_from']} {conversation.business.currency}" if slot.get("price_from") is not None else ""
+        terms = ""
+        if slot.get("price_from") not in (None, ""):
+            price = f"{slot['price_from']} {conversation.business.currency}"
+            terms = f" · {price} {from_label}" if language == "kk" else f" · {from_label} {price}"
         lines.append(f"{index}. {slot['service_name']} · {slot['resource_name']} · {local:%d.%m.%Y %H:%M}{location}{terms}")
     return "\n".join(lines)
+
+
+def append_booking_offer(conversation, context, text, *, max_chars, enabled):
+    slots = context.get("next_available_slots", [])[:3] if enabled else []
+    while slots:
+        offer = format_booking_offer(conversation, slots)
+        if len(offer) <= max_chars:
+            body = text[:max(0, max_chars - len(offer) - 2)].rstrip()
+            return f"{body}\n\n{offer}".strip(), slots
+        slots = slots[:-1]
+    return text[:max_chars].rstrip(), []
 
 
 @transaction.atomic

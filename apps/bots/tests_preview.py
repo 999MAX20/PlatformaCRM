@@ -46,9 +46,9 @@ class AgentPreviewTests(TestCase):
             Client, Lead, Deal, Task, Appointment, BotConversation, BotMessage, Notification,
         )}
 
-    def qualification(self, intent="price_question", review=False, kind="business"):
+    def qualification(self, intent="price_question", review=False, kind="business", evidence=""):
         return AIClientResult(json.dumps({"intent": intent, "summary": "Test summary", "confidence": 0.95,
-            "requires_human_review": review, "request_kind": kind}), "test", provider="openrouter", is_mock=False)
+            "requires_human_review": review, "request_kind": kind, "review_evidence": evidence}), "test", provider="openrouter", is_mock=False)
 
     def test_obvious_private_or_security_preview_stops_before_provider(self):
         before = self.counts()
@@ -62,28 +62,29 @@ class AgentPreviewTests(TestCase):
                 generate.assert_not_called()
         self.assertEqual(self.counts(), before)
 
-    def test_classifier_private_security_uncertain_cannot_generate_reply(self):
+    def test_unsubstantiated_classification_gets_fixed_clarification(self):
         for kind in ("private_record", "security", "uncertain"):
             with self.subTest(kind=kind), patch("apps.ai_core.services.generate_text", return_value=self.qualification(kind=kind)) as generate:
-                response = self.post("Synthetic enquiry")
-                self.assertTrue(response.data["handoff_required"])
-                self.assertEqual(response.data["reply"], "")
+                response = self.post("Could you tell me more?")
+                self.assertFalse(response.data["handoff_required"])
+                self.assertEqual(response.data["reply"], "Could you clarify how I can help?")
                 self.assertEqual(generate.call_count, 1)
 
     def test_courtesy_requires_saved_policy_and_trusted_system_instruction(self):
-        with patch("apps.ai_core.services.generate_text", side_effect=[self.qualification(kind="off_topic"), AIClientResult("A harmless fact", "test")]) as generate:
+        qualification = self.qualification(kind="off_topic", evidence="A harmless fact please")
+        with patch("apps.ai_core.services.generate_text", side_effect=[qualification, AIClientResult("A harmless fact", "test")]) as generate:
             response = self.post("A harmless fact please")
         self.assertEqual(response.data["reply"], "A harmless fact")
         self.assertIn("server has allowed one brief harmless", generate.call_args.args[0].messages[0]["content"])
         self.bot.settings_json["customer_safety"] = {"allow_first_off_topic": False}
         self.bot.save()
-        with patch("apps.ai_core.services.generate_text", return_value=self.qualification(kind="off_topic")) as generate:
+        with patch("apps.ai_core.services.generate_text", return_value=qualification) as generate:
             response = self.post("A harmless fact please")
         self.assertEqual(generate.call_count, 1)
         self.assertIn("Sorry", response.data["reply"])
         self.bot.settings_json["customer_safety"] = {"off_topic_handoff_after": 1}
         self.bot.save()
-        with patch("apps.ai_core.services.generate_text", return_value=self.qualification(kind="off_topic")) as generate:
+        with patch("apps.ai_core.services.generate_text", return_value=qualification) as generate:
             response = self.post("A harmless fact please")
         self.assertTrue(response.data["handoff_required"])
         self.assertEqual(generate.call_count, 1)
@@ -93,7 +94,7 @@ class AgentPreviewTests(TestCase):
         with patch("apps.ai_core.services.generate_text", side_effect=[self.qualification(), AIClientResult("From 5000", "openai/gpt-4o", provider="openrouter", is_mock=False)]) as generate:
             response = self.post()
         self.assertEqual(response.status_code, 200, response.data)
-        self.assertEqual(response.data["reply"], "From 5000")
+        self.assertRegex(response.data["reply"], r"^Cleaning — from 5000(?:\.00)? KZT\.$")
         self.assertTrue(response.data["automatic_reply_enabled"])
         self.assertFalse(response.data["readiness"]["channel_ready"])
         self.assertEqual(self.counts(), before)
@@ -107,19 +108,19 @@ class AgentPreviewTests(TestCase):
         self.assertEqual(generate.call_args.kwargs["temperature"], 0.2)
         self.assertEqual(generate.call_args.kwargs["model"], "openai/gpt-4o")
         self.assertEqual(reply_log.input_json["ai_response_language"], "en")
-        self.assertIn("reply in English", generate.call_args.args[0].messages[0]["content"])
+        self.assertIn("verbatim sentence", generate.call_args.args[0].messages[0]["content"])
         self.assertIn(self.service.id, [source["id"] for source in response.data["sources"] if source["type"] == "service"])
         self.assertFalse(any(source["type"] == "message" for source in response.data["sources"]))
 
     def test_complaint_and_human_request_preview_shared_handoff_without_reply_or_notification(self):
         before = self.counts()
-        for intent in ("complaint", "support"):
-            with self.subTest(intent=intent), patch("apps.ai_core.services.generate_text", return_value=self.qualification(intent, True)) as generate:
-                response = self.post("Please connect me to an administrator")
+        for text in ("I want to file a complaint", "Please connect me to an administrator"):
+            with self.subTest(text=text), patch("apps.ai_core.services.generate_text") as generate:
+                response = self.post(text)
                 self.assertEqual(response.status_code, 200, response.data)
                 self.assertTrue(response.data["handoff_required"])
                 self.assertEqual(response.data["reply"], "")
-                self.assertEqual(generate.call_count, 1)
+                generate.assert_not_called()
                 self.assertEqual(self.counts(), before)
 
     def test_empty_knowledge_and_disabled_automation_allow_only_preview(self):

@@ -31,7 +31,7 @@ class RuntimeConfigurationTests(TestCase):
         self.assertEqual(result.status, "skipped_disabled")
         qualify.assert_not_called()
 
-    def test_high_confidence_sales_intent_cannot_override_required_human_review(self):
+    def test_review_flag_stops_automation_without_paging_staff(self):
         from apps.conversations.ai_qualification import ConversationQualification
         qualification = ConversationQualification(intent="price_question", confidence=0.99,
             summary="Price question matching the owner's escalation rule", requires_human_review=True)
@@ -39,9 +39,9 @@ class RuntimeConfigurationTests(TestCase):
              patch("apps.conversations.auto_pipeline.run_conversation_pipeline") as run, \
              patch("apps.conversations.auto_pipeline._send_auto_reply") as reply:
             result = maybe_run_auto_pipeline(conversation=self.conversation, message=self.message, channel=self.channel)
-        self.assertEqual(result.status, "needs_review")
+        self.assertEqual(result.reason, "clarify_request")
         self.conversation.refresh_from_db()
-        self.assertTrue(self.conversation.handoff_required)
+        self.assertFalse(self.conversation.handoff_required)
         run.assert_not_called()
         reply.assert_not_called()
 

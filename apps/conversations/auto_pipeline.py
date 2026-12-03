@@ -18,7 +18,7 @@ from apps.businesses.access import Resources
 from apps.businesses.capabilities import resource_is_enabled
 from apps.conversations.ai_qualification import ConversationQualification, qualify_conversation
 from apps.conversations.booking import (
-    BookingResult, _select_offered_slot, format_booking_offer, maybe_create_appointment_from_reply, store_offered_slots,
+    BookingResult, _select_offered_slot, append_booking_offer, maybe_create_appointment_from_reply, store_offered_slots,
 )
 from apps.conversations.booking_contact import intake_fields, intake_pending, open_intake_message
 from apps.conversations.pipeline import PIPELINE_META_KEY, run_conversation_pipeline
@@ -126,11 +126,16 @@ def _evaluate_auto_pipeline(*, conversation: BotConversation, message: BotMessag
         return state_decision
 
     from apps.bots.customer_safety import before_inbound, qualification_boundary, safety_handoff
+    from apps.bots.customer_intent import neutral_reply, resolve_customer_intent, turn_texts
+    from apps.bots.safety_content import obvious_risk
     envelope = (message.payload_json or {}).get("booking_contact_encrypted")
     if envelope and contact_pending and contact_intake_enabled:
         message = copy(message)
         message.text = open_intake_message(conversation, envelope)
-    safety_reason = before_inbound(conversation, message)
+    texts = turn_texts(conversation, message)
+    safety_reason = before_inbound(conversation, message) or next(
+        (reason for text in texts[:-1] if (reason := obvious_risk(text))), "",
+    )
     if safety_reason:
         decision = AutoPipelineDecision(status="skipped_duplicate_text" if safety_reason == "duplicate_text" else "safety_handoff", reason=safety_reason)
         if safety_reason != "duplicate_text":
@@ -140,6 +145,10 @@ def _evaluate_auto_pipeline(*, conversation: BotConversation, message: BotMessag
     language = _standalone_greeting_language(conversation, message)
     if language:
         return _reply_to_greeting(conversation, message, config, fingerprint, language)
+    neutral = neutral_reply(message.text)
+    if neutral and neutral[0] != "greeting" and all(neutral_reply(text) for text in texts[:-1]):
+        code, reply_language = neutral
+        return _reply_to_greeting(conversation, message, config, fingerprint, reply_language, reply_code=code)
 
     if (contact_pending or envelope) and (not contact_pending or not contact_intake_enabled):
         if contact_pending:
@@ -172,6 +181,11 @@ def _evaluate_auto_pipeline(*, conversation: BotConversation, message: BotMessag
         state_decision = _guard_conversation_state(conversation)
         if state_decision is not None:
             return state_decision
+        if exc.error_code == "invalid_qualification":
+            decision = AutoPipelineDecision(status="qualified_only", reason="clarify_request", runtime_fingerprint=fingerprint)
+            _send_fixed_customer_reply(conversation, message, config, decision, "clarify_request")
+            _save_auto_pipeline_decision(conversation, message, config, decision)
+            return decision
         decision = AutoPipelineDecision(status="blocked_fallback", reason="AI unavailable; manager review required.")
         if not conversation_ai_block_reason(conversation):
             handoff_conversation(conversation, reason=decision.reason)
@@ -189,26 +203,17 @@ def _evaluate_auto_pipeline(*, conversation: BotConversation, message: BotMessag
         decision = AutoPipelineDecision(status="skipped_configuration_changed", reason="Agent configuration changed during qualification.")
         _save_auto_pipeline_decision(conversation, message, config, decision)
         return decision
-    boundary = qualification_boundary(conversation, message, qualification)
+    qualification, boundary = resolve_customer_intent(conversation, qualification, texts)
+    boundary = boundary or qualification_boundary(conversation, message, qualification)
     if boundary:
         decision = AutoPipelineDecision(status="qualified_only", reason=boundary, qualification=qualification,
             ai_log_id=ai_log.id if ai_log else None, runtime_fingerprint=fingerprint)
-        if boundary in {"first_off_topic", "social_reply"}:
-            if not qualification.requires_human_review and qualification.intent not in {"spam", "support", "complaint"} and config.auto_send_reply:
+        if boundary in {"first_off_topic", "public_information"}:
+            if config.auto_send_reply:
                 _send_auto_reply(conversation=conversation, config=config, decision=decision)
-            elif qualification.requires_human_review or qualification.intent in {"spam", "support", "complaint"}:
-                safety_handoff(conversation, "uncertain")
-                decision.status = "safety_handoff"
-        elif boundary in {"boundary_reply", "abuse_boundary"}:
-            if qualification.requires_human_review or qualification.intent in {"spam", "support", "complaint"}:
-                safety_handoff(conversation, "uncertain")
-                decision.status = "safety_handoff"
-            elif config.auto_send_reply:
-                from apps.bots.safety_content import safety_text
-                decision.reply_message = send_outbound_message(conversation=conversation,
-                    text=safety_text(conversation, "abuse_boundary" if boundary == "abuse_boundary" else "boundary"),
-                    user=None, sender_type=BotMessage.SenderTypes.BOT,
-                    idempotency_key=f"safety-boundary:{message.pk}", runtime_fingerprint=fingerprint)
+        elif boundary in {"boundary_reply", "abuse_boundary", "clarify_request", "social_reply"}:
+            _send_fixed_customer_reply(conversation, message, config, decision,
+                                       {"boundary_reply": "boundary", "social_reply": "greeting"}.get(boundary, boundary))
         else:
             safety_handoff(conversation, boundary)
             decision.status = "safety_handoff"
@@ -219,7 +224,9 @@ def _evaluate_auto_pipeline(*, conversation: BotConversation, message: BotMessag
     decision.runtime_fingerprint = fingerprint
     decision.confirmation_policy = _confirmation_policy(config)
     if decision.status in {"needs_review", "blocked_low_confidence", "blocked_risky_intent", "blocked_fallback"}:
-        handoff_conversation(conversation, reason=decision.reason)
+        decision.status = "qualified_only"
+        decision.reason = "clarify_request"
+        _send_fixed_customer_reply(conversation, message, config, decision, "clarify_request")
         _save_auto_pipeline_decision(conversation, message, config, decision)
         _write_decision_event(conversation, decision)
         return decision
@@ -344,25 +351,29 @@ def _standalone_greeting_language(conversation, message):
     return language
 
 
-def _reply_to_greeting(conversation, message, config, fingerprint, language):
-    from apps.bots.safety_content import safety_text
-
-    decision = AutoPipelineDecision(status="qualified_only", reason="social_reply")
-    if _can_auto_reply(config=config, conversation=conversation, decision=decision):
-        try:
-            decision.reply_message = send_outbound_message(
-                conversation=conversation,
-                text=safety_text(conversation, "greeting", language=language),
-                user=None,
-                sender_type=BotMessage.SenderTypes.BOT,
-                idempotency_key=f"ai-inbound:{message.pk}",
-                runtime_fingerprint=fingerprint,
-            )
-        except (PermissionDenied, ValidationError):
-            decision.reply_error = "Greeting reply could not be queued."
+def _reply_to_greeting(conversation, message, config, fingerprint, language, *, reply_code="greeting"):
+    decision = AutoPipelineDecision(status="qualified_only", reason="social_reply", runtime_fingerprint=fingerprint)
+    _send_fixed_customer_reply(conversation, message, config, decision, reply_code, language=language)
     _save_auto_pipeline_decision(conversation, message, config, decision)
     _write_decision_event(conversation, decision)
     return decision
+
+
+def _send_fixed_customer_reply(conversation, message, config, decision, code, *, language=None):
+    from apps.bots.safety_content import safety_text
+
+    if config.enabled and config.mode != "off" and config.auto_send_reply and not conversation_ai_block_reason(conversation):
+        try:
+            decision.reply_message = send_outbound_message(
+                conversation=conversation,
+                text=safety_text(conversation, code, language=language),
+                user=None,
+                sender_type=BotMessage.SenderTypes.BOT,
+                idempotency_key=f"ai-inbound:{message.pk}",
+                runtime_fingerprint=decision.runtime_fingerprint,
+            )
+        except (PermissionDenied, ValidationError):
+            decision.reply_error = "Customer reply could not be queued."
 
 
 def _discard_contact_intake(conversation):
@@ -592,17 +603,8 @@ def _send_auto_reply(*, conversation: BotConversation, config: AutoPipelineConfi
         if not text:
             raise AIClientError(code="empty_customer_reply", retryable=False)
         scheduling_context = (log.input_json or {}).get("scheduling_context") if log else {}
-        offered_context = scheduling_context
-        if (config.appointment_creation_policy if config.mode == "customer_actions" else config.creation_policy) == "automatic":
-            slots = (scheduling_context or {}).get("next_available_slots", [])[:3] if config.create_appointment else []
-            while slots and len(format_booking_offer(conversation, slots)) > config.max_auto_reply_chars:
-                slots = slots[:-1]
-            offered_context = {"next_available_slots": slots}
-            if slots:
-                offer = format_booking_offer(conversation, slots)
-                body = text[:max(0, config.max_auto_reply_chars - len(offer) - 2)].rstrip()
-                text = f"{body}\n\n{offer}".strip()
-        text = text[:config.max_auto_reply_chars].rstrip()
+        text, slots = append_booking_offer(conversation, scheduling_context or {}, text,
+                                           max_chars=config.max_auto_reply_chars, enabled=config.create_appointment)
         binding = inbound_binding()
         message = send_outbound_message(conversation, text, user=None, sender_type=BotMessage.SenderTypes.BOT,
             runtime_fingerprint=fingerprint, idempotency_key=f"ai-inbound:{binding['message_id']}" if binding else "")
@@ -617,8 +619,8 @@ def _send_auto_reply(*, conversation: BotConversation, config: AutoPipelineConfi
         message.payload_json = payload
         message.save(update_fields=["payload_json"])
         decision.reply_message = message
-        if offered_context:
-            store_offered_slots(conversation=conversation, scheduling_context=offered_context, ai_log_id=log.id if log else None,
+        if scheduling_context:
+            store_offered_slots(conversation=conversation, scheduling_context={"next_available_slots": slots}, ai_log_id=log.id if log else None,
                                 runtime_fingerprint=fingerprint, offer_message_id=message.id)
     except Exception as exc:
         decision.reply_error = sanitize_error_text(exc)

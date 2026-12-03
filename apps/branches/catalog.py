@@ -1,6 +1,8 @@
 """Read projections for shared single-point and explicitly configured catalogs."""
 from dataclasses import dataclass
 
+from django.db.models import F
+
 from apps.scheduling.models import Resource, ScheduleException, WorkingHours
 from apps.services.models import Service
 from .compatibility import _intervals, _union
@@ -43,6 +45,8 @@ def booking_offers(branches):
     explicit = [branch for branch in branches if not branch.uses_business_defaults]
     rows = [Offer(row.branch, row.service, row.duration_minutes, row.price_from)
         for row in BranchService.objects.filter(branch__in=explicit, is_active=True,
+            business_id=F("branch__business_id"),
+            service__business_id=F("branch__business_id"),
             service__is_active=True, service__is_archived=False).select_related("branch", "service")]
     for branch in branches:
         if branch.uses_business_defaults:
@@ -54,8 +58,11 @@ def booking_offers(branches):
 def booking_assignments(branches):
     branches = [branch for branch in branches if branch.is_active and branch.archived_at is None]
     explicit = [branch for branch in branches if not branch.uses_business_defaults]
-    rows = [Assignment(row.branch, row.resource, [service.pk for service in row.services.all()])
+    rows = [Assignment(row.branch, row.resource, [service.pk for service in row.services.all()
+             if service.business_id == row.branch.business_id])
         for row in SpecialistBranch.objects.filter(branch__in=explicit, is_active=True,
+            business_id=F("branch__business_id"),
+            resource__business_id=F("branch__business_id"),
             resource__is_active=True, resource__retired_at__isnull=True, resource__resource_type="staff")
             .select_related("branch", "resource").prefetch_related("services")]
     for branch in branches:

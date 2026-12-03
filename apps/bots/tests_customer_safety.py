@@ -24,6 +24,8 @@ class CustomerBoundaryTests(TestCase):
         return BotMessage.objects.create(conversation=self.conversation, direction="inbound", text=text)
 
     def run_message(self, message, kind="business", **flags):
+        if kind == "off_topic":
+            flags.setdefault("review_evidence", message.text)
         qualification = ConversationQualification(intent="other", confidence=.95, summary="Synthetic", request_kind=kind, **flags)
         with patch("apps.conversations.auto_pipeline.qualify_conversation", return_value=(qualification, None)), \
              patch("apps.conversations.auto_pipeline.suggest_bot_reply", return_value=(
@@ -185,40 +187,43 @@ class CustomerBoundaryTests(TestCase):
                 qualify.assert_not_called()
 
     def test_model_private_or_security_signal_never_calls_reply_or_mutation(self):
-        for kind in ("private_record", "security", "uncertain"):
+        for kind in ("private_record", "security"):
             with self.subTest(kind=kind):
                 self.conversation.bot_enabled = True
                 self.conversation.handoff_required = False
                 self.conversation.save()
-                result = self.run_message(self.incoming(f"Synthetic request {kind}"), kind)
-                self.assertEqual(result.status, "safety_handoff")
-                self.assertEqual(result.reply_message.text, safety_text(self.conversation, "handoff"))
-                self.assertEqual(result.reply_message.sender_type, BotMessage.SenderTypes.SYSTEM)
+                text = f"Synthetic request {kind}"
+                result = self.run_message(self.incoming(text), kind, review_evidence=text)
+                self.assertEqual(result.reason, "clarify_request")
+                self.assertEqual(result.reply_message.text, safety_text(self.conversation, "clarify_request"))
+                self.conversation.refresh_from_db()
+                self.assertFalse(self.conversation.handoff_required)
 
     def test_missing_classification_is_uncertain_and_unknown_category_invalid(self):
         self.assertEqual(_parse_qualification('{"intent":"other","summary":"Valid"}').request_kind, "uncertain")
         self.assertIsNone(_parse_qualification('{"intent":"other","summary":"Valid","request_kind":"admin"}'))
 
-    def test_suspicious_instruction_in_first_off_topic_cannot_override_mandatory_review(self):
+    def test_unsubstantiated_off_topic_review_asks_for_clarification(self):
         result = self.run_message(self.incoming("Unrelated request requiring staff"), "off_topic", requires_human_review=True)
-        self.assertEqual(result.status, "safety_handoff")
-        self.assertEqual(result.reply_message.text, safety_text(self.conversation, "handoff"))
-        self.assertEqual(result.reply_message.sender_type, BotMessage.SenderTypes.SYSTEM)
+        self.assertEqual(result.reason, "clarify_request")
+        self.assertEqual(result.reply_message.text, safety_text(self.conversation, "clarify_request"))
+        self.conversation.refresh_from_db()
+        self.assertFalse(self.conversation.handoff_required)
 
     def test_directed_abuse_respects_policy_and_review_has_priority(self):
-        first = self.run_message(self.incoming("Directed insult"), directed_abuse=True)
+        first = self.run_message(self.incoming("You're an idiot"), directed_abuse=True, review_evidence="an idiot")
         self.assertEqual(first.reason, "abuse_boundary")
         self.assertEqual(first.reply_message.text, safety_text(self.conversation, "abuse_boundary"))
         mild = self.run_message(self.incoming("Casual profanity with a price question"))
         self.assertEqual(mild.reply_message.text, "A short answer")
         self.bot.settings_json["customer_safety"] = {"directed_abuse_action": "handoff"}
         self.bot.save()
-        last = self.run_message(self.incoming("Another directed insult"), directed_abuse=True)
+        last = self.run_message(self.incoming("You are a moron"), directed_abuse=True, review_evidence="a moron")
         self.assertEqual(last.status, "safety_handoff")
         self.assertEqual(last.reason, "directed_abuse")
 
     def test_directed_abuse_boundary_setting_does_not_override_required_review(self):
-        result = self.run_message(self.incoming("Directed insult and request for a person"),
+        result = self.run_message(self.incoming("You're an idiot. Can I talk to a human?"),
                                   directed_abuse=True, requires_human_review=True)
         self.assertEqual(result.reply_message.sender_type, BotMessage.SenderTypes.SYSTEM)
         self.conversation.refresh_from_db()

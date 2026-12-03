@@ -155,13 +155,19 @@ class CustomerActionsTests(TestCase):
     def test_review_marker_from_real_result_cannot_suppress_handoff(self):
         self.bot.settings_json['auto_crm_pipeline'].update(mode='lead_task', require_review_on_fallback=False)
         self.bot.save()
+        rule = "Escalate consultation price"
+        self.profile.escalation_rules_json = {"items": [rule]}
+        self.profile.save()
+        self.message.text = "What is the consultation price?"
+        self.message.save(update_fields=["text"])
         response = SimpleNamespace(is_mock=False, provider='test', output_text=json.dumps({
             'intent': 'price_question', 'request_kind': 'business', 'confidence': .99, 'summary': 'Owner rule matched',
             'requires_human_review': True, 'is_fallback': True, 'reason': 'Fallback qualification used.',
+            'review_evidence': 'consultation price', 'review_rule': rule,
         }))
         with patch('apps.conversations.ai_qualification.run_ai_request', return_value=(response, None)):
             result = maybe_run_auto_pipeline(conversation=self.conversation, message=self.message)
-        self.assertEqual(result.status, 'needs_review')
+        self.assertEqual(result.reason, 'configured_handoff')
         self.conversation.refresh_from_db()
         self.assertTrue(self.conversation.handoff_required)
         self.assertFalse(Client.objects.exists() or Task.objects.exists() or Lead.objects.exists() or Deal.objects.exists())

@@ -21,7 +21,9 @@ class HandoffNoticeTests(TestCase):
     def setUp(self):
         fixtures.RuntimeConfigurationTests.setUp(self)
 
-    def process(self, *, kind="uncertain", text=None, provider_failure=False):
+    def process(self, *, kind="business", text=None, provider_failure=False):
+        if text is None and kind == "business" and not provider_failure and self.message.text == "Price?":
+            text = "Can I talk to a human?"
         if text is not None:
             self.message.text = text
             self.message.save(update_fields=["text"])
@@ -34,7 +36,7 @@ class HandoffNoticeTests(TestCase):
             result = maybe_run_auto_pipeline(conversation=self.conversation, message=self.message)
         return result, classify, reply, send
 
-    def test_uncertain_request_sends_one_fixed_notice_and_replay_has_no_effect(self):
+    def test_explicit_request_sends_one_fixed_notice_and_replay_has_no_effect(self):
         result, _, reply, send = self.process()
         self.assertIsNotNone(result.reply_message)
         self.assertEqual(result.reply_message.text, safety_text(self.conversation, "handoff"))
@@ -135,7 +137,8 @@ class HandoffNoticeTests(TestCase):
             with self.subTest(scenario=scenario):
                 self.conversation = BotConversation.objects.create(business=self.business, bot=self.bot,
                     channel="website", external_user_id="synthetic")
-                message = BotMessage.objects.create(conversation=self.conversation, direction="inbound", text="Question")
+                text = {"human": "Can I talk to a human?", "complaint": "I want to file a complaint"}.get(scenario, "Question")
+                message = BotMessage.objects.create(conversation=self.conversation, direction="inbound", text=text)
                 qualification = ConversationQualification(intent="complaint" if scenario == "complaint" else "other",
                     summary="Synthetic", confidence=.99, requires_human_review=scenario == "human")
                 error = AIClientError(code="unsafe_customer_output" if scenario == "unsafe_output" else "provider_unavailable")

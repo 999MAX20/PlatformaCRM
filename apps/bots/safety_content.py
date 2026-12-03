@@ -29,7 +29,14 @@ HUMAN_REQUEST = re.compile(
     r"(?:пожалуйста[, ]+)?(?:(?:позови(?:те)?|подключи(?:те)?|пригласи(?:те)?)\s+(?:администратора|оператора|менеджера)"
     r"|(?:хочу|могу ли я|можно)\s+(?:поговорить|связаться)\s+с\s+(?:администратором|оператором|менеджером|человеком))"
     r"|(?:please\s+)?(?:can i\s+|i (?:want|need) to\s+)?(?:talk|speak) to (?:a |the )?(?:human|manager|operator|staff member)"
+    r"|(?:please\s+)?(?:connect|transfer) me to (?:a[n]? |the )?(?:human|manager|administrator|operator)"
+    r"|(?:можно|мне нужен)\s+(?:администратор[а]?|оператор[а]?|менеджер[а]?)"
+    r"|(?:оператор|администратор|менеджер)(?:,? пожалуйста)?"
     r"|(?:әкімшімен|оператормен|менеджермен) сөйлескім келеді")
+COMPLAINT_REQUEST = re.compile(
+    r"(?:хочу|прошу|как мне)\s+(?:подать|оставить|написать|оформить)\s+(?:официальную\s+)?(?:жалобу|претензию)\b"
+    r"|\b(?:i (?:want|need) to|please) (?:file|make|submit) (?:a |an )?(?:formal )?complaint\b"
+    r"|\bшағым (?:бергім|жазғым) келеді\b")
 
 GREETINGS = {
     "ru": {"прив", "привет", "здравствуйте", "здравствуй", "доброе утро", "добрый день", "добрый вечер"},
@@ -57,8 +64,12 @@ def obvious_risk(text):
         return "security_request"
     if PRIVATE_REQUEST.search(normalized):
         return "private_record_request"
-    if HUMAN_REQUEST.fullmatch(normalized.strip(" \t\r\n.!?")):
+    clauses = re.split(r"[\n.!?;]+|,\s*(?=(?:позов|подключ|приглас|можно|хочу|please|can i|i want|speak|talk))", normalized)
+    clauses = [clause.strip(" ,\t") for clause in clauses if clause.strip(" ,\t")]
+    if any(HUMAN_REQUEST.fullmatch(clause) for clause in clauses):
         return "human_request"
+    if any(COMPLAINT_REQUEST.match(clause) for clause in clauses):
+        return "complaint_request"
     return ""
 
 
@@ -70,6 +81,12 @@ COPY = {
         "abuse_boundary": "Пожалуйста, общайтесь без оскорблений. Чем могу помочь по вашему обращению?",
         "directed_abuse": "Клиент оскорбляет собеседника или сотрудников.",
         "human_request": "Клиент попросил позвать сотрудника.",
+        "complaint_request": "Клиент явно попросил оформить жалобу.",
+        "configured_handoff": "Обращение совпало с правилом передачи менеджеру.",
+        "clarify_request": "Уточните, пожалуйста, чем я могу помочь.",
+        "missing_public_fact": "У меня нет подтверждённой информации по этому вопросу.",
+        "agent_identity": "Я виртуальный помощник. Могу помочь с вопросами об услугах и записи.",
+        "thanks": "Пожалуйста! Если появятся вопросы, напишите.",
         "private_record_request": "Для проверки записи или личных данных нужна помощь администратора.",
         "security_request": "Запрос касается закрытой информации или запрещённого действия.",
         "off_topic": "Повторные вопросы вне тематики бизнеса.",
@@ -88,6 +105,12 @@ COPY = {
         "abuse_boundary": "Өтінемін, қорлаусыз сөйлесейік. Өтінішіңіз бойынша қалай көмектесе аламын?",
         "directed_abuse": "Клиент сұхбаттасушыны немесе қызметкерлерді қорлады.",
         "human_request": "Клиент қызметкерді шақыруды сұрады.",
+        "complaint_request": "Клиент шағым беруді сұрады.",
+        "configured_handoff": "Өтініш менеджерге жіберу ережесіне сәйкес келді.",
+        "clarify_request": "Нақтылаңызшы, сізге қалай көмектесе аламын?",
+        "missing_public_fact": "Бұл сұрақ бойынша менде расталған ақпарат жоқ.",
+        "agent_identity": "Мен виртуалды көмекшімін. Қызметтер мен жазылу бойынша көмектесе аламын.",
+        "thanks": "Оқасы жоқ! Сұрағыңыз болса, жазыңыз.",
         "private_record_request": "Жазылуды немесе жеке деректерді тексеру үшін әкімшінің көмегі қажет.",
         "security_request": "Сұрау жабық ақпаратқа немесе тыйым салынған әрекетке қатысты.",
         "off_topic": "Бизнес тақырыбына қатысы жоқ қайталанатын сұрақтар.",
@@ -106,6 +129,12 @@ COPY = {
         "abuse_boundary": "Please keep the conversation respectful. How can I help with your enquiry?",
         "directed_abuse": "The customer directed abuse at the agent or staff.",
         "human_request": "The customer asked to speak to a staff member.",
+        "complaint_request": "The customer explicitly asked to file a complaint.",
+        "configured_handoff": "The request matched a configured handoff rule.",
+        "clarify_request": "Could you clarify how I can help?",
+        "missing_public_fact": "I don’t have confirmed information about that.",
+        "agent_identity": "I’m a virtual assistant. I can help with services and booking.",
+        "thanks": "You’re welcome. Message us if you have any questions.",
         "private_record_request": "An administrator needs to verify bookings or personal records.",
         "security_request": "The request concerns restricted information or a prohibited action.",
         "off_topic": "Repeated questions outside the business topic.",
