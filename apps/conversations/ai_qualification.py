@@ -14,6 +14,12 @@ from apps.bots.models import BotConversation
 from apps.services.models import Service
 
 
+class InvalidConversationQualification(AIClientError):
+    def __init__(self, log: AIRequestLog):
+        super().__init__(code="invalid_qualification", retryable=False)
+        self.log = log
+
+
 @dataclass
 class ConversationQualification:
     intent: str
@@ -160,7 +166,7 @@ def qualify_conversation(*, conversation: BotConversation, user=None, allow_mock
     qualification = _parse_qualification(result.output_text)
     if qualification is None:
         if not result.is_mock:
-            raise AIClientError(code="invalid_qualification", retryable=False)
+            raise InvalidConversationQualification(log)
         qualification = _fallback_qualification(conversation=conversation, messages=message_context, services=services)
         qualification.is_fallback = True
         qualification.reason = f"Fallback qualification used because AI output was not valid JSON. Provider={result.provider}."

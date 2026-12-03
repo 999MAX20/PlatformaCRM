@@ -8,7 +8,7 @@ from apps.bots.lifecycle import get_bot_readiness
 from apps.bots.models import BotConversation
 from apps.bots.safety_content import obvious_risk, safety_text
 from apps.bots.safety_policy import safety_policy
-from apps.conversations.ai_qualification import qualify_conversation
+from apps.conversations.ai_qualification import InvalidConversationQualification, qualify_conversation
 from apps.conversations.auto_pipeline import (
     allows_automatic_reply, decide_qualified_pipeline, resolve_auto_pipeline_config,
 )
@@ -35,9 +35,13 @@ def preview_agent_dialogue(*, bot, user, messages):
     if neutral:
         code, language = neutral
         return _fixed_preview(conversation, readiness, config, code, language=language)
-    qualification, qualification_log = qualify_conversation(
-        conversation=conversation, user=user, message_context=context,
-    )
+    try:
+        qualification, qualification_log = qualify_conversation(
+            conversation=conversation, user=user, message_context=context,
+        )
+    except InvalidConversationQualification as exc:
+        return _fixed_preview(conversation, readiness, config, "clarify_request",
+                              log=exc.log, decision="blocked_fallback")
     qualification, boundary = resolve_customer_intent(conversation, qualification, [latest])
     if boundary == "configured_handoff":
         return _blocked_preview(conversation, readiness, boundary, qualification_log)
@@ -88,11 +92,11 @@ def preview_agent_dialogue(*, bot, user, messages):
     }
 
 
-def _fixed_preview(conversation, readiness, config, code, *, language=None, log=None):
+def _fixed_preview(conversation, readiness, config, code, *, language=None, log=None, decision="qualified_only"):
     return {
         **_blocked_preview(conversation, readiness, code, log),
         "reply": safety_text(conversation, code, language=language), "handoff_required": False,
-        "decision": "qualified_only", "summary": "",
+        "decision": decision, "summary": "",
         "automatic_reply_enabled": config.enabled and config.auto_send_reply and config.mode != "off",
         "automation_enabled": config.enabled and config.mode != "off",
     }

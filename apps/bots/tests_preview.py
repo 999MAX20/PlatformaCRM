@@ -152,6 +152,39 @@ class AgentPreviewTests(TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertEqual(self.counts(), before)
 
+    def test_invalid_qualification_returns_clarification_and_preview_can_continue(self):
+        before = self.counts()
+        history = [
+            {"direction": "inbound", "text": "привет"},
+            {"direction": "outbound", "text": "Здравствуйте! Чем могу помочь?"},
+            {"direction": "inbound", "text": "сколько стоит удаление зуба"},
+            {"direction": "outbound", "text": "Удаление зуба — от 30000 KZT."},
+            {"direction": "inbound", "text": "нет, хочу чизбургер - закажи мне"},
+        ]
+        malformed = AIClientResult('{"intent":"off_topic"}', "test", provider="openrouter", provider_state="live")
+        for messages in (history, history[-1:]):
+            with self.subTest(turns=len(messages)), patch("apps.ai_core.services.generate_text", return_value=malformed) as generate:
+                response = self.api.post(self.url, {"messages": messages}, format="json")
+                self.assertEqual(response.status_code, 200, response.data)
+                self.assertEqual(response.data["reply"], "Уточните, пожалуйста, чем я могу помочь.")
+                self.assertEqual(response.data["decision"], "blocked_fallback")
+                self.assertFalse(response.data["handoff_required"])
+                self.assertEqual(response.data["provider_state"], "live")
+                self.assertEqual(response.data["sources"], [])
+                self.assertTrue(AIRequestLog.objects.filter(pk=response.data["log_id"], prompt_type="conversation_qualification").exists())
+                generate.assert_called_once()
+
+        with patch("apps.ai_core.services.generate_text") as generate:
+            response = self.api.post(self.url, {"messages": [*history,
+                {"direction": "outbound", "text": "Уточните, пожалуйста, чем я могу помочь."},
+                {"direction": "inbound", "text": "спасибо"},
+            ]}, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(response.data["reply"])
+        self.assertFalse(response.data["handoff_required"])
+        generate.assert_not_called()
+        self.assertEqual(self.counts(), before)
+
     def test_foreign_tenant_and_operator_cannot_preview_or_spend_requests(self):
         outsider = User.objects.create_user(username="preview-other", email="other@example.test", password="test")
         other_business = Business.objects.create(owner=outsider, name="Other", slug="preview-other")
