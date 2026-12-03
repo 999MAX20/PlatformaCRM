@@ -13,6 +13,7 @@ import type { ActionMenuItem } from "../../../components/ui/ActionMenu";
 import { ConversationThreadHeader } from "./ConversationThreadHeader";
 import { ConversationComposer } from "./ConversationComposer";
 import { MessageBubble } from "./MessageBubble";
+import { handoffReasonKey, isCustomerHandoffNotice } from "../handoffPresentation";
 
 type ConversationThreadPaneProps = {
   selected: InboxConversation | null;
@@ -95,6 +96,7 @@ export function ConversationThreadPane({
   const availableLabel = availableAt ? new Intl.DateTimeFormat(language, {
     dateStyle: "short", timeStyle: "short", timeZone: business?.timezone || "UTC",
   }).format(new Date(availableAt)) : "";
+  const paused = selected?.bot_enabled === false;
   return (
     <WorkQueueDetailPane
       className="min-w-0"
@@ -114,11 +116,10 @@ export function ConversationThreadPane({
       ) : (
         <>
           <ConversationThreadHeader selected={selected} headerActions={headerActions} threadMenu={threadMenu} canUpdate={canUpdate} canToggleBot={canToggleBot} onMobileClose={onMobileClose} onAssign={onAssign} assignPending={assignPending} onToggleBot={onToggleBot} toggleBotPending={toggleBotPending} onCloseConversation={onCloseConversation} closePending={closePending} onReopenConversation={onReopenConversation} reopenPending={reopenPending} t={t} />
-            {(availableLabel || selected.handoff_required || (!selected.bot_enabled && selected.ai_safety?.reason)) && <div className="shrink-0 space-y-1 border-b border-platforma-border bg-platforma-card px-4 py-2 text-xs text-platforma-subtle">
+            {paused && <div data-testid="inbox-bot-pause-alert" role="status" className="shrink-0 space-y-1 border-b border-l-4 border-platforma-warning/30 bg-[var(--platforma-warning-soft)] px-4 py-2 text-xs text-platforma-text">
+              <p className="font-bold text-platforma-warning">{t(selected.handoff_required ? handoffReasonKey(selected) : "conversations.botPaused")}</p>
               {availableLabel && <p>{t("customerSafety.availableAt", { time: availableLabel })}</p>}
-              {selected.handoff_required && selected.handoff_reason && <p role="status">{selected.handoff_reason}</p>}
-              {!selected.bot_enabled && selected.handoff_required && <p>{t("customerSafety.manualResume")}</p>}
-              {!selected.bot_enabled && !selected.handoff_required && selected.ai_safety?.reason && <p>{t("customerSafety.resumeHint")}</p>}
+              <p>{t("customerSafety.manualResume")}</p>
             </div>}
 
           <div
@@ -156,8 +157,8 @@ export function ConversationThreadPane({
                     </span>
                   </div>
                 ) : null}
-                <MessageBubble message={message} t={t} language={language} timeZone={business?.timezone || "UTC"} />
-                {message.direction === "outbound" && message.sender_type !== "system" ? renderDelivery(message) : null}
+                <MessageBubble message={message} t={t} language={language} timeZone={business?.timezone || "UTC"} businessName={business?.name} />
+                {message.direction === "outbound" && (message.sender_type !== "system" || isCustomerHandoffNotice(message)) ? renderDelivery(message) : null}
               </div>
             ))}
             <div ref={messageEndRef} aria-hidden="true" />

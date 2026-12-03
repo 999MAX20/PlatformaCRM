@@ -37,6 +37,7 @@ export function ConversationThreadHeader({ selected, headerActions, threadMenu, 
     return () => observer.disconnect();
   }, []);
   const botLabel = t(selected.bot_enabled ? "conversations.pauseBot" : "conversations.enableBot");
+  const botPaused = selected.bot_enabled === false;
   const botDisabled = !canToggleBot || toggleBotPending || selected.status !== "open" || (!selected.bot_enabled && selected.ai_safety?.calls_remaining === 0);
   const closed = selected.status === "closed";
   const lifecycleLabel = t(closed ? "conversations.openDialog" : "conversations.closeDialog");
@@ -57,7 +58,8 @@ export function ConversationThreadHeader({ selected, headerActions, threadMenu, 
         <h2 title={conversationTitle(selected, t)} className="truncate text-base font-bold leading-6 text-platforma-text">{conversationTitle(selected, t)}</h2>
         <div className="mt-1 flex min-w-0 items-center gap-1.5 text-xs leading-4 text-platforma-subtle">
           <span className="shrink-0">{channelLabel(selected.channel, t)}</span>
-          {compact ? <span className="truncate">· {t(selected.bot_enabled ? "conversations.botActive" : "conversations.botPaused")}</span> : null}
+          {compact && botPaused ? <Pill className="bg-[var(--platforma-warning-soft)] text-platforma-warning ring-platforma-warning/30">{t("conversations.botPaused")}</Pill> : null}
+          {compact && !botPaused ? <span className="truncate">· {t("conversations.botActive")}</span> : null}
           {selected.assigned_to_email ? <span title={selected.assigned_to_email} className="truncate">· {selected.assigned_to_email}</span> : null}
         </div>
         {selected.handoff_required ? <Pill className="mt-1 bg-[var(--platforma-warning-soft)] text-platforma-warning ring-platforma-warning/20">{t("conversations.needsOperator")}</Pill> : null}
@@ -65,7 +67,7 @@ export function ConversationThreadHeader({ selected, headerActions, threadMenu, 
       <div className="flex shrink-0 items-center gap-2">
         {!compact ? <>
           <Tooltip label={t("conversations.assignTooltip")}><Button data-conversation-action-id="assign" variant="secondary" size="sm" className="whitespace-nowrap" disabled={!canUpdate} isLoading={assignPending} onClick={onAssign} aria-label={t("conversations.takeDialog")}><UserCheck size={16} />{t("conversations.takeDialog")}</Button></Tooltip>
-          <Tooltip label={botLabel}><Button data-conversation-action-id="toggle-bot" variant={selected.bot_enabled ? "warning" : "secondary"} size="sm" className="whitespace-nowrap" disabled={botDisabled} isLoading={toggleBotPending} onClick={onToggleBot} aria-label={botLabel}>
+          <Tooltip label={botLabel}><Button data-conversation-action-id="toggle-bot" data-bot-state={botPaused ? "paused" : "active"} variant={botPaused ? "warning" : "secondary"} size="sm" className="whitespace-nowrap" disabled={botDisabled} isLoading={toggleBotPending} onClick={onToggleBot} aria-label={botLabel}>
             {selected.bot_enabled ? <PauseCircle size={16} /> : <PlayCircle size={16} />}
             {t(selected.bot_enabled ? "conversations.botActive" : "conversations.botPaused")}
           </Button></Tooltip>

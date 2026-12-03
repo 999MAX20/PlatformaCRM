@@ -4,13 +4,15 @@ import type { InboxMessage } from "../../../api/inbox";
 import { cn } from "../../../lib/cn";
 import type { Translate } from "../conversationTypes";
 import { formatMessageTime } from "../conversationUtils";
+import { isCustomerHandoffNotice } from "../handoffPresentation";
 import { AttachmentScanStatus } from "../../../components/crm/AttachmentScanStatus";
 
-export function MessageBubble({ message, t, language, timeZone }: { message: InboxMessage; t: Translate; language: string; timeZone: string }) {
-  const system = message.sender_type === "system";
+export function MessageBubble({ message, t, language, timeZone, businessName }: { message: InboxMessage; t: Translate; language: string; timeZone: string; businessName?: string }) {
+  const handoffNotice = isCustomerHandoffNotice(message);
+  const system = message.sender_type === "system" && !handoffNotice;
   const inbound = message.direction === "inbound";
   const ai = message.sender_type === "bot" || message.sender_type === "ai";
-  const author = ai
+  const author = handoffNotice ? businessName || t("conversations.senderBusiness") : ai
     ? t("conversations.senderAssistant")
     : message.sender_type === "manager"
       ? t("conversations.senderManager")
@@ -33,7 +35,7 @@ export function MessageBubble({ message, t, language, timeZone }: { message: Inb
       className={cn("flex", inbound ? "justify-start" : "justify-end")}
       data-testid="conversation-message"
       data-message-direction={message.direction}
-      data-message-sender={message.sender_type}
+      data-message-sender={handoffNotice ? "clinic" : message.sender_type}
       data-message-status={message.status}
     >
       <div
