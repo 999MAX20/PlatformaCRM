@@ -82,6 +82,7 @@ from apps.procurement.visit_cost_views import visit_cost_report
 from apps.analytics.finance_overview_views import finance_overview
 from apps.payments.period_views import FinancialPeriodViewSet
 from apps.payments.kpi_views import kpi_simulation
+from apps.payments.kpi_rule_views import KPIRewardRuleViewSet
 from apps.analytics.workspace_records import report_records
 from apps.automations.views import AutomationActionViewSet, AutomationConditionViewSet, AutomationRuleViewSet, AutomationRunViewSet
 from apps.billing.views import CurrentSubscriptionViewSet, EntitlementSummaryViewSet, SubscriptionPlanViewSet, UsageSummaryViewSet
@@ -210,6 +211,7 @@ router.register("visit-plans", VisitPlanViewSet, basename="visit-plan")
 router.register("client-payments", PaymentViewSet, basename="client-payment")
 router.register("cash-shifts", CashShiftViewSet, basename="cash-shift")
 router.register("financial-periods", FinancialPeriodViewSet, basename="financial-period")
+router.register("kpi-rule-drafts", KPIRewardRuleViewSet, basename="kpi-rule-draft")
 router.register("pipelines", PipelineViewSet, basename="pipeline")
 router.register("pipeline-stages", PipelineStageViewSet, basename="pipeline-stage")
 router.register("stage-transitions", StageTransitionViewSet, basename="stage-transition")

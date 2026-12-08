@@ -2,6 +2,7 @@ from django.conf import settings
 from django.db import models
 
 from .cash_models import CashRegister, CashShift, CashShiftPayment  # noqa: F401 — register cash models
+from .kpi_rule_models import KPIRewardRule, KPIRewardRuleDraft  # noqa: F401
 from .period_models import ClosedFinancialPeriodFact, FinancialPeriod, LateFinancialPosting  # noqa: F401
 
 

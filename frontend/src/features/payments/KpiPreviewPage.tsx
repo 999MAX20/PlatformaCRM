@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 
 import { kpiPreviewApi, type KpiBasis, type KpiShare } from "../../api/kpiPreview";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
@@ -30,7 +30,10 @@ export default function KpiPreviewPage() {
 function KpiPreviewWorkspace({ business, userId }: { business: Id; userId: Id }) {
   const { t, language } = useI18n();
   const { setPageHeader } = usePageHeader();
-  const [basis, setBasis] = useState<KpiBasis>("rendered");
+  const { state } = useLocation();
+  const [basis, setBasis] = useState<KpiBasis>(state?.basis === "allocated" ? "allocated" : "rendered");
+  const initialRate = typeof state?.rate === "string" && /^\d{1,3}(\.\d{1,2})?$/.test(state.rate)
+    && Number(state.rate) <= 100 ? state.rate : "";
   const [fact, setFact] = useState("");
   const facts = useQuery({
     queryKey: ["kpi-preview", userId, business, basis],
@@ -42,7 +45,11 @@ function KpiPreviewWorkspace({ business, userId }: { business: Id; userId: Id })
   }, [setPageHeader, t]);
   return <section className="min-w-0 space-y-4">
     <h1 className="sr-only">{t("kpiPreview.title")}</h1>
-    <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4" to="/app/analytics?tab=finance">{t("analyticsWorkspace.finance")}</Link>
+    <div className="flex flex-wrap gap-4">
+      <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4" to="/app/analytics?tab=finance">{t("analyticsWorkspace.finance")}</Link>
+      {facts.isSuccess && <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+        to="/app/kpi/rules">{t("kpiRules.title")}</Link>}
+    </div>
     <Surface as="section" padding="md" className="max-w-3xl space-y-4">
       <p className="text-sm text-platforma-subtle">{t("kpiPreview.scope")}</p>
       <Select label={t("kpiPreview.basis")} value={basis} options={bases.map(value => ({ value, label: t(`kpiPreview.${value}`) }))}
@@ -53,14 +60,17 @@ function KpiPreviewWorkspace({ business, userId }: { business: Id; userId: Id })
             { value: "", label: t("common.select") },
             ...facts.data.map(row => ({ value: String(row.id), label: `${formatDate(row.date, "UTC", language)} · ${row.branch} · ${formatMoney(row.amount, "KZT", language)} · #${row.id}` })),
           ]} />}
-      {fact && !facts.error && <KpiShares key={`${basis}:${fact}`} business={business} userId={userId} basis={basis} fact={Number(fact)} />}
+      {fact && !facts.error && <KpiShares key={`${basis}:${fact}`} business={business} userId={userId} basis={basis}
+        fact={Number(fact)} initialRate={initialRate} />}
     </Surface>
   </section>;
 }
 
-function KpiShares({ business, userId, basis, fact }: { business: Id; userId: Id; basis: KpiBasis; fact: Id }) {
+function KpiShares({ business, userId, basis, fact, initialRate }: {
+  business: Id; userId: Id; basis: KpiBasis; fact: Id; initialRate: string;
+}) {
   const { t, language } = useI18n();
-  const [rate, setRate] = useState("");
+  const [rate, setRate] = useState(initialRate);
   const [verified, setVerified] = useState(false);
   const [shares, setShares] = useState<KpiShare[]>([{ member: "", percent: "" }]);
   const staff = useQuery({
