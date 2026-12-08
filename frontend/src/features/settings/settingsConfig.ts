@@ -35,6 +35,7 @@ export type SettingsSectionConfig = { id: string; group?: SettingsGroupKey; reso
 export const settingsSections: SettingsSectionConfig[] = [
   { id: "integrations", group: "communication", resource: "integrations", action: "view" },
   { id: "business-profile", group: "business", resource: "settings", action: "update" },
+  { id: "finance-capabilities", group: "business", resource: "payments", action: "view" },
   { id: "team-access", group: "business", resource: "team", action: "view" },
   { id: "medical-templates", group: "business", resource: "medical_documents", action: "view" },
   { id: "medical-credentials", group: "business", resource: "medical_documents", action: "view" },

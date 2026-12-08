@@ -12,7 +12,7 @@ import { businessesApi } from "../../api/businesses";
 import { useActionConfirm } from "../../components/actions/ActionConfirmProvider";
 import { useActiveBusiness } from "../../hooks/useBusiness";
 import { useI18n } from "../../lib/i18n";
-import { hasPermission } from "../../lib/permissions";
+import { canOpenFinanceSettings, hasPermission } from "../../lib/permissions";
 import type { Business } from "../../types";
 import { useAuth } from "../auth/AuthProvider";
 import { useSettingsSectionNavigation } from "./hooks/useSettingsSectionNavigation";
@@ -77,6 +77,7 @@ export function useSettingsModel() {
     () =>
       settingsSections.filter((section) => {
         if (section.hidden) return false;
+        if (section.id === "finance-capabilities") return canOpenFinanceSettings(user, business?.id);
         if (section.id === "medical-templates") return templateAccess.allowed;
         if (section.id === "medical-credentials") return credentialAccess.allowed;
         if (

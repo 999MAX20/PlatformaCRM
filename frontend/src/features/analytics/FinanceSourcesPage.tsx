@@ -87,6 +87,7 @@ function SourcesWorkspace({ business, user }: { business: Business; user: Id }) 
     <div className="flex flex-wrap gap-4">
       <Link className={linkStyle} to="/app/analytics?tab=finance">{t("analyticsWorkspace.finance")}</Link>
       <Link className={linkStyle} to="/app/integrations">{t("nav.integrations")}</Link>
+      <Link className={linkStyle} to="/app/finance/settings/tariffs">{t("bankTariff.title")}</Link>
     </div>
     <Surface as="section" padding="md" className="space-y-3">
       <form className="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_repeat(2,minmax(0,1fr))_auto]"

@@ -81,9 +81,12 @@ from apps.payments.cashflow_views import cashflow_report
 from apps.procurement.visit_cost_views import visit_cost_report
 from apps.analytics.finance_overview_views import finance_overview
 from apps.analytics.finance_sources_views import finance_sources_view
+from apps.analytics.finance_capabilities_views import finance_capabilities_view
 from apps.payments.period_views import FinancialPeriodViewSet
 from apps.payments.kpi_views import kpi_simulation
 from apps.payments.kpi_rule_views import KPIRewardRuleViewSet
+from apps.payments.bank_tariff_views import BankTariffViewSet
+from apps.payments.finance_account_views import FinanceAccountViewSet
 from apps.payments.journal_views import journal_report
 from apps.analytics.workspace_records import report_records
 from apps.automations.views import AutomationActionViewSet, AutomationConditionViewSet, AutomationRuleViewSet, AutomationRunViewSet
@@ -215,6 +218,8 @@ router.register("cash-shifts", CashShiftViewSet, basename="cash-shift")
 router.register("financial-periods", FinancialPeriodViewSet, basename="financial-period")
 router.register("kpi-rule-drafts", KPIRewardRuleViewSet, basename="kpi-rule-draft")
 router.register("pipelines", PipelineViewSet, basename="pipeline")
+router.register("bank-tariffs", BankTariffViewSet, basename="bank-tariff")
+router.register("finance-accounts", FinanceAccountViewSet, basename="finance-account")
 router.register("pipeline-stages", PipelineStageViewSet, basename="pipeline-stage")
 router.register("stage-transitions", StageTransitionViewSet, basename="stage-transition")
 router.register("deals", DealViewSet, basename="deal")
@@ -368,6 +373,7 @@ urlpatterns = [
     path("api/analytics/reports/finance-overview/", finance_overview, name="financial_overview"),
     path("api/analytics/reports/finance-sources/", finance_sources_view, name="financial_sources_report"),
     path("api/analytics/reports/finance-journal/", journal_report, name="financial_operations_report"),
+    path("api/analytics/finance-capabilities/", finance_capabilities_view, name="finance_capabilities"),
     path("api/analytics/reports/kpi-preview/", kpi_simulation, name="analytics_kpi_preview"),
     path("api/analytics/reports/export/", report_export, name="analytics_report_export"),
     path("api/platform/ping/", platform_ping, name="platform_ping"),

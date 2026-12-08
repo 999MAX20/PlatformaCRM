@@ -17,10 +17,12 @@ import { useSettingsModel } from "./useSettingsModel";
 import { IntegrationsSection } from "./sections/IntegrationsSection";
 import { MedicalTemplatesSection } from "./sections/MedicalTemplatesSection";
 import { MedicalCredentialsSection } from "./sections/MedicalCredentialsSection";
+import { FinanceCapabilitiesSection } from "./sections/FinanceCapabilitiesSection";
 
 const sections = [
   ["integrations", IntegrationsSection],
   ["business-profile", BusinessProfileSection],
+  ["finance-capabilities", FinanceCapabilitiesSection],
   ["team-access", EmployeeAccessSection],
   ["medical-templates", MedicalTemplatesSection],
   ["medical-credentials", MedicalCredentialsSection],

@@ -89,7 +89,13 @@ export function canOpenFormy(user: CurrentUser | null, business: Business | unde
 
 export function canOpenSettings(user: CurrentUser | null, businessId: Id | undefined, medicalSettings = false) {
   return medicalSettings || hasPermission(user, businessId, "settings", "update")
-    || hasPermission(user, businessId, "integrations");
+    || hasPermission(user, businessId, "integrations") || canOpenFinanceSettings(user, businessId);
+}
+
+export function canOpenFinanceSettings(user: CurrentUser | null, businessId: Id | undefined) {
+  const canSeeAmounts = getActiveMembership(user, businessId)?.role === "owner" ||
+    getPermissionScope(user, businessId, "sensitive_fields", "view_all") === "business" || hasPermission(user, businessId, "billing");
+  return canSeeAmounts && ["payments", "clients", "analytics"].every(resource => getPermissionScope(user, businessId, resource) === "business");
 }
 
 export function canOpenAIAgents(user: CurrentUser | null, businessId: Id | undefined, dental: boolean) {

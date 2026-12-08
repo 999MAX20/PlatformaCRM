@@ -72,7 +72,10 @@ function FinanceOverviewWorkspace({ business, userId }: { business: Business; us
   const data = report.isPlaceholderData || report.error ? undefined : report.data;
   return <section className="min-w-0 space-y-4" data-testid="finance-overview">
     <h1 className="text-xl font-semibold lg:sr-only">{t("financeOverview.title")}</h1>
-    <Link className={linkStyle} to="/app/analytics?tab=finance">{t("analyticsWorkspace.finance")}</Link>
+    <div className="flex flex-wrap items-center gap-4">
+      <Link className={linkStyle} to="/app/analytics?tab=finance">{t("analyticsWorkspace.finance")}</Link>
+      <Link className={linkStyle} to="/app/finance/accounts">{t("financeAccounts.title")}</Link>
+    </div>
     <Surface as="section" padding="md" className="space-y-3">
       <p className="text-sm text-platforma-subtle">{t("financeOverview.scope")}</p>
       <form className="grid items-end gap-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto]"

@@ -1,0 +1,68 @@
+from django.conf import settings
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+
+from apps.analytics.manual_finance import can_view_manual_accruals, manual_finance_allowed
+from apps.branches.access import assert_all_branch_access
+from apps.businesses.access import Actions, Resources, can, can_view_sensitive_field
+from apps.businesses.capabilities import resource_is_enabled
+from apps.businesses.models import Business, RolePermission
+from apps.payments.cash_shifts import registers_for
+from apps.payments.period_models import FinancialPeriod
+from apps.payments.period_views import PeriodScope
+from apps.payments.selectors import payment_business
+from apps.procurement.stock import catalog_allowed, lot_tracking_enabled
+from apps.procurement.stock_models import StockReceiptDetails
+
+
+def network_view(actor, business, resource):
+    permission = can(actor, business, resource, Actions.VIEW)
+    return resource_is_enabled(business, resource) and permission.allowed and permission.scope == RolePermission.Scopes.BUSINESS
+
+
+def finance_capabilities(actor, business):
+    def item(key, state, can_open=False):
+        return {"key": key, "state": state, "can_open": can_open}
+
+    dentistry = (settings.DENTAL_FINANCIAL_EVENTS_ENABLED and business.currency == "KZT"
+                 and business.business_type == Business.BusinessTypes.DENTISTRY)
+    journal = can_view_manual_accruals(business, actor)
+    manage_finance = can(actor, business, Resources.PAYMENTS, Actions.MANAGE)
+    kpi = journal and manage_finance.scope == RolePermission.Scopes.BUSINESS and network_view(actor, business, Resources.TEAM)
+    stock = catalog_allowed(actor, business, Actions.VIEW) and lot_tracking_enabled(business)
+    integration = network_view(actor, business, Resources.INTEGRATIONS)
+    if business.financial_source_mode == "manual":
+        source_state = "available"
+    else:
+        source_state = "needs_review" if business.financial_connector_id else "setup_required"
+    has_registers = dentistry and registers_for(actor, business).filter(branch__is_active=True).exists()
+    has_periods = journal and FinancialPeriod.objects.filter(business=business).exists()
+    has_lots = stock and StockReceiptDetails.objects.filter(movement__material__business=business,
+                                                            movement__lot_tracking=True).exists()
+    return [
+        item("profile", "available", can(actor, business, Resources.SETTINGS, Actions.UPDATE).allowed),
+        item("payments", "available", True),
+        item("cash_shifts", "available" if has_registers else "setup_required" if dentistry else "unavailable", dentistry),
+        item("periods", "available" if has_periods else "setup_required" if journal else "unavailable", journal),
+        item("materials", "available" if has_lots else "setup_required" if stock else "unavailable", stock),
+        item("kpi", "needs_review" if kpi else "unavailable", kpi),
+        item("sources", source_state if integration else "unavailable", integration),
+    ]
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def finance_capabilities_view(request):
+    form = PeriodScope(data=request.query_params)
+    form.is_valid(raise_exception=True)
+    actor = request.user
+    business = payment_business(actor, form.validated_data["business"])
+    if (not manual_finance_allowed(business, actor) or not network_view(actor, business, Resources.ANALYTICS)
+            or not can_view_sensitive_field(actor, business, Resources.PAYMENTS, "amount")):
+        raise PermissionDenied("Network finance access is required.")
+    assert_all_branch_access(actor, business)
+    return Response({"currency": business.currency, "timezone": business.timezone,
+                     "capabilities": finance_capabilities(actor, business)},
+                    headers={"Cache-Control": "private, no-store"})

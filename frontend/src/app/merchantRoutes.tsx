@@ -18,6 +18,8 @@ const CashflowPage = lazy(() => import("../features/analytics/CashflowPage"));
 const MaterialCostsPage = lazy(() => import("../features/analytics/MaterialCostsPage"));
 const FinanceOverviewPage = lazy(() => import("../features/analytics/FinanceOverviewPage"));
 const FinanceSourcesPage = lazy(() => import("../features/analytics/FinanceSourcesPage"));
+const BankTariffsPage = lazy(() => import("../features/payments/BankTariffsPage"));
+const FinanceAccountsPage = lazy(() => import("../features/payments/FinanceAccountsPage"));
 const FinanceJournalPage = lazy(() => import("../features/analytics/FinanceJournalPage"));
 const KpiRulesPage = lazy(() => import("../features/payments/KpiRulesPage"));
 const KpiPreviewPage = lazy(() => import("../features/payments/KpiPreviewPage"));
@@ -84,6 +86,7 @@ export const merchantFeatureRoutes = [
   },
 { path: routeMetadata.payments.segment, ...merchantRoutePermission("payments"), element: <PageLoader><PaymentsPage /></PageLoader> },
 { path: "finance/shifts", resource: "payments", element: <PageLoader><CashShiftsPage /></PageLoader> },
+{ path: "finance/accounts", resource: "payments", element: <PageLoader><FinanceAccountsPage /></PageLoader> },
 { path: "finance/periods", resource: "analytics", element: <PageLoader><FinancialPeriodsPage /></PageLoader> },
 { path: "finance/reconciliation", resource: "analytics", element: <PageLoader><FinancialReconciliationPage /></PageLoader> },
 { path: "finance/receivables", resource: "analytics", element: <PageLoader><BalanceRegisterPage register="receivables" /></PageLoader> },
@@ -92,6 +95,7 @@ export const merchantFeatureRoutes = [
 { path: "finance/costs", resource: "analytics", element: <PageLoader><MaterialCostsPage /></PageLoader> },
 { path: "finance", resource: "analytics", element: <PageLoader><FinanceOverviewPage /></PageLoader> },
 { path: "finance/settings/integrations", resource: "integrations", element: <PageLoader><FinanceSourcesPage /></PageLoader> },
+{ path: "finance/settings/tariffs", resource: "payments", element: <PageLoader><BankTariffsPage /></PageLoader> },
 { path: "finance/operations", resource: "analytics", element: <PageLoader><FinanceJournalPage /></PageLoader> },
 { path: "finance/kpi-preview", resource: "analytics", element: <PageLoader><KpiPreviewPage /></PageLoader> },
 { path: "kpi/rules", resource: "analytics", element: <PageLoader><KpiRulesPage /></PageLoader> },
