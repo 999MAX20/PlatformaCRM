@@ -596,6 +596,8 @@ export const commerce: Record<string, string> = {
   "financeTransfers.needAccounts": "Two available accounts are required.",
   "financeTransfers.moreAccounts": "Load more accounts",
   "financeAccounts.title": "Cash and accounts",
+  "financeAccounts.exportLimit": "Narrow the selection to {limit} rows to download CSV.",
+  "financeAccounts.exportChanged": "The account list changed. Refresh it before downloading.",
   "financeAccounts.create": "Add ledger account",
   "financeAccounts.kind": "Account type",
   "financeAccounts.cash": "Cash",

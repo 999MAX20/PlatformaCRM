@@ -1,9 +1,17 @@
+import csv
+from io import StringIO
+
+from django.http import HttpResponse
 from rest_framework import serializers, viewsets
+from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from apps.core.audit import write_audit_log
+from apps.core.csv_safety import safe_csv_cell
 from apps.core.idempotency import run_idempotent_crm_command
+from apps.core.models import AuditLog
 
 from . import finance_accounts
 from .finance_account_models import FinanceAccount
@@ -14,9 +22,13 @@ MAX_ID = 9223372036854775807
 NO_STORE = {"Cache-Control": "private, no-store"}
 
 
-class AccountDirectoryScope(PeriodScope):
+class AccountFilter(PeriodScope):
     kind = serializers.ChoiceField(choices=("cash", *FinanceAccount.Kinds.values), required=False)
     branch = serializers.IntegerField(min_value=1, max_value=MAX_ID, required=False)
+
+
+class AccountDirectoryScope(AccountFilter):
+    include_export = serializers.BooleanField(default=False)
     cursor_type = serializers.ChoiceField(choices=("cash", "account"), required=False)
     after = serializers.IntegerField(min_value=1, max_value=MAX_ID, required=False)
 
@@ -27,6 +39,10 @@ class AccountDirectoryScope(PeriodScope):
         if cursor_type is not None:
             data["cursor"] = (cursor_type, after)
         return data
+
+
+class AccountExportScope(AccountFilter):
+    revision = serializers.RegexField(r"^[0-9a-f]{64}$")
 
 
 class AccountCreateScope(PeriodScope):
@@ -47,6 +63,22 @@ class FinanceAccountViewSet(viewsets.GenericViewSet):
     def list(self, request):
         actor, business, data = self.validate_scope(AccountDirectoryScope(data=request.query_params))
         return Response(finance_accounts.directory(actor, business, **data), headers=NO_STORE)
+
+    @action(detail=False, methods=["get"], url_path="csv")
+    def download_csv(self, request):
+        actor, business, data = self.validate_scope(AccountExportScope(data=request.query_params))
+        rows = finance_accounts.export_rows(actor, business, **data)
+        columns = ("name", "kind", "branch_name", "currency", "balance", "balance_state")
+        output = StringIO()
+        writer = csv.writer(output)
+        writer.writerow(columns)
+        writer.writerows([safe_csv_cell(row[key]) for key in columns] for row in rows)
+        response = HttpResponse(("\ufeff" + output.getvalue()).encode("utf-8"),
+                                content_type="text/csv; charset=utf-8", headers=NO_STORE)
+        response["Content-Disposition"] = 'attachment; filename="finance-accounts.csv"'
+        write_audit_log(request, AuditLog.Actions.CREATE, business, business=business,
+                        metadata={"kind": "export", "entity_type": "finance_account_directory", "count": len(rows)})
+        return response
 
     def create(self, request):
         actor, business, data = self.validate_scope(AccountCreateScope(data=request.data), write=True)

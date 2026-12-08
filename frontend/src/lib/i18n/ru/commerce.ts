@@ -518,6 +518,8 @@ export const commerce: Record<string, string> = {
   "financeTransfers.needAccounts": "Нужно два доступных счёта.",
   "financeTransfers.moreAccounts": "Загрузить ещё счета",
   "financeAccounts.title": "Кассы и счета",
+  "financeAccounts.exportLimit": "Сузьте отбор до {limit} строк для выгрузки CSV.",
+  "financeAccounts.exportChanged": "Список счетов изменился. Обновите его перед скачиванием.",
   "financeAccounts.create": "Добавить учётный счёт",
   "financeAccounts.kind": "Тип счёта",
   "financeAccounts.cash": "Наличные",

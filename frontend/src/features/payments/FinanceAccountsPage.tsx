@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
+import { normalizeAppError } from "../../api/appError";
 import { financeAccountKinds, financeAccountsApi, type FinanceAccountCursor, type FinanceAccountDraft,
   type FinanceAccountKind } from "../../api/financeAccounts";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
@@ -10,6 +11,7 @@ import { Input } from "../../components/ui/Input";
 import { Modal } from "../../components/ui/Modal";
 import { Select } from "../../components/ui/Select";
 import { EmptyState, ErrorState, LoadingState } from "../../components/ui/StateViews";
+import { StatusNotice } from "../../components/ui/StatusNotice";
 import { useActiveBusiness } from "../../hooks/useBusiness";
 import { formatMoney } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
@@ -35,9 +37,15 @@ function AccountsWorkspace({ business, user }: { business: Id; user: Id }) {
   const [cursors, setCursors] = useState<(FinanceAccountCursor | undefined)[]>([undefined]);
   const [editing, setEditing] = useState(false);
   const cursor = cursors.at(-1);
-  const report = useQuery({ queryKey: ["finance-accounts", business, user, kind, branch, cursor],
-    queryFn: ({ signal }) => financeAccountsApi.list(business, kind, branch, cursor, signal), retry: false, gcTime: 0 });
+  const report = useQuery({ queryKey: ["finance-accounts", business, user, kind, branch, cursor, "with-export"],
+    queryFn: ({ signal }) => financeAccountsApi.list(business, kind, branch, cursor, signal, { includeExport: true }),
+    retry: false, gcTime: 0 });
+  const download = useMutation({
+    mutationFn: (revision: string) => financeAccountsApi.download(business, kind, branch, revision),
+  });
   const data = report.error ? undefined : report.data;
+  const exportStatus = data?.export;
+  const changed = download.error && normalizeAppError(download.error).status === 409;
   useEffect(() => {
     setPageHeader({ title: t("financeAccounts.title") });
     return () => setPageHeader(null);
@@ -50,18 +58,39 @@ function AccountsWorkspace({ business, user }: { business: Id; user: Id }) {
         {data && <Link className={linkStyle} to="/app/finance/expenses/drafts">{t("financeExpenses.title")}</Link>}
         {data && <Link className={linkStyle} to="/app/finance/transfers/drafts">{t("financeTransfers.title")}</Link>}
       </div>
-      {data?.can_manage && <Button onClick={() => setEditing(true)}>{t("financeAccounts.create")}</Button>}
+      <div className="flex flex-wrap items-center gap-2">
+        {exportStatus?.state === "ready" && <Button variant="secondary" isLoading={download.isPending}
+          disabled={report.isFetching || Boolean(changed)}
+          onClick={() => download.mutate(exportStatus.revision)}>{t("analyticsWorkspace.download")}</Button>}
+        {data?.can_manage && <Button onClick={() => setEditing(true)}>{t("financeAccounts.create")}</Button>}
+      </div>
     </div>
     <div className="grid gap-3 sm:grid-cols-2">
-      <Select label={t("branches.branch")} value={branch ?? ""} options={[{ value: "", label: t("branches.all") }, ...(data?.branches ?? []).map(row => ({ value: row.id, label: row.name }))]}
-        onChange={event => { setBranch(event.target.value ? Number(event.target.value) : undefined); setCursors([undefined]); }} />
-      <Select label={t("financeAccounts.kind")} value={kind ?? ""} options={[{ value: "", label: t("common.all") }, ...financeAccountKinds.map(value => ({
+      <Select label={t("branches.branch")} value={branch ?? ""} disabled={download.isPending}
+        options={[{ value: "", label: t("branches.all") }, ...(data?.branches ?? []).map(row => ({ value: row.id, label: row.name }))]}
+        onChange={event => {
+          setBranch(event.target.value ? Number(event.target.value) : undefined);
+          setCursors([undefined]);
+          download.reset();
+        }} />
+      <Select label={t("financeAccounts.kind")} value={kind ?? ""} disabled={download.isPending}
+        options={[{ value: "", label: t("common.all") }, ...financeAccountKinds.map(value => ({
         value, label: t(`financeAccounts.${value}`),
-      }))]} onChange={event => { setKind((event.target.value || undefined) as FinanceAccountKind | undefined); setCursors([undefined]); }} />
+      }))]} onChange={event => {
+        setKind((event.target.value || undefined) as FinanceAccountKind | undefined);
+        setCursors([undefined]);
+        download.reset();
+      }} />
     </div>
     {report.isPending && <LoadingState />}
     {report.error && <ErrorState error={report.error} onReadRetry={() => report.refetch()} retrying={report.isFetching} />}
     {data && <>
+      {exportStatus?.state === "too_many" && <StatusNotice tone="info"
+        title={t("financeAccounts.exportLimit", { limit: exportStatus.limit })} />}
+      {download.error && (changed ? <StatusNotice tone="warning" title={t("financeAccounts.exportChanged")}
+        action={<Button variant="secondary" isLoading={report.isFetching} onClick={() => {
+          void report.refetch().then(result => { if (!result.error) download.reset(); });
+        }}>{t("common.retry")}</Button>} /> : <ErrorState error={download.error} />)}
       {data.items.length === 0 ? <EmptyState title={t("financeAccounts.empty")} /> :
         <ul className="space-y-3">{data.items.map(account => <li key={`${account.kind}:${account.id}`}>
           <Surface padding="md" className="grid gap-3 sm:grid-cols-[2fr_1fr_auto] sm:items-center">

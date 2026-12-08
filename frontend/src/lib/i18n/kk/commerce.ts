@@ -595,6 +595,8 @@ export const commerce: Record<string, string> = {
   "financeTransfers.needAccounts": "Екі қолжетімді шот керек.",
   "financeTransfers.moreAccounts": "Тағы шоттарды жүктеу",
   "financeAccounts.title": "Кассалар мен шоттар",
+  "financeAccounts.exportLimit": "CSV жүктеу үшін іріктеуді {limit} жолға дейін тарылтыңыз.",
+  "financeAccounts.exportChanged": "Шоттар тізімі өзгерді. Жүктеп алу алдында оны жаңартыңыз.",
   "financeAccounts.create": "Есеп шотын қосу",
   "financeAccounts.kind": "Шот түрі",
   "financeAccounts.cash": "Қолма-қол ақша",
