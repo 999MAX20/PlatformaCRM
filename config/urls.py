@@ -100,6 +100,7 @@ from apps.analytics.profit_loss_views import profit_loss_report
 from apps.payments.migration_preview_views import migration_preview
 from apps.payments.receivable_terms_views import receivable_terms_view
 from apps.payments.personal_kpi_views import personal_kpi_view
+from apps.payments.team_kpi_views import team_kpi_view
 from apps.payments.kpi_target_preview import preview_kpi_target
 from apps.automations.views import AutomationActionViewSet, AutomationConditionViewSet, AutomationRuleViewSet, AutomationRunViewSet
 from apps.billing.views import CurrentSubscriptionViewSet, EntitlementSummaryViewSet, SubscriptionPlanViewSet, UsageSummaryViewSet
@@ -398,6 +399,7 @@ urlpatterns = [
     path("api/analytics/finance-capabilities/", finance_capabilities_view, name="finance_capabilities"),
     path("api/analytics/reports/kpi-preview/", kpi_simulation, name="analytics_kpi_preview"),
     path("api/analytics/reports/personal-kpi/", personal_kpi_view, name="personal_kpi"),
+    path("api/analytics/reports/team-kpi/", team_kpi_view, name="team_kpi"),
     path("api/analytics/reports/kpi-target-preview/", preview_kpi_target, name="kpi_target_preview"),
     path("api/analytics/reports/export/", report_export, name="analytics_report_export"),
     path("api/analytics/reports/kpi-attribution/", kpi_attribution_view, name="analytics_kpi_attribution"),

@@ -16,9 +16,7 @@ STATUSES = KPIAttributionRevision.States
 KINDS = FinancialEvent.Kinds
 
 
-def personal_kpi(member, *, start, end, basis):
-    business = member.business
-    branches = accessible_branches(member.user, business)
+def attributed_fact_query(business, *, start, end, basis, branches):
     posted = posted_facts_until(business, end)
     facts = posted.filter(kind__in=BASES[basis], posting_day__gte=start, branch__in=branches)
     if basis == "rendered":
@@ -27,8 +25,15 @@ def personal_kpi(member, *, start, end, basis):
         reversals = posted.filter(kind=KINDS.ALLOCATION_REVERSED, allocation__reversal_of_id=OuterRef("allocation_id"))
     latest = KPIAttributionRevision.objects.filter(event_id=OuterRef("pk"), basis=basis,
                                                    recorded_at__lt=snapshot_cutoff(business, end)).values("pk")[:1]
+    return facts.filter(~Exists(reversals)).annotate(attribution_id=Subquery(latest))
+
+
+def personal_kpi(member, *, start, end, basis):
+    business = member.business
+    branches = accessible_branches(member.user, business)
+    facts = attributed_fact_query(business, start=start, end=end, basis=basis, branches=branches)
     member_share = KPIAttributionShare.objects.filter(member=member, attribution_id=OuterRef("attribution_id"))
-    matched = facts.filter(~Exists(reversals)).annotate(attribution_id=Subquery(latest)).filter(Exists(member_share))
+    matched = facts.filter(Exists(member_share))
     rows = list(matched.order_by("-posting_day", "-pk").values(
         "id", "posting_day", "amount", "branch_id", "attribution_id",
     )[:ROW_LIMIT + 1])

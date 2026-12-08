@@ -51,6 +51,8 @@ function KpiPreviewWorkspace({ business, userId }: { business: Id; userId: Id })
       <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4" to="/app/analytics?tab=finance">{t("analyticsWorkspace.finance")}</Link>
       {facts.isSuccess && <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
         to="/app/kpi/rules">{t("kpiRules.title")}</Link>}
+      {facts.isSuccess && <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+        to="/app/kpi/team">{t("teamKpi.title")}</Link>}
     </div>
     <Surface as="section" padding="md" className="max-w-3xl space-y-4">
       <p className="text-sm text-platforma-subtle">{t("kpiPreview.scope")}</p>
