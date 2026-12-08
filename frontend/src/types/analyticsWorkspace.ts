@@ -77,7 +77,12 @@ export type BalanceReport = {
   terms_state?: "ready" | "setup_required";
 });
 
-export type ReconciliationFilters = AnalyticsPeriod & { branch?: number };
+export const reconciliationSources = [
+  "receipts", "refunds", "charges", "allocations", "allocation_reversals",
+  "booked_charge", "plan_charge", "plan_charge_reversal",
+] as const;
+type ReconciliationSource = typeof reconciliationSources[number];
+export type ReconciliationFilters = AnalyticsPeriod & { branch?: number; source?: ReconciliationSource };
 export type ReconciliationIssueKind = "missing" | "conflict" | "source_conflict";
 export type ReconciliationIssue = {
   section: string;

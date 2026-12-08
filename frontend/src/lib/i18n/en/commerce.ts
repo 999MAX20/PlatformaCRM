@@ -506,6 +506,7 @@ export const commerce: Record<string, string> = {
   "financeReconciliation.fact": "Ledger entry #{id}",
   "financeReconciliation.noBranch": "No branch recorded",
   "financeReconciliation.receipts": "Payment",
+  "financeReconciliation.sourceFilter": "Reconciliation source",
   "financeReconciliation.refunds": "Refund",
   "financeReconciliation.charges": "Confirmed visit total",
   "financeReconciliation.allocations": "Allocation",

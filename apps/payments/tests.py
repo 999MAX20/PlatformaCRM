@@ -323,6 +323,53 @@ class PaymentFlowTests(TestCase):
         self.assertEqual(Payment.objects.count(), 3)
         self.assertEqual(FinancialEvent.objects.count(), 2)
 
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True, EXPORT_SYNC_MAX_ROWS=1)
+    def test_reconciliation_source_filters_totals_csv_and_scan_scope(self):
+        self.business.business_type = Business.BusinessTypes.DENTISTRY
+        self.business.financial_source_mode = "manual"
+        self.business.save(update_fields=["business_type", "financial_source_mode"])
+        branch = Branch.objects.create(business=self.business, name="Source-filter clinic")
+        other_branch = Branch.objects.create(business=self.business, name="Source-filter empty clinic")
+        visit = Appointment.objects.create(business=self.business, client=self.client, branch=branch,
+            start_at=self.received_at, end_at=self.received_at + timedelta(minutes=30))
+        with override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=False):
+            receipt = self.receipt(amount="90.00", appointment=visit.pk)
+            refund = Payment.objects.create(business=self.business, client=self.client, appointment=visit, original=receipt,
+                kind=Payment.Kinds.REFUND, amount=Decimal("12.00"), method=Payment.Methods.CASH, currency="KZT",
+                occurred_at=self.received_at, submission_id=uuid4(), request_hash="synthetic refund source")
+        day = timezone.localtime(self.received_at, ZoneInfo(self.business.timezone)).date().isoformat()
+        url = "/api/analytics/reports/reconciliation/"
+        scope = {"business": self.business.pk, "branch": branch.pk, "start": day, "end": day}
+        combined = self.api.get(url, scope).data
+        self.assertEqual(combined["issue_count"], 2)
+        self.assertEqual(self.api.get(url, scope | {"export_revision": combined["revision"]}).status_code, 409)
+        selection = scope | {"source": "receipts"}
+        with patch("apps.payments.history_reconciliation.check_recorded_charges", side_effect=AssertionError):
+            result = self.api.get(url, selection)
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(result.data["sections"], [
+            {"key": "receipts", "checked_count": 1, "matched_count": 0, "conflicting_count": 0, "missing_count": 1},
+        ])
+        self.assertEqual(result.data["rows"][0]["expected"], "90.00")
+        download = selection | {"export_revision": result.data["revision"], "issue": "missing"}
+        exported = self.api.get(url, download)
+        self.assertEqual(exported.status_code, 200)
+        self.assertEqual(len(exported.content.splitlines()), 2)
+        self.assertIn(b",receipts,missing,", exported.content)
+        self.assertNotIn(b",refunds,missing,", exported.content)
+        refunds = self.api.get(url, scope | {"source": "refunds"}).data
+        self.assertEqual((refunds["sections"][0]["key"], refunds["rows"][0]["expected"]), ("refunds", "12.00"))
+        self.assertEqual(self.api.get(url, download | {"source": "refunds"}).status_code, 409)
+        self.assertEqual(self.api.get(url, selection | {"branch": other_branch.pk}).data["issue_count"], 0)
+        self.assertEqual(self.api.get(url, scope | {"source": "bank"}).status_code, 400)
+        Payment.objects.filter(pk=refund.pk).update(amount=Decimal("10.00"))
+        self.assertEqual(self.api.get(url, download).content, exported.content)
+        Payment.objects.filter(pk=receipt.pk).update(amount=Decimal("91.00"))
+        self.assertEqual(self.api.get(url, download).status_code, 409)
+        self.api.force_authenticate(self.manager)
+        self.assertEqual(self.api.get(url, download).status_code, 403)
+        self.assertFalse(FinancialEvent.objects.exists())
+
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True, EXPORT_SYNC_MAX_ROWS=60)
     def test_reconciliation_exports_details_beyond_first_sample_without_using_stale_revision(self):
         self.business.business_type = Business.BusinessTypes.DENTISTRY

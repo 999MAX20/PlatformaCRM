@@ -17,7 +17,8 @@ import { useActiveBusiness } from "../../hooks/useBusiness";
 import { dateInTimeZone, formatDateTime, formatMoney } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import type { Business, Id } from "../../types";
-import type { ReconciliationFilters, ReconciliationIssue, ReconciliationIssueKind } from "../../types/analyticsWorkspace";
+import { reconciliationSources, type ReconciliationFilters, type ReconciliationIssue,
+  type ReconciliationIssueKind } from "../../types/analyticsWorkspace";
 import { useAuth } from "../auth/AuthProvider";
 
 const issueKinds: ReconciliationIssueKind[] = ["missing", "conflict", "source_conflict"];
@@ -76,12 +77,13 @@ function ReconciliationWorkspace({ business, userId }: { business: Business; use
     </Link>
     <Surface padding="md" as="section" className="space-y-4">
       <p className="text-sm text-platforma-subtle">{t("financeReconciliation.scope")}</p>
-      <form className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+      <form className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"
         onSubmit={event => {
           event.preventDefault();
           if (!valid) return;
           download.reset();
-          if (draft.start === selection.start && draft.end === selection.end && draft.branch === selection.branch) {
+          if (draft.start === selection.start && draft.end === selection.end && draft.branch === selection.branch
+            && draft.source === selection.source) {
             void report.refetch();
           } else {
             setSelection(draft);
@@ -94,6 +96,10 @@ function ReconciliationWorkspace({ business, userId }: { business: Business; use
           options={[{ value: "", label: t("branches.all") }, ...(report.data?.branches ?? []).map(branch => ({
             value: branch.id, label: branch.name,
           }))]} onChange={event => setDraft({ ...draft, branch: event.target.value ? Number(event.target.value) : undefined })} />
+        <Select label={t("financeReconciliation.sourceFilter")} value={draft.source ?? ""}
+          options={[{ value: "", label: t("common.all") }, ...reconciliationSources.map(value => ({
+            value, label: t(`financeReconciliation.${value}`),
+          }))]} onChange={event => setDraft({ ...draft, source: (event.target.value || undefined) as ReconciliationFilters["source"] })} />
         <Button type="submit" disabled={!valid || download.isPending} isLoading={report.isFetching}>{t("financeReconciliation.run")}</Button>
       </form>
       {!valid && <p role="status" className="text-sm text-platforma-subtle">{t("financeReconciliation.periodInvalid")}</p>}

@@ -505,6 +505,7 @@ export const commerce: Record<string, string> = {
   "financeReconciliation.fact": "Қаржы журналының №{id} жазбасы",
   "financeReconciliation.noBranch": "Филиал көрсетілмеген",
   "financeReconciliation.receipts": "Төлем",
+  "financeReconciliation.sourceFilter": "Салыстыру дереккөзі",
   "financeReconciliation.refunds": "Қайтару",
   "financeReconciliation.charges": "Қабылдау есебі",
   "financeReconciliation.allocations": "Есепке алу",

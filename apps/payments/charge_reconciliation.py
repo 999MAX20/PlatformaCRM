@@ -9,6 +9,7 @@ from apps.payments.models import FinancialEvent
 BOOKED = FinancialEvent.Kinds.BOOKED_CHARGE
 PLAN = FinancialEvent.Kinds.PLAN_CHARGE
 REVERSAL = FinancialEvent.Kinds.PLAN_CHARGE_REVERSED
+RECORDED_CHARGE_KINDS = (BOOKED, PLAN, REVERSAL)
 
 
 class ReconciliationScanLimit(Exception):
@@ -69,8 +70,9 @@ def _roundtrip_amounts(totals):
             "matched_amount": format(totals["matched_amount"], ".2f")}
 
 
-def check_recorded_charges(business, *, start, end, issue_limit, branch_id=None, detailed=False, scan_limit=None):
-    query = FinancialEvent.objects.filter(business=business, kind__in=(BOOKED, PLAN, REVERSAL),
+def check_recorded_charges(business, *, start, end, issue_limit, branch_id=None, detailed=False, scan_limit=None, kind=None):
+    kinds = (kind,) if kind is not None else RECORDED_CHARGE_KINDS
+    query = FinancialEvent.objects.filter(business=business, kind__in=kinds,
         occurred_at__gte=start, occurred_at__lt=end).select_related(
         "branch", "booking_basis", "encounter_version__encounter", "plan_terms__plan", "plan_step",
         "reverses_charge", "completion_correction",
@@ -80,7 +82,7 @@ def check_recorded_charges(business, *, start, end, issue_limit, branch_id=None,
         query = query.filter(branch_id=branch_id, branch__business=business)
     if scan_limit is not None:
         query = query[:scan_limit + 1]
-    totals = {kind: _bucket() for kind in (BOOKED, PLAN, REVERSAL)}
+    totals = {kind: _bucket() for kind in kinds}
     by_branch = defaultdict(_bucket)
     issues = []
     for index, event in enumerate(query.iterator(chunk_size=500)):

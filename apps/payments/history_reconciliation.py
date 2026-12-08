@@ -5,8 +5,11 @@ from zoneinfo import ZoneInfo
 
 from django.db.models import BigIntegerField, Case, CharField, Count, F, Q, Sum, Value, When
 
-from apps.payments.charge_reconciliation import check_recorded_charges
+from apps.payments.charge_reconciliation import RECORDED_CHARGE_KINDS, check_recorded_charges
 from apps.payments.models import FinancialEvent, Payment, PlanAllocation, VisitCalculation
+
+
+RECONCILIATION_SOURCES = ("receipts", "refunds", "charges", "allocations", "allocation_reversals", *RECORDED_CHARGE_KINDS)
 
 
 def _render_totals(summary):
@@ -53,7 +56,7 @@ def _source_report(queryset, *, amount, occurred_at, kind, business, issue_limit
 
 
 def reconcile_dental_history(business, *, start_date, end_date, issue_limit=10,
-                             branch_id=None, detailed=False, charge_limit=None):
+                             branch_id=None, detailed=False, charge_limit=None, source=None):
     """Use an immutable copy of the source when making a cutover decision."""
     zone = ZoneInfo(business.timezone)
     start = datetime.combine(start_date, time.min, tzinfo=zone)
@@ -68,6 +71,10 @@ def reconcile_dental_history(business, *, start_date, end_date, issue_limit=10,
         payments = payments.filter(**location)
         calculations = calculations.filter(**location)
         allocations = allocations.filter(**location)
+    if source in ("receipts", "refunds"):
+        payments = payments.filter(kind=Payment.Kinds.RECEIPT if source == "receipts" else Payment.Kinds.REFUND)
+    if source in ("allocations", "allocation_reversals"):
+        allocations = allocations.filter(reversal_of__isnull=source == "allocations")
     kzt_allocations = allocations.filter(terms__currency="KZT", receipt__currency="KZT")
     receipts, refunds = (payments.filter(currency="KZT", kind=kind) for kind in (Payment.Kinds.RECEIPT, Payment.Kinds.REFUND))
     sources = {
@@ -80,7 +87,10 @@ def reconcile_dental_history(business, *, start_date, end_date, issue_limit=10,
     }
     reconciled = {key: _source_report(rows, amount=amount, occurred_at=occurred_at, kind=kind,
                                    business=business, issue_limit=issue_limit, detailed=detailed)
-                  for key, (rows, amount, occurred_at, kind) in sources.items()}
+                  for key, (rows, amount, occurred_at, kind) in sources.items() if source is None or key == source}
+    recorded = (check_recorded_charges(business, start=start, end=end, issue_limit=issue_limit, branch_id=branch_id,
+                detailed=detailed, scan_limit=charge_limit, kind=source)
+                if source is None or source in RECORDED_CHARGE_KINDS else {"totals": {}, "issue_sample": [], "by_branch": []})
     return {
         "business": business.pk,
         "currency": "KZT",
@@ -88,12 +98,12 @@ def reconcile_dental_history(business, *, start_date, end_date, issue_limit=10,
         "start_date_inclusive": start_date.isoformat(),
         "end_date_exclusive": end_date.isoformat(),
         "scope": "manual_cash_confirmed_visit_calculations_and_plan_allocations",
-        "other_currency_payments": payments.exclude(currency="KZT").count(),
-        "other_currency_calculations": calculations.exclude(currency="KZT").count(),
-        "other_currency_allocations": allocations.exclude(terms__currency="KZT", receipt__currency="KZT").count(),
+        "other_currency_payments": payments.exclude(currency="KZT").count() if source in (None, "receipts", "refunds") else 0,
+        "other_currency_calculations": calculations.exclude(currency="KZT").count() if source in (None, "charges") else 0,
+        "other_currency_allocations": allocations.exclude(terms__currency="KZT", receipt__currency="KZT").count()
+        if source in (None, "allocations", "allocation_reversals") else 0,
         **{key: result[0] for key, result in reconciled.items()},
         "by_branch": {key: result[1] for key, result in reconciled.items()},
         "issue_sample": {key: result[2] for key, result in reconciled.items()},
-        "recorded_charge_checks": check_recorded_charges(business, start=start, end=end, issue_limit=issue_limit,
-                                                        branch_id=branch_id, detailed=detailed, scan_limit=charge_limit),
+        "recorded_charge_checks": recorded,
     }

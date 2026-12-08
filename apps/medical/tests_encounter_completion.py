@@ -109,6 +109,12 @@ class EncounterCompletionTests(TestCase):
         self.assertEqual(conflicting["issue_sample"], [
             {"fact_id": event.pk, "kind": FinancialEvent.Kinds.BOOKED_CHARGE, "issue": "source_conflict"},
         ])
+        booked = reconcile_dental_history(self.business, **scope, source=FinancialEvent.Kinds.BOOKED_CHARGE)
+        self.assertEqual(list(booked["recorded_charge_checks"]["totals"]), [FinancialEvent.Kinds.BOOKED_CHARGE])
+        self.assertEqual(booked["recorded_charge_checks"]["issue_sample"], conflicting["issue_sample"])
+        plan_only = reconcile_dental_history(self.business, **scope, source=FinancialEvent.Kinds.PLAN_CHARGE, charge_limit=0)
+        self.assertEqual(plan_only["recorded_charge_checks"]["issue_sample"], [])
+        self.assertEqual(plan_only["recorded_charge_checks"]["totals"][FinancialEvent.Kinds.PLAN_CHARGE]["recorded_count"], 0)
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_plan_revenue_on_clinical_completion_with_separate_advance_and_allocation(self):

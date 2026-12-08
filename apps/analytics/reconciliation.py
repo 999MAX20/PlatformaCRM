@@ -14,7 +14,6 @@ from apps.payments.history_reconciliation import reconcile_dental_history
 
 ISSUE_LIMIT = 50
 CHARGE_SCAN_LIMIT = 2000
-SOURCES = ("receipts", "refunds", "charges", "allocations", "allocation_reversals")
 ISSUE_TYPES = ("missing", "conflict", "source_conflict")
 ISSUE_FIELDS = (
     "section", "issue", "source_id", "fact_id", "branch", "occurred_at", "expected", "recorded", "difference",
@@ -38,17 +37,18 @@ def _issue(section, row, names):
     }
 
 
-def build_reconciliation(business, *, start, end_exclusive, branches, branch_id):
+def build_reconciliation(business, *, start, end_exclusive, branches, branch_id, source=None):
     export_limit = settings.EXPORT_SYNC_MAX_ROWS
     current = reconcile_dental_history(business, start_date=start, end_date=end_exclusive,
                                       branch_id=branch_id, detailed=True, issue_limit=export_limit,
-                                      charge_limit=CHARGE_SCAN_LIMIT)
+                                      charge_limit=CHARGE_SCAN_LIMIT, source=source)
     names = {branch["id"]: branch["name"] for branch in branches}
     charges = current["recorded_charge_checks"]
+    sources = current["issue_sample"]
     sections = [
-        {"key": source, "checked_count": current[source]["source_count"], **{
-            key: current[source][key] for key in ("matched_count", "conflicting_count", "missing_count")
-        }} for source in SOURCES
+        {"key": key, "checked_count": current[key]["source_count"], **{
+            column: current[key][column] for column in ("matched_count", "conflicting_count", "missing_count")
+        }} for key in sources
     ]
     sections += [
         {"key": kind, "checked_count": row["recorded_count"], "matched_count": row["matched_count"],
@@ -57,16 +57,18 @@ def build_reconciliation(business, *, start, end_exclusive, branches, branch_id)
     ]
     issue_count = sum(row["conflicting_count"] + (row["missing_count"] or 0) for row in sections)
     visible_limit = export_limit if issue_count <= export_limit else min(ISSUE_LIMIT, export_limit)
-    rows = [_issue(source, issue, names) for source in SOURCES for issue in current["issue_sample"][source][:visible_limit]]
+    rows = [_issue(key, issue, names) for key, sample in sources.items() for issue in sample[:visible_limit]]
     rows += [_issue(issue["kind"], issue, names) for issue in charges["issue_sample"][:visible_limit]]
     result = {
         "currency": current["currency"], "timezone": current["timezone"],
-        "branches": branches, "sections": sections, "rows": rows,
+        "branches": branches, "sections": sections, "rows": rows[:visible_limit],
         "other_currency_count": sum(current[key] for key in (
             "other_currency_payments", "other_currency_calculations", "other_currency_allocations",
         )),
         "issue_count": issue_count,
     }
+    if source is not None:
+        result["source"] = source
     return result | {"revision": canonical_request_hash([
         business.pk, start.isoformat(), end_exclusive.isoformat(), branch_id, result,
     ])}

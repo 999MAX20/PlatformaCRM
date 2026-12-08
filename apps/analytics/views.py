@@ -268,6 +268,7 @@ def report_financial_reconciliation(request):
     from apps.analytics.workspace import workspace_period
     from apps.branches.access import accessible_branches
     from apps.payments.charge_reconciliation import ReconciliationScanLimit
+    from apps.payments.history_reconciliation import RECONCILIATION_SOURCES
 
     business = _resolve_business(request)
     if not can_view_manual_accruals(business, request.user):
@@ -277,6 +278,9 @@ def report_financial_reconciliation(request):
     issue_type = request.query_params.get("issue")
     if issue_type is not None and (revision is None or issue_type not in ISSUE_TYPES):
         raise ValidationError({"issue": "Select a valid discrepancy type for export."})
+    source = request.query_params.get("source")
+    if source is not None and source not in RECONCILIATION_SOURCES:
+        raise ValidationError({"source": "Select an available reconciliation source."})
     branch_id = request.query_params.get("branch")
     branches = list(accessible_branches(request.user, business).order_by("name", "id").values("id", "name"))
     if branch_id is not None:
@@ -285,7 +289,7 @@ def report_financial_reconciliation(request):
             raise ValidationError({"branch": "Select an available branch."})
     try:
         report = build_reconciliation(business, start=start, end_exclusive=end + timedelta(days=1),
-                                      branches=branches, branch_id=branch_id)
+                                      branches=branches, branch_id=branch_id, source=source)
     except ReconciliationScanLimit:
         if revision is not None:
             raise ReconciliationChanged() from None
