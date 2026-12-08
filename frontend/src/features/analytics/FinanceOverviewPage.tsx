@@ -78,6 +78,7 @@ function FinanceOverviewWorkspace({ business, userId, canCheckHistory }: { busin
     <div className="flex flex-wrap items-center gap-4">
       <Link className={linkStyle} to="/app/analytics?tab=finance">{t("analyticsWorkspace.finance")}</Link>
       <Link className={linkStyle} to="/app/finance/accounts">{t("financeAccounts.title")}</Link>
+      <Link className={linkStyle} to="/app/finance/budgets">{t("budget.title")}</Link>
       <Link className={linkStyle} to={`/app/finance/profit-loss?${new URLSearchParams({
         start: filters.start, end: filters.end, ...(filters.branch ? { branch: filters.branch } : {}),
       })}`}>{t("profitLoss.title")}</Link>

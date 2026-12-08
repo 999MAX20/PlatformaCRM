@@ -88,6 +88,7 @@ from apps.payments.kpi_rule_views import KPIRewardRuleViewSet
 from apps.payments.bank_tariff_views import BankTariffViewSet
 from apps.payments.finance_account_views import FinanceAccountViewSet
 from apps.payments.finance_expense_views import FinanceExpenseDraftViewSet
+from apps.payments.budget_views import BudgetScenarioViewSet
 from apps.payments.journal_views import journal_report
 from apps.analytics.workspace_records import report_records
 from apps.payments.kpi_attribution_views import kpi_attribution_view
@@ -229,6 +230,7 @@ router.register("pipelines", PipelineViewSet, basename="pipeline")
 router.register("bank-tariffs", BankTariffViewSet, basename="bank-tariff")
 router.register("finance-accounts", FinanceAccountViewSet, basename="finance-account")
 router.register("finance-expense-drafts", FinanceExpenseDraftViewSet, basename="finance-expense-draft")
+router.register("finance-budget-scenarios", BudgetScenarioViewSet, basename="finance-budget-scenario")
 router.register("loyalty-programs", LoyaltyProgramViewSet, basename="loyalty-program")
 router.register("pipeline-stages", PipelineStageViewSet, basename="pipeline-stage")
 router.register("stage-transitions", StageTransitionViewSet, basename="stage-transition")
