@@ -460,6 +460,7 @@ export const commerce: Record<string, string> = {
   "financeBalances.advances": "Advances",
   "financeBalances.asOf": "As of",
   "financeBalances.show": "Show balances",
+  "financeBalances.choosePlan": "Select a plan",
   "financeBalances.debtCoverage": "Outstanding amounts from confirmed CRM charges and payments in KZT. Historical and external sources may be incomplete.",
   "financeBalances.advanceCoverage": "Direct payments against treatment plans in KZT. The unallocated balance uses ledger entries. Transferred and retained amounts require review.",
   "financeBalances.total": "Known balance",

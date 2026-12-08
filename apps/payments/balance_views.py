@@ -19,6 +19,8 @@ from apps.core.crm_read_scope import readable_queryset
 from apps.core.csv_safety import safe_csv_cell
 from apps.core.idempotency import canonical_request_hash
 from apps.core.models import AuditLog
+from apps.scheduling.plan_selectors import readable_plans
+
 from . import receivable_terms
 from .balance_register import UNASSIGNED, balance_totals, confirmed_balances
 from .financial_periods import scoped_period_business
@@ -34,6 +36,7 @@ class BalanceScope(PeriodScope):
     as_of = serializers.DateField(required=False)
     branch = serializers.CharField(required=False, max_length=19)
     client = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
+    plan = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
     aging = serializers.ChoiceField(receivable_terms.AGING_STATES, required=False)
     export_revision = serializers.RegexField(r"^[0-9a-f]{64}$", required=False)
 
@@ -68,10 +71,11 @@ def balance_register(request, register):
     business = scoped_period_business(request.user, data["business"])
     aging = data.get("aging")
     client = data.get("client")
+    plan = data.get("plan")
     if aging is not None and register != "receivables":
         raise ValidationError({"aging": "Aging applies only to receivables."})
-    if client is not None and register != "receivables":
-        raise ValidationError({"client": "This client filter applies only to receivables."})
+    if plan is not None and register != "advances":
+        raise ValidationError({"plan": "The plan filter applies only to advances."})
     today = timezone.localdate(timezone=ZoneInfo(business.timezone))
     day = data.get("as_of", today)
     if not 2 <= day.year <= 9998 or day > today:
@@ -86,9 +90,17 @@ def balance_register(request, register):
         allowed_clients = readable_queryset(Client.objects.all(), actor=request.user, business=business, resource=Resources.CLIENTS)
         if not allowed_clients.filter(pk=client).exists():
             raise ValidationError({"client": "Select a client available to this business."})
-    payload = confirmed_balances(business, day=day, branch=branch, register=register, client=client)
+    if plan is not None:
+        plans = readable_plans(business=business, actor=request.user).filter(pk=plan)
+        if client is not None:
+            plans = plans.filter(client_id=client)
+        if not plans.exists():
+            raise ValidationError({"plan": "Select an available plan for this client."})
+    payload = confirmed_balances(business, day=day, branch=branch, register=register, client=client, plan=plan)
     if client is not None:
         payload["client"] = client
+    if plan is not None:
+        payload["plan"] = plan
     if register == "receivables" and payload["state"] == "ready":
         payload["terms_state"] = receivable_terms.add_register_terms(business, day, payload["rows"])
         if aging is not None:

@@ -459,6 +459,7 @@ export const commerce: Record<string, string> = {
   "financeBalances.advances": "Авансы",
   "financeBalances.asOf": "На дату",
   "financeBalances.show": "Показать остатки",
+  "financeBalances.choosePlan": "Выбрать план",
   "financeBalances.debtCoverage": "Остатки по подтверждённым начислениям и оплатам CRM в KZT. Исторические и внешние источники могут быть неполными.",
   "financeBalances.advanceCoverage": "Прямые оплаты по планам лечения в KZT. Незачтённый остаток показан по фактам журнала. Перенесённые и сохранённые суммы требуют проверки.",
   "financeBalances.total": "Известный остаток",

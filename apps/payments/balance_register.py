@@ -133,7 +133,7 @@ def _advance_rows(events, business, cutoff, branch):
     return result
 
 
-def confirmed_balances(business, *, day, branch, register, client=None):
+def confirmed_balances(business, *, day, branch, register, client=None, plan=None):
     query = posted_facts_until(business, day).filter(
         Q(branch__business=business) | Q(branch__isnull=True),
     ).annotate(visit=Case(
@@ -144,6 +144,16 @@ def confirmed_balances(business, *, day, branch, register, client=None):
     ))
     if register == "advances":
         query = query.filter(kind__in=(Kinds.RECEIPT, Kinds.REFUND, Kinds.ALLOCATION, Kinds.ALLOCATION_REVERSED))
+        if client is not None or plan is not None:
+            receipts = Payment.objects.filter(
+                business=business, kind=Payment.Kinds.RECEIPT, client__business=business, plan__business=business,
+            )
+            if client is not None:
+                receipts = receipts.filter(client_id=client)
+            if plan is not None:
+                receipts = receipts.filter(plan_id=plan)
+            query = query.filter(Q(payment__in=receipts) | Q(payment__original__in=receipts)
+                                 | Q(allocation__receipt__in=receipts))
     elif client is not None:
         visits = Appointment.objects.filter(business=business, client_id=client)
         query = query.filter(Q(visit__in=visits) | Q(payment__appointment__in=visits)

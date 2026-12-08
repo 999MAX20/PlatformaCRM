@@ -19,8 +19,8 @@ from apps.medical.tests_patient_services import key
 from apps.scheduling.models import Appointment, VisitPlan
 
 from . import tests_visit_calculations as visit_fixture
-from .financial_events import record_booked_visit_event, record_manual_payment_event
-from .models import BookingPriceBasis, FinancialEvent, Payment
+from .financial_events import record_booked_visit_event, record_manual_payment_event, record_plan_allocation_event
+from .models import BookingPriceBasis, FinancialEvent, Payment, PlanAllocation, PlanTerms
 from .receivable_term_models import ReceivableTermRevision
 from .services import record_payment
 
@@ -138,9 +138,85 @@ class ReceivableTermTests(TestCase):
         for client_id in (external.pk, 9223372036854775807):
             self.assertEqual(self.register(self.today, client=client_id).status_code, 400)
         self.assertEqual(self.client.get("/api/analytics/reports/balances/advances/",
-                                        self.scope | {"client": namesake.pk}).status_code, 400)
+                                        self.scope | {"client": namesake.pk}).data["rows"], [])
         self.client.force_authenticate(self.doctor)
         self.assertEqual(self.register(self.today, client=namesake.pk).status_code, 403)
+
+    def test_advances_select_original_receipt_by_client_and_plan_before_the_scan(self):
+        BusinessCapability.objects.update_or_create(business=self.business, module_key="visit_plans",
+                                                    defaults={"is_enabled": True})
+        namesake = Client.objects.create(business=self.business, full_name=self.patient_client.full_name)
+        zone = ZoneInfo(self.business.timezone)
+        received = datetime.combine(self.yesterday, time(13), tzinfo=zone)
+        url = "/api/analytics/reports/balances/advances/"
+
+        def advanced(person, amount, appointment=None):
+            plan = VisitPlan.objects.create(business=self.business, client=person, responsible_user=self.owner,
+                                            created_by=self.owner)
+            payment = Payment.objects.create(business=self.business, client=person, plan=plan, appointment=appointment,
+                kind=Payment.Kinds.RECEIPT, amount=Decimal(amount), currency="KZT", method="cash", occurred_at=received,
+                submission_id=uuid4(), request_hash="synthetic filtered advance", created_by=self.owner)
+            record_manual_payment_event(payment)
+            FinancialEvent.objects.filter(payment=payment).update(recorded_at=received)
+            return plan, payment
+
+        chosen, receipt = advanced(self.patient_client, "150.00", self.appointment)
+        other_plan, other_receipt = advanced(self.patient_client, "90.00")
+        namesake_plan, namesake_receipt = advanced(namesake, "75.00")
+        day = self.yesterday.isoformat()
+        scope = self.scope | {"as_of": day, "client": self.patient_client.pk}
+        filters = scope | {"plan": chosen.pk, "branch": self.appointment.branch_id}
+        all_receipts = self.client.get(url, self.scope | {"as_of": day}).data
+        self.assertEqual({row["id"] for row in all_receipts["rows"]}, {receipt.pk, other_receipt.pk, namesake_receipt.pk})
+        client_rows = self.client.get(url, scope).data
+        self.assertEqual({row["id"] for row in client_rows["rows"]}, {receipt.pk, other_receipt.pk})
+        self.assertEqual(client_rows["total"], "240.00")
+        self.assertEqual(self.client.get(url, self.scope | {"as_of": day, "plan": other_plan.pk}).data["total"], "90.00")
+        with patch("apps.payments.balance_register.SCAN_LIMIT", 1):
+            before = self.client.get(url, filters)
+        self.assertEqual(before.status_code, 200, before.data)
+        self.assertEqual([(row["id"], row["balance"]) for row in before.data["rows"]], [(receipt.pk, "150.00")])
+        self.assertEqual(self.client.get(url, filters | {"client": namesake.pk}).status_code, 400)
+        self.assertEqual(self.client.get(url, filters | {"plan": namesake_plan.pk}).status_code, 400)
+        self.assertEqual(self.client.get(url, filters | {"branch": "unassigned"}).data["rows"], [])
+        self.assertEqual(self.client.get(url, filters | {"as_of": (self.yesterday - timedelta(days=1)).isoformat()}).data["rows"], [])
+        self.assertEqual(self.register(self.yesterday, plan=chosen.pk).status_code, 400)
+        revision = before.data["revision"]
+        previous_export = self.client.get(url, filters | {"export_revision": revision})
+        self.assertEqual(previous_export.status_code, 200)
+        rows = list(csv.DictReader(StringIO(previous_export.content.decode("utf-8"))))
+        self.assertEqual([(row["id"], row["balance"]) for row in rows], [(str(receipt.pk), "150.00")])
+        self.assertEqual(self.client.get(url, scope | {"export_revision": revision}).status_code, 409)
+
+        terms = PlanTerms.objects.create(plan=chosen, revision=1, mode="package", currency="KZT", total=100,
+                                         lines=[], composition=[], reason="Synthetic", consent=True, actor=self.owner)
+        allocation = PlanAllocation.objects.create(receipt=receipt, terms=terms, appointment=self.appointment,
+                                                    amount=Decimal("35.00"), actor=self.owner)
+        record_plan_allocation_event(allocation)
+        current = self.client.get(url, filters | {"as_of": self.today.isoformat()}).data
+        self.assertEqual((current["rows"][0]["applied"], current["total"]), ("35.00", "115.00"))
+        refund = Payment.objects.create(business=self.business, client=self.patient_client, original=receipt,
+            kind=Payment.Kinds.REFUND, amount=Decimal("10.00"), currency="KZT", method="cash", occurred_at=timezone.now(),
+            submission_id=uuid4(), request_hash="synthetic filtered refund", created_by=self.owner)
+        record_manual_payment_event(refund)
+        reversal = PlanAllocation.objects.create(receipt=receipt, terms=terms, appointment=self.appointment,
+            amount=allocation.amount, reversal_of=allocation, actor=self.owner)
+        record_plan_allocation_event(reversal)
+        refreshed = self.client.get(url, filters | {"as_of": self.today.isoformat()}).data
+        self.assertEqual((refreshed["rows"][0]["applied"], refreshed["rows"][0]["reversed"], refreshed["total"]),
+                         ("0.00", "10.00", "140.00"))
+        self.assertEqual(self.client.get(url, filters).data, before.data)
+        self.assertEqual(self.client.get(url, filters | {"export_revision": revision}).content, previous_export.content)
+        self.assertEqual(Payment.objects.filter(business=self.business, kind=Payment.Kinds.RECEIPT).count(), 3)
+
+        foreign = Business.objects.create(name="External plan business", slug="external-plan-business", owner=self.owner)
+        external = Client.objects.create(business=foreign, full_name=namesake.full_name)
+        external_plan = VisitPlan.objects.create(business=foreign, client=external, responsible_user=self.owner,
+                                                 created_by=self.owner)
+        self.assertEqual(self.client.get(url, self.scope | {"plan": external_plan.pk}).status_code, 400)
+        BusinessCapability.objects.filter(business=self.business, module_key="visit_plans").update(is_enabled=False)
+        self.assertEqual(self.client.get(url, filters | {"export_revision": revision}).status_code, 400)
+        self.assertEqual(self.client.get(url, scope).status_code, 200)
 
     def test_aging_splits_the_register_and_csv_without_reclassifying_unknowns_or_advances(self):
         due_now, _ = self.booked_charge(Decimal("80"))

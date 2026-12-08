@@ -18,10 +18,12 @@ import { StatusNotice } from "../../components/ui/StatusNotice";
 import { useActiveBusiness } from "../../hooks/useBusiness";
 import { dateInTimeZone, formatDate, formatMoney } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
+import { canViewVisitPlans } from "../../lib/permissions";
 import type { Business, Id } from "../../types";
 import { receivableAgingStates, type BalanceFilters, type BalanceRegister } from "../../types/analyticsWorkspace";
 import { useAuth } from "../auth/AuthProvider";
 import { ReceivableTermsDialog } from "../payments/ReceivableTermsDialog";
+import { AdvancePlanFilterDialog } from "./AdvancePlanFilterDialog";
 
 export default function BalanceRegisterPage({ register }: { register: BalanceRegister }) {
   const { user } = useAuth();
@@ -29,10 +31,13 @@ export default function BalanceRegisterPage({ register }: { register: BalanceReg
   if (isLoading) return <LoadingState scope="page" />;
   if (error) return <ErrorState error={error} />;
   if (!business || !user) return null;
-  return <BalanceWorkspace register={register} business={business} userId={user.id} key={`${register}:${business.id}:${user.id}`} />;
+  return <BalanceWorkspace register={register} business={business} userId={user.id} canPickPlan={canViewVisitPlans(user, business.id)}
+    key={`${register}:${business.id}:${user.id}`} />;
 }
 
-function BalanceWorkspace({ register, business, userId }: { register: BalanceRegister; business: Business; userId: Id }) {
+function BalanceWorkspace({ register, business, userId, canPickPlan }: {
+  register: BalanceRegister; business: Business; userId: Id; canPickPlan: boolean;
+}) {
   const { t, language } = useI18n();
   const { setPageHeader } = usePageHeader();
   const [params] = useSearchParams();
@@ -47,6 +52,7 @@ function BalanceWorkspace({ register, business, userId }: { register: BalanceReg
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [termsFact, setTermsFact] = useState<Id>();
+  const [choosingPlan, setChoosingPlan] = useState(false);
   const result = useQuery({
     queryKey: ["finance-balance", register, userId, business.id, filters],
     queryFn: ({ signal }) => analyticsApi.balances(business.id, register, filters, signal),
@@ -76,16 +82,14 @@ function BalanceWorkspace({ register, business, userId }: { register: BalanceReg
     </Link>
     <Surface as="section" padding="md" className="space-y-3">
       <p className="text-sm text-platforma-subtle">{t(isDebt ? "financeBalances.debtCoverage" : "financeBalances.advanceCoverage")}</p>
-      <form className={isDebt
-        ? "grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[repeat(4,minmax(0,1fr))_auto]"
-        : "grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"}
+      <form className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[repeat(4,minmax(0,1fr))_auto]"
         onSubmit={event => {
           event.preventDefault();
           if (!valid) return;
           download.reset();
           setPage(1);
           if (draft.as_of === filters.as_of && draft.branch === filters.branch
-            && draft.client === filters.client && draft.aging === filters.aging) void result.refetch();
+            && draft.client === filters.client && draft.plan === filters.plan && draft.aging === filters.aging) void result.refetch();
           else setFilters(draft);
         }}>
         <Input label={t("financeBalances.asOf")} type="date" min="0002-01-01" max={today} required
@@ -95,9 +99,12 @@ function BalanceWorkspace({ register, business, userId }: { register: BalanceReg
             ...(result.data?.branches || []).map(branch => ({ value: branch.id, label: branch.name })),
             { value: "unassigned", label: t("financeReconciliation.noBranch") },
           ]} onChange={event => setDraft({ ...draft, branch: event.target.value || undefined })} />
-        {isDebt && <ClientPicker label={t("common.client")} businessId={business.id} value={draft.client ?? ""}
+        <ClientPicker label={t("common.client")} businessId={business.id} value={draft.client ?? ""}
           placeholder={t("common.all")} showClientNumber
-          onChange={client => setDraft({ ...draft, client: client || undefined })} />}
+          onChange={client => setDraft({ ...draft, client: client || undefined, plan: undefined })} />
+        {!isDebt && canPickPlan && <Button type="button" variant="secondary" className="justify-start"
+          onClick={() => setChoosingPlan(true)}>{draft.plan
+            ? `${t("plans.plan")} № ${draft.plan}` : t("financeBalances.choosePlan")}</Button>}
         {canFilterAging && <Select label={t("receivableAging.label")} value={draft.aging ?? ""}
           options={[{ value: "", label: t("common.all") },
             ...receivableAgingStates.map(value => ({ value, label: t(`receivableAging.${value}`) }))]}
@@ -169,6 +176,11 @@ function BalanceWorkspace({ register, business, userId }: { register: BalanceReg
             previousLabel={t("pagination.previous")} nextLabel={t("pagination.next")} />}
         </Surface>}
     </>}
+    {!isDebt && canPickPlan && choosingPlan && <AdvancePlanFilterDialog business={business.id} user={userId} client={draft.client}
+      onClose={() => setChoosingPlan(false)} onSelect={plan => {
+        setDraft(current => ({ ...current, plan }));
+        setChoosingPlan(false);
+      }} />}
     {isDebt && termsFact !== undefined && <ReceivableTermsDialog business={business.id} user={userId}
       fact={termsFact} day={filters.as_of} onClose={() => setTermsFact(undefined)} onSaved={() => {
         download.reset();

@@ -459,6 +459,7 @@ export const commerce: Record<string, string> = {
   "financeBalances.advances": "Алдын ала төлемдер",
   "financeBalances.asOf": "Көрсетілген күнге",
   "financeBalances.show": "Қалдықтарды көрсету",
+  "financeBalances.choosePlan": "Жоспарды таңдау",
   "financeBalances.debtCoverage": "CRM жүйесіндегі KZT валютасымен расталған есептеулер мен төлемдердің қалдығы. Тарихи және сыртқы деректер толық болмауы мүмкін.",
   "financeBalances.advanceCoverage": "Емдеу жоспарлары бойынша KZT валютасындағы тікелей төлемдер. Есепке алынбаған қалдық журнал деректерінен есептеледі. Ауыстырылған және сақталған сомаларды тексеру керек.",
   "financeBalances.total": "Белгілі қалдық",

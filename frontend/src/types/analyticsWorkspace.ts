@@ -49,7 +49,7 @@ export type CashflowReport = {
 
 export type BalanceRegister = "receivables" | "advances";
 export const receivableAgingStates = ["overdue", "on_time", "no_due_date", "unverified"] as const;
-export type BalanceFilters = { as_of: string; branch?: string; client?: string; aging?: typeof receivableAgingStates[number] };
+export type BalanceFilters = { as_of: string; branch?: string; client?: string; plan?: number; aging?: typeof receivableAgingStates[number] };
 export type BalanceRow = {
   id: number;
   client: number;
