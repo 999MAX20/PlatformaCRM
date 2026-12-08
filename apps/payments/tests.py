@@ -303,6 +303,39 @@ class PaymentFlowTests(TestCase):
         self.assertEqual(Payment.objects.count(), 3)
         self.assertEqual(FinancialEvent.objects.count(), 2)
 
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True, EXPORT_SYNC_MAX_ROWS=60)
+    def test_reconciliation_exports_details_beyond_first_sample_without_using_stale_revision(self):
+        self.business.business_type = Business.BusinessTypes.DENTISTRY
+        self.business.financial_source_mode = "manual"
+        self.business.save(update_fields=["business_type", "financial_source_mode"])
+        history = Payment.objects.bulk_create([
+            Payment(business=self.business, client=self.client, kind=Payment.Kinds.RECEIPT,
+                    amount=Decimal(index), currency="KZT", method=Payment.Methods.CASH, occurred_at=self.received_at,
+                    submission_id=uuid4(), request_hash="synthetic history")
+            for index in range(1, 52)
+        ])
+        day = timezone.localtime(self.received_at, ZoneInfo(self.business.timezone)).date().isoformat()
+        url = "/api/analytics/reports/reconciliation/"
+        scope = {"business": self.business.pk, "start": day, "end": day}
+        report = self.api.get(url, scope)
+        self.assertEqual(report.status_code, 200, report.data)
+        self.assertEqual(report.data["issue_count"], 51)
+        self.assertEqual(len(report.data["rows"]), 51)
+        self.assertEqual(report.data["rows"][-1]["source_id"], history[-1].pk)
+        selected = scope | {"export_revision": report.data["revision"], "issue": "missing"}
+        exported = self.api.get(url, selected)
+        self.assertEqual(exported.status_code, 200)
+        self.assertEqual(len(exported.content.splitlines()), 52)
+        self.assertIn(b",51.00,,", exported.content.splitlines()[-1])
+        Payment.objects.filter(pk=history[-1].pk).update(amount=Decimal("59.00"))
+        self.assertEqual(self.api.get(url, selected).status_code, 409)
+
+        with override_settings(EXPORT_SYNC_MAX_ROWS=50):
+            sample = self.api.get(url, scope).data
+            self.assertEqual(sample["issue_count"], 51)
+            self.assertEqual(len(sample["rows"]), 50)
+            self.assertEqual(self.api.get(url, scope | {"export_revision": sample["revision"]}).status_code, 409)
+
     def mixed_payload(self):
         self.business.business_type = Business.BusinessTypes.DENTISTRY
         self.business.save(update_fields=["business_type"])

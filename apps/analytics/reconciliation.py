@@ -3,6 +3,7 @@ import csv
 from decimal import Decimal
 import io
 
+from django.conf import settings
 from django.http import HttpResponse
 from rest_framework.exceptions import APIException
 
@@ -38,13 +39,12 @@ def _issue(section, row, names):
 
 
 def build_reconciliation(business, *, start, end_exclusive, branches, branch_id):
+    export_limit = settings.EXPORT_SYNC_MAX_ROWS
     current = reconcile_dental_history(business, start_date=start, end_date=end_exclusive,
-                                      branch_id=branch_id, detailed=True, issue_limit=ISSUE_LIMIT,
+                                      branch_id=branch_id, detailed=True, issue_limit=export_limit,
                                       charge_limit=CHARGE_SCAN_LIMIT)
     names = {branch["id"]: branch["name"] for branch in branches}
     charges = current["recorded_charge_checks"]
-    rows = [_issue(source, issue, names) for source in SOURCES for issue in current["issue_sample"][source]]
-    rows += [_issue(issue["kind"], issue, names) for issue in charges["issue_sample"]]
     sections = [
         {"key": source, "checked_count": current[source]["source_count"], **{
             key: current[source][key] for key in ("matched_count", "conflicting_count", "missing_count")
@@ -55,13 +55,17 @@ def build_reconciliation(business, *, start, end_exclusive, branches, branch_id)
          "conflicting_count": row["conflicting_count"], "missing_count": None}
         for kind, row in charges["totals"].items()
     ]
+    issue_count = sum(row["conflicting_count"] + (row["missing_count"] or 0) for row in sections)
+    visible_limit = export_limit if issue_count <= export_limit else min(ISSUE_LIMIT, export_limit)
+    rows = [_issue(source, issue, names) for source in SOURCES for issue in current["issue_sample"][source][:visible_limit]]
+    rows += [_issue(issue["kind"], issue, names) for issue in charges["issue_sample"][:visible_limit]]
     result = {
         "currency": current["currency"], "timezone": current["timezone"],
         "branches": branches, "sections": sections, "rows": rows,
         "other_currency_count": sum(current[key] for key in (
             "other_currency_payments", "other_currency_calculations", "other_currency_allocations",
         )),
-        "issue_count": sum(row["conflicting_count"] + (row["missing_count"] or 0) for row in sections),
+        "issue_count": issue_count,
     }
     return result | {"revision": canonical_request_hash([
         business.pk, start.isoformat(), end_exclusive.isoformat(), branch_id, result,
