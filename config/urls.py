@@ -89,6 +89,7 @@ from apps.payments.bank_tariff_views import BankTariffViewSet
 from apps.payments.finance_account_views import FinanceAccountViewSet
 from apps.payments.journal_views import journal_report
 from apps.analytics.workspace_records import report_records
+from apps.payments.kpi_attribution_views import kpi_attribution_view
 from apps.automations.views import AutomationActionViewSet, AutomationConditionViewSet, AutomationRuleViewSet, AutomationRunViewSet
 from apps.billing.views import CurrentSubscriptionViewSet, EntitlementSummaryViewSet, SubscriptionPlanViewSet, UsageSummaryViewSet
 from apps.bots.views import (
@@ -376,6 +377,7 @@ urlpatterns = [
     path("api/analytics/finance-capabilities/", finance_capabilities_view, name="finance_capabilities"),
     path("api/analytics/reports/kpi-preview/", kpi_simulation, name="analytics_kpi_preview"),
     path("api/analytics/reports/export/", report_export, name="analytics_report_export"),
+    path("api/analytics/reports/kpi-attribution/", kpi_attribution_view, name="analytics_kpi_attribution"),
     path("api/platform/ping/", platform_ping, name="platform_ping"),
     path("api/work-queues/", work_queues, name="work_queues"),
     path("api/platform/overview/", platform_overview, name="platform_overview"),

@@ -5,6 +5,7 @@ from .bank_tariff_models import BankTariff, BankTariffDraft  # noqa: F401 — re
 from .cash_models import CashRegister, CashShift, CashShiftPayment  # noqa: F401 — register cash models
 from .finance_account_models import FinanceAccount  # noqa: F401 — register finance account model
 from .kpi_rule_models import KPIRewardRule, KPIRewardRuleDraft  # noqa: F401
+from .kpi_attribution_models import KPIAttributionRevision, KPIAttributionShare  # noqa: F401
 from .period_models import ClosedFinancialPeriodFact, FinancialPeriod, LateFinancialPosting  # noqa: F401
 
 

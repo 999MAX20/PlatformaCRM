@@ -15,6 +15,7 @@ import { formatDate, formatMoney } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import type { Id } from "../../types";
 import { useAuth } from "../auth/AuthProvider";
+import { KpiAttributionDialog } from "./KpiAttributionDialog";
 
 const bases = ["rendered", "allocated"] as const;
 
@@ -73,6 +74,7 @@ function KpiShares({ business, userId, basis, fact, initialRate }: {
   const [rate, setRate] = useState(initialRate);
   const [verified, setVerified] = useState(false);
   const [shares, setShares] = useState<KpiShare[]>([{ member: "", percent: "" }]);
+  const [attributionOpen, setAttributionOpen] = useState(false);
   const staff = useQuery({
     queryKey: ["kpi-preview-staff", userId, business, basis, fact],
     queryFn: ({ signal }) => kpiPreviewApi.staff(business, basis, fact, signal), retry: false, gcTime: 0,
@@ -89,7 +91,7 @@ function KpiShares({ business, userId, basis, fact, initialRate }: {
   if (staff.isPending) return <LoadingState />;
   if (staff.error) return <ErrorState error={staff.error} onReadRetry={() => staff.refetch()} />;
   const money = (value: string | null) => value == null ? "—" : formatMoney(value, "KZT", language);
-  return <form className="space-y-4 border-t border-platforma-border pt-4" onSubmit={event => { event.preventDefault(); preview.mutate(); }}>
+  return <><form className="space-y-4 border-t border-platforma-border pt-4" onSubmit={event => { event.preventDefault(); preview.mutate(); }}>
     <Input label={t("kpiPreview.rate")} type="number" min={0} max={100} step="0.01" required value={rate}
       onChange={event => { preview.reset(); setRate(event.target.value); }} />
     <fieldset className="min-w-0 space-y-3">
@@ -113,7 +115,10 @@ function KpiShares({ business, userId, basis, fact, initialRate }: {
         onChange={event => { preview.reset(); setVerified(event.target.checked); }} />
       {t("kpiPreview.verify")}
     </label>
-    <Button type="submit" disabled={!rate} isLoading={preview.isPending}>{t("kpiPreview.simulate")}</Button>
+    <div className="flex flex-wrap gap-2">
+      <Button type="submit" disabled={!rate} isLoading={preview.isPending}>{t("kpiPreview.simulate")}</Button>
+      <Button type="button" variant="secondary" onClick={() => setAttributionOpen(true)}>{t("kpiAttribution.title")}</Button>
+    </div>
     {preview.error && <ErrorState error={preview.error} />}
     {preview.data?.state === "review_required" && <StatusNotice tone="warning" title={t(`kpiPreview.${preview.data.review_reason ?? "unconfirmed_shares"}`)} />}
     {preview.data?.state === "ready" && <div className="space-y-2 border-t border-platforma-border pt-3" data-testid="kpi-preview-result">
@@ -123,5 +128,8 @@ function KpiShares({ business, userId, basis, fact, initialRate }: {
       </li>)}</ul>
       <p className="text-sm text-platforma-subtle">{t("kpiPreview.rounding")}</p>
     </div>}
-  </form>;
+  </form>
+    {attributionOpen && <KpiAttributionDialog business={business} basis={basis} event={fact}
+      shares={shares} verified={verified} staff={staff.data} onClose={() => setAttributionOpen(false)} />}
+  </>;
 }
