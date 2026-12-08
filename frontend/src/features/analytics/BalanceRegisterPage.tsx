@@ -20,6 +20,7 @@ import { useI18n } from "../../lib/i18n";
 import type { Business, Id } from "../../types";
 import type { BalanceFilters, BalanceRegister } from "../../types/analyticsWorkspace";
 import { useAuth } from "../auth/AuthProvider";
+import { ReceivableTermsDialog } from "../payments/ReceivableTermsDialog";
 
 export default function BalanceRegisterPage({ register }: { register: BalanceRegister }) {
   const { user } = useAuth();
@@ -44,6 +45,7 @@ function BalanceWorkspace({ register, business, userId }: { register: BalanceReg
   const [draft, setDraft] = useState(filters);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const [termsFact, setTermsFact] = useState<Id>();
   const result = useQuery({
     queryKey: ["finance-balance", register, userId, business.id, filters],
     queryFn: ({ signal }) => analyticsApi.balances(business.id, register, filters, signal),
@@ -118,8 +120,11 @@ function BalanceWorkspace({ register, business, userId }: { register: BalanceReg
                 {row.source_date !== row.posting_date && <p className="text-sm text-platforma-subtle">
                   {t("financePeriods.sourceDate")} {formatDate(row.source_date, "UTC", language)}
                 </p>}
-                {isDebt ? <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
-                  to={`/app/appointments/${row.id}`}>{t("financeBalances.visit", { id: row.id })}</Link>
+                {isDebt ? <div className="flex flex-wrap items-center gap-2">
+                  <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+                    to={`/app/appointments/${row.id}`}>{t("financeBalances.visit", { id: row.id })}</Link>
+                  <Button variant="secondary" onClick={() => setTermsFact(row.source_fact)}>{t("receivableTerms.title")}</Button>
+                </div>
                   : <p className="text-sm">{t("financeBalances.receipt", { id: row.id })}</p>}
                 {row.issue && <p className="text-sm text-platforma-warning">{t(`financeBalances.${row.issue}`)}</p>}
               </div>
@@ -136,5 +141,7 @@ function BalanceWorkspace({ register, business, userId }: { register: BalanceReg
             previousLabel={t("pagination.previous")} nextLabel={t("pagination.next")} />}
         </Surface>}
     </>}
+    {isDebt && termsFact !== undefined && <ReceivableTermsDialog business={business.id} user={userId}
+      fact={termsFact} day={filters.as_of} onClose={() => setTermsFact(undefined)} key={`${termsFact}:${filters.as_of}`} />}
   </section>;
 }

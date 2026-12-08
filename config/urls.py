@@ -94,6 +94,9 @@ from apps.payments.kpi_attribution_views import kpi_attribution_view
 from apps.loyalty.views import LoyaltyProgramViewSet
 from apps.analytics.profit_loss_views import profit_loss_report
 from apps.payments.migration_preview_views import migration_preview
+from apps.payments.receivable_terms_views import receivable_terms_view
+from apps.payments.personal_kpi_views import personal_kpi_view
+from apps.payments.kpi_target_preview import preview_kpi_target
 from apps.automations.views import AutomationActionViewSet, AutomationConditionViewSet, AutomationRuleViewSet, AutomationRunViewSet
 from apps.billing.views import CurrentSubscriptionViewSet, EntitlementSummaryViewSet, SubscriptionPlanViewSet, UsageSummaryViewSet
 from apps.bots.views import (
@@ -380,10 +383,13 @@ urlpatterns = [
     path("api/analytics/reports/finance-overview/", finance_overview, name="financial_overview"),
     path("api/analytics/reports/profit-loss/", profit_loss_report, name="financial_profit_loss"),
     path("api/financial-history-preview/", migration_preview, name="financial_history_preview"),
+    path("api/receivables/<int:fact>/terms/", receivable_terms_view, name="receivable_terms"),
     path("api/analytics/reports/finance-sources/", finance_sources_view, name="financial_sources_report"),
     path("api/analytics/reports/finance-journal/", journal_report, name="financial_operations_report"),
     path("api/analytics/finance-capabilities/", finance_capabilities_view, name="finance_capabilities"),
     path("api/analytics/reports/kpi-preview/", kpi_simulation, name="analytics_kpi_preview"),
+    path("api/analytics/reports/personal-kpi/", personal_kpi_view, name="personal_kpi"),
+    path("api/analytics/reports/kpi-target-preview/", preview_kpi_target, name="kpi_target_preview"),
     path("api/analytics/reports/export/", report_export, name="analytics_report_export"),
     path("api/analytics/reports/kpi-attribution/", kpi_attribution_view, name="analytics_kpi_attribution"),
     path("api/platform/ping/", platform_ping, name="platform_ping"),

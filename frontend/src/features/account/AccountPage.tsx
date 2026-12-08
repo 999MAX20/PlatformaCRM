@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLocation } from "react-router";
+import { Link, useLocation } from "react-router";
 import { KeyRound, LogOut } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -14,6 +14,8 @@ import { Input } from "../../components/ui/Input";
 import { Modal } from "../../components/ui/Modal";
 import { formatDateTime } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
+import { getActiveMembership } from "../../lib/permissions";
+import { useActiveBusiness } from "../../hooks/useBusiness";
 import { useAuth } from "../auth/AuthProvider";
 import { SecuritySettingRow } from "./SecuritySettingRow";
 import { ActiveSessions } from "./ActiveSessions";
@@ -29,6 +31,17 @@ import { EmployeeAccessConfirmations } from "./EmployeeAccessConfirmations";
 import { DocumentLinks } from "../documents/DocumentLinks";
 import { NotificationPreferencesCard } from "./NotificationPreferencesCard";
 import "./accountPage.css";
+
+function PersonalKpiLink() {
+  const { t } = useI18n();
+  const { user } = useAuth();
+  const { business } = useActiveBusiness();
+  if (business?.business_type !== "dentistry" || business.currency !== "KZT"
+      || business.financial_source_mode !== "manual" || !getActiveMembership(user, business.id)) return null;
+  return <Link to="/app/kpi/me" className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4">
+    {t("personalKpi.title")}
+  </Link>;
+}
 
 export function AccountPage({ platform = false }: { platform?: boolean }) {
   const { hash, key } = useLocation();
@@ -101,6 +114,7 @@ export function AccountPage({ platform = false }: { platform?: boolean }) {
         <div className="mb-4 flex items-start justify-between gap-3">
           <div className="min-w-0">
             {platform ? <h2 className="text-lg font-bold text-platforma-text">{t("account.profileEyebrow")}</h2> : <h1 className="text-lg font-bold text-platforma-text">{t("account.profileEyebrow")}</h1>}
+            {!platform && <PersonalKpiLink />}
           </div>
           <Button size="sm" variant="ghost" data-testid="merchant-logout" onClick={logout}><LogOut size={16} />{t("header.logout")}</Button>
         </div>

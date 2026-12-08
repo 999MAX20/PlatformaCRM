@@ -16,6 +16,7 @@ import { useI18n } from "../../lib/i18n";
 import type { Id } from "../../types";
 import { useAuth } from "../auth/AuthProvider";
 import { KpiAttributionDialog } from "./KpiAttributionDialog";
+import { KpiTargetPreview } from "./KpiTargetPreview";
 
 const bases = ["rendered", "allocated"] as const;
 
@@ -64,6 +65,7 @@ function KpiPreviewWorkspace({ business, userId }: { business: Id; userId: Id })
       {fact && !facts.error && <KpiShares key={`${basis}:${fact}`} business={business} userId={userId} basis={basis}
         fact={Number(fact)} initialRate={initialRate} />}
     </Surface>
+    {facts.isSuccess && <KpiTargetPreview business={business} />}
   </section>;
 }
 

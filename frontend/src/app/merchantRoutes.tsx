@@ -27,6 +27,7 @@ const LoyaltyProgramsPage = lazy(() => import("../features/loyalty/LoyaltyProgra
 const FinanceJournalPage = lazy(() => import("../features/analytics/FinanceJournalPage"));
 const KpiRulesPage = lazy(() => import("../features/payments/KpiRulesPage"));
 const KpiPreviewPage = lazy(() => import("../features/payments/KpiPreviewPage"));
+const PersonalKpiPage = lazy(() => import("../features/payments/PersonalKpiPage"));
 import { RecordsPage, LegacyRecordsPage, ImportWorkspacePage } from "./routeLoaders";
 
 import { AIAgentsAccessRoute, BusinessHomeRoute, BusinessSettingsAccessRoute, FormyAccessRoute, PageLoader, UserStartRedirect, BusinessRouteRedirect, SettingsAccessRoute, IntegrationsSettingsRedirect, StockAccessRoute } from "./routeGuards";
@@ -106,6 +107,7 @@ export const merchantFeatureRoutes = [
 { path: "finance/settings/tariffs", resource: "payments", element: <PageLoader><BankTariffsPage /></PageLoader> },
 { path: "finance/operations", resource: "analytics", element: <PageLoader><FinanceJournalPage /></PageLoader> },
 { path: "finance/kpi-preview", resource: "analytics", element: <PageLoader><KpiPreviewPage /></PageLoader> },
+{ path: "kpi/me", element: <PageLoader><PersonalKpiPage /></PageLoader> },
 { path: "kpi/rules", resource: "analytics", element: <PageLoader><KpiRulesPage /></PageLoader> },
 { path: routeMetadata.clients.segment, ...merchantRoutePermission("clients"), element: (
       <PageLoader>
