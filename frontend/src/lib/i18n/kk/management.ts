@@ -23,6 +23,7 @@ export const management = {
   "stock.expiry.noCost": "Есепте баға жоқ",
   "stock.expiry.priced": "Тәуекелдегі {count} партияның {known} партиясында баға көрсетілген.",
   "stock.expiry.empty": "Таңдалған шарттарға сай партиялар жоқ.",
+  "stock.expiry.exportLimit": "CSV жүктеу үшін сүзгіні 2 000 партияға дейін тарылтыңыз.",
   "stock.expiry.unitPrice": "Бірлігіне {amount}",
   "stock.receipt": "Кіріс",
   "stock.history": "Қозғалыстар",

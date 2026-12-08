@@ -1,4 +1,8 @@
+import csv
 from decimal import Decimal
+from io import StringIO
+
+from django.http import HttpResponse
 
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
@@ -7,6 +11,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from apps.businesses.access import Actions
+from apps.core.audit import write_audit_log
+from apps.core.csv_safety import safe_csv_cell
+from apps.core.models import AuditLog
 
 from . import stock
 from .stock_expiry import EXPIRY_STATES, EXPIRY_WINDOWS, expiry_report
@@ -39,6 +46,7 @@ class LotsScope(BranchScope):
 class ExpiryScope(LotsScope):
     window = serializers.ChoiceField(choices=EXPIRY_WINDOWS, default=30)
     state = serializers.ChoiceField(choices=EXPIRY_STATES, allow_blank=True, default="")
+    export_revision = serializers.RegexField(r"^[0-9a-f]{64}$", required=False)
 
 
 class MaterialInput(BranchScope):
@@ -98,6 +106,24 @@ def validated(serializer, data):
     return dict(form.validated_data)
 
 
+def expiry_csv(request, business, branch, payload):
+    out = StringIO()
+    writer = csv.writer(out)
+    fields = ("receipt_id", "material", "sku", "unit", "lot_code", "expires_on", "state", "quantity")
+    if payload["currency"] is not None:
+        fields += ("unit_cost",)
+    writer.writerow(("branch_id", "as_of", "cutoff", *fields))
+    for item in payload["items"]:
+        writer.writerow([branch.pk, payload["today"], payload["cutoff"], *(safe_csv_cell(item[field]) for field in fields)])
+    response = HttpResponse(out.getvalue(), content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = 'attachment; filename="stock-expiry.csv"'
+    response["Cache-Control"] = "private, no-store"
+    write_audit_log(request, AuditLog.Actions.CREATE, branch, business=business, metadata={
+        "kind": "export", "entity_type": "analytics_report", "report": "stock_expiry", "count": len(payload["items"]),
+    })
+    return response
+
+
 class StockViewSet(viewsets.GenericViewSet):
     permission_classes = [IsAuthenticated]
     lookup_value_regex = r"\d+"
@@ -129,8 +155,11 @@ class StockViewSet(viewsets.GenericViewSet):
     def expiry(self, request):
         data = validated(ExpiryScope, request.query_params)
         actor, business, branch = self.scoped(data)
-        return Response(expiry_report(actor, business, branch, window=data["window"], state=data["state"],
-                                      after=data["after"]), headers={"Cache-Control": "private, no-store"})
+        payload = expiry_report(actor, business, branch, window=data["window"], state=data["state"],
+                                after=data["after"], export_revision=data.get("export_revision"))
+        if "export_revision" in data:
+            return expiry_csv(request, business, branch, payload)
+        return Response(payload, headers={"Cache-Control": "private, no-store"})
 
     def create(self, request):
         data = validated(MaterialInput, request.data)

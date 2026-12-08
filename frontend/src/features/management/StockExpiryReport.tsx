@@ -1,9 +1,13 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
+import { saveCsv } from "../../api/analyticsExports";
+import { normalizeAppError } from "../../api/appError";
 import { expiryStates, stockApi, type ExpiryState } from "../../api/stock";
+import { Button } from "../../components/ui/Button";
 import { Select } from "../../components/ui/Select";
 import { ErrorState, LoadingState } from "../../components/ui/StateViews";
+import { StatusNotice } from "../../components/ui/StatusNotice";
 import { useI18n } from "../../lib/i18n";
 import type { Id } from "../../types";
 import { CursorButtons, stockAmount } from "./StockForms";
@@ -27,6 +31,10 @@ export function StockExpiryReport({ business, branch, branches, setBranch }: {
     retry: false,
     gcTime: 0,
   });
+  const download = useMutation({ mutationFn: async (revision: string) => {
+    saveCsv(await stockApi.exportExpiry(business, branch, window, state, revision), `stock-expiry-${branch}.csv`);
+  }});
+  const changed = normalizeAppError(download.error).status === 409;
   const date = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeZone: "UTC" });
   const dateLabel = (day: string) => date.format(new Date(`${day}T00:00:00Z`));
   const data = report.error ? undefined : report.data;
@@ -44,14 +52,24 @@ export function StockExpiryReport({ business, branch, branches, setBranch }: {
       <Select label={t("branches.branch")} value={branch} options={branches.map(item => ({ value: item.id, label: item.name }))}
         onChange={event => setBranch(Number(event.target.value))} />
       <Select label={t("stock.expiry.window")} value={window} options={expiryWindows.map(value => ({ value, label: t("stock.expiry.days", { count: value }) }))}
-        onChange={event => { setWindow(Number(event.target.value)); setCursors([0]); }} />
+        onChange={event => { setWindow(Number(event.target.value)); setCursors([0]); download.reset(); }} />
       <Select label={t("stock.expiry.state")} value={state} options={[{ value: "", label: t("management.all") },
         ...expiryStates.map(value => ({ value, label: t(`stock.expiry.${value}`) }))]}
-        onChange={event => { setState(event.target.value as ExpiryState | ""); setCursors([0]); }} />
+        onChange={event => { setState(event.target.value as ExpiryState | ""); setCursors([0]); download.reset(); }} />
     </div>
     {report.isPending && <LoadingState />}
     {report.error && <ErrorState error={report.error} onReadRetry={() => report.refetch()} retrying={report.isFetching} />}
     {data && <>
+      {data.export_available ? <div className="flex justify-end">
+        <Button variant="secondary" isLoading={download.isPending} disabled={changed || report.isFetching}
+          onClick={() => download.mutate(data.revision)}>{t("financeCashflow.export")}</Button>
+      </div> : <StatusNotice tone="info" title={t("stock.expiry.exportLimit")} />}
+      {download.error && (changed ? <div className="flex flex-wrap items-center gap-2">
+        <StatusNotice tone="warning" title={t("financeBalances.changed")} />
+        <Button variant="secondary" isLoading={report.isFetching} onClick={() => {
+          void report.refetch().then(result => { if (!result.error) download.reset(); });
+        }}>{t("common.retry")}</Button>
+      </div> : <ErrorState error={download.error} />)}
       <dl className="grid grid-cols-2 gap-3 rounded-xl border border-platforma-border p-4 sm:grid-cols-4">
         {expiryStates.map(value => <div key={value}>
           <dt className="text-sm text-platforma-subtle">{t(`stock.expiry.${value}`)}</dt>

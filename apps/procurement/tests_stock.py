@@ -86,7 +86,7 @@ class InternalStockTests(TestCase):
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_expiry_report_uses_remaining_lots_and_hides_prices_from_stock_readers(self):
-        material = self.add(initial="5")["id"]
+        material = self.add(name="=Gloves M", initial="5")["id"]
         day = timezone.localdate(timezone=ZoneInfo(self.business.timezone))
 
         def receive(code, expires, cost):
@@ -118,6 +118,24 @@ class InternalStockTests(TestCase):
                          ["NO-DATE"])
         self.assertEqual(self.api.get(url, filters | {"branch": self.other_branch.pk}).data["items"], [])
         self.assertEqual(self.api.get(url, filters | {"window": 9}).status_code, 400)
+        export_scope = filters | {"export_revision": report.data["revision"]}
+        exported = self.api.get(url, export_scope | {"after": 999999})
+        self.assertEqual(exported.status_code, 200)
+        export_rows = list(csv.DictReader(io.StringIO(exported.content.decode("utf-8"))))
+        self.assertEqual([row["lot_code"] for row in export_rows], [row["lot_code"] for row in report.data["items"]])
+        self.assertEqual(export_rows[0]["material"], "'=Gloves M")
+        self.assertEqual(Decimal(export_rows[0]["unit_cost"]), Decimal("2"))
+        self.assertEqual(self.api.get(url, export_scope | {"state": "unknown"}).status_code, 409)
+        unknown_scope = filters | {"state": "unknown"}
+        unknown_report = self.api.get(url, unknown_scope).data
+        export_unknown = self.api.get(url, unknown_scope | {"export_revision": unknown_report["revision"]})
+        unknown_rows = list(csv.DictReader(io.StringIO(export_unknown.content.decode("utf-8"))))
+        self.assertEqual([row["lot_code"] for row in unknown_rows], ["NO-DATE"])
+        with patch("apps.procurement.stock_expiry.MAX_EXPORT_ROWS", 2):
+            self.assertFalse(self.api.get(url, filters).data["export_available"])
+            self.assertEqual(self.api.get(url, export_scope).status_code, 400)
+        receive("NEW", 6, None)
+        self.assertEqual(self.api.get(url, export_scope).status_code, 409)
 
         reader = get_user_model().objects.create_user(username="expiry-stock-reader", email="expiry-reader@example.test")
         member = BusinessMember.objects.create(business=self.business, user=reader, role="specialist",
@@ -128,6 +146,10 @@ class InternalStockTests(TestCase):
         self.assertEqual(reader_report.status_code, 200, reader_report.data)
         self.assertNotIn("unit_cost", reader_report.data["items"][0])
         self.assertNotIn("known_risk_cost", reader_report.data["totals"])
+        reader_export = self.api.get(url, filters | {"export_revision": reader_report.data["revision"]})
+        self.assertEqual(reader_export.status_code, 200)
+        self.assertNotIn("unit_cost", csv.DictReader(io.StringIO(reader_export.content.decode("utf-8"))).fieldnames)
+        self.assertEqual(self.api.get(url, export_scope).status_code, 409)
         self.assertEqual(self.api.get(url, filters | {"branch": self.other_branch.pk}).status_code, 404)
         self.assertEqual(self.api.get(url, filters | {"business": self.other_business.pk}).status_code, 404)
         self.api.force_authenticate(self.doctor)

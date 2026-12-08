@@ -3,20 +3,36 @@ from datetime import timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from django.db.models import Case, CharField, Count, DecimalField, ExpressionWrapper, F, Q, Sum, Value, When
+from django.db.models import Case, CharField, Count, DecimalField, ExpressionWrapper, F, Max, Q, Sum, Value, When
 from django.utils import timezone
+from rest_framework.exceptions import APIException, ValidationError
 
 from apps.businesses.access import Actions
+from apps.core.idempotency import canonical_request_hash
 
 from . import stock
 from .stock_lots import branch_remaining_lots
+from .stock_models import StockMovement
 
 
 EXPIRY_WINDOWS = (1, 7, 14, 30, 60, 90)
 EXPIRY_STATES = ("expired", "expiring", "later", "unknown")
+MAX_EXPORT_ROWS = 2000
 
 
-def expiry_report(actor, business, branch, *, window, state, after):
+class ExpiryChanged(APIException):
+    status_code = 409
+    default_detail = "Refresh the expiry report before downloading."
+
+
+def _revision(business, branch, window, state, today, can_see_cost, totals):
+    movements = StockMovement.objects.filter(branch=branch, material__business=business).aggregate(
+        latest=Max("id"), count=Count("id"),
+    )
+    return canonical_request_hash([business.pk, branch.pk, window, state, today, can_see_cost, totals, movements])
+
+
+def expiry_report(actor, business, branch, *, window, state, after, export_revision=None):
     stock.assert_catalog(actor, business, Actions.VIEW)
     can_see_cost = stock.receipt_cost_visible(actor, business)
     today = timezone.localdate(timezone=ZoneInfo(business.timezone))
@@ -40,8 +56,10 @@ def expiry_report(actor, business, branch, *, window, state, after):
     totals = rows.aggregate(**conditions_count, **fields)
     if can_see_cost and totals["known_risk_cost"] is not None:
         totals["known_risk_cost"] = str(totals["known_risk_cost"].quantize(Decimal("0.01")))
+    version = _revision(business, branch, window, state, today, can_see_cost, totals)
+    available = (totals[state] if state else sum(totals[key] for key in EXPIRY_STATES)) <= MAX_EXPORT_ROWS
     selected = rows.filter(conditions[state]) if state else rows
-    ordered = selected.filter(pk__gt=after).annotate(expiry_state=Case(
+    ordered = selected.annotate(expiry_state=Case(
         *(When(condition, then=Value(name)) for name, condition in conditions.items()),
         output_field=CharField(),
     )).select_related("movement__material").order_by("pk")
@@ -57,5 +75,18 @@ def expiry_report(actor, business, branch, *, window, state, after):
             row["unit_cost"] = str(lot.unit_cost) if lot.unit_cost is not None else None
         return row
 
-    return stock.page(ordered, render) | {"today": today, "cutoff": cutoff, "totals": totals,
-                                        "currency": "KZT" if can_see_cost else None}
+    context = {"today": today, "cutoff": cutoff, "totals": totals, "currency": "KZT" if can_see_cost else None,
+               "revision": version, "export_available": available}
+    if export_revision is not None:
+        if version != export_revision:
+            raise ExpiryChanged()
+        if not available:
+            raise ValidationError({"state": "Narrow the expiry filter to export at most 2000 lots."})
+        items = [render(row) for row in ordered[:MAX_EXPORT_ROWS + 1]]
+        latest_cost_access = stock.receipt_cost_visible(actor, business)
+        if len(items) > MAX_EXPORT_ROWS or _revision(business, branch, window, state, today, latest_cost_access, totals) != version:
+            raise ExpiryChanged()
+        stock.assert_catalog(actor, business, Actions.VIEW)
+        stock.branch_for(actor, business, branch.pk)
+        return context | {"items": items}
+    return stock.page(ordered.filter(pk__gt=after), render) | context

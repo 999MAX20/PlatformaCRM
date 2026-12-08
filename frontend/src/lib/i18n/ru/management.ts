@@ -23,6 +23,7 @@ export const management = {
   "stock.expiry.noCost": "Нет цен в учёте",
   "stock.expiry.priced": "Цена указана для {known} из {count} партий под риском.",
   "stock.expiry.empty": "По выбранным условиям партий нет.",
+  "stock.expiry.exportLimit": "Сузьте отбор до 2 000 партий для выгрузки CSV.",
   "stock.expiry.unitPrice": "{amount} за ед.",
   "stock.receipt": "Поступление",
   "stock.history": "Движения",

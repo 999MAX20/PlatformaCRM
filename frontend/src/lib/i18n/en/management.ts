@@ -23,6 +23,7 @@ export const management = {
   "stock.expiry.noCost": "No prices recorded",
   "stock.expiry.priced": "Prices are available for {known} of {count} at-risk lots.",
   "stock.expiry.empty": "No lots match the selected filters.",
+  "stock.expiry.exportLimit": "Filter to 2,000 lots or fewer to export CSV.",
   "stock.expiry.unitPrice": "{amount} per unit",
   "stock.receipt": "Receipt",
   "stock.history": "Movements",
