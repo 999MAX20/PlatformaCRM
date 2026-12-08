@@ -46,11 +46,18 @@ def account_item(account, kind):
             "balance": None, "balance_state": "opening_unverified"}
 
 
+def active_account_sources(business, branches):
+    return (
+        CashRegister.objects.filter(branch__in=branches),
+        FinanceAccount.objects.filter(business=business, currency=business.currency)
+        .filter(Q(branch__isnull=True) | Q(branch__in=branches)),
+    )
+
+
 def directory(actor, business, *, kind=None, branch=None, cursor=None):
     branches = visible_branches(actor, business).order_by("name", "id")
     current = account_branch(actor, business, branch)
-    configured = FinanceAccount.objects.filter(business=business).filter(Q(branch__isnull=True) | Q(branch__in=branches))
-    registers = CashRegister.objects.filter(branch__in=branches)
+    registers, configured = active_account_sources(business, branches)
     if current:
         configured = configured.filter(branch=current)
         registers = registers.filter(branch=current)

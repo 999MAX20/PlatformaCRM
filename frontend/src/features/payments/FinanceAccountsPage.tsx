@@ -48,6 +48,7 @@ function AccountsWorkspace({ business, user }: { business: Id; user: Id }) {
       <div className="flex flex-wrap items-center gap-x-4">
         <Link className={linkStyle} to="/app/settings#finance-capabilities">{t("settings.section.finance-capabilities")}</Link>
         {data && <Link className={linkStyle} to="/app/finance/expenses/drafts">{t("financeExpenses.title")}</Link>}
+        {data && <Link className={linkStyle} to="/app/finance/transfers/drafts">{t("financeTransfers.title")}</Link>}
       </div>
       {data?.can_manage && <Button onClick={() => setEditing(true)}>{t("financeAccounts.create")}</Button>}
     </div>
