@@ -1,3 +1,4 @@
+import { saveCsv } from "./analyticsExports";
 import { apiClient } from "./client";
 import type { Id } from "../types";
 
@@ -22,6 +23,7 @@ type CashWorkspace = {
   branches: CashBranch[];
   history_branches: CashBranch[];
   available_register_ids: Id[];
+  export?: { state: "ready"; revision: string } | { state: "too_many"; limit: number };
   can_operate: boolean;
   can_manage: boolean;
 };
@@ -36,7 +38,11 @@ const root = "/api/cash-shifts/";
 
 export const cashShiftsApi = {
   list: async (business: Id, filters: CashShiftFilters, signal?: AbortSignal) =>
-    (await apiClient.get<CashWorkspace>(root, { params: { business, ...filters }, signal })).data,
+    (await apiClient.get<CashWorkspace>(root, { params: { business, ...filters, include_export: true }, signal })).data,
+  download: async (business: Id, filters: CashShiftFilters, revision: string) => {
+    const { data } = await apiClient.get<Blob>(`${root}csv/`, { params: { business, ...filters, revision }, responseType: "blob" });
+    saveCsv(data, "cash-shifts.csv");
+  },
   detail: async (business: Id, id: Id, signal?: AbortSignal) =>
     (await apiClient.get<CashShift & { candidate_payments: CashCandidate[] }>(`${root}${id}/`, { params: { business }, signal })).data,
   command: async (business: Id, command: CashShiftCommand, key: string) => {

@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
+import { normalizeAppError } from "../../api/appError";
 import { cashShiftsApi, type CashShift, type CashShiftCommand, type CashShiftFilters } from "../../api/cashShifts";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
@@ -11,6 +12,7 @@ import { Input } from "../../components/ui/Input";
 import { Dialog } from "../../components/ui/Overlay";
 import { Select } from "../../components/ui/Select";
 import { EmptyState, ErrorState, LoadingState } from "../../components/ui/StateViews";
+import { StatusNotice } from "../../components/ui/StatusNotice";
 import { useActiveBusiness } from "../../hooks/useBusiness";
 import { formatDateTime, formatMoney } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
@@ -51,6 +53,9 @@ function CashShiftsWorkspace({ business, userId }: { business: Business; userId:
     queryFn: ({ signal }) => cashShiftsApi.detail(business.id, selected!, signal),
     enabled: selected !== undefined && !list.error, retry: false, gcTime: 0,
   });
+  const download = useMutation({
+    mutationFn: (revision: string) => cashShiftsApi.download(business.id, filters, revision),
+  });
   const submit = useMutation({
     mutationFn: (command: CashShiftCommand) => {
       const payload = JSON.stringify(command);
@@ -58,6 +63,7 @@ function CashShiftsWorkspace({ business, userId }: { business: Business; userId:
       return cashShiftsApi.command(business.id, command, lastSubmission.current.key);
     },
     onSuccess: (result, command) => {
+      download.reset();
       if (command.action === "open") {
         setFilters({});
         setFilterDraft({});
@@ -79,6 +85,7 @@ function CashShiftsWorkspace({ business, userId }: { business: Business; userId:
   }
   function resetFilters() {
     submit.reset();
+    download.reset();
     setSelection(null);
     setFilters({});
     setFilterDraft({});
@@ -90,6 +97,8 @@ function CashShiftsWorkspace({ business, userId }: { business: Business; userId:
     {Object.values(filters).some(Boolean) && <Button variant="secondary" onClick={resetFilters}>{t("common.reset")}</Button>}
   </div>;
   const data = list.data;
+  const exportStatus = data.export;
+  const exportChanged = download.error && normalizeAppError(download.error).status === 409;
   const available = new Set(data.available_register_ids);
   const availableRegisters = data.registers.filter(item => available.has(item.id));
   const filterRegisters = data.registers.filter(item => !filterDraft.branch_id || item.branch === filterDraft.branch_id);
@@ -106,6 +115,10 @@ function CashShiftsWorkspace({ business, userId }: { business: Business; userId:
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-platforma-border pb-3">
       <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4" to="/app/payments">{t("payments.title")}</Link>
       <div className="flex flex-wrap gap-2">
+        {exportStatus?.state === "ready" && <Button variant="secondary" isLoading={download.isPending}
+          disabled={list.isFetching || Boolean(exportChanged)} onClick={() => download.mutate(exportStatus.revision)}>
+          {t("analyticsWorkspace.download")}
+        </Button>}
         {data.can_manage && data.branches.length > 0 && <Button variant="secondary" onClick={() => openSetup("register")}>{t("cashShifts.addRegister")}</Button>}
         {data.can_operate && <Button disabled={!availableRegisters.length || list.isPlaceholderData}
           onClick={() => openSetup("open")}>{t("cashShifts.open")}</Button>}
@@ -116,6 +129,7 @@ function CashShiftsWorkspace({ business, userId }: { business: Business; userId:
         event.preventDefault();
         if (!validFilters) return;
         submit.reset();
+        download.reset();
         setSelection(null);
         if (JSON.stringify(filterDraft) === JSON.stringify(filters)) void list.refetch();
         else setFilters(filterDraft);
@@ -134,12 +148,17 @@ function CashShiftsWorkspace({ business, userId }: { business: Business; userId:
           options={[emptyOption, ...(["open", "review", "closed"] as const).map(value => ({ value, label: t(`cashShifts.state.${value}`) }))]}
           onChange={event => setFilterDraft({ ...filterDraft, state: (event.target.value || undefined) as CashShiftFilters["state"] })} />
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" variant="secondary" disabled={!validFilters} isLoading={list.isFetching}>{t("cashShifts.show")}</Button>
+          <Button type="submit" variant="secondary" disabled={!validFilters || download.isPending} isLoading={list.isFetching}>{t("cashShifts.show")}</Button>
           {Object.values(filterDraft).some(Boolean) || Object.values(filters).some(Boolean)
-            ? <Button variant="secondary" type="button" onClick={resetFilters}>{t("common.reset")}</Button> : null}
+            ? <Button variant="secondary" type="button" disabled={download.isPending} onClick={resetFilters}>{t("common.reset")}</Button> : null}
         </div>
       </form>
     </Surface>
+    {exportStatus?.state === "too_many" && <StatusNotice tone="info" title={t("cashShifts.exportLimit", { limit: exportStatus.limit })} />}
+    {download.error && (exportChanged ? <StatusNotice tone="warning" title={t("cashShifts.exportChanged")}
+      action={<Button variant="secondary" isLoading={list.isFetching} onClick={() => {
+        void list.refetch().then(result => { if (!result.error) download.reset(); });
+      }}>{t("common.retry")}</Button>} /> : <ErrorState error={download.error} />)}
     {!displayedShifts ? <LoadingState /> :
       displayedShifts.length === 0 ? <EmptyState title={t("cashShifts.empty")} description={t("cashShifts.scope")} /> :
       <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(220px,1fr)_minmax(0,2fr)]">

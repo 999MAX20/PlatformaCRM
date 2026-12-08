@@ -1,5 +1,9 @@
+import csv
 from decimal import Decimal
+from io import StringIO
+from zoneinfo import ZoneInfo
 
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
@@ -9,7 +13,10 @@ from rest_framework.response import Response
 
 from apps.branches.access import accessible_branches
 from apps.businesses.access import Actions, Resources, can
+from apps.core.audit import write_audit_log
+from apps.core.csv_safety import safe_csv_cell
 from apps.core.idempotency import run_idempotent_crm_command
+from apps.core.models import AuditLog
 from apps.procurement.views import StrictSerializer
 
 from . import cash_shifts
@@ -20,7 +27,7 @@ class CashScope(StrictSerializer):
     business = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
 
 
-class CashListScope(CashScope):
+class CashHistoryScope(CashScope):
     branch_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
     register_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
     state = serializers.ChoiceField(CashShift.States.values, required=False)
@@ -35,6 +42,14 @@ class CashListScope(CashScope):
         if start and end and start > end:
             raise ValidationError({"opened_to": "Choose an end date on or after the start."})
         return data
+
+
+class CashListScope(CashHistoryScope):
+    include_export = serializers.BooleanField(default=False)
+
+
+class CashExportScope(CashHistoryScope):
+    revision = serializers.RegexField(r"^[0-9a-f]{64}$")
 
 
 class RegisterInput(CashScope):
@@ -79,22 +94,38 @@ class CashShiftViewSet(viewsets.GenericViewSet):
             payload=data, operation=lambda: operation(actor=actor, business=business, **data))
         return Response(result.data, status=result.status_code, headers={"Cache-Control": "private, no-store"})
 
+    def history(self, actor, business, filters):
+        branch_id = filters.get("branch_id")
+        register_id = filters.get("register_id")
+        if branch_id is not None and not accessible_branches(actor, business).filter(pk=branch_id).exists():
+            raise ValidationError({"branch_id": "Select an available branch."})
+        if register_id is not None:
+            selected = cash_shifts.registers_for(actor, business).filter(pk=register_id)
+            if branch_id is not None:
+                selected = selected.filter(branch_id=branch_id)
+            if not selected.exists():
+                raise ValidationError({"register_id": "Select a register available in this selection."})
+        return cash_shifts.history_queryset(actor, business, **filters)
+
     def list(self, request):
         actor, business, filters = self.context(CashListScope)
+        include_export = filters.pop("include_export")
+        shifts = self.history(actor, business, filters)
         branches = list(accessible_branches(actor, business).order_by("name", "pk"))
         active_branches = {branch.pk for branch in branches if branch.is_active and branch.archived_at is None}
         registers = list(cash_shifts.registers_with_availability(actor, business))
-        branch_id = filters.get("branch_id")
-        register_id = filters.get("register_id")
-        if branch_id is not None and not any(branch.pk == branch_id for branch in branches):
-            raise ValidationError({"branch_id": "Select an available branch."})
-        if register_id is not None and not any(register.pk == register_id
-                and branch_id in (None, register.branch_id) for register in registers):
-            raise ValidationError({"register_id": "Select a register available in this selection."})
-        shifts = cash_shifts.recent_shifts(actor, business, **filters)
-        return Response({
+        metadata = {}
+        rows = None
+        if include_export:
+            snapshot, selected = cash_shifts.history_snapshot(business, filters, shifts)
+            metadata["export"] = snapshot
+            if snapshot["state"] == "ready":
+                rows = selected[:50]
+        if rows is None:
+            rows = [cash_shifts.shift_data(shift) for shift in shifts[:50]]
+        return Response(metadata | {
             "registers": [cash_shifts.register_data(register) for register in registers],
-            "shifts": [cash_shifts.shift_data(shift) for shift in shifts],
+            "shifts": rows,
             "branches": [{"id": branch.pk, "name": branch.name} for branch in branches if branch.pk in active_branches],
             "history_branches": [{"id": branch.pk, "name": branch.name} for branch in branches],
             "available_register_ids": [register.pk for register in registers
@@ -102,6 +133,31 @@ class CashShiftViewSet(viewsets.GenericViewSet):
             "can_operate": can(actor, business, Resources.PAYMENTS, Actions.CREATE).scope == "business",
             "can_manage": can(actor, business, Resources.PAYMENTS, Actions.MANAGE).scope == "business",
         }, headers={"Cache-Control": "private, no-store"})
+
+    @action(detail=False, methods=["get"], url_path="csv")
+    def download_csv(self, request):
+        actor, business, filters = self.context(CashExportScope)
+        revision = filters.pop("revision")
+        snapshot, rows = cash_shifts.history_snapshot(business, filters, self.history(actor, business, filters))
+        if snapshot["state"] != "ready" or snapshot["revision"] != revision:
+            raise cash_shifts.ShiftHistoryChanged()
+        output = StringIO()
+        writer = csv.writer(output)
+        sums = ("opening_amount", "receipts", "refunds", "expected_amount", "counted_amount", "difference")
+        writer.writerow(("id", "branch", "register", "state", "opened_at", "closed_at", "timezone", "currency", *sums))
+        zone = ZoneInfo(business.timezone)
+        for row in rows:
+            opened = row["opened_at"].astimezone(zone).isoformat()
+            closed = row["closed_at"].astimezone(zone).isoformat() if row["closed_at"] is not None else ""
+            writer.writerow([row["id"], safe_csv_cell(row["register"]["branch_name"]), safe_csv_cell(row["register"]["name"]),
+                row["state"], opened, closed, business.timezone, row["currency"],
+                *(format(Decimal(row[key]), ".2f") if row[key] is not None else "" for key in sums)])
+        response = HttpResponse(("\ufeff" + output.getvalue()).encode("utf-8"), content_type="text/csv; charset=utf-8",
+                                headers={"Cache-Control": "private, no-store"})
+        response["Content-Disposition"] = 'attachment; filename="cash-shifts.csv"'
+        write_audit_log(request, AuditLog.Actions.CREATE, business, business=business,
+                        metadata={"kind": "export", "entity_type": "cash_shift_history", "count": len(rows)})
+        return response
 
     def retrieve(self, request, pk=None):
         actor, business, _ = self.context()

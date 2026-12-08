@@ -8,14 +8,14 @@ from django.db import transaction
 from django.db.models import Exists, F, OuterRef, Q, Sum
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 
 from apps.branches.access import accessible_branches, assert_branch_access
 from apps.businesses.access import Actions, Resources, can, can_view_sensitive_field
 from apps.businesses.models import Business, RolePermission
 from apps.core.audit import write_actor_audit_log
 from apps.core.domain_errors import InvalidTransition
-from apps.core.idempotency import CRMCommandResult
+from apps.core.idempotency import CRMCommandResult, canonical_request_hash
 from apps.core.models import AuditLog
 
 from .cash_models import CashRegister, CashShift, CashShiftPayment
@@ -84,7 +84,12 @@ def shift_data(shift):
     }
 
 
-def recent_shifts(actor, business, *, branch_id=None, register_id=None, state=None, opened_from=None, opened_to=None):
+class ShiftHistoryChanged(APIException):
+    status_code = 409
+    default_detail = "Refresh cash shift history before downloading."
+
+
+def history_queryset(actor, business, *, branch_id=None, register_id=None, state=None, opened_from=None, opened_to=None):
     filters = {}
     if branch_id is not None:
         filters["register__branch_id"] = branch_id
@@ -102,7 +107,17 @@ def recent_shifts(actor, business, *, branch_id=None, register_id=None, state=No
                      filter=Q(payment_links__payment__kind=Payment.Kinds.RECEIPT)),
         refunds=Sum("payment_links__payment__amount", default=ZERO,
                     filter=Q(payment_links__payment__kind=Payment.Kinds.REFUND)),
-    ).order_by(F("closed_at").desc(nulls_first=True), "-opened_at", "-pk")[:50]
+    ).order_by(F("closed_at").desc(nulls_first=True), "-opened_at", "-pk")
+
+
+def history_snapshot(business, filters, shifts):
+    limit = settings.EXPORT_SYNC_MAX_ROWS
+    items = list(shifts[:limit + 1])
+    if len(items) > limit:
+        return {"state": "too_many", "limit": limit}, []
+    rows = [shift_data(shift) for shift in items]
+    revision = canonical_request_hash([business.pk, business.timezone, filters, rows])
+    return {"state": "ready", "revision": revision}, rows
 
 
 def _result(shift, status=200):

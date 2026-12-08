@@ -1,5 +1,7 @@
+import csv
 from datetime import date, datetime, timedelta, timezone as utc_timezone
 from decimal import Decimal
+from io import StringIO
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -60,6 +62,20 @@ class CashShiftTests(TestCase):
             kind="refund" if original else "receipt", original=original, method=method, amount=Decimal(amount),
             currency="KZT", submission_id=uuid4(), request_hash="fixture", created_by=self.owner, occurred_at=timezone.now())
 
+    def history_preview(self, **filters):
+        response = self.client.get(self.root, self.scope | filters | {"include_export": "true"})
+        self.assertEqual(response.status_code, 200, response.data)
+        return response.data
+
+    def download(self, preview, **filters):
+        return self.client.get(f"{self.root}csv/", self.scope | filters | {"revision": preview["export"]["revision"]})
+
+    def read_csv(self, response):
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        self.assertTrue(response.content.startswith(b"\xef\xbb\xbf"))
+        return csv.DictReader(StringIO(response.content.decode("utf-8-sig")))
+
     def test_history_dates_and_filters_do_not_make_an_occupied_register_available(self):
         self.business.timezone = "Asia/Qyzylorda"
         self.business.save(update_fields=["timezone"])
@@ -85,17 +101,68 @@ class CashShiftTests(TestCase):
         self.assertEqual(broad.status_code, 200)
         self.assertEqual(len(broad.data["shifts"]), 50)
         self.assertNotIn(first.pk, [row["id"] for row in broad.data["shifts"]])
+        full = self.history_preview()
+        whole_csv = list(self.read_csv(self.download(full)))
+        self.assertEqual(len(whole_csv), 55)
+        self.assertEqual([int(row["id"]) for row in whole_csv[:50]], [row["id"] for row in broad.data["shifts"]])
         filtered = self.client.get(self.root, self.scope | {"branch_id": self.main.pk, "register_id": free.pk,
             "opened_from": day.isoformat(), "opened_to": day.isoformat(), "state": "closed"})
         self.assertEqual(filtered.status_code, 200, filtered.data)
         self.assertEqual([row["id"] for row in filtered.data["shifts"]], [last.pk, first.pk])
         self.assertEqual(filtered.data["available_register_ids"], [free.pk])
+        filters = {"opened_from": day.isoformat(), "opened_to": day.isoformat(), "state": "closed"}
+        exported = list(self.read_csv(self.download(self.history_preview(**filters), **filters)))
+        self.assertEqual([int(row["id"]) for row in exported], [last.pk, first.pk])
+        self.assertTrue(all(row["timezone"] == self.business.timezone for row in exported))
+        self.assertEqual([datetime.fromisoformat(row["opened_at"]).date() for row in exported], [day, day])
+        with override_settings(EXPORT_SYNC_MAX_ROWS=50):
+            limited = self.history_preview()
+            self.assertEqual(limited["export"], {"state": "too_many", "limit": 50})
+            self.assertEqual(len(limited["shifts"]), 50)
+            self.assertEqual(self.download(full).status_code, 409)
         self.command(register_id=occupied, opening_amount="30", expected=409)
         hidden = self.client.get(self.root, self.scope | {"register_id": occupied, "state": "closed"})
         self.assertEqual(hidden.data["shifts"], [])
         self.assertNotIn(occupied, hidden.data["available_register_ids"])
         self.assertEqual(CashShift.objects.filter(register_id=occupied, closed_at__isnull=True).count(), 1)
         self.assertFalse(Payment.objects.exists())
+
+    def test_csv_versions_respect_the_filter_and_distinguish_unconfirmed_from_zero(self):
+        shift = self.open()
+        register = CashRegister.objects.create(branch=self.second, name="Unrelated")
+        CashShift.objects.create(register=register, opened_by=self.owner, opening_amount=30)
+        filters = {"branch_id": self.main.pk}
+        before = self.history_preview(**filters)
+        row = next(self.read_csv(self.download(before, **filters)))
+        self.assertEqual((row["receipts"], row["refunds"], row["counted_amount"], row["difference"]),
+                         ("0.00", "0.00", "", ""))
+        self.assertEqual(row["expected_amount"], "50.00")
+        self.assertNotIn("cashier", row)
+        self.assertNotIn("reason", row)
+        register.name = "Renamed outside the filter"
+        register.save(update_fields=["name"])
+        self.assertEqual(self.download(before, **filters).status_code, 200)
+        self.command(f'{shift["id"]}/count/', counted_amount="50.00", revision=1)
+        self.assertEqual(self.download(before, **filters).status_code, 409)
+        latest = self.history_preview(**filters)
+        row = next(self.read_csv(self.download(latest, **filters)))
+        self.assertEqual((row["state"], row["counted_amount"], row["difference"]), ("closed", "50.00", "0.00"))
+        empty = filters | {"state": "open"}
+        empty_file = self.read_csv(self.download(self.history_preview(**empty), **empty))
+        self.assertEqual(list(empty_file), [])
+        self.assertIn("expected_amount", empty_file.fieldnames)
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(CashShiftPayment.objects.exists())
+
+        self.client.force_authenticate(self.cashier)
+        preview = self.history_preview(**filters)
+        self.assertEqual(self.download(preview, **filters).status_code, 200)
+        BranchAccess.objects.get(member=self.member).branches.set([self.second])
+        self.assertEqual(self.download(preview, **filters).status_code, 400)
+        self.member.is_active = False
+        self.member.save(update_fields=["is_active"])
+        self.assertEqual(self.download(preview, **filters).status_code, 403)
+        self.assertEqual(AuditLog.objects.filter(business=self.business, metadata__entity_type="cash_shift_history").count(), 5)
 
     def test_history_filters_respect_scope_and_preserve_inactive_branch_history(self):
         first = self.open()

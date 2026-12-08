@@ -336,6 +336,8 @@ export const commerce: Record<string, string> = {
   "cashShifts.openedTo": "Opened through",
   "cashShifts.statusFilter": "Shift status",
   "cashShifts.show": "Show shifts",
+  "cashShifts.exportLimit": "Narrow the selection to {limit} shifts to download CSV.",
+  "cashShifts.exportChanged": "Shift history changed. Refresh it before downloading.",
   "cashShifts.scope": "The shift covers linked manual cash receipts and refunds in CRM.",
   "cashShifts.addRegister": "Add cash register",
   "cashShifts.registerName": "Cash register name",
