@@ -151,6 +151,10 @@ class InternalStockTests(TestCase):
         self.assertEqual(cost_report(visit=draft.pk).data["rows"], [])
         self.assertEqual(cost_report(status="known").data["rows"], [])
         self.assertEqual(len(cost_report(status="partial").data["rows"]), 1)
+        summary = self.api.get("/api/analytics/reports/finance-overview/", period)
+        self.assertEqual(summary.status_code, 200, summary.data)
+        self.assertEqual(summary.data["metrics"]["material_costs"],
+            {"state": "partial", "amount": partial.data["known_cost"], "count": 1, "unknown": 1})
         foreign_branch = Branch.objects.create(business=self.other_business, name="Foreign")
         self.assertEqual(cost_report(branch=foreign_branch.pk).status_code, 400)
         download = cost_report(export_revision=partial.data["revision"])

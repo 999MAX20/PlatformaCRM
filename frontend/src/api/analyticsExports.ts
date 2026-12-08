@@ -1,6 +1,6 @@
 import { apiClient } from "./client";
 import type { Id } from "../types";
-import type { AnalyticsExportJob, AnalyticsPeriod, BalanceFilters, BalanceRegister, CashflowFilters, MaterialCostFilters, ReconciliationFilters, ReconciliationIssueKind, WorkspaceReport } from "../types/analyticsWorkspace";
+import type { AnalyticsExportJob, AnalyticsPeriod, BalanceFilters, BalanceRegister, CashflowFilters, FinanceOverviewFilters, MaterialCostFilters, ReconciliationFilters, ReconciliationIssueKind, WorkspaceReport } from "../types/analyticsWorkspace";
 
 function saveCsv(data: Blob, filename: string) {
   const url = URL.createObjectURL(data);
@@ -14,6 +14,12 @@ function saveCsv(data: Blob, filename: string) {
 }
 
 export const analyticsExports = {
+  financeOverview: async (business: Id, filters: FinanceOverviewFilters, revision: string) => {
+    const { data } = await apiClient.get<Blob>("/api/analytics/reports/finance-overview/", {
+      params: { business, ...filters, export_revision: revision }, responseType: "blob",
+    });
+    saveCsv(data, `finance-overview-${filters.start}-${filters.end}.csv`);
+  },
   materialCosts: async (business: Id, filters: MaterialCostFilters, revision: string) => {
     const { data } = await apiClient.get<Blob>("/api/analytics/reports/material-costs/", {
       params: { business, ...filters, export_revision: revision }, responseType: "blob",

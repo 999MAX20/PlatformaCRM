@@ -40,12 +40,14 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
   const [filters, setFilters] = useState<CashflowFilters>(() => {
     const start = params.get("start") || "";
     const end = params.get("end") || "";
+    const requestedBranch = params.get("branch") || "";
+    const branch = /^[1-9]\d{0,18}$/.test(requestedBranch) ? requestedBranch : undefined;
     if (isCalendarDate(start) && isCalendarDate(end) && start >= "0002-01-01" && start <= end && end <= today) {
-      return { start, end, group_by: "day" };
+      return { start, end, branch, group_by: "day" };
     }
     const from = new Date(`${today}T12:00:00Z`);
     from.setUTCDate(from.getUTCDate() - 29);
-    return { start: from.toISOString().slice(0, 10), end: today, group_by: "day" };
+    return { start: from.toISOString().slice(0, 10), end: today, branch, group_by: "day" };
   });
   const [draft, setDraft] = useState(filters);
   const [group, setGroup] = useState("");

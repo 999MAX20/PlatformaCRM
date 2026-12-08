@@ -19,6 +19,7 @@ import { useI18n } from "../../lib/i18n";
 import type { Business, Id } from "../../types";
 import type { MaterialCostFilters, MaterialCostStatus } from "../../types/analyticsWorkspace";
 import { useAuth } from "../auth/AuthProvider";
+import { exactFinanceAmounts } from "./financeAmounts";
 
 const statuses: MaterialCostStatus[] = ["known", "partial", "unknown"];
 const linkStyle = "platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4";
@@ -41,7 +42,11 @@ function MaterialCostsWorkspace({ business, userId }: { business: Business; user
     const start = params.get("start") || "";
     const end = params.get("end") || "";
     const visit = params.get("visit") || "";
-    const scope = /^[1-9]\d{0,18}$/.test(visit) ? { visit } : {};
+    const branch = params.get("branch") || "";
+    const scope = {
+      visit: /^[1-9]\d{0,18}$/.test(visit) ? visit : undefined,
+      branch: /^[1-9]\d{0,18}$/.test(branch) ? branch : undefined,
+    };
     if (isCalendarDate(start) && isCalendarDate(end) && start >= "0002-01-01" && start <= end && end <= today) {
       return { start, end, ...scope };
     }
@@ -70,14 +75,7 @@ function MaterialCostsWorkspace({ business, userId }: { business: Business; user
   const valid = isCalendarDate(draft.start) && isCalendarDate(draft.end) &&
     draft.start >= "0002-01-01" && draft.start <= draft.end && draft.end <= today;
   const data = report.isPlaceholderData || report.error ? undefined : report.data;
-  const number = new Intl.NumberFormat(language);
-  const decimal = number.formatToParts(0.1).find(part => part.type === "decimal")?.value || ".";
-  const exact = (value: string) => {
-    const [major, minor = ""] = value.split(".");
-    const fraction = minor.replace(/0+$/, "");
-    return number.format(BigInt(major)) + (fraction ? decimal + fraction : "");
-  };
-  const cost = (value: string | null) => value === null ? "—" : `${exact(value)} ₸`;
+  const { number, decimal: exact, money: cost } = exactFinanceAmounts(language);
   const rows = data?.state === "ready" ? data.rows.slice((page - 1) * pageSize, page * pageSize) : [];
   return <section className="min-w-0 space-y-4" data-testid="finance-material-costs">
     <h1 className="text-xl font-semibold lg:sr-only">{t("financeMaterialCosts.title")}</h1>

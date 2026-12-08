@@ -12,7 +12,7 @@ from rest_framework.test import APIClient
 
 from apps.accounts.models import User
 from apps.analytics.financial_metrics import financial_report
-from apps.branches.models import BranchAccess
+from apps.branches.models import Branch, BranchAccess
 from apps.businesses.models import BusinessCapability, BusinessMember
 from apps.medical.encounter_content import COMPLETION_CLINICAL_FIELDS
 from apps.medical.encounter_completion import complete_primary_encounter
@@ -141,12 +141,41 @@ class VisitCalculationTests(TestCase):
         download = self.client.get(report, params | {"export_revision": before.data["revision"]})
         self.assertEqual(download.status_code, 200)
         self.assertIn(b",150.03,0.00,0.00,150.03,", download.content)
+        overview_url = "/api/analytics/reports/finance-overview/"
+        overview_scope = {"business": self.business.pk, "start": str(yesterday), "end": str(today),
+                          "branch": self.appointment.branch_id}
+        overview = self.client.get(overview_url, overview_scope)
+        self.assertEqual(overview.status_code, 200, overview.data)
+        self.assertEqual(overview["Cache-Control"], "private, no-store")
+        metrics = overview.data["metrics"]
+        self.assertEqual(metrics["receipts"]["amount"], "40.00")
+        self.assertEqual(metrics["accruals"]["amount"], "150.03")
+        self.assertEqual(metrics["receivables"]["amount"], current["total"])
+        self.assertIsNone(metrics["margin"]["amount"])
+        self.assertEqual(metrics["material_costs"]["state"], "empty")
+        self.assertEqual(overview.data["cash_groups"][0]["net"], "40.00")
+        other = Branch.objects.create(business=self.business, name="Another test clinic")
+        empty = self.client.get(overview_url, overview_scope | {"branch": other.pk})
+        self.assertEqual(empty.data["metrics"]["accruals"]["state"], "empty")
+        self.assertIsNone(empty.data["metrics"]["receivables"]["amount"])
+        export_scope = overview_scope | {"export_revision": overview.data["revision"]}
+        download_overview = self.client.get(overview_url, export_scope)
+        self.assertEqual(download_overview.status_code, 200)
+        exported = list(csv.DictReader(StringIO(download_overview.content.decode("utf-8"))))
+        self.assertEqual({row["metric"]: row["amount"] for row in exported if not row["month"]},
+                         {key: value["amount"] or "" for key, value in metrics.items()})
+        self.assertEqual(self.client.get(overview_url, export_scope | {"branch": other.pk}).status_code, 409)
         FinancialEvent.objects.get(kind=FinancialEvent.Kinds.RECEIPT).delete()
         uncertain = self.client.get(report, params | {"as_of": str(today)}).data
         self.assertIsNone(uncertain["total"])
         self.assertEqual(uncertain["rows"][0]["issue"], "missing_source")
+        incomplete = self.client.get(overview_url, overview_scope).data["metrics"]
+        self.assertIsNone(incomplete["receivables"]["amount"])
+        self.assertEqual(incomplete["receivables"]["unknown"], 1)
+        self.assertEqual(self.client.get(overview_url, export_scope).status_code, 409)
         self.client.force_authenticate(self.doctor)
         self.assertEqual(self.client.get(report, params).status_code, 403)
+        self.assertEqual(self.client.get(overview_url, export_scope).status_code, 403)
 
     def test_charge_and_calculation_roll_back_together_after_audit_failure(self):
         with patch("apps.payments.visit_calculations.write_actor_audit_log", side_effect=RuntimeError("Audit unavailable")) as audit:

@@ -79,6 +79,7 @@ from apps.payments.cash_views import CashShiftViewSet
 from apps.payments.balance_views import balance_register
 from apps.payments.cashflow_views import cashflow_report
 from apps.procurement.visit_cost_views import visit_cost_report
+from apps.analytics.finance_overview_views import finance_overview
 from apps.payments.period_views import FinancialPeriodViewSet
 from apps.payments.kpi_views import kpi_simulation
 from apps.analytics.workspace_records import report_records
@@ -360,6 +361,7 @@ urlpatterns = [
     path("api/analytics/reports/balances/<str:register>/", balance_register, name="financial_balance_register"),
     path("api/analytics/reports/cashflow/", cashflow_report, name="financial_cashflow_report"),
     path("api/analytics/reports/material-costs/", visit_cost_report, name="financial_material_costs"),
+    path("api/analytics/reports/finance-overview/", finance_overview, name="financial_overview"),
     path("api/analytics/reports/kpi-preview/", kpi_simulation, name="analytics_kpi_preview"),
     path("api/analytics/reports/export/", report_export, name="analytics_report_export"),
     path("api/platform/ping/", platform_ping, name="platform_ping"),

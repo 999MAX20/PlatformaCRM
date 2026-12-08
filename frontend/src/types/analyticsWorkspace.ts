@@ -2,6 +2,17 @@ import type { FinancialReport, Id } from "./index";
 
 export type AnalyticsPeriod = { start: string; end: string };
 
+export type FinanceOverviewFilters = AnalyticsPeriod & { branch?: string };
+export type FinanceOverviewMetricKey = "receipts" | "refunds" | "net" | "accruals" | "receivables" | "advances" | "material_costs" | "margin";
+export type FinanceOverviewReport = AnalyticsPeriod & {
+  currency: string; revision: string; branch: number | null; branches: { id: number; name: string }[];
+  metrics: Record<FinanceOverviewMetricKey, {
+    state: "partial" | "empty" | "unavailable" | "access_limited" | "too_many";
+    amount: string | null; count: number | null; unknown: number | null;
+  }>;
+  cash_groups: (CashflowTotals & { date: string })[];
+};
+
 export type MaterialCostStatus = "known" | "partial" | "unknown";
 export type MaterialCostFilters = AnalyticsPeriod & { branch?: string; visit?: string; status?: MaterialCostStatus };
 export type MaterialCostPart = {

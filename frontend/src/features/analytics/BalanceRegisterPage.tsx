@@ -37,7 +37,9 @@ function BalanceWorkspace({ register, business, userId }: { register: BalanceReg
   const today = dateInTimeZone(new Date(), business.timezone);
   const [filters, setFilters] = useState<BalanceFilters>(() => {
     const requested = params.get("as_of") || "";
-    return { as_of: isCalendarDate(requested) && requested >= "0002-01-01" && requested <= today ? requested : today };
+    const branch = params.get("branch") || "";
+    return { as_of: isCalendarDate(requested) && requested >= "0002-01-01" && requested <= today ? requested : today,
+      branch: /^[1-9]\d{0,18}$/.test(branch) ? branch : undefined };
   });
   const [draft, setDraft] = useState(filters);
   const [page, setPage] = useState(1);

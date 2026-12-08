@@ -5,6 +5,8 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from apps.analytics.tests_manual_finance import SelectedFinancialSourceFixtures
+from apps.branches.models import Branch, BranchAccess
+from apps.businesses.models import BusinessMember, RolePermission
 
 from .financial_events import record_manual_payment_event
 from .models import FinancialEvent
@@ -77,6 +79,14 @@ class FinancialPeriodTests(SelectedFinancialSourceFixtures, TestCase):
         self.assertEqual(adjusted["refunds"], "4.15")
         self.assertEqual(adjusted["count"], 1)
         self.assertEqual(posted_facts_until(self.business, self.today).get(payment=refund).posting_day, self.today)
+        overview_url = "/api/analytics/reports/finance-overview/"
+        current = self.api.get(overview_url, self.scope | {"start": str(self.today), "end": str(self.today)})
+        self.assertEqual(current.status_code, 200, current.data)
+        self.assertEqual(current.data["metrics"]["refunds"]["amount"], "4.15")
+        self.assertEqual(current.data["metrics"]["net"]["amount"], "-4.15")
+        self.assertIsNone(current.data["metrics"]["receipts"]["amount"])
+        past = self.api.get(overview_url, self.scope | {"start": str(self.start), "end": str(self.end)})
+        self.assertIsNone(past.data["metrics"]["refunds"]["amount"])
         source_rows = self.api.get(self.root + f"{original['id']}/facts/", self.scope).data["items"]
         target_rows = self.api.get(self.root + f"{target['id']}/facts/", self.scope).data["items"]
         self.assertEqual([row["kind"] for row in source_rows], ["receipt"])
@@ -94,3 +104,29 @@ class FinancialPeriodTests(SelectedFinancialSourceFixtures, TestCase):
         self.api.force_authenticate(self.other_owner)
         self.assertEqual(self.api.get(self.root, self.scope).status_code, 403)
         self.command(f"{original['id']}/close/", revision=report["revision"], acknowledged=True, expected=403, key="close")
+
+    def test_overview_rechecks_catalog_and_branch_rights_for_export(self):
+        branch = Branch.objects.create(business=self.business, name="Network test")
+        permissions = {resource: {"view": RolePermission.Scopes.BUSINESS} for resource in
+                       ("payments", "clients", "analytics", "appointments", "billing", "clinic_services")}
+        member = BusinessMember.objects.create(business=self.business, user=self.other_owner,
+            role=BusinessMember.Roles.ACCOUNTANT, crm_access=permissions)
+        access = BranchAccess.objects.create(member=member, all_branches=True)
+        self.api.force_authenticate(self.other_owner)
+        url = "/api/analytics/reports/finance-overview/"
+        scope = self.scope | {"branch": branch.pk}
+        allowed = self.api.get(url, scope)
+        self.assertEqual(allowed.status_code, 200, allowed.data)
+        self.assertEqual(allowed.data["metrics"]["material_costs"]["state"], "empty")
+
+        member.crm_access.pop("clinic_services")
+        member.save(update_fields=["crm_access"])
+        restricted = self.api.get(url, scope)
+        self.assertEqual(restricted.status_code, 200, restricted.data)
+        self.assertEqual(restricted.data["metrics"]["material_costs"],
+            {"state": "access_limited", "amount": None, "count": None, "unknown": None})
+        export = self.api.get(url, scope | {"export_revision": allowed.data["revision"]})
+        self.assertEqual(export.status_code, 409)
+        access.all_branches = False
+        access.save(update_fields=["all_branches"])
+        self.assertEqual(self.api.get(url, scope).status_code, 403)
