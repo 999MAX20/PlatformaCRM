@@ -1,6 +1,8 @@
 from dataclasses import replace
+import csv
 from datetime import date, timedelta
 from decimal import Decimal
+from io import StringIO
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -9,6 +11,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
+from apps.branches.models import Branch, BranchAccess
 from apps.businesses.models import Business, BusinessMember, BusinessRole, RolePermission
 from apps.clients.models import Client
 from apps.integrations.financial_sources import FinancialSnapshot
@@ -96,6 +99,53 @@ class FinancialSourceContractTests(TestCase):
         self.run.mode = "healthcheck"
         self.run.save()
         self.assert_unavailable(self.financial(), "no_verified_snapshot")
+
+    def test_financial_sources_distinguish_healthcheck_from_verified_period_and_export(self):
+        url = "/api/analytics/reports/finance-sources/"
+        scope = {"business": self.business.pk, "start": self.start, "end": self.end}
+        self.connector.name = "=Source"
+        self.connector.config_json = {"debug": "synthetic-private-connector-value"}
+        self.connector.save(update_fields=["name", "config_json"])
+        self.run.mode = ConnectorSyncRun.Modes.HEALTHCHECK
+        self.run.save(update_fields=["mode"])
+        health = self.api.get(url, scope)
+        self.assertEqual(health.status_code, 200, health.data)
+        self.assertEqual(health.data["accounting"],
+                         {"state": "unavailable", "reason": "no_verified_snapshot", "verified_at": None})
+        self.assertEqual(health.data["rows"][0]["health_status"], "succeeded")
+        self.assertIsNone(health.data["rows"][0]["sync_at"])
+        self.assertNotContains(health, "synthetic-private-connector-value")
+        export = self.api.get(url, scope | {"export_revision": health.data["revision"]})
+        self.assertEqual(export.status_code, 200)
+        rows = list(csv.DictReader(StringIO(export.content.decode("utf-8"))))
+        self.assertEqual(rows[0]["accounting_state"], "unavailable")
+        self.assertEqual(rows[1]["name"], "'=Source")
+        self.assertEqual(rows[1]["health_status"], "succeeded")
+
+        self.run.mode = ConnectorSyncRun.Modes.PULL
+        self.run.save(update_fields=["mode"])
+        current = self.api.get(url, scope).data
+        self.assertEqual(current["accounting"]["state"], "available")
+        self.assertEqual(current["accounting"]["verified_at"], self.updated_at.isoformat())
+        self.assertEqual(current["rows"][0]["sync_status"], "succeeded")
+        self.assertIsNone(current["rows"][0]["health_status"])
+        self.assertEqual(self.api.get(url, scope | {"export_revision": health.data["revision"]}).status_code, 409)
+        self.assertEqual(self.api.get(url, scope | {"provider": "kaspi"}).data["rows"], [])
+        self.assertEqual(self.api.get(url, scope | {"status": "failed"}).data["rows"], [])
+        foreign = User.objects.create_user(username="other-finance-sources", email="other-finance@example.test")
+        self.api.force_authenticate(foreign)
+        self.assertEqual(self.api.get(url, scope).status_code, 403)
+        Branch.objects.create(business=self.business, name="Restricted branch")
+        access = {resource: {"view": "business"} for resource in ("payments", "clients", "analytics", "integrations")}
+        member = BusinessMember.objects.create(business=self.business, user=foreign, role="accountant",
+                                                crm_access=access)
+        self.assertEqual(self.api.get(url, scope).status_code, 403)
+        BranchAccess.objects.create(member=member, all_branches=True)
+        allowed = self.api.get(url, scope)
+        self.assertEqual(allowed.status_code, 200, allowed.data)
+        member.crm_access.pop("integrations")
+        member.save(update_fields=["crm_access"])
+        self.assertEqual(self.api.get(url, scope | {"export_revision": allowed.data["revision"]}).status_code, 403)
 
     def test_verified_zero_is_available_only_for_its_complete_period(self):
         self.snapshots = [replace(self.snapshot, receipts=Decimal("0"), refunds=Decimal("0"), receipt_count=0, refund_count=0)]

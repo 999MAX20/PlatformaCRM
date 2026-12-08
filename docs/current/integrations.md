@@ -587,6 +587,13 @@ attention, counted separately. The attention queue includes both groups; disable
 disconnected and draft connectors do not enter it. Connector state alone does not
 prove a background-service outage or recovery; component observations remain separate.
 
+В отчёте «Финансовые источники» проверка связи и загрузка показываются отдельными
+признаками. Статус финансовых данных за выбранные даты берётся из действующего
+контракта проверенной выгрузки. Если у выбранного источника нет подтверждённых
+данных, успешная проверка связи и успешный технический запуск не меняют этот
+статус. Экран и CSV показывают только названия, состояния и даты, без настроек
+учётных записей и сырых ошибок. Действия с подключениями доступны в «Интеграциях».
+
 Credential хранится за `ConnectorCredential`, не в `BotChannel.config_json`.
 Конфигурация канала содержит безопасные metadata/configured flags. Не возвращать
 secret в serializer/log/task payload. Ротация требует совместимого чтения старого

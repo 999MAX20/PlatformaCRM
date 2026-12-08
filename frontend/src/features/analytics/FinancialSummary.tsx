@@ -74,6 +74,11 @@ export function FinancialSummary({ report, comparison }: { report: FinancialRepo
         className="platforma-focus-ring mt-3 inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">
         {t("cashShifts.title")}
       </Link>}
+      {canViewConnections && hasPermission(user, business?.id, "payments") && hasPermission(user, business?.id, "clients") &&
+        <div><Link className="platforma-focus-ring mt-3 inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+          to={`/app/finance/settings/integrations?${new URLSearchParams({ start: report.period.start, end: report.period.end })}`}>
+          {t("financeSources.title")}
+        </Link></div>}
       {report.accrual_coverage && <dl className="mt-4 border-t border-platforma-border pt-4" data-testid="accrual-coverage">
         <dt className="font-semibold text-platforma-ink">{t("finance.accrualCoverage.title")}</dt>
         {report.accrual_coverage.posted_amount !== null && <dd className="mt-1 tabular-nums">
