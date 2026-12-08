@@ -15,6 +15,7 @@ import { StatusNotice } from "../../components/ui/StatusNotice";
 import { useActiveBusiness } from "../../hooks/useBusiness";
 import { dateInTimeZone, formatDate } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
+import { getPermissionScope } from "../../lib/permissions";
 import type { Business, Id } from "../../types";
 import type { FinanceOverviewFilters, FinanceOverviewMetricKey, FinanceOverviewReport } from "../../types/analyticsWorkspace";
 import { useAuth } from "../auth/AuthProvider";
@@ -33,10 +34,12 @@ export default function FinanceOverviewPage() {
   if (isLoading) return <LoadingState scope="page" />;
   if (error) return <ErrorState error={error} />;
   if (!business || !user) return null;
-  return <FinanceOverviewWorkspace business={business} userId={user.id} key={`${business.id}:${user.id}`} />;
+  const canCheckHistory = getPermissionScope(user, business.id, "payments", "manage") === "business";
+  return <FinanceOverviewWorkspace business={business} userId={user.id} canCheckHistory={canCheckHistory}
+    key={`${business.id}:${user.id}`} />;
 }
 
-function FinanceOverviewWorkspace({ business, userId }: { business: Business; userId: Id }) {
+function FinanceOverviewWorkspace({ business, userId, canCheckHistory }: { business: Business; userId: Id; canCheckHistory: boolean }) {
   const { t } = useI18n();
   const { setPageHeader } = usePageHeader();
   const [params] = useSearchParams();
@@ -78,6 +81,7 @@ function FinanceOverviewWorkspace({ business, userId }: { business: Business; us
       <Link className={linkStyle} to={`/app/finance/profit-loss?${new URLSearchParams({
         start: filters.start, end: filters.end, ...(filters.branch ? { branch: filters.branch } : {}),
       })}`}>{t("profitLoss.title")}</Link>
+      {canCheckHistory && <Link className={linkStyle} to="/app/finance/migration">{t("financeMigration.title")}</Link>}
     </div>
     <Surface as="section" padding="md" className="space-y-3">
       <p className="text-sm text-platforma-subtle">{t("financeOverview.scope")}</p>

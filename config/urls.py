@@ -93,6 +93,7 @@ from apps.analytics.workspace_records import report_records
 from apps.payments.kpi_attribution_views import kpi_attribution_view
 from apps.loyalty.views import LoyaltyProgramViewSet
 from apps.analytics.profit_loss_views import profit_loss_report
+from apps.payments.migration_preview_views import migration_preview
 from apps.automations.views import AutomationActionViewSet, AutomationConditionViewSet, AutomationRuleViewSet, AutomationRunViewSet
 from apps.billing.views import CurrentSubscriptionViewSet, EntitlementSummaryViewSet, SubscriptionPlanViewSet, UsageSummaryViewSet
 from apps.bots.views import (
@@ -378,6 +379,7 @@ urlpatterns = [
     path("api/analytics/reports/material-costs/", visit_cost_report, name="financial_material_costs"),
     path("api/analytics/reports/finance-overview/", finance_overview, name="financial_overview"),
     path("api/analytics/reports/profit-loss/", profit_loss_report, name="financial_profit_loss"),
+    path("api/financial-history-preview/", migration_preview, name="financial_history_preview"),
     path("api/analytics/reports/finance-sources/", finance_sources_view, name="financial_sources_report"),
     path("api/analytics/reports/finance-journal/", journal_report, name="financial_operations_report"),
     path("api/analytics/finance-capabilities/", finance_capabilities_view, name="finance_capabilities"),
