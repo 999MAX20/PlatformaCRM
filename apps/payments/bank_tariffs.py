@@ -1,6 +1,7 @@
 """Manual draft terms. A draft can estimate, but never posts a fee."""
 from decimal import Decimal, ROUND_HALF_EVEN, ROUND_HALF_UP
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import OuterRef, Q, Subquery
 from django.shortcuts import get_object_or_404
@@ -12,7 +13,7 @@ from apps.businesses.access import Actions, Resources, can, can_view_sensitive_f
 from apps.businesses.models import RolePermission
 from apps.core.audit import write_actor_audit_log
 from apps.core.domain_errors import InvalidTransition
-from apps.core.idempotency import CRMCommandResult
+from apps.core.idempotency import CRMCommandResult, canonical_request_hash
 from apps.core.models import AuditLog
 
 from .bank_tariff_models import BankTariff, BankTariffDraft
@@ -101,6 +102,16 @@ def latest_tariffs(business, *, branch=None, method=None, before=None):
     if before is not None:
         rows = rows.filter(tariff_id__lt=before)
     return rows.order_by("-tariff_id")
+
+
+def export_snapshot(business, *, branch=None, method=None):
+    limit = settings.EXPORT_SYNC_MAX_ROWS
+    selected = list(latest_tariffs(business, branch=branch, method=method)[:limit + 1])
+    if len(selected) > limit:
+        return {"state": "too_many", "limit": limit}, []
+    rows = [draft_data(row) for row in selected]
+    revision = canonical_request_hash([business.pk, branch, method, rows])
+    return {"state": "ready", "revision": revision}, rows
 
 
 def estimate_fee(draft, gross):

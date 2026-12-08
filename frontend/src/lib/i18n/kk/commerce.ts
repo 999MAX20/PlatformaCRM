@@ -720,6 +720,7 @@ export const commerce: Record<string, string> = {
   "bankTariff.add": "Тариф қосу",
   "bankTariff.draftScope": "Банк шарттары бойынша тариф жобалары. Алдын ала есеп комиссия мен аударымның болжамды сомасын көрсетеді.",
   "bankTariff.empty": "Тарифтер табылмады",
+  "bankTariff.exportChanged": "Тарифтер тізімі өзгерді. Жүктеп алмас бұрын оны жаңартыңыз.",
   "bankTariff.bank": "Банк",
   "bankTariff.agreement": "Шарт нөмірі",
   "bankTariff.product": "Банк өнімі",

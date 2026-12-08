@@ -1,3 +1,4 @@
+import { saveCsv } from "./analyticsExports";
 import { apiClient } from "./client";
 import type { Id } from "../types";
 
@@ -10,14 +11,20 @@ export type TariffTerms = { effective_from: string; effective_to: string | null;
 export type TariffDraft = TariffIdentity & TariffTerms & { id: Id; branch_name: string | null; revision: number; state: "draft" };
 export type TariffEstimate = { state: "estimate"; revision: number; gross: string; fee: string; net: string; currency: string };
 type TariffPage = { items: TariffDraft[]; next: number | null };
-type TariffList = TariffPage & { branches: { id: Id; name: string }[]; can_manage: boolean };
+type TariffFilter = { method?: BankTariffMethod; branch?: Id };
+type TariffList = TariffPage & { branches: { id: Id; name: string }[]; can_manage: boolean;
+  export?: { state: "ready"; revision: string } | { state: "too_many"; limit: number } };
 
 const url = "/api/bank-tariffs/";
 const headers = (key: string) => ({ "Idempotency-Key": key });
 
 export const bankTariffsApi = {
-  list: async (business: Id, params: { method?: BankTariffMethod; branch?: Id; before?: number }, signal?: AbortSignal) =>
+  list: async (business: Id, params: TariffFilter & { before?: number; include_export?: boolean }, signal?: AbortSignal) =>
     (await apiClient.get<TariffList>(url, { params: { business, ...params }, signal })).data,
+  download: async (business: Id, filters: TariffFilter, revision: string) => {
+    const { data } = await apiClient.get<Blob>(`${url}csv/`, { params: { business, ...filters, revision }, responseType: "blob" });
+    saveCsv(data, "bank-tariff-drafts.csv");
+  },
   versions: async (business: Id, tariff: Id, before?: number, signal?: AbortSignal) =>
     (await apiClient.get<TariffPage>(`${url}${tariff}/`, { params: { business, before }, signal })).data,
   create: async (business: Id, identity: TariffIdentity, terms: TariffTerms, idempotencyKey: string) =>
