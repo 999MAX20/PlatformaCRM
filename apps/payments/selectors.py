@@ -1,3 +1,6 @@
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
 from django.db.models import Q, Sum
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import ValidationError
@@ -35,10 +38,16 @@ def payment_queryset(actor, business):
     ).select_related("client", "created_by", "business", "deal", "appointment")
 
 
-def filter_payments(queryset, params):
-    for field in ("client", "kind"):
-        if params.get(field):
-            queryset = queryset.filter(**{field: params[field]})
+def filter_payments(queryset, params, business):
+    filters = {field: params[field] for field in ("client", "kind", "method") if params.get(field)}
+    if "payment" in params:
+        filters["pk"] = params["payment"]
+    zone = ZoneInfo(business.timezone)
+    if "start" in params:
+        filters["occurred_at__gte"] = datetime.combine(params["start"], time.min, zone)
+    if "end" in params:
+        filters["occurred_at__lt"] = datetime.combine(params["end"] + timedelta(days=1), time.min, zone)
+    queryset = queryset.filter(**filters)
     if params.get("q"):
         query = params["q"].strip()
         queryset = queryset.filter(Q(client__full_name__icontains=query) | Q(client__phone__icontains=query))

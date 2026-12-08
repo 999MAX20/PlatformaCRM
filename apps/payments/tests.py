@@ -88,6 +88,26 @@ class PaymentFlowTests(TestCase):
         self.receipt(amount="90.25")
         self.assertEqual(list(Payment.objects.values_list("amount", flat=True)), [Decimal("90.25"), Decimal("30.25")])
 
+    def test_journal_filters_method_exact_payment_and_business_dates(self):
+        self.business.timezone = "Asia/Qyzylorda"
+        self.business.save(update_fields=["timezone"])
+        selected = self.receipt(amount="27.00", method="card", occurred_at="2025-12-31T19:00:00Z")
+        self.receipt(method="cash", occurred_at="2026-01-01T18:59:59Z")
+        self.receipt(method="card", occurred_at="2026-01-01T19:00:00Z")
+        self.receipt(method="card", occurred_at="2025-12-31T18:59:59Z")
+        filters = {"business": self.business.pk, "start": "2026-01-01", "end": "2026-01-01", "method": "card"}
+        report = self.api.get(self.url, filters)
+        self.assertEqual(report.status_code, 200, report.data)
+        self.assertEqual([row["id"] for row in report.data["results"]], [selected.pk])
+        direct = {"business": self.business.pk, "payment": selected.pk}
+        self.assertEqual(self.api.get(self.url, direct).data["count"], 1)
+        self.assertEqual(self.api.get(self.url, direct | {"method": "cash"}).data["count"], 0)
+        self.assertEqual(self.api.get(self.url, filters | {"end": "2025-12-31"}).status_code, 400)
+        self.assertEqual(self.api.get(self.url, filters | {"method": "card-netting"}).status_code, 400)
+        self.api.force_authenticate(self.other)
+        self.assertEqual(self.api.get(self.url, direct).status_code, 403)
+        self.assertEqual(self.api.get(self.url, direct | {"business": self.foreign.pk}).data["count"], 0)
+
     def test_appointment_journal_totals_before_pagination_and_access_scope(self):
         service = Service.objects.create(business=self.business, name="Consultation", duration_minutes=30)
         appointment = Appointment.objects.create(business=self.business, client=self.client, service=service,

@@ -117,7 +117,7 @@ function JournalWorkspace({ business, user }: { business: Business; user: Id }) 
         <ul className="divide-y divide-platforma-border border-t border-platforma-border">
           {rows.map(row => {
             const branch = data.branches.find(branch => branch.id === row.branch)?.name;
-            const to = row.client ? `/app/payments?client=${row.client}` : row.visit ? `/app/appointments/${row.visit}` : null;
+            const to = row.client ? `/app/payments?client=${row.client}&payment=${row.source_id}` : row.visit ? `/app/appointments/${row.visit}` : null;
             return <li key={row.id} className="grid min-w-0 gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto]">
               <div className="min-w-0 break-words">
                 <h3 className="font-semibold">{t(`financeJournal.${row.kind}`)} №{row.id}</h3>

@@ -8,6 +8,7 @@ import { Link, useSearchParams } from "react-router";
 import { clientsApi } from "../../api/clients";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
+import { DateRangePicker } from "../../components/ui/DateRangePicker";
 import { Input } from "../../components/ui/Input";
 import { Select } from "../../components/ui/Select";
 import { EmptyState, ErrorState, ForbiddenState, LoadingState } from "../../components/ui/StateViews";
@@ -15,7 +16,7 @@ import { useActiveBusiness } from "../../hooks/useBusiness";
 import { useAuth } from "../auth/AuthProvider";
 import { hasPermission } from "../../lib/permissions";
 import { useI18n } from "../../lib/i18n";
-import { formatDateTime } from "../../lib/format";
+import { dateInTimeZone, formatDateTime } from "../../lib/format";
 import { PaymentForm } from "./PaymentForm";
 
 export function PaymentsPage() {
@@ -24,6 +25,7 @@ export function PaymentsPage() {
   const { t } = useI18n();
   const [params] = useSearchParams();
   const clientId = params.get("client");
+  const payment = params.get("payment");
   const allowed = hasPermission(user, business?.id, "payments") && hasPermission(user, business?.id, "clients");
   const client = useQuery({
     queryKey: ["payments-client", business?.id, clientId],
@@ -32,19 +34,23 @@ export function PaymentsPage() {
   });
   if (isLoading) return <LoadingState />;
   if (error) return <ErrorState error={error} />;
-  if (!allowed || !business || (clientId !== null && !/^[1-9]\d*$/.test(clientId))) return <ForbiddenState />;
+  if (!allowed || !business || (clientId !== null && !/^[1-9]\d*$/.test(clientId)) || (payment !== null && !/^[1-9]\d{0,18}$/.test(payment))) return <ForbiddenState />;
   if (clientId && client.isPending) return <LoadingState />;
   if (client.error) return <ErrorState error={client.error} onReadRetry={() => client.refetch({ cancelRefetch: false })} retrying={client.isFetching} />;
-  return <PaymentsWorkspace key={`${business.id}-${user?.id}-${clientId || "all"}`} client={client.data ? { id: client.data.id, label: client.data.full_name } : undefined} />;
+  return <PaymentsWorkspace key={`${business.id}-${user?.id}-${clientId || "all"}-${payment || "all"}`}
+    client={client.data ? { id: client.data.id, label: client.data.full_name } : undefined}
+    payment={payment ?? undefined} />;
 }
 
-function PaymentsWorkspace({ client }: { client?: PaymentOption }) {
+function PaymentsWorkspace({ client, payment }: { client?: PaymentOption; payment?: string }) {
   const { t } = useI18n();
   const { business } = useActiveBusiness();
   const { user } = useAuth();
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("");
+  const [method, setMethod] = useState("");
+  const [range, setRange] = useState({ from: "", to: "" });
   const sentinel = useRef<HTMLDivElement>(null);
   const { setPageHeader } = usePageHeader();
   const [form, setForm] = useState<"receipt" | Payment | null>(null);
@@ -56,9 +62,10 @@ function PaymentsWorkspace({ client }: { client?: PaymentOption }) {
     return () => window.clearTimeout(timer);
   }, [search]);
   const payments = useInfiniteQuery({
-    queryKey: ["client-payments", "infinite", business?.id, client?.id, query, kind],
+    queryKey: ["client-payments", "infinite", business?.id, client?.id, query, kind, method, range, payment],
     initialPageParam: 1,
-    queryFn: ({ pageParam }) => paymentsApi.list({ business: business!.id, client: client?.id, q: query, kind, page: pageParam }),
+    queryFn: ({ pageParam, signal }) => paymentsApi.list({ business: business!.id, client: client?.id, q: query, kind,
+      page: pageParam, method, start: range.from || undefined, end: range.to || undefined, payment }, signal),
     getNextPageParam: (lastPage, _pages, pageParam) => lastPage.next ? pageParam + 1 : undefined,
     enabled: canView,
   });
@@ -90,8 +97,16 @@ function PaymentsWorkspace({ client }: { client?: PaymentOption }) {
             <div className="w-full sm:w-52"><Select label={t("payments.kind")} value={kind} onChange={(e) => { setKind(e.target.value); }} options={[
               { value: "", label: t("payments.all") }, { value: "receipt", label: t("payments.receipt") }, { value: "refund", label: t("payments.refundKind") },
             ]} /></div>
+            <div className="w-full sm:w-auto"><DateRangePicker label={t("analyticsWorkspace.period")} value={range}
+              today={dateInTimeZone(new Date(), business?.timezone)} onChange={setRange} /></div>
+            <div className="w-full sm:w-52"><Select label={t("payments.method")} value={method} onChange={event => setMethod(event.target.value)}
+              options={[{ value: "", label: t("payments.all") }, ...["cash", "card", "transfer", "other"].map(value => ({
+                value, label: t(`payments.method.${value}`),
+              }))]} /></div>
             {canCreate && <Button type="button" className="min-h-11" onClick={() => { setForm("receipt"); setSaved(false); }} data-testid="payment-add"><Plus aria-hidden size={18} />{t("payments.add")}</Button>}
           </div>
+          {payment && <Link to={client ? `/app/payments?client=${client.id}` : "/app/payments"}
+            className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4">{t("payments.title")} · {t("payments.all")}</Link>}
           {saved && <p role="status" className="text-sm text-platforma-success">{t("payments.saved")}</p>}
           {payments.isLoading && <LoadingState />}
           {payments.error && !payments.isFetchNextPageError && <ErrorState error={payments.error} message={getApiErrorMessage(payments.error)} action={<Button variant="secondary" onClick={() => void payments.refetch()}>{t("common.retry")}</Button>} />}

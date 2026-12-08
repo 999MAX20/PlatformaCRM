@@ -45,8 +45,21 @@ class PaymentWriteSerializer(serializers.Serializer):
 class PaymentQuerySerializer(serializers.Serializer):
     client = serializers.IntegerField(min_value=1, required=False)
     appointment = serializers.IntegerField(min_value=1, required=False)
+    payment = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
     kind = serializers.ChoiceField(choices=Payment.Kinds.choices, required=False, allow_blank=True)
+    method = serializers.ChoiceField(choices=Payment.Methods.choices, required=False, allow_blank=True)
+    start = serializers.DateField(required=False)
+    end = serializers.DateField(required=False)
     q = serializers.CharField(max_length=200, required=False, allow_blank=True)
+
+    def validate(self, attrs):
+        start, end = attrs.get("start"), attrs.get("end")
+        for field, day in (("start", start), ("end", end)):
+            if day is not None and not 2 <= day.year <= 9998:
+                raise serializers.ValidationError({field: "Use a year between 0002 and 9998."})
+        if start and end and start > end:
+            raise serializers.ValidationError({"end": "End date must be on or after start date."})
+        return attrs
 
 
 class MixedReceiptLineSerializer(serializers.Serializer):

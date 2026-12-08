@@ -33,7 +33,7 @@ class PaymentViewSet(GenericViewSet):
         filters = PaymentQuerySerializer(data=request.query_params)
         filters.is_valid(raise_exception=True)
         business = payment_business(request.user, request.query_params.get("business"))
-        queryset = filter_payments(payment_queryset(request.user, business), filters.validated_data)
+        queryset = filter_payments(payment_queryset(request.user, business), filters.validated_data, business)
         appointment_id = filters.validated_data.get("appointment")
         if appointment_id:
             queryset = appointment_payments(queryset, request.user, business, appointment_id)

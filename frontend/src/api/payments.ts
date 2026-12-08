@@ -54,8 +54,9 @@ export const paymentsApi = {
     if (!Array.isArray(data.totals)) throw new AppointmentPaymentsUnavailable();
     return data;
   },
-  list: async (params: { business: number; client?: number; page: number; q: string; kind: string }) => {
-    const { data } = await apiClient.get<PaginatedResponse<Payment>>(path, { params });
+  list: async (params: { business: number; client?: number; page: number; q: string; kind: string;
+    payment?: string; method?: string; start?: string; end?: string }, signal?: AbortSignal) => {
+    const { data } = await apiClient.get<PaginatedResponse<Payment>>(path, { params, signal });
     return data;
   },
   create: async (payload: PaymentDraft) => {
