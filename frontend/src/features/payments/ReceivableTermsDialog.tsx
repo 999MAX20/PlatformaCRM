@@ -11,8 +11,8 @@ import { formatDate } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import type { Id } from "../../types";
 
-export function ReceivableTermsDialog({ business, user, fact, day, onClose }: {
-  business: Id; user: Id; fact: Id; day: string; onClose: () => void;
+export function ReceivableTermsDialog({ business, user, fact, day, onClose, onSaved }: {
+  business: Id; user: Id; fact: Id; day: string; onClose: () => void; onSaved: () => void;
 }) {
   const { t, language } = useI18n();
   const [cursors, setCursors] = useState<(number | undefined)[]>([undefined]);
@@ -36,6 +36,7 @@ export function ReceivableTermsDialog({ business, user, fact, day, onClose }: {
       setDate("");
       setEvidence("");
       void history.refetch();
+      onSaved();
     },
   });
   const refresh = normalizeAppError(save.error).status === 409;
@@ -68,7 +69,7 @@ export function ReceivableTermsDialog({ business, user, fact, day, onClose }: {
         {data.can_record && !before && <form className="space-y-3" onSubmit={event => {
           event.preventDefault(); if (date && evidence.trim() && !save.isPending && !history.isFetching && !refresh) save.mutate();
         }}>
-          <fieldset disabled={save.isPending} className="space-y-3">
+          <fieldset disabled={save.isPending} className="min-w-0 space-y-3">
             <Input label={t("receivableTerms.date")} required type="date" min="0002-01-01" max="9998-12-31"
               value={date} onChange={event => { setDate(event.target.value); setSaved(false); }} />
             <Input label={t("receivableTerms.evidence")} required maxLength={300}

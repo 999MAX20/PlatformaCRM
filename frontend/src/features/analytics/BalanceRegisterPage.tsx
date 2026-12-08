@@ -97,6 +97,8 @@ function BalanceWorkspace({ register, business, userId }: { register: BalanceReg
     {result.error && <ErrorState error={result.error} />}
     {data?.state === "too_many" && <StatusNotice tone="info" title={t("financeBalances.tooMany", { limit: data.limit })} />}
     {data?.state === "ready" && <>
+      {isDebt && data.terms_state === "setup_required" &&
+        <StatusNotice tone="info" title={t("receivableTerms.setup")} />}
       {data.rows.length === 0 ? <EmptyState title={t("financeBalances.empty")} /> :
         <Surface as="section" padding="md" className="space-y-3">
           <div className="flex flex-wrap items-end justify-between gap-3">
@@ -120,6 +122,20 @@ function BalanceWorkspace({ register, business, userId }: { register: BalanceReg
                 {row.source_date !== row.posting_date && <p className="text-sm text-platforma-subtle">
                   {t("financePeriods.sourceDate")} {formatDate(row.source_date, "UTC", language)}
                 </p>}
+                {isDebt && data.terms_state === "ready" && row.balance !== null && (
+                  row.due_date ? <dl className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
+                    <div>
+                      <dt className="text-platforma-subtle">{t("receivableTerms.date")}</dt>
+                      <dd className="font-medium tabular-nums">{formatDate(row.due_date, "UTC", language)}</dd>
+                    </div>
+                    {row.days_overdue != null && <div className="self-end">
+                      <dt className="sr-only">{t("receivableTerms.title")}</dt>
+                      <dd className={row.days_overdue > 0 ? "text-platforma-warning" : "text-platforma-subtle"}>
+                        {row.days_overdue > 0 ? t("receivableTerms.overdue", { count: row.days_overdue }) : t("receivableTerms.onTime")}
+                      </dd>
+                    </div>}
+                  </dl> : <p className="text-sm text-platforma-subtle">{t("receivableTerms.unknown")}</p>
+                )}
                 {isDebt ? <div className="flex flex-wrap items-center gap-2">
                   <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
                     to={`/app/appointments/${row.id}`}>{t("financeBalances.visit", { id: row.id })}</Link>
@@ -142,6 +158,9 @@ function BalanceWorkspace({ register, business, userId }: { register: BalanceReg
         </Surface>}
     </>}
     {isDebt && termsFact !== undefined && <ReceivableTermsDialog business={business.id} user={userId}
-      fact={termsFact} day={filters.as_of} onClose={() => setTermsFact(undefined)} key={`${termsFact}:${filters.as_of}`} />}
+      fact={termsFact} day={filters.as_of} onClose={() => setTermsFact(undefined)} onSaved={() => {
+        download.reset();
+        void result.refetch();
+      }} key={`${termsFact}:${filters.as_of}`} />}
   </section>;
 }

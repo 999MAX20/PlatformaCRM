@@ -1,6 +1,5 @@
 from zoneinfo import ZoneInfo
 
-from django.db import connection
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
@@ -15,7 +14,6 @@ from apps.core.idempotency import run_idempotent_crm_command
 from . import receivable_terms
 from .financial_periods import scoped_period_business
 from .period_views import PeriodScope
-from .receivable_term_models import ReceivableTermRevision
 
 
 NO_STORE = {"Cache-Control": "private, no-store"}
@@ -49,7 +47,7 @@ def receivable_terms_view(request, fact):
     data = dict(form.validated_data)
     actor = request.user
     business = scoped_period_business(actor, data.pop("business"), manage=writing)
-    if ReceivableTermRevision._meta.db_table not in connection.introspection.table_names():
+    if not receivable_terms.available():
         if writing:
             raise ReceivableTermsUnavailable()
         return Response({"state": "setup_required"}, headers=NO_STORE)

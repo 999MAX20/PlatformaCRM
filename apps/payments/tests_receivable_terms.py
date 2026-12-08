@@ -1,5 +1,7 @@
+import csv
 from datetime import datetime, time, timedelta
 from decimal import Decimal
+from io import StringIO
 from unittest.mock import patch
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -24,6 +26,7 @@ from .services import record_payment
 class ReceivableTermTests(TestCase):
     setUpTestData = classmethod(visit_fixture.VisitCalculationTests.setUpTestData.__func__)
     client_class = APIClient
+    register_url = "/api/analytics/reports/balances/receivables/"
 
     def setUp(self):
         self.client.force_authenticate(self.owner)
@@ -50,6 +53,49 @@ class ReceivableTermTests(TestCase):
     def save_term(self, key_value=None, **changes):
         return self.client.post(self.url, self.scope | {"expected_revision": 0, "due_date": self.yesterday.isoformat(),
             "evidence": "Synthetic patient agreement"} | changes, format="json", HTTP_IDEMPOTENCY_KEY=key_value or uuid4().hex)
+
+    def register(self, day, **params):
+        return self.client.get(self.register_url, self.scope | {"as_of": day.isoformat()} | params)
+
+    def test_register_and_csv_use_the_agreed_version_known_at_the_end_of_each_day(self):
+        initial = self.register(self.yesterday)
+        self.assertEqual(initial.status_code, 200, initial.data)
+        row = initial.data["rows"][0]
+        self.assertEqual((row["due_date"], row["days_overdue"], row["term_revision"]), (None, None, None))
+        first = self.save_term()
+        self.assertEqual(first.status_code, 201, first.data)
+        local_zone = ZoneInfo(self.business.timezone)
+        recorded = datetime.combine(self.yesterday, time(23, 59, 59), tzinfo=local_zone)
+        ReceivableTermRevision.objects.filter(event=self.event, revision=1).update(recorded_at=recorded)
+        on_due = self.register(self.yesterday)
+        next_day = self.register(self.today)
+        self.assertNotEqual(initial.data["revision"], on_due.data["revision"])
+        self.assertEqual(on_due.data["rows"][0]["days_overdue"], 0)
+        self.assertEqual(next_day.data["rows"][0]["days_overdue"], 1)
+        for day, report in ((self.yesterday, on_due), (self.today, next_day)):
+            exported = self.register(day, export_revision=report.data["revision"])
+            self.assertEqual(exported.status_code, 200)
+            row_csv = next(csv.DictReader(StringIO(exported.content.decode("utf-8"))))
+            row_ui = report.data["rows"][0]
+            self.assertEqual(row_csv["due_date"], row_ui["due_date"])
+            self.assertEqual(row_csv["days_overdue"], str(row_ui["days_overdue"]))
+            self.assertEqual(row_csv["balance"], "150.03")
+        old_csv = self.register(self.yesterday, export_revision=on_due.data["revision"])
+        new_due = self.today + timedelta(days=7)
+        second = self.save_term(expected_revision=1, due_date=new_due.isoformat())
+        self.assertEqual(second.status_code, 201, second.data)
+        changed = self.register(self.today)
+        self.assertEqual(changed.status_code, 200, changed.data)
+        row = changed.data["rows"][0]
+        self.assertEqual((row["due_date"], row["days_overdue"], row["term_revision"]), (new_due.isoformat(), 0, 2))
+        self.assertNotEqual(changed.data["revision"], next_day.data["revision"])
+        self.assertEqual(self.register(self.today, export_revision=next_day.data["revision"]).status_code, 409)
+        self.assertEqual(self.register(self.yesterday).data, on_due.data)
+        valid_old_csv = self.register(self.yesterday, export_revision=on_due.data["revision"])
+        self.assertEqual(valid_old_csv.status_code, 200)
+        self.assertEqual(valid_old_csv.content, old_csv.content)
+        self.assertEqual(changed.data["total"], on_due.data["total"])
+        self.assertFalse(Payment.objects.exists())
 
     def test_agreed_date_is_versioned_and_never_rewrites_prior_age(self):
         before = self.client.get(self.url, self.scope)
@@ -92,6 +138,11 @@ class ReceivableTermTests(TestCase):
         self.assertEqual(response.data["current"]["revision"], 1)
         self.assertEqual(self.save_term(expected_revision=1).status_code, 409)
         self.assertEqual(ReceivableTermRevision.objects.count(), 1)
+        self.assertEqual(self.register(self.today).data["rows"], [])
+        FinancialEvent.objects.get(payment__isnull=False).delete()
+        incomplete = self.register(self.today).data["rows"][0]
+        self.assertEqual(incomplete["issue"], "missing_source")
+        self.assertEqual((incomplete["balance"], incomplete["due_date"], incomplete["days_overdue"]), (None, None, None))
 
     def test_term_cannot_be_written_by_actor_without_network_finance_permissions(self):
         self.assertEqual(self.client.get(f"/api/receivables/{self.event.pk + 100}/terms/", self.scope).status_code, 404)
@@ -99,13 +150,19 @@ class ReceivableTermTests(TestCase):
         self.client.force_authenticate(self.doctor)
         self.assertEqual(self.client.get(self.url, self.scope).status_code, 403)
         self.assertEqual(self.save_term().status_code, 403)
+        self.assertEqual(self.register(self.today).status_code, 403)
         self.assertFalse(ReceivableTermRevision.objects.exists())
 
     def test_unmigrated_register_stays_readable_and_exposes_setup_state(self):
-        with patch("apps.payments.receivable_terms_views.connection.introspection.table_names", return_value=[]):
+        with patch("apps.payments.receivable_terms.available", return_value=False):
             terms = self.client.get(self.url, self.scope)
             self.assertEqual(terms.data, {"state": "setup_required"})
             self.assertEqual(self.save_term().status_code, 409)
-            opened = self.client.get("/api/analytics/reports/balances/receivables/", self.scope)
+            opened = self.register(self.today)
+            export = self.register(self.today, export_revision=opened.data["revision"])
         self.assertEqual(opened.status_code, 200, opened.data)
+        self.assertEqual(opened.data["terms_state"], "setup_required")
         self.assertEqual(opened.data["rows"][0]["balance"], "150.03")
+        self.assertEqual(export.status_code, 200)
+        row = next(csv.DictReader(StringIO(export.content.decode("utf-8"))))
+        self.assertEqual((row["due_date"], row["days_overdue"]), ("", ""))

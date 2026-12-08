@@ -3,7 +3,8 @@ from datetime import date
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from django.db import transaction
+from django.db import connection, transaction
+from django.db.models import OuterRef, Subquery
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, ValidationError
 
@@ -17,6 +18,35 @@ from .balance_register import UNASSIGNED, confirmed_balances
 from .journal_report import confirmed_journal
 from .posted_facts import snapshot_cutoff
 from .receivable_term_models import ReceivableTermRevision
+
+
+def available():
+    return ReceivableTermRevision._meta.db_table in connection.introspection.table_names()
+
+
+def _versions_before(cutoff):
+    return ReceivableTermRevision.objects.filter(recorded_at__lt=cutoff)
+
+
+def _days_overdue(day, due_date):
+    return max(0, (day - due_date).days)
+
+
+def add_register_terms(business, day, rows):
+    if not available():
+        return "setup_required"
+    source_ids = [row["source_fact"] for row in rows if row["balance"] is not None]
+    versions = _versions_before(snapshot_cutoff(business, day))
+    latest = versions.filter(event_id=OuterRef("event_id")).order_by("-revision").values("pk")[:1]
+    terms = {event: (due_date, revision)
+             for event, due_date, revision in versions.filter(event_id__in=source_ids, event__business=business,
+                 pk=Subquery(latest)).order_by().values_list("event_id", "due_date", "revision")}
+    for row in rows:
+        due_date, revision = terms.get(row["source_fact"], (None, None))
+        row.update(due_date=due_date.isoformat() if due_date else None,
+                   days_overdue=_days_overdue(day, due_date) if due_date else None,
+                   term_revision=revision)
+    return "ready"
 
 
 def _charge(business, day, fact):
@@ -42,7 +72,7 @@ def _serialized(term):
 def history(business, *, fact, day, before=None):
     charge = _charge(business, day, fact)
     balance = _balance(business, day, charge)
-    versions = ReceivableTermRevision.objects.filter(event_id=fact, recorded_at__lt=snapshot_cutoff(business, day))
+    versions = _versions_before(snapshot_cutoff(business, day)).filter(event_id=fact)
     newest = versions.first()
     if before is not None:
         versions = versions.filter(revision__lt=before)
@@ -52,7 +82,7 @@ def history(business, *, fact, day, before=None):
         "source_fact": fact, "visit": charge["visit"], "branch": charge["branch"], "as_of": day.isoformat(),
         "balance": amount, "balance_issue": balance["issue"] if balance else None,
         "current": _serialized(newest) if newest else None,
-        "days_overdue": max(0, (day - newest.due_date).days) if newest and amount is not None else None,
+        "days_overdue": _days_overdue(day, newest.due_date) if newest and amount is not None else None,
         "items": [_serialized(row) for row in page[:50]], "next": page[49].revision if len(page) > 50 else None,
     }
 

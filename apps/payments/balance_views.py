@@ -16,6 +16,7 @@ from apps.core.audit import write_audit_log
 from apps.core.csv_safety import safe_csv_cell
 from apps.core.idempotency import canonical_request_hash
 from apps.core.models import AuditLog
+from . import receivable_terms
 from .balance_register import UNASSIGNED, confirmed_balances
 from .financial_periods import scoped_period_business
 from .period_views import PeriodScope
@@ -40,11 +41,12 @@ class BalanceChanged(APIException):
 def _download(register, payload):
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(["as_of", "coverage", "currency", *FIELDS])
+    fields = (*FIELDS, "due_date", "days_overdue") if register == "receivables" else FIELDS
+    writer.writerow(["as_of", "coverage", "currency", *fields])
     for row in payload["rows"]:
         writer.writerow([payload["as_of"], payload["coverage"], payload["currency"], *(
-            Decimal(row[key]) if key in AMOUNTS and row[key] is not None else safe_csv_cell(row[key])
-            for key in FIELDS
+            Decimal(row[key]) if key in AMOUNTS and row[key] is not None else safe_csv_cell(row.get(key))
+            for key in fields
         )])
     response = HttpResponse(buf.getvalue(), content_type="text/csv; charset=utf-8")
     response["Content-Disposition"] = f'attachment; filename="finance-{register}.csv"'
@@ -70,6 +72,8 @@ def balance_register(request, register):
         if not any(row["id"] == branch for row in branches):
             raise ValidationError({"branch": "Select an available branch."})
     payload = confirmed_balances(business, day=day, branch=branch, register=register)
+    if register == "receivables" and payload["state"] == "ready":
+        payload["terms_state"] = receivable_terms.add_register_terms(business, day, payload["rows"])
     payload.update({"branches": branches, "as_of": day.isoformat(), "currency": business.currency})
     payload["revision"] = canonical_request_hash([business.pk, register, branch, payload])
     if "export_revision" in data:

@@ -62,6 +62,9 @@ export type BalanceRow = {
   reversed: string;
   balance: string | null;
   issue: "missing_source" | "review_required" | null;
+  due_date?: string | null;
+  days_overdue?: number | null;
+  term_revision?: number | null;
 };
 export type BalanceReport = {
   as_of: string;
@@ -70,6 +73,7 @@ export type BalanceReport = {
   revision: string;
 } & ({ state: "too_many"; limit: number } | {
   state: "ready"; rows: BalanceRow[]; total: string | null; unknown_count: number; coverage: "known_posted_facts";
+  terms_state?: "ready" | "setup_required";
 });
 
 export type ReconciliationFilters = AnalyticsPeriod & { branch?: number };
