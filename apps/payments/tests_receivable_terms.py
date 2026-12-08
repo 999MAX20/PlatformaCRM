@@ -12,10 +12,13 @@ from rest_framework.test import APIClient
 
 from apps.businesses.models import BusinessCapability
 from apps.core.models import AuditLog
+from apps.medical.models import MedicalEncounter, MedicalEncounterRevision
 from apps.medical.tests_patient_services import key
+from apps.scheduling.models import Appointment, VisitPlan
 
 from . import tests_visit_calculations as visit_fixture
-from .models import FinancialEvent, Payment
+from .financial_events import record_booked_visit_event, record_manual_payment_event
+from .models import BookingPriceBasis, FinancialEvent, Payment
 from .receivable_term_models import ReceivableTermRevision
 from .services import record_payment
 
@@ -56,6 +59,100 @@ class ReceivableTermTests(TestCase):
 
     def register(self, day, **params):
         return self.client.get(self.register_url, self.scope | {"as_of": day.isoformat()} | params)
+
+    def booked_charge(self, amount):
+        zone = ZoneInfo(self.business.timezone)
+        ended = datetime.combine(self.yesterday, time(hour=11), tzinfo=zone)
+        appointment = Appointment.objects.create(business=self.business, branch=self.appointment.branch,
+            client=self.patient_client, service=self.service, status="completed", booked_price=amount,
+            start_at=ended - timedelta(minutes=30), end_at=ended)
+        encounter = MedicalEncounter.objects.create(business=self.business, patient=self.patient, record=self.record,
+            appointment=appointment, branch=appointment.branch, primary_clinician=self.source.encounter.primary_clinician,
+            started_at=appointment.start_at, ended_at=ended, finalized_at=ended, finalized_by=self.owner, state="finalized")
+        revision = MedicalEncounterRevision.objects.create(encounter=encounter, revision=1, author=self.owner,
+            content_encrypted="synthetic")
+        basis = BookingPriceBasis.objects.create(appointment=appointment, service=self.service, amount=amount, currency="KZT")
+        record_booked_visit_event(appointment, version=revision, items=[{"service_id": self.service.pk}],
+                                  service_ended_at=ended, actor=self.owner)
+        fact = FinancialEvent.objects.get(booking_basis=basis)
+        FinancialEvent.objects.filter(pk=fact.pk).update(recorded_at=ended)
+        return fact, appointment
+
+    def test_aging_splits_the_register_and_csv_without_reclassifying_unknowns_or_advances(self):
+        due_now, _ = self.booked_charge(Decimal("80"))
+        no_agreement, _ = self.booked_charge(Decimal("19"))
+        unverified, uncertain_visit = self.booked_charge(Decimal("71"))
+        zone = ZoneInfo(self.business.timezone)
+        received = datetime.combine(self.yesterday, time(hour=13), tzinfo=zone)
+        unconfirmed = Payment.objects.create(business=self.business, client=self.patient_client, appointment=uncertain_visit,
+            amount=Decimal("10"), currency="KZT", kind="receipt", method="cash", occurred_at=received,
+            submission_id=uuid4(), request_hash="unverified test input", created_by=self.owner)
+        Payment.objects.filter(pk=unconfirmed.pk).update(created_at=received)
+        plan = VisitPlan.objects.create(business=self.business, client=self.patient_client,
+            responsible_user=self.owner, created_by=self.owner)
+        advance = Payment.objects.create(business=self.business, client=self.patient_client, plan=plan,
+            amount=Decimal("35"), currency="KZT", kind="receipt", method="cash", occurred_at=timezone.now(),
+            submission_id=uuid4(), request_hash="advance test input", created_by=self.owner)
+        record_manual_payment_event(advance)
+        advances_url = "/api/analytics/reports/balances/advances/"
+        advance_before = self.client.get(advances_url, self.scope)
+        self.assertEqual(advance_before.status_code, 200, advance_before.data)
+        self.assertEqual(advance_before.data["total"], "35.00")
+        self.assertEqual(self.save_term().status_code, 201)
+        recorded = datetime.combine(self.yesterday, time(hour=16), tzinfo=zone)
+        for fact, due in ((due_now, self.today), (unverified, self.yesterday)):
+            ReceivableTermRevision.objects.create(event=fact, revision=1, due_date=due,
+                                                 evidence="Synthetic agreement", recorded_by=self.owner)
+        ReceivableTermRevision.objects.update(recorded_at=recorded)
+
+        branch_filter = {"branch": self.appointment.branch_id}
+        expected = {
+            "overdue": (self.event.pk, "150.03", 0),
+            "on_time": (due_now.pk, "80.00", 0),
+            "no_due_date": (no_agreement.pk, "19.00", 0),
+            "unverified": (unverified.pk, None, 1),
+        }
+        unfiltered = self.register(self.today, **branch_filter)
+        self.assertEqual(unfiltered.data["total"], "249.03")
+        self.assertEqual(unfiltered.data["unknown_count"], 1)
+        snapshots = {}
+        for state, (fact, total, unknown) in expected.items():
+            with self.subTest(state=state):
+                filters = branch_filter | {"aging": state}
+                current = self.register(self.today, **filters)
+                self.assertEqual(current.status_code, 200, current.data)
+                self.assertEqual([row["source_fact"] for row in current.data["rows"]], [fact])
+                self.assertEqual((current.data["total"], current.data["unknown_count"]), (total, unknown))
+                download = self.register(self.today, **filters, export_revision=current.data["revision"])
+                self.assertEqual(download.status_code, 200)
+                exported = list(csv.DictReader(StringIO(download.content.decode("utf-8"))))
+                self.assertEqual([(row["source_fact"], row["balance"]) for row in exported], [(str(fact), total or "")])
+                snapshots[state] = current.data["revision"]
+        self.assertEqual(len(set(snapshots.values())), len(expected))
+        self.assertEqual(self.register(self.today, **branch_filter, aging="overdue",
+                                       export_revision=snapshots["on_time"]).status_code, 409)
+        historical = self.register(self.yesterday, **branch_filter, aging="on_time")
+        self.assertEqual(historical.data["total"], "230.03")
+        at_due = next(row for row in historical.data["rows"] if row["source_fact"] == self.event.pk)
+        self.assertEqual(at_due["days_overdue"], 0)
+        historical_file = self.register(self.yesterday, **branch_filter, aging="on_time",
+                                        export_revision=historical.data["revision"])
+        self.assertEqual(historical_file.status_code, 200)
+        self.assertEqual(self.save_term(expected_revision=1, due_date=(self.today + timedelta(days=7)).isoformat()).status_code, 201)
+        moved = self.register(self.today, **branch_filter, aging="overdue")
+        self.assertEqual(moved.data["rows"], [])
+        self.assertEqual(self.register(self.today, **branch_filter, aging="overdue",
+                                       export_revision=snapshots["overdue"]).status_code, 409)
+        self.assertEqual(self.register(self.yesterday, **branch_filter, aging="on_time").data, historical.data)
+        old_file = self.register(self.yesterday, **branch_filter, aging="on_time", export_revision=historical.data["revision"])
+        self.assertEqual(old_file.content, historical_file.content)
+        self.assertEqual(self.client.get(advances_url, self.scope).data, advance_before.data)
+        self.assertEqual(self.client.get(advances_url, self.scope | {"aging": "overdue"}).status_code, 400)
+        self.assertEqual(self.register(self.today, aging="29_days").status_code, 400)
+        self.client.force_authenticate(self.doctor)
+        self.assertEqual(self.register(self.today, **branch_filter, aging="overdue").status_code, 403)
+        self.assertEqual(self.register(self.yesterday, **branch_filter, aging="on_time",
+                                       export_revision=historical.data["revision"]).status_code, 403)
 
     def test_register_and_csv_use_the_agreed_version_known_at_the_end_of_each_day(self):
         initial = self.register(self.yesterday)
@@ -160,6 +257,7 @@ class ReceivableTermTests(TestCase):
             self.assertEqual(self.save_term().status_code, 409)
             opened = self.register(self.today)
             export = self.register(self.today, export_revision=opened.data["revision"])
+            self.assertEqual(self.register(self.today, aging="no_due_date").status_code, 409)
         self.assertEqual(opened.status_code, 200, opened.data)
         self.assertEqual(opened.data["terms_state"], "setup_required")
         self.assertEqual(opened.data["rows"][0]["balance"], "150.03")

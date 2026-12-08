@@ -18,7 +18,7 @@ import { useActiveBusiness } from "../../hooks/useBusiness";
 import { dateInTimeZone, formatDate, formatMoney } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import type { Business, Id } from "../../types";
-import type { BalanceFilters, BalanceRegister } from "../../types/analyticsWorkspace";
+import { receivableAgingStates, type BalanceFilters, type BalanceRegister } from "../../types/analyticsWorkspace";
 import { useAuth } from "../auth/AuthProvider";
 import { ReceivableTermsDialog } from "../payments/ReceivableTermsDialog";
 
@@ -67,6 +67,7 @@ function BalanceWorkspace({ register, business, userId }: { register: BalanceReg
   const rows = data?.state === "ready" ? data.rows.slice((page - 1) * pageSize, page * pageSize) : [];
   const money = (amount: string | null) => amount === null ? "—" : formatMoney(amount, data?.currency, language);
   const isDebt = register === "receivables";
+  const canFilterAging = isDebt && result.data?.state === "ready" && result.data.terms_state === "ready";
   return <section className="min-w-0 space-y-4" data-testid={`finance-${register}`}>
     <h1 className="sr-only">{title}</h1>
     <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4" to="/app/analytics?tab=finance">
@@ -74,13 +75,15 @@ function BalanceWorkspace({ register, business, userId }: { register: BalanceReg
     </Link>
     <Surface as="section" padding="md" className="space-y-3">
       <p className="text-sm text-platforma-subtle">{t(isDebt ? "financeBalances.debtCoverage" : "financeBalances.advanceCoverage")}</p>
-      <form className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+      <form className={canFilterAging
+        ? "grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[repeat(3,minmax(0,1fr))_auto]"
+        : "grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"}
         onSubmit={event => {
           event.preventDefault();
           if (!valid) return;
           download.reset();
           setPage(1);
-          if (draft.as_of === filters.as_of && draft.branch === filters.branch) void result.refetch();
+          if (draft.as_of === filters.as_of && draft.branch === filters.branch && draft.aging === filters.aging) void result.refetch();
           else setFilters(draft);
         }}>
         <Input label={t("financeBalances.asOf")} type="date" min="0002-01-01" max={today} required
@@ -90,6 +93,10 @@ function BalanceWorkspace({ register, business, userId }: { register: BalanceReg
             ...(result.data?.branches || []).map(branch => ({ value: branch.id, label: branch.name })),
             { value: "unassigned", label: t("financeReconciliation.noBranch") },
           ]} onChange={event => setDraft({ ...draft, branch: event.target.value || undefined })} />
+        {canFilterAging && <Select label={t("receivableAging.label")} value={draft.aging ?? ""}
+          options={[{ value: "", label: t("common.all") },
+            ...receivableAgingStates.map(value => ({ value, label: t(`receivableAging.${value}`) }))]}
+          onChange={event => setDraft({ ...draft, aging: (event.target.value || undefined) as BalanceFilters["aging"] })} />}
         <Button type="submit" isLoading={result.isFetching} disabled={!valid || download.isPending}>{t("financeBalances.show")}</Button>
       </form>
     </Surface>

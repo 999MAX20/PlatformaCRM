@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.exceptions import APIException, ValidationError
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -18,12 +18,6 @@ from .period_views import PeriodScope
 
 NO_STORE = {"Cache-Control": "private, no-store"}
 MAX_REVISION = 2147483647
-
-
-class ReceivableTermsUnavailable(APIException):
-    status_code = 409
-    default_detail = "Receivable terms require the current platform schema."
-    default_code = "setup_required"
 
 
 class TermHistory(PeriodScope):
@@ -49,7 +43,7 @@ def receivable_terms_view(request, fact):
     business = scoped_period_business(actor, data.pop("business"), manage=writing)
     if not receivable_terms.available():
         if writing:
-            raise ReceivableTermsUnavailable()
+            raise receivable_terms.ReceivableTermsUnavailable()
         return Response({"state": "setup_required"}, headers=NO_STORE)
     if writing:
         key = request.headers.get("Idempotency-Key")

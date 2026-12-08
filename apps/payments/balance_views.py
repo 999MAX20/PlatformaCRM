@@ -17,7 +17,7 @@ from apps.core.csv_safety import safe_csv_cell
 from apps.core.idempotency import canonical_request_hash
 from apps.core.models import AuditLog
 from . import receivable_terms
-from .balance_register import UNASSIGNED, confirmed_balances
+from .balance_register import UNASSIGNED, balance_totals, confirmed_balances
 from .financial_periods import scoped_period_business
 from .period_views import PeriodScope
 
@@ -30,6 +30,7 @@ AMOUNTS = {"principal", "applied", "reversed", "balance"}
 class BalanceScope(PeriodScope):
     as_of = serializers.DateField(required=False)
     branch = serializers.CharField(required=False, max_length=19)
+    aging = serializers.ChoiceField(receivable_terms.AGING_STATES, required=False)
     export_revision = serializers.RegexField(r"^[0-9a-f]{64}$", required=False)
 
 
@@ -61,6 +62,9 @@ def balance_register(request, register):
     form.is_valid(raise_exception=True)
     data = form.validated_data
     business = scoped_period_business(request.user, data["business"])
+    aging = data.get("aging")
+    if aging is not None and register != "receivables":
+        raise ValidationError({"aging": "Aging applies only to receivables."})
     today = timezone.localdate(timezone=ZoneInfo(business.timezone))
     day = data.get("as_of", today)
     if not 2 <= day.year <= 9998 or day > today:
@@ -74,6 +78,11 @@ def balance_register(request, register):
     payload = confirmed_balances(business, day=day, branch=branch, register=register)
     if register == "receivables" and payload["state"] == "ready":
         payload["terms_state"] = receivable_terms.add_register_terms(business, day, payload["rows"])
+        if aging is not None:
+            if payload["terms_state"] != "ready":
+                raise receivable_terms.ReceivableTermsUnavailable()
+            rows = [row for row in payload["rows"] if receivable_terms.aging_state(row) == aging]
+            payload.update(rows=rows, aging=aging, **balance_totals(rows))
     payload.update({"branches": branches, "as_of": day.isoformat(), "currency": business.currency})
     payload["revision"] = canonical_request_hash([business.pk, register, branch, payload])
     if "export_revision" in data:

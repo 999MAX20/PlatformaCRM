@@ -150,7 +150,10 @@ def confirmed_balances(business, *, day, branch, register):
     cutoff = snapshot_cutoff(business, day)
     render = _advance_rows if register == "advances" else _debt_rows
     rows = sorted(render(facts, business, cutoff, branch), key=lambda row: (row["posting_date"], row["id"]), reverse=True)
+    return {"state": "ready", "coverage": "known_posted_facts", "rows": rows} | balance_totals(rows)
+
+
+def balance_totals(rows):
     known = [Decimal(row["balance"]) for row in rows if row["balance"] is not None]
-    return {"state": "ready", "coverage": "known_posted_facts",
-            "rows": rows, "total": format(sum(known, ZERO), ".2f") if known else None,
+    return {"total": format(sum(known, ZERO), ".2f") if known else None,
             "unknown_count": len(rows) - len(known)}

@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 from django.db import connection, transaction
 from django.db.models import OuterRef, Subquery
 from django.utils import timezone
-from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.exceptions import APIException, NotFound, ValidationError
 
 from apps.businesses.models import Business
 from apps.core.audit import write_actor_audit_log
@@ -18,6 +18,15 @@ from .balance_register import UNASSIGNED, confirmed_balances
 from .journal_report import confirmed_journal
 from .posted_facts import snapshot_cutoff
 from .receivable_term_models import ReceivableTermRevision
+
+
+AGING_STATES = ("overdue", "on_time", "no_due_date", "unverified")
+
+
+class ReceivableTermsUnavailable(APIException):
+    status_code = 409
+    default_detail = "Receivable terms require the current platform schema."
+    default_code = "setup_required"
 
 
 def available():
@@ -47,6 +56,15 @@ def add_register_terms(business, day, rows):
                    days_overdue=_days_overdue(day, due_date) if due_date else None,
                    term_revision=revision)
     return "ready"
+
+
+def aging_state(row):
+    if row["balance"] is None:
+        return "unverified"
+    days = row["days_overdue"]
+    if days is None:
+        return "no_due_date"
+    return "overdue" if days > 0 else "on_time"
 
 
 def _charge(business, day, fact):
