@@ -15,7 +15,9 @@ export type ReceiptPreview = {
   rows: {
     row: number; row_id: string | null; sku: string | null; unit: StockUnit | null; quantity: string | null;
     lot: string | null; expires_on: string | null; unit_cost: string | null;
-    material: { id: Id; name: string; unit: StockUnit } | null; state: "matched" | "review_required"; issues: string[];
+    material: { id: Id; name: string; sku: string; unit: StockUnit } | null; state: "matched" | "review_required"; issues: string[];
+    manual_match: { revision: number; selected_sku: string; state: "applied" | "recheck" } | null;
+    can_match: boolean;
   }[];
   export_revision: string;
 };
@@ -24,6 +26,9 @@ const path = "/api/stock/receipt-preview/";
 
 export const stockReceiptPreviewApi = {
   preview: async (input: ReceiptPreviewInput) => (await apiClient.post<ReceiptPreview>(path, input)).data,
+  match: async (input: ReceiptPreviewInput, row: number, material: Id, review_revision: string, key: string) =>
+    (await apiClient.post<ReceiptPreview>(`${path}match/`, { ...input, row, material, review_revision },
+      { headers: { "Idempotency-Key": key } })).data,
   export: async (input: ReceiptPreviewInput, export_revision: string) =>
     (await apiClient.post<Blob>(path, { ...input, export_revision }, { responseType: "blob" })).data,
 };

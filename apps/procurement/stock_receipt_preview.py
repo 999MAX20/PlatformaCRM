@@ -2,26 +2,29 @@
 import csv
 import re
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from hashlib import sha256
 from io import StringIO
 
 from django.db import connection, transaction
-from django.db.models import Q
+from django.db.models import Max, Q, Subquery
 from django.db.models.functions import Lower, Trim
+from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import ValidationError
 
 from apps.branches.access import assert_branch_access
 from apps.branches.models import Branch
 from apps.businesses.access import Actions
 from apps.core.audit import write_actor_audit_log
-from apps.core.idempotency import canonical_request_hash
+from apps.core.domain_errors import InvalidTransition
+from apps.core.idempotency import CRMCommandResult, canonical_request_hash
 from apps.core.models import AuditLog
 
 from . import stock
 from .stock_models import StockMaterial
-from .stock_receipt_preview_models import StockReceiptPreviewVersion
+from .stock_receipt_preview_models import StockReceiptPreviewMatch, StockReceiptPreviewVersion
 
 
 FIELDS = ("row_id", "sku", "unit", "quantity", "lot", "expires_on", "unit_cost")
@@ -31,17 +34,28 @@ ROW_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,79}")
 QUANTITY = re.compile(r"[0-9]{1,9}(?:\.[0-9]{1,3})?")
 UNIT_COST = re.compile(r"[0-9]{1,10}(?:\.[0-9]{1,4})?")
 ISO_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+CATALOG_FIELDS = ("id", "name", "sku", "unit")
 
 
 def available():
     return StockReceiptPreviewVersion._meta.db_table in connection.introspection.table_names()
 
 
+def matching_available():
+    return StockReceiptPreviewMatch._meta.db_table in connection.introspection.table_names()
+
+
+@dataclass(frozen=True)
+class PreviewSource:
+    rows: list[tuple[int, tuple[str, ...]]]
+    fingerprint: str
+
+
 def document_key(supplier, number, issued_on, currency):
     return canonical_request_hash([supplier.casefold(), number.casefold(), issued_on.isoformat(), currency])
 
 
-def _read_csv(text):
+def read_source(text):
     try:
         content = text.encode("utf-8")
     except UnicodeEncodeError:
@@ -60,7 +74,7 @@ def _read_csv(text):
             if len(rows) == MAX_ROWS:
                 raise ValidationError({"csv": "Use at most 2000 nonblank rows per file."})
             rows.append((reader.line_num, trimmed))
-        return rows, sha256(content).hexdigest()
+        return PreviewSource(rows, sha256(content).hexdigest())
     except csv.Error:
         raise ValidationError({"csv": "Use UTF-8 CSV with comma separators and valid quotations."}) from None
 
@@ -73,7 +87,7 @@ def _catalog_matches(business, rows):
         return {}
     candidates = StockMaterial.objects.filter(business=business).annotate(legacy_key=Lower(Trim("sku"))).filter(
         Q(sku_key__in=keys) | Q(legacy_key__in={sku.lower() for sku in skus}) | (Q(sku_key="") & ~Q(sku="")),
-    ).values("id", "name", "sku", "unit")
+    ).values(*CATALOG_FIELDS)
     matches = defaultdict(list)
     for item in candidates:
         key = item["sku"].strip().casefold()
@@ -107,9 +121,31 @@ def _date(value):
     return None
 
 
-def _classify(number, columns, matches, repeated, *, today, cost_allowed):
+def _catalog_signature(found, target):
+    return canonical_request_hash([sorted(found, key=lambda item: item["id"]), target])
+
+
+def _selectable(material):
+    return bool(material and material["sku"].strip() and material["sku"].isprintable()
+                and material["unit"] in StockMaterial.Units.values)
+
+
+def _manual_matches(business, document):
+    if not document:
+        return {}, {}
+    rows = StockReceiptPreviewMatch.objects.filter(document_id=document["id"], document__business=business)
+    last_ids = rows.values("row_number").annotate(last=Max("pk")).values("last")
+    saved = {row.row_number: row for row in rows.filter(pk__in=Subquery(last_ids))}
+    targets = {item["id"]: item for item in StockMaterial.objects.filter(
+        business=business, pk__in={row.material_id for row in saved.values()},
+    ).values(*CATALOG_FIELDS)}
+    return saved, targets
+
+
+def _classify(number, columns, matches, repeated, *, today, cost_allowed, saved, targets, editable):
     result = {"row": number, "row_id": None, "sku": None, "unit": None, "quantity": None,
-              "lot": None, "expires_on": None, "unit_cost": None, "material": None}
+              "lot": None, "expires_on": None, "unit_cost": None, "material": None,
+              "manual_match": None, "can_match": False}
     if len(columns) != len(FIELDS):
         return result | {"state": "review_required", "issues": ["column_count"]}
 
@@ -126,8 +162,20 @@ def _classify(number, columns, matches, repeated, *, today, cost_allowed):
     else:
         result["sku"] = sku
         found = matches.get(sku.casefold(), ())
-        if len(found) == 1:
-            result["material"] = {name: found[0][name] for name in ("id", "name", "unit")}
+        choice = saved.get(number)
+        result["can_match"] = editable and result["row_id"] is not None and not repeated and (choice is not None or len(found) != 1)
+        if choice is not None:
+            target = targets.get(choice.material_id)
+            valid = (editable and choice.source_sku == sku and _selectable(target)
+                     and choice.catalog_signature == _catalog_signature(found, target))
+            result["manual_match"] = {"revision": choice.revision, "selected_sku": choice.selected_sku,
+                                      "state": "applied" if valid else "recheck"}
+            if valid:
+                result["material"] = target
+            else:
+                issues.append("mapping_stale")
+        elif len(found) == 1:
+            result["material"] = found[0]
         else:
             issues.append("ambiguous_sku" if found else "unknown_sku")
     if unit in StockMaterial.Units.values:
@@ -164,16 +212,21 @@ def _classify(number, columns, matches, repeated, *, today, cost_allowed):
     return result | {"state": "review_required" if issues else "matched", "issues": issues}
 
 
-def preview_rows(text, *, actor, business, today):
-    rows, fingerprint = _read_csv(text)
-    matches = _catalog_matches(business, rows)
-    duplicates = _duplicates(rows)
+def preview_report(source, *, actor, business, branch, today, key, document, matches=None):
+    matches = _catalog_matches(business, source.rows) if matches is None else matches
+    duplicates = _duplicates(source.rows)
     cost_allowed = stock.receipt_details_enabled(business) and stock.receipt_cost_manageable(actor, business)
-    results = [_classify(number, columns, matches, duplicates.get(number), today=today, cost_allowed=cost_allowed)
-               for number, columns in rows]
+    enabled = matching_available()
+    saved, targets = _manual_matches(business, document) if enabled else ({}, {})
+    editable = enabled and document is not None and document["version"] == document["latest_version"]
+    results = [_classify(number, columns, matches, duplicates.get(number), today=today, cost_allowed=cost_allowed,
+                         saved=saved, targets=targets, editable=editable) for number, columns in source.rows]
     ready = sum(row["state"] == "matched" for row in results)
-    return {"fingerprint": fingerprint, "currency": business.currency, "rows": results, "matched": ready,
-            "state": "empty" if not rows else "checked" if ready == len(rows) else "review_required"}
+    report = {"fingerprint": source.fingerprint, "currency": business.currency, "rows": results, "matched": ready,
+              "state": "empty" if not results else "checked" if ready == len(results) else "review_required"}
+    version = {field: value for field, value in document.items() if field != "state"} if document else None
+    report["export_revision"] = canonical_request_hash([business.pk, branch.pk, key, version, report])
+    return report | {"document": document}
 
 
 def _versions(business, branch, key):
@@ -210,3 +263,34 @@ def remember_preview(*, actor, business, branch, key, fingerprint):
         metadata={"kind": "stock_receipt_preview", "branch": branch.pk, "version": row.version,
                   "fingerprint": fingerprint})
     return _version_payload(row, row.version, "new_document" if latest == 0 else "revised_document")
+
+
+@transaction.atomic
+def save_match(*, actor, business, branch, key, source, today, row_number, material_id, review_revision):
+    stock.assert_catalog(actor, business, Actions.UPDATE)
+    branch = Branch.objects.select_for_update(no_key=True).get(pk=branch.pk, business=business)
+    assert_branch_access(actor, business, branch, active=True)
+    document = for_export(business, branch, key, source.fingerprint)
+    if not document or document["version"] != document["latest_version"]:
+        raise InvalidTransition("Select the latest checked version of this receipt document.")
+    matches = _catalog_matches(business, source.rows)
+    report = preview_report(source, actor=actor, business=business, branch=branch, today=today,
+                            key=key, document=document, matches=matches)
+    if report["export_revision"] != review_revision:
+        raise InvalidTransition("Refresh this receipt preview before saving a match.")
+    row = next((item for item in report["rows"] if item["row"] == row_number and item["can_match"]), None)
+    if row is None:
+        raise ValidationError({"row": "Select a receipt line that requires SKU review."})
+    current = StockMaterial.objects.filter(business=business).select_for_update(no_key=True).values(*CATALOG_FIELDS)
+    material = get_object_or_404(current, pk=material_id)
+    if not _selectable(material):
+        raise ValidationError({"material": "Choose a catalog item with a valid SKU and unit."})
+    version = StockReceiptPreviewMatch.objects.filter(document_id=document["id"], row_number=row_number)
+    last = version.order_by("-revision").values_list("revision", flat=True).first() or 0
+    mapping = version.create(document_id=document["id"], row_number=row_number, revision=last + 1,
+        source_sku=row["sku"], material_id=material["id"], selected_sku=material["sku"],
+        catalog_signature=_catalog_signature(matches.get(row["sku"].casefold(), ()), material), created_by=actor)
+    write_actor_audit_log(actor=actor, business=business, instance=mapping, action=AuditLog.Actions.CREATE,
+        metadata={"kind": "stock_receipt_manual_match", "document": document["id"], "version": document["version"],
+                  "row": row_number, "material": material["id"], "revision": mapping.revision})
+    return CRMCommandResult(data={"id": mapping.pk}, status_code=200, resource=mapping)

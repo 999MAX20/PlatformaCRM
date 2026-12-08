@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { saveCsv } from "../../api/analyticsExports";
 import { normalizeAppError } from "../../api/appError";
@@ -15,6 +15,7 @@ import { useI18n } from "../../lib/i18n";
 import type { Id } from "../../types";
 import { exactFinanceAmounts } from "../analytics/financeAmounts";
 import { stockAmount } from "./StockForms";
+import { StockReceiptMatchPicker } from "./StockReceiptMatchPicker";
 
 const maxBytes = 512 * 1024;
 const template = "row_id,sku,unit,quantity,lot,expires_on,unit_cost\n";
@@ -29,6 +30,8 @@ export function StockReceiptPreviewDialog({ business, branch, timezone, onClose 
   });
   const [file, setFile] = useState<File>();
   const [fileError, setFileError] = useState<"size" | "format">();
+  const [matchingRow, setMatchingRow] = useState<number>();
+  const [reviewed, setReviewed] = useState<Result>();
   const check = useMutation({
     gcTime: 0,
     mutationFn: async (source: File): Promise<Result | null> => {
@@ -50,12 +53,27 @@ export function StockReceiptPreviewDialog({ business, branch, timezone, onClose 
       await stockReceiptPreviewApi.export(result.input, result.report.export_revision), "stock-receipt-preview.csv",
     ),
   });
-  const busy = check.isPending || download.isPending;
+  const match = useMutation({
+    gcTime: 0,
+    mutationFn: async ({ result, row, material, key }: { result: Result; row: number; material: Id; key: string }) => ({
+      input: result.input,
+      report: await stockReceiptPreviewApi.match(result.input, row, material, result.report.export_revision, key),
+    }),
+    onSuccess: value => { setReviewed(value); setMatchingRow(undefined); download.reset(); },
+  });
+  const result = reviewed ?? check.data;
+  const busy = check.isPending || download.isPending || match.isPending;
   const ready = file && !fileError && fields.supplier.trim() && fields.document_number.trim() && fields.issued_on;
+  const resetMatch = () => {
+    setMatchingRow(undefined);
+    setReviewed(undefined);
+    match.reset();
+    download.reset();
+  };
   const update = (field: keyof typeof fields, value: string) => {
     setFields({ ...fields, [field]: value });
     check.reset();
-    download.reset();
+    resetMatch();
   };
   return <Modal open title={t("stockReceiptPreview.title")} onClose={() => { if (!busy) onClose(); }}
     closeOnBackdrop={!busy} size="lg">
@@ -67,7 +85,7 @@ export function StockReceiptPreviewDialog({ business, branch, timezone, onClose 
       <form className="space-y-3" onSubmit={event => {
         event.preventDefault();
         if (!ready || !file || busy) return;
-        download.reset();
+        resetMatch();
         check.mutate(file);
       }}>
         <fieldset className="min-w-0 space-y-3" disabled={busy}>
@@ -85,7 +103,7 @@ export function StockReceiptPreviewDialog({ business, branch, timezone, onClose 
                   const next = event.target.files?.[0];
                   setFile(next);
                   check.reset();
-                  download.reset();
+                  resetMatch();
                   setFileError(!next ? undefined : next.size > maxBytes ? "size" : !/\.csv$/i.test(next.name) ? "format" : undefined);
                 }} />
             </label>
@@ -95,10 +113,17 @@ export function StockReceiptPreviewDialog({ business, branch, timezone, onClose 
         <Button type="submit" isLoading={check.isPending} disabled={!ready || busy}>{t("stockReceiptPreview.check")}</Button>
       </form>
       {check.error && <ErrorState error={check.error} />}
-      {check.data && <>
-        <ReceiptPreviewResults report={check.data.report} key={check.data.report.export_revision} />
-        {check.data.report.document && <Button variant="secondary" disabled={busy} isLoading={download.isPending}
-          onClick={() => { if (check.data) download.mutate(check.data); }}>{t("financeCashflow.export")}</Button>}
+      {result && <>
+        <ReceiptPreviewResults report={result.report} key={result.report.fingerprint}
+          renderMatch={row => row.can_match && (matchingRow === row.row ?
+            <StockReceiptMatchPicker key={row.row} business={business} branch={branch} busy={match.isPending}
+              error={match.error} onCancel={() => { setMatchingRow(undefined); match.reset(); }}
+              onChoose={(material, key) => match.mutate({ result, row: row.row, material, key })} /> :
+            <Button type="button" variant="secondary" disabled={busy} onClick={() => { match.reset(); setMatchingRow(row.row); }}>
+              {t(row.manual_match ? "stockReceiptPreview.reviewMatch" : "stockReceiptPreview.matchCatalog")}
+            </Button>)} />
+        {result.report.document && <Button variant="secondary" disabled={busy} isLoading={download.isPending}
+          onClick={() => download.mutate(result)}>{t("financeCashflow.export")}</Button>}
       </>}
       {download.error && (normalizeAppError(download.error).status === 409 ?
         <StatusNotice tone="warning" title={t("stockReceiptPreview.exportChanged")} /> : <ErrorState error={download.error} />)}
@@ -106,7 +131,9 @@ export function StockReceiptPreviewDialog({ business, branch, timezone, onClose 
   </Modal>;
 }
 
-function ReceiptPreviewResults({ report }: { report: ReceiptPreview }) {
+function ReceiptPreviewResults({ report, renderMatch }: {
+  report: ReceiptPreview; renderMatch: (row: ReceiptPreview["rows"][number]) => ReactNode;
+}) {
   const { t, language } = useI18n();
   const { money } = exactFinanceAmounts(language);
   const [page, setPage] = useState(1);
@@ -126,6 +153,9 @@ function ReceiptPreviewResults({ report }: { report: ReceiptPreview }) {
         {t("stockReceiptPreview.row", { row: row.row })}{row.sku && ` · ${row.sku}`}
       </p>
       {row.material && <p className="break-words text-sm">{row.material.name}</p>}
+      {row.manual_match && <p className="break-words text-sm">
+        {t("stockReceiptPreview.manualMatch", { sku: row.manual_match.selected_sku, revision: row.manual_match.revision })}
+      </p>}
       <p className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-platforma-subtle">
         {row.quantity !== null && <span>{stockAmount(row.quantity, language)} {row.unit ? t(`stock.unit.${row.unit}`) : ""}</span>}
         {row.lot !== null && <span className="break-all">{t("stock.lotCode")} · {row.lot}</span>}
@@ -136,6 +166,7 @@ function ReceiptPreviewResults({ report }: { report: ReceiptPreview }) {
         <ul className="space-y-1 text-sm text-platforma-subtle">{row.issues.map(issue =>
           <li key={issue}>{t(`stockReceiptPreview.issue.${issue}`)}</li>,
         )}</ul>}
+      {renderMatch(row)}
     </li>)}</ul>
     {report.rows.length > 10 && <CrmPagination compact shown={rows.length} total={report.rows.length} page={page}
       pageSize={pageSize} onPageChange={setPage} onPageSizeChange={size => { setPageSize(size); setPage(1); }}

@@ -19,7 +19,7 @@ from apps.payments.models import FinancialEvent, Payment
 from . import tests_stock
 from .stock_models import StockMaterial, StockMovement
 from .stock_receipt_preview import FIELDS
-from .stock_receipt_preview_models import StockReceiptPreviewVersion
+from .stock_receipt_preview_models import StockReceiptPreviewMatch, StockReceiptPreviewVersion
 
 
 class ReceiptPreviewFixtures:
@@ -47,6 +47,11 @@ class ReceiptPreviewFixtures:
 
     def preview(self, document, **details):
         return self.api.post(self.endpoint, self.scope | {"csv": document} | details, format="json")
+
+    def match(self, document, report, target, *, key="manual-match", **details):
+        return self.api.post(self.endpoint + "match/", self.scope | {
+            "csv": document, "material": target.pk, "row": 2, "review_revision": report["export_revision"],
+        } | details, format="json", HTTP_IDEMPOTENCY_KEY=key)
 
 
 @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
@@ -151,6 +156,107 @@ class StockReceiptPreviewTests(ReceiptPreviewFixtures, TestCase):
         self.assertFalse(StockMovement.objects.exists())
 
 
+@override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+class StockReceiptManualMatchTests(ReceiptPreviewFixtures, TestCase):
+    def test_unknown_sku_saves_original_and_selected_with_version_and_exports_current_result(self):
+        payload = self.file(("1", "SUPPLIER-SKU", "piece", "3", "", "", "7.50"))
+        before = self.preview(payload).data
+        self.assertEqual(before["rows"][0]["issues"], ["unknown_sku"])
+        self.assertTrue(before["rows"][0]["can_match"])
+        mapped = self.match(payload, before, self.item)
+        self.assertEqual(mapped.status_code, 200, mapped.data)
+        row = mapped.data["rows"][0]
+        self.assertEqual(row["state"], "matched")
+        self.assertEqual(row["sku"], "SUPPLIER-SKU")
+        self.assertEqual(row["material"]["sku"], "LOCAL")
+        self.assertEqual(row["manual_match"], {"revision": 1, "selected_sku": "LOCAL", "state": "applied"})
+        self.assertEqual(mapped.data["document"]["version"], 1)
+        saved = StockReceiptPreviewMatch.objects.get()
+        self.assertEqual((saved.source_sku, saved.selected_sku, saved.document.version), ("SUPPLIER-SKU", "LOCAL", 1))
+        self.assertEqual(self.match(payload, before, self.item).data, mapped.data)
+        self.assertEqual(StockReceiptPreviewMatch.objects.count(), 1)
+        self.assertEqual(self.preview(payload).data["rows"][0], row)
+        self.assertEqual(self.preview(payload, export_revision=before["export_revision"]).status_code, 409)
+        csv_report = self.preview(payload, export_revision=mapped.data["export_revision"])
+        self.assertEqual(csv_report.status_code, 200)
+        exported = next(csv.DictReader(StringIO(csv_report.content.decode())))
+        self.assertEqual((exported["sku"], exported["matched_sku"], exported["manual_selected_sku"], exported["mapping_revision"]),
+                         ("SUPPLIER-SKU", "LOCAL", "LOCAL", "1"))
+        self.assertEqual(AuditLog.objects.filter(business=self.business, metadata__kind="stock_receipt_manual_match").count(), 1)
+        self.assertFalse(StockMovement.objects.exists())
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
+
+    def test_ambiguous_sku_is_resolved_but_other_checks_still_block_the_line(self):
+        selected = self.material("DUP", "Weighed material", unit="gram")
+        self.material("dup", "Older duplicate", sku_key="")
+        expired = timezone.localdate(timezone=ZoneInfo(self.business.timezone)) - timedelta(days=1)
+        payload = self.file(("1", "DUP", "piece", "0.5", "", expired.isoformat(), ""))
+        before = self.preview(payload).data
+        self.assertIn("ambiguous_sku", before["rows"][0]["issues"])
+        mapped = self.match(payload, before, selected)
+        self.assertEqual(mapped.status_code, 200, mapped.data)
+        row = mapped.data["rows"][0]
+        self.assertEqual(row["manual_match"]["state"], "applied")
+        self.assertEqual(row["issues"], ["unit_mismatch", "quantity", "expired_lot"])
+        self.assertEqual(row["state"], "review_required")
+        self.assertEqual(mapped.data["matched"], 0)
+        self.assertFalse(StockMovement.objects.exists())
+
+    def test_foreign_and_unavailable_catalog_items_are_rejected(self):
+        foreign = self.material("FOREIGN", "Foreign SKU", business=self.other_business)
+        unavailable = self.material("", "Material without a SKU")
+        payload = self.file(("1", "UNKNOWN", "piece", "2", "", "", ""))
+        before = self.preview(payload).data
+        self.assertEqual(self.match(payload, before, foreign, key="foreign-target").status_code, 404)
+        self.assertEqual(self.match(payload, before, unavailable, key="empty-target").status_code, 400)
+        self.assertEqual(self.match(payload, before, self.item, branch=self.other_branch.pk).status_code, 409)
+        self.api.force_authenticate(self.doctor)
+        self.assertEqual(self.match(payload, before, self.item).status_code, 403)
+        self.assertFalse(StockReceiptPreviewMatch.objects.exists())
+
+    def test_schema_fallback_and_failed_audit_preserve_the_preview_and_allow_retry(self):
+        payload = self.file(("1", "UNKNOWN", "piece", "2", "", "", ""))
+        before = self.preview(payload).data
+        with patch("apps.procurement.stock_receipt_preview.matching_available", return_value=False):
+            self.assertFalse(self.preview(payload).data["rows"][0]["can_match"])
+            self.assertEqual(self.match(payload, before, self.item).status_code, 409)
+        with patch("apps.procurement.stock_receipt_preview.write_actor_audit_log", side_effect=RuntimeError("Audit unavailable")):
+            self.assertEqual(self.match(payload, before, self.item).status_code, 500)
+        self.assertFalse(StockReceiptPreviewMatch.objects.exists())
+        self.assertEqual(self.match(payload, before, self.item).status_code, 200)
+        self.assertEqual(StockReceiptPreviewMatch.objects.count(), 1)
+
+    def test_catalog_or_document_change_requires_a_new_choice(self):
+        payload = self.file(("1", "EXTERNAL", "piece", "2", "", "", ""))
+        before = self.preview(payload).data
+        mapped = self.match(payload, before, self.item).data
+        StockMaterial.objects.filter(pk=self.item.pk).update(sku="CURRENT", sku_key="current")
+        after = self.preview(payload).data
+        self.assertEqual(after["rows"][0]["manual_match"], {"revision": 1, "selected_sku": "LOCAL", "state": "recheck"})
+        self.assertIsNone(after["rows"][0]["material"])
+        self.assertEqual(after["rows"][0]["issues"], ["mapping_stale"])
+        self.assertEqual(self.preview(payload, export_revision=mapped["export_revision"]).status_code, 409)
+        self.assertEqual(self.match(payload, mapped, self.item, key="stale-choice").status_code, 409)
+        reviewed = self.match(payload, after, self.item, key="reviewed-catalog")
+        self.assertEqual(reviewed.status_code, 200, reviewed.data)
+        self.assertEqual(reviewed.data["rows"][0]["manual_match"], {"revision": 2, "selected_sku": "CURRENT", "state": "applied"})
+        StockMaterial.objects.filter(pk=self.item.pk).update(business=self.other_business, name="No longer visible")
+        transferred = self.preview(payload).data["rows"][0]
+        self.assertEqual(transferred["manual_match"]["state"], "recheck")
+        self.assertIsNone(transferred["material"])
+        self.assertNotIn("No longer visible", str(transferred))
+        new_payload = payload.replace(",2,", ",4,")
+        new_file = self.preview(new_payload).data
+        self.assertEqual(new_file["document"]["version"], 2)
+        self.assertEqual(new_file["rows"][0]["issues"], ["unknown_sku"])
+        self.assertIsNone(new_file["rows"][0]["manual_match"])
+        old_file = self.preview(payload).data
+        self.assertFalse(old_file["rows"][0]["can_match"])
+        self.assertEqual(self.match(payload, old_file, self.item, key="old-version").status_code, 409)
+        self.assertEqual(StockReceiptPreviewMatch.objects.count(), 2)
+
+
 @skipUnless(connection.vendor == "postgresql", "Concurrent document versions require PostgreSQL")
 @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
 class StockReceiptPreviewConcurrencyTests(ReceiptPreviewFixtures, TransactionTestCase):
@@ -172,4 +278,28 @@ class StockReceiptPreviewConcurrencyTests(ReceiptPreviewFixtures, TransactionTes
         with ThreadPoolExecutor(max_workers=2) as pool:
             self.assertCountEqual(pool.map(check, range(2)), [(200, "new_document"), (200, "exact_repeat")])
         self.assertEqual(StockReceiptPreviewVersion.objects.count(), 1)
+        self.assertFalse(StockMovement.objects.exists())
+
+    def test_concurrent_choices_from_one_snapshot_cannot_overwrite_each_other(self):
+        payload = self.file(("1", "UNKNOWN", "piece", "1", "", "", ""))
+        before = self.preview(payload).data
+        other = self.material("OTHER", "Different choice")
+        barrier = Barrier(2, timeout=10)
+
+        def choose(item):
+            close_old_connections()
+            try:
+                api = APIClient()
+                api.force_authenticate(self.owner)
+                barrier.wait()
+                return api.post(self.endpoint + "match/", self.scope | {
+                    "csv": payload, "row": 2, "review_revision": before["export_revision"], "material": item.pk,
+                }, format="json", HTTP_IDEMPOTENCY_KEY=f"match-{item.pk}").status_code
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertCountEqual(pool.map(choose, (self.item, other)), [200, 409])
+        self.assertEqual(StockReceiptPreviewMatch.objects.count(), 1)
+        self.assertEqual(StockReceiptPreviewMatch.objects.get().revision, 1)
         self.assertFalse(StockMovement.objects.exists())
