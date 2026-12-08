@@ -1,0 +1,138 @@
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router";
+
+import { analyticsApi } from "../../api/analytics";
+import { analyticsExports } from "../../api/analyticsExports";
+import { normalizeAppError } from "../../api/appError";
+import { CrmPagination } from "../../components/crm/CrmPagination";
+import { usePageHeader } from "../../components/layout/PageHeaderContext";
+import { Button } from "../../components/ui/Button";
+import { Surface } from "../../components/ui/Card";
+import { isCalendarDate } from "../../components/ui/DateRangePicker";
+import { Input } from "../../components/ui/Input";
+import { Select } from "../../components/ui/Select";
+import { EmptyState, ErrorState, LoadingState } from "../../components/ui/StateViews";
+import { StatusNotice } from "../../components/ui/StatusNotice";
+import { useActiveBusiness } from "../../hooks/useBusiness";
+import { dateInTimeZone, formatDate, formatMoney } from "../../lib/format";
+import { useI18n } from "../../lib/i18n";
+import type { Business, Id } from "../../types";
+import type { BalanceFilters, BalanceRegister } from "../../types/analyticsWorkspace";
+import { useAuth } from "../auth/AuthProvider";
+
+export default function BalanceRegisterPage({ register }: { register: BalanceRegister }) {
+  const { user } = useAuth();
+  const { business, error, isLoading } = useActiveBusiness();
+  if (isLoading) return <LoadingState scope="page" />;
+  if (error) return <ErrorState error={error} />;
+  if (!business || !user) return null;
+  return <BalanceWorkspace register={register} business={business} userId={user.id} key={`${register}:${business.id}:${user.id}`} />;
+}
+
+function BalanceWorkspace({ register, business, userId }: { register: BalanceRegister; business: Business; userId: Id }) {
+  const { t, language } = useI18n();
+  const { setPageHeader } = usePageHeader();
+  const [params] = useSearchParams();
+  const today = dateInTimeZone(new Date(), business.timezone);
+  const [filters, setFilters] = useState<BalanceFilters>(() => {
+    const requested = params.get("as_of") || "";
+    return { as_of: isCalendarDate(requested) && requested >= "0002-01-01" && requested <= today ? requested : today };
+  });
+  const [draft, setDraft] = useState(filters);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const result = useQuery({
+    queryKey: ["finance-balance", register, userId, business.id, filters],
+    queryFn: ({ signal }) => analyticsApi.balances(business.id, register, filters, signal),
+    retry: false, gcTime: 0, refetchOnWindowFocus: false, placeholderData: keepPreviousData,
+  });
+  const download = useMutation({
+    mutationFn: (revision: string) => analyticsExports.balances(business.id, register, filters, revision),
+  });
+  const title = t(`financeBalances.${register}`);
+  useEffect(() => {
+    setPageHeader({ title });
+    return () => setPageHeader(null);
+  }, [setPageHeader, title]);
+  if (result.error && ["permission", "authentication"].includes(normalizeAppError(result.error).category)) {
+    return <ErrorState error={result.error} />;
+  }
+  const valid = isCalendarDate(draft.as_of) && draft.as_of >= "0002-01-01" && draft.as_of <= today;
+  const data = result.isPlaceholderData || result.error ? undefined : result.data;
+  const rows = data?.state === "ready" ? data.rows.slice((page - 1) * pageSize, page * pageSize) : [];
+  const money = (amount: string | null) => amount === null ? "—" : formatMoney(amount, data?.currency, language);
+  const isDebt = register === "receivables";
+  return <section className="min-w-0 space-y-4" data-testid={`finance-${register}`}>
+    <h1 className="sr-only">{title}</h1>
+    <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4" to="/app/analytics?tab=finance">
+      {t("analyticsWorkspace.finance")}
+    </Link>
+    <Surface as="section" padding="md" className="space-y-3">
+      <p className="text-sm text-platforma-subtle">{t(isDebt ? "financeBalances.debtCoverage" : "financeBalances.advanceCoverage")}</p>
+      <form className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+        onSubmit={event => {
+          event.preventDefault();
+          if (!valid) return;
+          download.reset();
+          setPage(1);
+          if (draft.as_of === filters.as_of && draft.branch === filters.branch) void result.refetch();
+          else setFilters(draft);
+        }}>
+        <Input label={t("financeBalances.asOf")} type="date" min="0002-01-01" max={today} required
+          value={draft.as_of} onChange={event => setDraft({ ...draft, as_of: event.target.value })} />
+        <Select label={t("financeReconciliation.branch")} value={draft.branch || ""}
+          options={[{ value: "", label: t("branches.all") },
+            ...(result.data?.branches || []).map(branch => ({ value: branch.id, label: branch.name })),
+            { value: "unassigned", label: t("financeReconciliation.noBranch") },
+          ]} onChange={event => setDraft({ ...draft, branch: event.target.value || undefined })} />
+        <Button type="submit" isLoading={result.isFetching} disabled={!valid || download.isPending}>{t("financeBalances.show")}</Button>
+      </form>
+    </Surface>
+    {result.isFetching && !data && <LoadingState />}
+    {result.error && <ErrorState error={result.error} />}
+    {data?.state === "too_many" && <StatusNotice tone="info" title={t("financeBalances.tooMany", { limit: data.limit })} />}
+    {data?.state === "ready" && <>
+      {data.rows.length === 0 ? <EmptyState title={t("financeBalances.empty")} /> :
+        <Surface as="section" padding="md" className="space-y-3">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <dl><dt className="text-sm text-platforma-subtle">{t("financeBalances.total")}</dt>
+              <dd className="text-xl font-semibold tabular-nums">{money(data.total)}</dd></dl>
+            <Button variant="secondary" isLoading={download.isPending} disabled={result.isFetching || Boolean(download.error)}
+              onClick={() => download.mutate(data.revision)}>{t("analyticsWorkspace.download")}</Button>
+          </div>
+          {data.unknown_count > 0 && <p className="text-sm text-platforma-subtle">
+            {t("financeBalances.unknownCount", { count: data.unknown_count })}
+          </p>}
+          {download.error && (normalizeAppError(download.error).status === 409
+            ? <StatusNotice tone="warning" title={t("financeBalances.changed")} />
+            : <ErrorState error={download.error} />)}
+          <ul className="divide-y divide-platforma-border border-t border-platforma-border">
+            {rows.map(row => <li key={row.id} className="grid min-w-0 gap-3 py-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+              <div className="min-w-0 space-y-1 break-words">
+                <p className="font-semibold">{row.client_name}</p>
+                <p className="text-sm text-platforma-subtle">{data.branches.find(branch => branch.id === row.branch)?.name ??
+                    t("financeReconciliation.noBranch")} · {formatDate(row.posting_date, "UTC", language)}</p>
+                {row.source_date !== row.posting_date && <p className="text-sm text-platforma-subtle">
+                  {t("financePeriods.sourceDate")} {formatDate(row.source_date, "UTC", language)}
+                </p>}
+                {isDebt ? <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+                  to={`/app/appointments/${row.id}`}>{t("financeBalances.visit", { id: row.id })}</Link>
+                  : <p className="text-sm">{t("financeBalances.receipt", { id: row.id })}</p>}
+                {row.issue && <p className="text-sm text-platforma-warning">{t(`financeBalances.${row.issue}`)}</p>}
+              </div>
+              <dl className="grid min-w-0 grid-cols-2 gap-2 text-sm md:grid-cols-4">
+                {(["principal", "applied", "reversed", "balance"] as const).map(key => <div key={key}>
+                  <dt className="text-platforma-subtle break-words">{t(`financeBalances.${register}.${key}`)}</dt>
+                  <dd className="font-medium tabular-nums break-words">{money(row[key])}</dd>
+                </div>)}
+              </dl>
+            </li>)}
+          </ul>
+          {data.rows.length > 10 && <CrmPagination compact shown={rows.length} total={data.rows.length} page={page}
+            pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize}
+            previousLabel={t("pagination.previous")} nextLabel={t("pagination.next")} />}
+        </Surface>}
+    </>}
+  </section>;
+}

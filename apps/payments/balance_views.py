@@ -1,0 +1,85 @@
+import csv
+from decimal import Decimal
+import io
+from zoneinfo import ZoneInfo
+
+from django.http import HttpResponse
+from django.utils import timezone
+from rest_framework import serializers
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import APIException, ValidationError
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+
+from apps.branches.access import accessible_branches
+from apps.core.audit import write_audit_log
+from apps.core.csv_safety import safe_csv_cell
+from apps.core.idempotency import canonical_request_hash
+from apps.core.models import AuditLog
+from .balance_register import UNASSIGNED, confirmed_balances
+from .financial_periods import scoped_period_business
+from .period_views import PeriodScope
+
+
+FIELDS = ("id", "client", "client_name", "branch", "source_fact", "source_date", "posting_date",
+          "principal", "applied", "reversed", "balance", "issue")
+AMOUNTS = {"principal", "applied", "reversed", "balance"}
+
+
+class BalanceScope(PeriodScope):
+    as_of = serializers.DateField(required=False)
+    branch = serializers.CharField(required=False, max_length=19)
+    export_revision = serializers.RegexField(r"^[0-9a-f]{64}$", required=False)
+
+
+class BalanceChanged(APIException):
+    status_code = 409
+    default_detail = "Refresh the balance register before downloading."
+
+
+def _download(register, payload):
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["as_of", "coverage", "currency", *FIELDS])
+    for row in payload["rows"]:
+        writer.writerow([payload["as_of"], payload["coverage"], payload["currency"], *(
+            Decimal(row[key]) if key in AMOUNTS and row[key] is not None else safe_csv_cell(row[key])
+            for key in FIELDS
+        )])
+    response = HttpResponse(buf.getvalue(), content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="finance-{register}.csv"'
+    return response
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def balance_register(request, register):
+    register = serializers.ChoiceField(("receivables", "advances")).run_validation(register)
+    form = BalanceScope(data=request.query_params)
+    form.is_valid(raise_exception=True)
+    data = form.validated_data
+    business = scoped_period_business(request.user, data["business"])
+    today = timezone.localdate(timezone=ZoneInfo(business.timezone))
+    day = data.get("as_of", today)
+    if not 2 <= day.year <= 9998 or day > today:
+        raise ValidationError({"as_of": "Select a date through today in the business timezone."})
+    branches = list(accessible_branches(request.user, business).order_by("name", "pk").values("id", "name"))
+    branch = data.get("branch")
+    if branch not in (None, UNASSIGNED):
+        branch = serializers.IntegerField(min_value=1, max_value=9223372036854775807).run_validation(branch)
+        if not any(row["id"] == branch for row in branches):
+            raise ValidationError({"branch": "Select an available branch."})
+    payload = confirmed_balances(business, day=day, branch=branch, register=register)
+    payload.update({"branches": branches, "as_of": day.isoformat(), "currency": business.currency})
+    payload["revision"] = canonical_request_hash([business.pk, register, branch, payload])
+    if "export_revision" in data:
+        if payload["state"] != "ready" or payload["revision"] != data["export_revision"]:
+            raise BalanceChanged()
+        response = _download(register, payload)
+        write_audit_log(request, AuditLog.Actions.CREATE, business, business=business, metadata={
+            "kind": "export", "entity_type": "analytics_report", "report": register, "count": len(payload["rows"]),
+        })
+    else:
+        response = Response(payload)
+    response["Cache-Control"] = "private, no-store"
+    return response

@@ -1,9 +1,15 @@
 import { createCrudApi } from "./crud";
 import { apiClient } from "./client";
 import type { AnalyticsEvent, AnalyticsReportSummary, Id, OwnerDashboardMetrics, ReportWidget, ScheduledReport, TeamPerformanceMetrics } from "../types";
-import type { AccrualRegister, AnalyticsPeriod, AnalyticsWorkspace, FinancialReconciliation, ReconciliationFilters, WorkspaceRecord, WorkspaceRecordFilter } from "../types/analyticsWorkspace";
+import type { AccrualRegister, AnalyticsPeriod, AnalyticsWorkspace, BalanceFilters, BalanceRegister, BalanceReport, FinancialReconciliation, ReconciliationFilters, WorkspaceRecord, WorkspaceRecordFilter } from "../types/analyticsWorkspace";
 
 export const analyticsApi = {
+  balances: async (business: Id, register: BalanceRegister, filters: BalanceFilters, signal?: AbortSignal) => {
+    const { data } = await apiClient.get<BalanceReport>(`/api/analytics/reports/balances/${register}/`, {
+      params: { business, ...filters }, signal,
+    });
+    return data;
+  },
   workspace: async (business: Id, period: Partial<AnalyticsPeriod>, options?: { signal?: AbortSignal; compare?: boolean }) => {
     const { data } = await apiClient.get<AnalyticsWorkspace>("/api/analytics/reports/summary/", {
       params: { business, view: "workspace", compare: options?.compare === false ? undefined : "previous", ...period },

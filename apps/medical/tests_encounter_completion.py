@@ -114,8 +114,9 @@ class EncounterCompletionTests(TestCase):
     def test_plan_revenue_on_clinical_completion_with_separate_advance_and_allocation(self):
         self.business.business_type = Business.BusinessTypes.DENTISTRY
         self.business.timezone = "UTC"
-        self.business.save(update_fields=["business_type", "timezone"])
-        for module in ("clients", "appointments", "visit_plans", "plan_payments"):
+        self.business.financial_source_mode = "manual"
+        self.business.save(update_fields=["business_type", "timezone", "financial_source_mode"])
+        for module in ("clients", "appointments", "visit_plans", "plan_payments", "analytics"):
             BusinessCapability.objects.update_or_create(business=self.business, module_key=module,
                 defaults={"is_enabled": True})
         plan = VisitPlan.objects.create(business=self.business, client_id=self.appointment.client_id,
@@ -146,6 +147,27 @@ class EncounterCompletionTests(TestCase):
         self.assertEqual(Decimal(plan_money_projection(plan, self.owner)["remaining"]), Decimal("40.00"))
         self.assertEqual(Payment.objects.count(), 1)
         self.assertEqual(FinancialEvent.objects.count(), 3)
+        api = APIClient()
+        api.force_authenticate(self.owner)
+        cash = FinancialEvent.objects.get(payment=receipt)
+        # Represent a receipt recorded before the prior month closed.
+        FinancialEvent.objects.filter(pk=cash.pk).update(recorded_at=previous_month)
+        params = {"business": self.business.pk, "as_of": str(previous_month.date()), "branch": "unassigned"}
+        advances_url = "/api/analytics/reports/balances/advances/"
+        first = api.get(advances_url, params)
+        self.assertEqual(first.status_code, 200, first.data)
+        self.assertEqual(first.data["total"], "60.00")
+        self.assertEqual(first.data["rows"][0]["posting_date"], str(previous_month.date()))
+        current = api.get(advances_url, params | {"as_of": str(charge.effective_date)}).data
+        self.assertEqual(current["total"], "0.00")
+        self.assertEqual(current["rows"][0]["applied"], "60.00")
+        self.assertEqual(current["rows"][0]["source_fact"], cash.pk)
+        debt = api.get("/api/analytics/reports/balances/receivables/", {
+            "business": self.business.pk, "as_of": str(charge.effective_date), "branch": self.appointment.branch_id,
+        }).data
+        self.assertEqual(debt["total"], "40.00")
+        self.assertEqual(debt["rows"][0]["applied"], "60.00")
+        self.assertEqual(api.get(advances_url, params).data, first.data)
         from apps.payments.kpi_preview import eligible_events
         self.assertEqual(list(eligible_events(self.business, "allocated").values_list("pk", flat=True)), [allocated.pk])
 

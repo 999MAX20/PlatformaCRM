@@ -89,6 +89,12 @@ export function FinancialSummary({ report, comparison }: { report: FinancialRepo
         </dd>}
         <dd><Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
           to="/app/finance/periods">{t("financePeriods.title")}</Link></dd>
+        {(["receivables", "advances"] as const).map(register => <dd key={register}>
+          <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+            to={`/app/finance/${register}?${new URLSearchParams({ as_of: report.period.end })}`}>
+            {t(`financeBalances.${register}`)}
+          </Link>
+        </dd>)}
         <dd><Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
           to={`/app/finance/reconciliation?${new URLSearchParams({ start: report.period.start, end: report.period.end })}`}>
           {t("financeReconciliation.title")}

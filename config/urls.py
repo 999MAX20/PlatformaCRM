@@ -76,6 +76,7 @@ from apps.analytics.views import (
     report_accrual_register, report_export, report_financial_reconciliation, report_summary,
 )
 from apps.payments.cash_views import CashShiftViewSet
+from apps.payments.balance_views import balance_register
 from apps.payments.period_views import FinancialPeriodViewSet
 from apps.payments.kpi_views import kpi_simulation
 from apps.analytics.workspace_records import report_records
@@ -354,6 +355,7 @@ urlpatterns = [
     path("api/analytics/reports/records/", report_records, name="analytics_report_records"),
     path("api/analytics/reports/accruals/", report_accrual_register, name="analytics_report_accruals"),
     path("api/analytics/reports/reconciliation/", report_financial_reconciliation, name="financial_reconciliation"),
+    path("api/analytics/reports/balances/<str:register>/", balance_register, name="financial_balance_register"),
     path("api/analytics/reports/kpi-preview/", kpi_simulation, name="analytics_kpi_preview"),
     path("api/analytics/reports/export/", report_export, name="analytics_report_export"),
     path("api/platform/ping/", platform_ping, name="platform_ping"),

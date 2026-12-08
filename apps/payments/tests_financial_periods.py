@@ -9,6 +9,7 @@ from apps.analytics.tests_manual_finance import SelectedFinancialSourceFixtures
 from .financial_events import record_manual_payment_event
 from .models import FinancialEvent
 from .period_models import ClosedFinancialPeriodFact, LateFinancialPosting
+from .posted_facts import posted_facts_until
 
 
 @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
@@ -62,6 +63,7 @@ class FinancialPeriodTests(SelectedFinancialSourceFixtures, TestCase):
         self.assertEqual(detail["report"], report)
         self.assertEqual(detail["late_facts"][0]["id"], late.pk)
         self.assertEqual(self.detail(target)["report"]["refunds"], "0.00")
+        self.assertFalse(posted_facts_until(self.business, self.today).filter(payment=refund).exists())
         posting = {"target_id": target["id"], "event_id": late.pk, "posting_date": str(self.today),
                    "reason": "Late confirmed refund"}
         self.command(f"{original['id']}/post-late/", **(posting | {"posting_date": str(self.start)}), expected=409, key="bad-date")
@@ -74,6 +76,7 @@ class FinancialPeriodTests(SelectedFinancialSourceFixtures, TestCase):
         adjusted = self.detail(target)["report"]
         self.assertEqual(adjusted["refunds"], "4.15")
         self.assertEqual(adjusted["count"], 1)
+        self.assertEqual(posted_facts_until(self.business, self.today).get(payment=refund).posting_day, self.today)
         source_rows = self.api.get(self.root + f"{original['id']}/facts/", self.scope).data["items"]
         target_rows = self.api.get(self.root + f"{target['id']}/facts/", self.scope).data["items"]
         self.assertEqual([row["kind"] for row in source_rows], ["receipt"])

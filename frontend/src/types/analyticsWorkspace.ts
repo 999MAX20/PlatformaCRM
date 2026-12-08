@@ -2,6 +2,31 @@ import type { FinancialReport, Id } from "./index";
 
 export type AnalyticsPeriod = { start: string; end: string };
 
+export type BalanceRegister = "receivables" | "advances";
+export type BalanceFilters = { as_of: string; branch?: string };
+export type BalanceRow = {
+  id: number;
+  client: number;
+  client_name: string;
+  branch: number | null;
+  source_fact: number;
+  source_date: string;
+  posting_date: string;
+  principal: string;
+  applied: string;
+  reversed: string;
+  balance: string | null;
+  issue: "missing_source" | "review_required" | null;
+};
+export type BalanceReport = {
+  as_of: string;
+  currency: string;
+  branches: { id: number; name: string }[];
+  revision: string;
+} & ({ state: "too_many"; limit: number } | {
+  state: "ready"; rows: BalanceRow[]; total: string | null; unknown_count: number; coverage: "known_posted_facts";
+});
+
 export type ReconciliationFilters = AnalyticsPeriod & { branch?: number };
 export type ReconciliationIssueKind = "missing" | "conflict" | "source_conflict";
 export type ReconciliationIssue = {

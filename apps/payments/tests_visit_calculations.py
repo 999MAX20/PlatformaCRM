@@ -1,5 +1,5 @@
 import csv
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 from io import StringIO
 from unittest.mock import patch
@@ -107,6 +107,46 @@ class VisitCalculationTests(TestCase):
         self.assertEqual(AuditLog.objects.filter(business=self.business, entity_type="VisitCalculation").count(), 1)
         changed = self.payload | {"amounts": [self.payload["amounts"][0] | {"amount": "80.00"}, self.payload["amounts"][1]]}
         self.assertEqual(self.client.post(self.url, changed, format="json").status_code, 409)
+
+    def test_receivables_as_of_excludes_payment_first_recorded_later(self):
+        self.business.financial_source_mode = "manual"
+        self.business.save(update_fields=["financial_source_mode"])
+        BusinessCapability.objects.update_or_create(business=self.business, module_key="analytics",
+            defaults={"is_enabled": True})
+        confirmed = self.client.post(self.url, self.payload, format="json")
+        self.assertEqual(confirmed.status_code, 200, confirmed.data)
+        zone = ZoneInfo(self.business.timezone)
+        today = timezone.localdate(timezone=zone)
+        yesterday = today - timedelta(days=1)
+        yesterday_morning = datetime.combine(yesterday, time(hour=9), tzinfo=zone)
+        charge = FinancialEvent.objects.get(kind=FinancialEvent.Kinds.CHARGE)
+        FinancialEvent.objects.filter(pk=charge.pk).update(effective_date=yesterday,
+            occurred_at=yesterday_morning, service_ended_at=yesterday_morning, recorded_at=yesterday_morning)
+        report = "/api/analytics/reports/balances/receivables/"
+        params = {"business": self.business.pk, "as_of": str(yesterday),
+                  "branch": self.appointment.branch_id}
+        before = self.client.get(report, params)
+        self.assertEqual(before.status_code, 200, before.data)
+        self.assertEqual(before.data["total"], "150.03")
+        self.assertEqual(before.data["rows"][0]["id"], self.appointment.pk)
+        self.assertEqual(before.data["rows"][0]["source_fact"], charge.pk)
+        record_payment(actor=self.owner, data={"business": self.business.pk, "amount": Decimal("40.00"),
+            "client": self.patient_client.pk, "currency": "KZT", "appointment": self.appointment.pk,
+            "method": "cash", "occurred_at": yesterday_morning, "submission_id": uuid4()})
+        self.assertEqual(self.client.get(report, params).data, before.data)
+        current = self.client.get(report, params | {"as_of": str(today)}).data
+        self.assertEqual(current["total"], "110.03")
+        self.assertEqual(current["rows"][0]["applied"], "40.00")
+        self.assertEqual(self.client.get(report, params | {"branch": "unassigned"}).data["rows"], [])
+        download = self.client.get(report, params | {"export_revision": before.data["revision"]})
+        self.assertEqual(download.status_code, 200)
+        self.assertIn(b",150.03,0.00,0.00,150.03,", download.content)
+        FinancialEvent.objects.get(kind=FinancialEvent.Kinds.RECEIPT).delete()
+        uncertain = self.client.get(report, params | {"as_of": str(today)}).data
+        self.assertIsNone(uncertain["total"])
+        self.assertEqual(uncertain["rows"][0]["issue"], "missing_source")
+        self.client.force_authenticate(self.doctor)
+        self.assertEqual(self.client.get(report, params).status_code, 403)
 
     def test_charge_and_calculation_roll_back_together_after_audit_failure(self):
         with patch("apps.payments.visit_calculations.write_actor_audit_log", side_effect=RuntimeError("Audit unavailable")) as audit:
