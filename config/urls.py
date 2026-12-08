@@ -87,9 +87,12 @@ from apps.payments.kpi_views import kpi_simulation
 from apps.payments.kpi_rule_views import KPIRewardRuleViewSet
 from apps.payments.bank_tariff_views import BankTariffViewSet
 from apps.payments.finance_account_views import FinanceAccountViewSet
+from apps.payments.finance_expense_views import FinanceExpenseDraftViewSet
 from apps.payments.journal_views import journal_report
 from apps.analytics.workspace_records import report_records
 from apps.payments.kpi_attribution_views import kpi_attribution_view
+from apps.loyalty.views import LoyaltyProgramViewSet
+from apps.analytics.profit_loss_views import profit_loss_report
 from apps.automations.views import AutomationActionViewSet, AutomationConditionViewSet, AutomationRuleViewSet, AutomationRunViewSet
 from apps.billing.views import CurrentSubscriptionViewSet, EntitlementSummaryViewSet, SubscriptionPlanViewSet, UsageSummaryViewSet
 from apps.bots.views import (
@@ -221,6 +224,8 @@ router.register("kpi-rule-drafts", KPIRewardRuleViewSet, basename="kpi-rule-draf
 router.register("pipelines", PipelineViewSet, basename="pipeline")
 router.register("bank-tariffs", BankTariffViewSet, basename="bank-tariff")
 router.register("finance-accounts", FinanceAccountViewSet, basename="finance-account")
+router.register("finance-expense-drafts", FinanceExpenseDraftViewSet, basename="finance-expense-draft")
+router.register("loyalty-programs", LoyaltyProgramViewSet, basename="loyalty-program")
 router.register("pipeline-stages", PipelineStageViewSet, basename="pipeline-stage")
 router.register("stage-transitions", StageTransitionViewSet, basename="stage-transition")
 router.register("deals", DealViewSet, basename="deal")
@@ -372,6 +377,7 @@ urlpatterns = [
     path("api/analytics/reports/cashflow/", cashflow_report, name="financial_cashflow_report"),
     path("api/analytics/reports/material-costs/", visit_cost_report, name="financial_material_costs"),
     path("api/analytics/reports/finance-overview/", finance_overview, name="financial_overview"),
+    path("api/analytics/reports/profit-loss/", profit_loss_report, name="financial_profit_loss"),
     path("api/analytics/reports/finance-sources/", finance_sources_view, name="financial_sources_report"),
     path("api/analytics/reports/finance-journal/", journal_report, name="financial_operations_report"),
     path("api/analytics/finance-capabilities/", finance_capabilities_view, name="finance_capabilities"),

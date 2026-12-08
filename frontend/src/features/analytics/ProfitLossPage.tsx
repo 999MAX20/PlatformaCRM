@@ -1,0 +1,140 @@
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router";
+import { saveCsv } from "../../api/analyticsExports";
+import { normalizeAppError } from "../../api/appError";
+import { profitLossApi, profitLossLines, type ProfitLossFilters, type ProfitLossPeriod } from "../../api/profitLoss";
+import { usePageHeader } from "../../components/layout/PageHeaderContext";
+import { Button } from "../../components/ui/Button";
+import { Surface } from "../../components/ui/Card";
+import { DateRangePicker, isCalendarDate } from "../../components/ui/DateRangePicker";
+import { Select } from "../../components/ui/Select";
+import { ErrorState, LoadingState } from "../../components/ui/StateViews";
+import { StatusNotice } from "../../components/ui/StatusNotice";
+import { useActiveBusiness } from "../../hooks/useBusiness";
+import { dateInTimeZone, formatDate } from "../../lib/format";
+import { useI18n } from "../../lib/i18n";
+import type { Business, Id } from "../../types";
+import { useAuth } from "../auth/AuthProvider";
+import { exactFinanceAmounts } from "./financeAmounts";
+
+const linkStyle = "platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4";
+
+export default function ProfitLossPage() {
+  const { user } = useAuth();
+  const { business, error, isLoading } = useActiveBusiness();
+  if (isLoading) return <LoadingState scope="page" />;
+  if (error) return <ErrorState error={error} />;
+  if (!business || !user) return null;
+  return <ProfitLossWorkspace key={`${business.id}:${user.id}`} business={business} user={user.id} />;
+}
+
+function ProfitLossWorkspace({ business, user }: { business: Business; user: Id }) {
+  const { t } = useI18n();
+  const { setPageHeader } = usePageHeader();
+  const [params] = useSearchParams();
+  const today = dateInTimeZone(new Date(), business.timezone);
+  const [filters, setFilters] = useState<ProfitLossFilters>(() => {
+    const start = params.get("start") || "";
+    const end = params.get("end") || "";
+    const requestedBranch = params.get("branch") ?? "";
+    const branch = /^[1-9]\d{0,18}$/.test(requestedBranch) ? requestedBranch : undefined;
+    if (isCalendarDate(start) && isCalendarDate(end) && start >= "0002-01-01" && start <= end && end <= today) {
+      return { start, end, branch, compare: false };
+    }
+    const from = new Date(`${today}T12:00:00Z`);
+    from.setUTCDate(from.getUTCDate() - 29);
+    return { start: from.toISOString().slice(0, 10), end: today, branch, compare: false };
+  });
+  const [draft, setDraft] = useState(filters);
+  const report = useQuery({ queryKey: ["finance-profit-loss", business.id, user, filters],
+    queryFn: ({ signal }) => profitLossApi.report(business.id, filters, signal),
+    retry: false, gcTime: 0, placeholderData: keepPreviousData });
+  const download = useMutation({ mutationFn: async (revision: string) => {
+    const file = await profitLossApi.export(business.id, filters, revision);
+    saveCsv(file, `accrual-profit-loss-${filters.start}-${filters.end}.csv`);
+  }});
+  useEffect(() => {
+    setPageHeader({ title: t("profitLoss.title") });
+    return () => setPageHeader(null);
+  }, [setPageHeader, t]);
+  if (report.error && ["permission", "authentication"].includes(normalizeAppError(report.error).category)) {
+    return <ErrorState error={report.error} />;
+  }
+  const valid = isCalendarDate(draft.start) && isCalendarDate(draft.end) &&
+    draft.start >= "0002-01-01" && draft.start <= draft.end && draft.end <= today;
+  const data = report.isPlaceholderData || report.error ? undefined : report.data;
+  return <section className="min-w-0 space-y-4">
+    <h1 className="text-xl font-semibold lg:sr-only">{t("profitLoss.title")}</h1>
+    <Link className={linkStyle} to="/app/finance">{t("financeOverview.title")}</Link>
+    <Surface as="section" padding="md" className="space-y-3">
+      <p className="text-sm text-platforma-subtle">{t("profitLoss.scope")}</p>
+      <form className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto_auto]"
+        onSubmit={event => {
+          event.preventDefault();
+          if (!valid) return;
+          download.reset();
+          if (draft.start === filters.start && draft.end === filters.end && draft.branch === filters.branch &&
+            draft.compare === filters.compare) void report.refetch();
+          else setFilters(draft);
+        }}>
+        <DateRangePicker label={t("analyticsWorkspace.period")} today={today} max={today} allowClear={false}
+          value={{ from: draft.start, to: draft.end }} onChange={({ from, to }) => setDraft({ ...draft, start: from, end: to })} />
+        <Select label={t("branches.branch")} value={draft.branch ?? ""} options={[
+          { value: "", label: t("branches.all") }, ...(report.data?.branches ?? []).map(row => ({ value: row.id, label: row.name })),
+        ]} onChange={event => setDraft({ ...draft, branch: event.target.value || undefined })} />
+        <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input type="checkbox" checked={draft.compare}
+            onChange={event => setDraft({ ...draft, compare: event.target.checked })} />
+          {t("profitLoss.compare")}
+        </label>
+        <Button type="submit" isLoading={report.isFetching} disabled={!valid || download.isPending}>{t("financeOverview.show")}</Button>
+      </form>
+    </Surface>
+    {report.isFetching && !data && <LoadingState />}
+    {report.error && <ErrorState error={report.error} onReadRetry={() => report.refetch()} />}
+    {data && <>
+      <div className="flex justify-end">
+        <Button variant="secondary" isLoading={download.isPending}
+          disabled={report.isFetching || normalizeAppError(download.error).status === 409}
+          onClick={() => download.mutate(data.revision)}>{t("financeCashflow.export")}</Button>
+      </div>
+      {download.error && (normalizeAppError(download.error).status === 409
+        ? <StatusNotice tone="warning" title={t("financeBalances.changed")} /> : <ErrorState error={download.error} />)}
+      {filters.compare && !data.previous && <StatusNotice tone="info" title={t("profitLoss.noComparison")} />}
+      <div className={data.previous ? "grid gap-3 xl:grid-cols-2" : "grid gap-3"}>
+        <ProfitLossFigures period={data.current} branch={data.branch} title={t("profitLoss.current")} />
+        {data.previous && <ProfitLossFigures period={data.previous} branch={data.branch} title={t("profitLoss.previous")} />}
+      </div>
+    </>}
+  </section>;
+}
+
+function ProfitLossFigures({ period, branch, title }: { period: ProfitLossPeriod; branch: Id | null; title: string }) {
+  const { t, language } = useI18n();
+  const { money } = exactFinanceAmounts(language);
+  const periodParams = new URLSearchParams({ start: period.start, end: period.end });
+  if (branch !== null) periodParams.set("branch", String(branch));
+  return <Surface as="section" padding="md" className="min-w-0 space-y-3">
+    <div>
+      <h2 className="font-semibold">{title}</h2>
+      <p className="text-sm text-platforma-subtle">{formatDate(period.start, "UTC", language)} – {formatDate(period.end, "UTC", language)}</p>
+    </div>
+    <dl className="divide-y divide-platforma-border">
+      {profitLossLines.map(key => {
+        const line = period.lines[key];
+        const source = key === "material_costs" ? `/app/finance/costs?${periodParams}`
+          : key === "reversals" ? `/app/finance/operations?${periodParams}&kind=plan_charge_reversal`
+            : key === "charges" || key === "recognized_net" ? `/app/finance/operations?${periodParams}&kind=${key === "charges" ? "charges" : "accruals"}` : null;
+        return <div key={key} className="grid min-w-0 gap-x-4 gap-y-1 py-2.5 sm:grid-cols-[minmax(0,1fr)_auto]">
+          <dt className="break-words font-medium">{t(`profitLoss.${key}`)}</dt>
+          <dd className="break-words font-semibold tabular-nums">{money(line.amount)}</dd>
+          <dd className="text-sm text-platforma-subtle">{t(line.state === "unknown" ? "profitLoss.unknown" : `financeOverview.${line.state}`)}
+            {!!line.unknown && <> · {t("financeOverview.unknown", { count: line.unknown })}</>}
+          </dd>
+          {source && line.state !== "access_limited" && <dd><Link className={linkStyle} to={source}>{t("financeOverview.report")}</Link></dd>}
+        </div>;
+      })}
+    </dl>
+  </Surface>;
+}

@@ -40,7 +40,10 @@ function JournalWorkspace({ business, user }: { business: Business; user: Id }) 
     const start = params.get("start") || "";
     const end = params.get("end") || "";
     if (isCalendarDate(start) && isCalendarDate(end) && start >= "0002-01-01" && start <= end && end <= today) {
-      return { start, end };
+      const selected = params.get("kind");
+      const requestedBranch = params.get("branch") ?? "";
+      const branch = requestedBranch === "unassigned" || /^[1-9]\d{0,18}$/.test(requestedBranch) ? requestedBranch : undefined;
+      return { start, end, branch, kind: journalKinds.find(kind => kind === selected) };
     }
     const from = new Date(`${today}T12:00:00Z`);
     from.setUTCDate(from.getUTCDate() - 29);

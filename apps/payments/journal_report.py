@@ -1,7 +1,7 @@
 """Read confirmed financial facts without mixing cash and accrual totals."""
 from django.db.models import Case, F, Q, When
 
-from apps.analytics.manual_finance import ACCRUAL_REVERSAL
+from apps.analytics.manual_finance import ACCRUAL_KINDS, ACCRUAL_REVERSAL
 from .models import FinancialEvent
 from .posted_facts import posted_facts_until
 
@@ -18,9 +18,10 @@ SOURCES = {
     KINDS.ALLOCATION: ("allocation", "allocation_id"),
     KINDS.ALLOCATION_REVERSED: ("allocation", "allocation_id"),
 }
+JOURNAL_GROUPS = {"charges": ACCRUAL_KINDS, "accruals": (*ACCRUAL_KINDS, ACCRUAL_REVERSAL)}
 
 
-def confirmed_journal(business, *, start, end, branch, kind, fact):
+def posted_journal_facts(business, *, start, end, branch):
     own_sources = (
         Q(kind__in=(KINDS.RECEIPT, KINDS.REFUND), payment__business=business, payment__client__business=business)
         | Q(kind=KINDS.CHARGE, calculation__appointment__business=business)
@@ -33,7 +34,16 @@ def confirmed_journal(business, *, start, end, branch, kind, fact):
     )
     scope = posted_facts_until(business, end).filter(
         Q(branch__business=business) | Q(branch__isnull=True), own_sources, posting_day__gte=start,
-    ).annotate(
+    )
+    if branch == "unassigned":
+        return scope.filter(branch__isnull=True)
+    if branch is not None:
+        return scope.filter(branch_id=branch)
+    return scope
+
+
+def confirmed_journal(business, *, start, end, branch, kind, fact):
+    scope = posted_journal_facts(business, start=start, end=end, branch=branch).annotate(
         source_visit_id=Case(
             When(payment__business=business, payment__appointment__business=business, then=F("payment__appointment_id")),
             When(calculation__appointment__business=business, then=F("calculation__appointment_id")),
@@ -47,11 +57,9 @@ def confirmed_journal(business, *, start, end, branch, kind, fact):
             When(payment__business=business, payment__client__business=business, then=F("payment__client_id")),
         ),
     )
-    if branch == "unassigned":
-        scope = scope.filter(branch__isnull=True)
-    elif branch is not None:
-        scope = scope.filter(branch_id=branch)
-    if kind is not None:
+    if kind in JOURNAL_GROUPS:
+        scope = scope.filter(kind__in=JOURNAL_GROUPS[kind])
+    elif kind is not None:
         scope = scope.filter(kind=kind)
     if fact is not None:
         scope = scope.filter(pk=fact)

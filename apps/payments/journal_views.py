@@ -16,7 +16,7 @@ from apps.core.audit import write_audit_log
 from apps.core.idempotency import canonical_request_hash
 from apps.core.models import AuditLog
 from .financial_periods import scoped_period_business
-from .journal_report import SOURCES, confirmed_journal
+from .journal_report import JOURNAL_GROUPS, SOURCES, confirmed_journal
 from .period_views import PeriodScope
 
 
@@ -27,7 +27,7 @@ class JournalScope(PeriodScope):
     start = serializers.DateField(required=False)
     end = serializers.DateField(required=False)
     branch = serializers.CharField(max_length=19, required=False)
-    kind = serializers.ChoiceField(tuple(SOURCES), required=False)
+    kind = serializers.ChoiceField((*SOURCES, *JOURNAL_GROUPS), required=False)
     fact = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
     export_revision = serializers.RegexField(r"^[0-9a-f]{64}$", required=False)
 

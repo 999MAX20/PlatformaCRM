@@ -75,6 +75,9 @@ function FinanceOverviewWorkspace({ business, userId }: { business: Business; us
     <div className="flex flex-wrap items-center gap-4">
       <Link className={linkStyle} to="/app/analytics?tab=finance">{t("analyticsWorkspace.finance")}</Link>
       <Link className={linkStyle} to="/app/finance/accounts">{t("financeAccounts.title")}</Link>
+      <Link className={linkStyle} to={`/app/finance/profit-loss?${new URLSearchParams({
+        start: filters.start, end: filters.end, ...(filters.branch ? { branch: filters.branch } : {}),
+      })}`}>{t("profitLoss.title")}</Link>
     </div>
     <Surface as="section" padding="md" className="space-y-3">
       <p className="text-sm text-platforma-subtle">{t("financeOverview.scope")}</p>

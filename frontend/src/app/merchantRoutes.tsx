@@ -17,9 +17,12 @@ const BalanceRegisterPage = lazy(() => import("../features/analytics/BalanceRegi
 const CashflowPage = lazy(() => import("../features/analytics/CashflowPage"));
 const MaterialCostsPage = lazy(() => import("../features/analytics/MaterialCostsPage"));
 const FinanceOverviewPage = lazy(() => import("../features/analytics/FinanceOverviewPage"));
+const ProfitLossPage = lazy(() => import("../features/analytics/ProfitLossPage"));
 const FinanceSourcesPage = lazy(() => import("../features/analytics/FinanceSourcesPage"));
 const BankTariffsPage = lazy(() => import("../features/payments/BankTariffsPage"));
 const FinanceAccountsPage = lazy(() => import("../features/payments/FinanceAccountsPage"));
+const FinanceExpenseDraftsPage = lazy(() => import("../features/payments/FinanceExpenseDraftsPage"));
+const LoyaltyProgramsPage = lazy(() => import("../features/loyalty/LoyaltyProgramsPage"));
 const FinanceJournalPage = lazy(() => import("../features/analytics/FinanceJournalPage"));
 const KpiRulesPage = lazy(() => import("../features/payments/KpiRulesPage"));
 const KpiPreviewPage = lazy(() => import("../features/payments/KpiPreviewPage"));
@@ -87,6 +90,8 @@ export const merchantFeatureRoutes = [
 { path: routeMetadata.payments.segment, ...merchantRoutePermission("payments"), element: <PageLoader><PaymentsPage /></PageLoader> },
 { path: "finance/shifts", resource: "payments", element: <PageLoader><CashShiftsPage /></PageLoader> },
 { path: "finance/accounts", resource: "payments", element: <PageLoader><FinanceAccountsPage /></PageLoader> },
+{ path: "finance/expenses/drafts", resource: "payments", element: <PageLoader><FinanceExpenseDraftsPage /></PageLoader> },
+{ path: "loyalty/programs", resource: "settings", element: <PageLoader><LoyaltyProgramsPage /></PageLoader> },
 { path: "finance/periods", resource: "analytics", element: <PageLoader><FinancialPeriodsPage /></PageLoader> },
 { path: "finance/reconciliation", resource: "analytics", element: <PageLoader><FinancialReconciliationPage /></PageLoader> },
 { path: "finance/receivables", resource: "analytics", element: <PageLoader><BalanceRegisterPage register="receivables" /></PageLoader> },
@@ -94,6 +99,7 @@ export const merchantFeatureRoutes = [
 { path: "finance/cashflow", resource: "analytics", element: <PageLoader><CashflowPage /></PageLoader> },
 { path: "finance/costs", resource: "analytics", element: <PageLoader><MaterialCostsPage /></PageLoader> },
 { path: "finance", resource: "analytics", element: <PageLoader><FinanceOverviewPage /></PageLoader> },
+{ path: "finance/profit-loss", resource: "analytics", element: <PageLoader><ProfitLossPage /></PageLoader> },
 { path: "finance/settings/integrations", resource: "integrations", element: <PageLoader><FinanceSourcesPage /></PageLoader> },
 { path: "finance/settings/tariffs", resource: "payments", element: <PageLoader><BankTariffsPage /></PageLoader> },
 { path: "finance/operations", resource: "analytics", element: <PageLoader><FinanceJournalPage /></PageLoader> },

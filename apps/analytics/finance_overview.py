@@ -45,7 +45,7 @@ def _balance_metric(business, end, branch, register):
     return _metric(balance["total"], count=len(balance["rows"]), unknown=balance["unknown_count"])
 
 
-def _material_metric(business, start, end, branch, allowed):
+def material_cost_metric(business, start, end, branch, allowed):
     if not allowed:
         return _metric(state="access_limited", count=None, unknown=None)
     material = material_visit_costs(business, start=start, end=end, branch=branch, visit=None, status=None)
@@ -68,7 +68,7 @@ def financial_overview(business, *, start, end, branch, show_material_cost):
         "accruals": _posted_accrual_amount(business, start, end, branch),
         "receivables": _balance_metric(business, end, branch, "receivables"),
         "advances": _balance_metric(business, end, branch, "advances"),
-        "material_costs": _material_metric(business, start, end, branch, show_material_cost),
+        "material_costs": material_cost_metric(business, start, end, branch, show_material_cost),
         "margin": _metric(state="unavailable", count=None, unknown=None),
     })
     return {"metrics": metrics, "cash_groups": cash.get("groups", [])}

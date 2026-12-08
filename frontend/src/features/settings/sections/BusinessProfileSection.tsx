@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Pencil } from "lucide-react";
+import { Link } from "react-router";
 import { BusinessSettingsForm } from "../../../components/forms/BusinessSettingsForm";
 import { Button } from "../../../components/ui/Button";
 import { SettingsSection } from "../components/SettingsLayout";
@@ -44,6 +45,9 @@ export function BusinessProfileSection({ model }: { model: SettingsModel; }) {
             </div>)}
           </dl>
         </section>)}
+        <Link to="/app/loyalty/programs" className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4">
+          {t("loyaltyPrograms.title")}
+        </Link>
       </div>}
   </SettingsSection>;
 }

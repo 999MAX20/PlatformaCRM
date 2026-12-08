@@ -45,7 +45,10 @@ function AccountsWorkspace({ business, user }: { business: Id; user: Id }) {
   return <section className="min-w-0 space-y-4">
     <h1 className="text-xl font-semibold lg:sr-only">{t("financeAccounts.title")}</h1>
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <Link className={linkStyle} to="/app/settings#finance-capabilities">{t("settings.section.finance-capabilities")}</Link>
+      <div className="flex flex-wrap items-center gap-x-4">
+        <Link className={linkStyle} to="/app/settings#finance-capabilities">{t("settings.section.finance-capabilities")}</Link>
+        {data && <Link className={linkStyle} to="/app/finance/expenses/drafts">{t("financeExpenses.title")}</Link>}
+      </div>
       {data?.can_manage && <Button onClick={() => setEditing(true)}>{t("financeAccounts.create")}</Button>}
     </div>
     <div className="grid gap-3 sm:grid-cols-2">

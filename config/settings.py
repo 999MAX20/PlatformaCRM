@@ -140,6 +140,7 @@ INSTALLED_APPS = [
     "apps.medical",
     "apps.procurement",
     "apps.payments",
+    "apps.loyalty",
     "apps.crm",
     "apps.services",
     "apps.leads",

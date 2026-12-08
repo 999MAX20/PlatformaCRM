@@ -118,6 +118,10 @@ class FinancialPeriodTests(SelectedFinancialSourceFixtures, TestCase):
         allowed = self.api.get(url, scope)
         self.assertEqual(allowed.status_code, 200, allowed.data)
         self.assertEqual(allowed.data["metrics"]["material_costs"]["state"], "empty")
+        pnl_url = "/api/analytics/reports/profit-loss/"
+        pnl = self.api.get(pnl_url, scope)
+        self.assertEqual(pnl.status_code, 200, pnl.data)
+        self.assertEqual(pnl.data["current"]["lines"]["material_costs"]["state"], "empty")
 
         member.crm_access.pop("clinic_services")
         member.save(update_fields=["crm_access"])
@@ -127,6 +131,10 @@ class FinancialPeriodTests(SelectedFinancialSourceFixtures, TestCase):
             {"state": "access_limited", "amount": None, "count": None, "unknown": None})
         export = self.api.get(url, scope | {"export_revision": allowed.data["revision"]})
         self.assertEqual(export.status_code, 409)
+        restricted_pnl = self.api.get(pnl_url, scope)
+        self.assertEqual(restricted_pnl.data["current"]["lines"]["material_costs"]["state"], "access_limited")
+        self.assertEqual(self.api.get(pnl_url, scope | {"export_revision": pnl.data["revision"]}).status_code, 409)
         access.all_branches = False
         access.save(update_fields=["all_branches"])
         self.assertEqual(self.api.get(url, scope).status_code, 403)
+        self.assertEqual(self.api.get(pnl_url, scope).status_code, 403)

@@ -22,8 +22,8 @@ from apps.medical.tests_encounter_storage import MedicalEncounterStorageTests
 from apps.medical.tests_patient_services import key
 from apps.businesses.models import RolePermission
 from apps.core.models import AuditLog
-from apps.payments.financial_events import record_booked_visit_event
-from apps.payments.models import BookingPriceBasis, FinancialEvent, Payment, VisitCalculation
+from apps.payments.financial_events import record_booked_visit_event, reverse_plan_charge_event
+from apps.payments.models import BookingPriceBasis, FinancialEvent, Payment, PlanCompletionCorrection, PlanTerms, VisitCalculation
 from apps.payments.services import record_payment
 from apps.scheduling.models import VisitPlan, VisitPlanStep
 from apps.services.models import Service
@@ -176,6 +176,67 @@ class VisitCalculationTests(TestCase):
         self.client.force_authenticate(self.doctor)
         self.assertEqual(self.client.get(report, params).status_code, 403)
         self.assertEqual(self.client.get(overview_url, export_scope).status_code, 403)
+
+    def test_profit_loss_separates_cash_and_posts_charge_reversal_on_its_own_day(self):
+        self.business.financial_source_mode = "manual"
+        self.business.save(update_fields=["financial_source_mode"])
+        BusinessCapability.objects.update_or_create(business=self.business, module_key="analytics",
+            defaults={"is_enabled": True})
+        zone = ZoneInfo(self.business.timezone)
+        today = timezone.localdate(timezone=zone)
+        yesterday = today - timedelta(days=1)
+        rendered = datetime.combine(yesterday, time(hour=9), tzinfo=zone)
+        receipt, _ = record_payment(actor=self.owner, data={"business": self.business.pk, "amount": Decimal("40.00"),
+            "client": self.patient_client.pk, "currency": "KZT", "appointment": self.appointment.pk,
+            "method": "cash", "occurred_at": rendered, "submission_id": uuid4()})
+        FinancialEvent.objects.filter(payment=receipt).update(recorded_at=rendered)
+        plan = VisitPlan.objects.create(business=self.business, client=self.patient_client,
+            responsible_user=self.owner, created_by=self.owner)
+        step = VisitPlanStep.objects.create(plan=plan, position=1, service=self.service, appointment=self.appointment)
+        terms = PlanTerms.objects.create(plan=plan, revision=1, mode="per_visit", currency="KZT", total="150.03",
+            lines=[], composition={}, reason="Test contract", consent=True, actor=self.owner)
+        source = self.source.encounter.clinical_revisions.order_by("-revision").first()
+        event = FinancialEvent.objects.create(business=self.business, branch=self.appointment.branch, currency="KZT",
+            business_timezone=self.business.timezone, occurred_at=rendered, effective_date=yesterday,
+            amount="150.03", kind=FinancialEvent.Kinds.PLAN_CHARGE, plan_step=step, plan_terms=terms,
+            encounter_version=source, service_ended_at=rendered, correlation_id="synthetic-pnl", actor=self.owner)
+        FinancialEvent.objects.filter(pk=event.pk).update(recorded_at=rendered)
+        correction = PlanCompletionCorrection.objects.create(step=step, terms=terms, removed_price=Decimal("150.03"),
+            released_amount=Decimal("0.00"), reason="Test reversal", actor=self.owner)
+        reverse_plan_charge_event(correction)
+        scope = {"business": self.business.pk, "start": str(today), "end": str(today),
+                 "branch": self.appointment.branch_id, "compare": "true"}
+        url = "/api/analytics/reports/profit-loss/"
+        result = self.client.get(url, scope)
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(result.headers["Cache-Control"], "private, no-store")
+        current, previous = (result.data[period]["lines"] for period in ("current", "previous"))
+        self.assertEqual(result.data["previous"]["start"], str(yesterday))
+        self.assertIsNone(current["charges"]["amount"])
+        self.assertEqual(current["reversals"]["amount"], "150.03")
+        self.assertEqual(current["recognized_net"]["amount"], "-150.03")
+        self.assertEqual(previous["recognized_net"]["amount"], "150.03")
+        self.assertEqual(current["material_costs"]["state"], "empty")
+        for line in ("direct_costs", "gross_result", "operating_result", "tax", "net_result"):
+            self.assertEqual((current[line]["state"], current[line]["amount"]), ("unknown", None))
+        journal_scope = {"business": self.business.pk, "start": str(yesterday), "end": str(today)}
+        journal = self.client.get("/api/analytics/reports/finance-journal/", journal_scope | {"kind": "accruals"})
+        self.assertEqual(journal.status_code, 200, journal.data)
+        self.assertEqual([row["kind"] for row in journal.data["rows"]], ["plan_charge_reversal", "plan_charge"])
+        cash = self.client.get("/api/analytics/reports/finance-journal/", journal_scope | {"kind": "receipt"})
+        self.assertEqual(cash.status_code, 200, cash.data)
+        self.assertEqual([row["amount"] for row in cash.data["rows"]], ["40.00"])
+        export_request = scope | {"export_revision": result.data["revision"]}
+        export = self.client.get(url, export_request)
+        self.assertEqual(export.status_code, 200)
+        exported = list(csv.DictReader(StringIO(export.content.decode("utf-8"))))
+        self.assertEqual({(row["period"], row["line"]): row["amount"] for row in exported},
+                         {(name, key): value["amount"] or "" for name, lines in (("current", current), ("previous", previous))
+                          for key, value in lines.items()})
+        other_branch = Branch.objects.create(business=self.business, name="Synthetic other branch")
+        self.assertEqual(self.client.get(url, export_request | {"branch": other_branch.pk}).status_code, 409)
+        self.client.force_authenticate(self.doctor)
+        self.assertEqual(self.client.get(url, export_request).status_code, 403)
 
     def test_charge_and_calculation_roll_back_together_after_audit_failure(self):
         with patch("apps.payments.visit_calculations.write_actor_audit_log", side_effect=RuntimeError("Audit unavailable")) as audit:
