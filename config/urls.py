@@ -84,6 +84,7 @@ from apps.analytics.finance_sources_views import finance_sources_view
 from apps.payments.period_views import FinancialPeriodViewSet
 from apps.payments.kpi_views import kpi_simulation
 from apps.payments.kpi_rule_views import KPIRewardRuleViewSet
+from apps.payments.journal_views import journal_report
 from apps.analytics.workspace_records import report_records
 from apps.automations.views import AutomationActionViewSet, AutomationConditionViewSet, AutomationRuleViewSet, AutomationRunViewSet
 from apps.billing.views import CurrentSubscriptionViewSet, EntitlementSummaryViewSet, SubscriptionPlanViewSet, UsageSummaryViewSet
@@ -366,6 +367,7 @@ urlpatterns = [
     path("api/analytics/reports/material-costs/", visit_cost_report, name="financial_material_costs"),
     path("api/analytics/reports/finance-overview/", finance_overview, name="financial_overview"),
     path("api/analytics/reports/finance-sources/", finance_sources_view, name="financial_sources_report"),
+    path("api/analytics/reports/finance-journal/", journal_report, name="financial_operations_report"),
     path("api/analytics/reports/kpi-preview/", kpi_simulation, name="analytics_kpi_preview"),
     path("api/analytics/reports/export/", report_export, name="analytics_report_export"),
     path("api/platform/ping/", platform_ping, name="platform_ping"),

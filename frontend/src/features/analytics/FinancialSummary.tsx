@@ -89,6 +89,10 @@ export function FinancialSummary({ report, comparison }: { report: FinancialRepo
           to={`/app/finance?${new URLSearchParams({ start: report.period.start, end: report.period.end })}`}>
           {t("financeOverview.title")}
         </Link></dd>
+        <dd><Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+          to={`/app/finance/operations?${new URLSearchParams({ start: report.period.start, end: report.period.end })}`}>
+          {t("financeJournal.title")}
+        </Link></dd>
         {business && user && report.accrual_coverage.state === "partial" && <dd className="mt-3">
           <Button variant="secondary" onClick={() => setOpenedContext(context)}>{t("finance.accrualRegister.open")}</Button>
           <Dialog title={t("finance.accrualRegister.open")} open={openedContext === context} onClose={() => setOpenedContext(null)} size="lg">

@@ -1,0 +1,25 @@
+import { apiClient } from "./client";
+import type { Id } from "../types";
+import type { AnalyticsPeriod } from "../types/analyticsWorkspace";
+
+export const journalKinds = [
+  "receipt", "refund", "charge", "booked_charge", "plan_charge", "plan_charge_reversal", "allocation", "allocation_reversal",
+] as const;
+type JournalKind = typeof journalKinds[number];
+export type JournalFilters = AnalyticsPeriod & { branch?: string; kind?: JournalKind; fact?: string };
+export type JournalRow = {
+  id: Id; kind: JournalKind; amount: string; branch: Id | null; visit: Id | null; client: Id | null;
+  source: "payment" | "calculation" | "booking_basis" | "plan_step" | "correction" | "allocation";
+  source_id: Id; source_date: string; posting_date: string;
+};
+type JournalReport = AnalyticsPeriod & {
+  currency: string; revision: string; branches: { id: Id; name: string }[];
+} & ({ state: "ready"; rows: JournalRow[] } | { state: "too_many"; limit: number });
+const url = "/api/analytics/reports/finance-journal/";
+
+export const financeJournalApi = {
+  report: async (business: Id, filters: JournalFilters, signal?: AbortSignal) =>
+    (await apiClient.get<JournalReport>(url, { params: { business, ...filters }, signal })).data,
+  export: async (business: Id, filters: JournalFilters, revision: string) =>
+    (await apiClient.get<Blob>(url, { params: { business, ...filters, export_revision: revision }, responseType: "blob" })).data,
+};

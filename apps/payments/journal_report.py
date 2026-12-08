@@ -1,0 +1,74 @@
+"""Read confirmed financial facts without mixing cash and accrual totals."""
+from django.db.models import Case, F, Q, When
+
+from apps.analytics.manual_finance import ACCRUAL_REVERSAL
+from .models import FinancialEvent
+from .posted_facts import posted_facts_until
+
+
+MAX_JOURNAL_ROWS = 2000
+KINDS = FinancialEvent.Kinds
+SOURCES = {
+    KINDS.RECEIPT: ("payment", "payment_id"),
+    KINDS.REFUND: ("payment", "payment_id"),
+    KINDS.CHARGE: ("calculation", "calculation_id"),
+    KINDS.BOOKED_CHARGE: ("booking_basis", "booking_basis_id"),
+    KINDS.PLAN_CHARGE: ("plan_step", "plan_step_id"),
+    ACCRUAL_REVERSAL: ("correction", "completion_correction_id"),
+    KINDS.ALLOCATION: ("allocation", "allocation_id"),
+    KINDS.ALLOCATION_REVERSED: ("allocation", "allocation_id"),
+}
+
+
+def confirmed_journal(business, *, start, end, branch, kind, fact):
+    own_sources = (
+        Q(kind__in=(KINDS.RECEIPT, KINDS.REFUND), payment__business=business, payment__client__business=business)
+        | Q(kind=KINDS.CHARGE, calculation__appointment__business=business)
+        | Q(kind=KINDS.BOOKED_CHARGE, booking_basis__appointment__business=business)
+        | Q(kind=KINDS.PLAN_CHARGE, plan_step__plan__business=business, plan_step__appointment__business=business)
+        | Q(kind=ACCRUAL_REVERSAL, completion_correction__terms__plan__business=business,
+            completion_correction__step__appointment__business=business)
+        | Q(kind__in=(KINDS.ALLOCATION, KINDS.ALLOCATION_REVERSED), allocation__receipt__business=business,
+            allocation__appointment__business=business, allocation__terms__plan__business=business)
+    )
+    scope = posted_facts_until(business, end).filter(
+        Q(branch__business=business) | Q(branch__isnull=True), own_sources, posting_day__gte=start,
+    ).annotate(
+        source_visit_id=Case(
+            When(payment__business=business, payment__appointment__business=business, then=F("payment__appointment_id")),
+            When(calculation__appointment__business=business, then=F("calculation__appointment_id")),
+            When(booking_basis__appointment__business=business, then=F("booking_basis__appointment_id")),
+            When(allocation__appointment__business=business, then=F("allocation__appointment_id")),
+            When(encounter_version__encounter__business=business,
+                 encounter_version__encounter__appointment__business=business,
+                 then=F("encounter_version__encounter__appointment_id")),
+        ),
+        source_client_id=Case(
+            When(payment__business=business, payment__client__business=business, then=F("payment__client_id")),
+        ),
+    )
+    if branch == "unassigned":
+        scope = scope.filter(branch__isnull=True)
+    elif branch is not None:
+        scope = scope.filter(branch_id=branch)
+    if kind is not None:
+        scope = scope.filter(kind=kind)
+    if fact is not None:
+        scope = scope.filter(pk=fact)
+    fields = list(dict.fromkeys(field for _, field in SOURCES.values()))
+    facts = list(scope.order_by("-posting_day", "-pk").values(
+        "id", "kind", "amount", "branch_id", "effective_date", "posting_day", "source_visit_id",
+        "source_client_id", *fields,
+    )[:MAX_JOURNAL_ROWS + 1])
+    if len(facts) > MAX_JOURNAL_ROWS:
+        return {"state": "too_many", "limit": MAX_JOURNAL_ROWS}
+    rows = []
+    for row in facts:
+        source, field = SOURCES[row["kind"]]
+        rows.append({
+            "id": row["id"], "kind": row["kind"], "amount": format(row["amount"], ".2f"),
+            "branch": row["branch_id"], "source": source, "source_id": row[field],
+            "source_date": row["effective_date"].isoformat(), "posting_date": row["posting_day"].isoformat(),
+            "visit": row["source_visit_id"], "client": row["source_client_id"],
+        })
+    return {"state": "ready", "coverage": "confirmed_crm_facts", "rows": rows}
