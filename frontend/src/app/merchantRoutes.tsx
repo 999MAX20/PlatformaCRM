@@ -14,6 +14,7 @@ const CashShiftsPage = lazy(() => import("../features/payments/CashShiftsPage"))
 const FinancialPeriodsPage = lazy(() => import("../features/payments/FinancialPeriodsPage"));
 const FinancialReconciliationPage = lazy(() => import("../features/analytics/FinancialReconciliationPage"));
 const BalanceRegisterPage = lazy(() => import("../features/analytics/BalanceRegisterPage"));
+const CashflowPage = lazy(() => import("../features/analytics/CashflowPage"));
 const KpiPreviewPage = lazy(() => import("../features/payments/KpiPreviewPage"));
 import { RecordsPage, LegacyRecordsPage, ImportWorkspacePage } from "./routeLoaders";
 
@@ -82,6 +83,7 @@ export const merchantFeatureRoutes = [
 { path: "finance/reconciliation", resource: "analytics", element: <PageLoader><FinancialReconciliationPage /></PageLoader> },
 { path: "finance/receivables", resource: "analytics", element: <PageLoader><BalanceRegisterPage register="receivables" /></PageLoader> },
 { path: "finance/advances", resource: "analytics", element: <PageLoader><BalanceRegisterPage register="advances" /></PageLoader> },
+{ path: "finance/cashflow", resource: "analytics", element: <PageLoader><CashflowPage /></PageLoader> },
 { path: "finance/kpi-preview", resource: "analytics", element: <PageLoader><KpiPreviewPage /></PageLoader> },
 { path: routeMetadata.clients.segment, ...merchantRoutePermission("clients"), element: (
       <PageLoader>

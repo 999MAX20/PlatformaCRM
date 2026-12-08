@@ -1,0 +1,161 @@
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router";
+
+import { analyticsApi } from "../../api/analytics";
+import { analyticsExports } from "../../api/analyticsExports";
+import { normalizeAppError } from "../../api/appError";
+import { CrmPagination } from "../../components/crm/CrmPagination";
+import { usePageHeader } from "../../components/layout/PageHeaderContext";
+import { Button } from "../../components/ui/Button";
+import { Surface } from "../../components/ui/Card";
+import { DateRangePicker, isCalendarDate } from "../../components/ui/DateRangePicker";
+import { Select } from "../../components/ui/Select";
+import { EmptyState, ErrorState, LoadingState } from "../../components/ui/StateViews";
+import { StatusNotice } from "../../components/ui/StatusNotice";
+import { useActiveBusiness } from "../../hooks/useBusiness";
+import { dateInTimeZone, formatDate, formatMoney } from "../../lib/format";
+import { useI18n } from "../../lib/i18n";
+import type { Business, Id } from "../../types";
+import type { CashflowFilters, CashflowGroup, CashflowMethod, CashflowTotals } from "../../types/analyticsWorkspace";
+import { useAuth } from "../auth/AuthProvider";
+
+const methods: CashflowMethod[] = ["cash", "card", "transfer", "other"];
+const groups: CashflowGroup[] = ["day", "week", "month"];
+
+export default function CashflowPage() {
+  const { user } = useAuth();
+  const { business, error, isLoading } = useActiveBusiness();
+  if (isLoading) return <LoadingState scope="page" />;
+  if (error) return <ErrorState error={error} />;
+  if (!business || !user) return null;
+  return <CashflowWorkspace business={business} userId={user.id} key={`${business.id}:${user.id}`} />;
+}
+
+function CashflowWorkspace({ business, userId }: { business: Business; userId: Id }) {
+  const { t, language } = useI18n();
+  const { setPageHeader } = usePageHeader();
+  const [params] = useSearchParams();
+  const today = dateInTimeZone(new Date(), business.timezone);
+  const [filters, setFilters] = useState<CashflowFilters>(() => {
+    const start = params.get("start") || "";
+    const end = params.get("end") || "";
+    if (isCalendarDate(start) && isCalendarDate(end) && start >= "0002-01-01" && start <= end && end <= today) {
+      return { start, end, group_by: "day" };
+    }
+    const from = new Date(`${today}T12:00:00Z`);
+    from.setUTCDate(from.getUTCDate() - 29);
+    return { start: from.toISOString().slice(0, 10), end: today, group_by: "day" };
+  });
+  const [draft, setDraft] = useState(filters);
+  const [group, setGroup] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const report = useQuery({
+    queryKey: ["cashflow", business.id, userId, filters],
+    queryFn: ({ signal }) => analyticsApi.cashflow(business.id, filters, signal),
+    retry: false, gcTime: 0, refetchOnWindowFocus: false, placeholderData: keepPreviousData,
+  });
+  const download = useMutation({
+    mutationFn: (value: string) => analyticsExports.cashflow(business.id, filters, value),
+  });
+  useEffect(() => {
+    setPageHeader({ title: t("financeCashflow.title") });
+    return () => setPageHeader(null);
+  }, [setPageHeader, t]);
+  if (report.error && ["permission", "authentication"].includes(normalizeAppError(report.error).category)) {
+    return <ErrorState error={report.error} />;
+  }
+  const valid = isCalendarDate(draft.start) && isCalendarDate(draft.end) &&
+    draft.start >= "0002-01-01" && draft.start <= draft.end && draft.end <= today;
+  const data = report.isPlaceholderData || report.error ? undefined : report.data;
+  const selectedGroup = data?.state === "ready" && data.groups.find(item => item.date === group);
+  const filtered = data?.state === "ready" ? data.rows.filter(item => !selectedGroup || item.group === selectedGroup.date) : [];
+  const rows = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const date = (value: string) => formatDate(value, "UTC", language);
+  const method = (value: CashflowMethod) => t(`payments.method.${value}`);
+  const money = (amount: string | null) => amount === null ? "—" : formatMoney(amount, data?.currency, language);
+  const totals = (values: CashflowTotals, fields: (keyof CashflowTotals)[]) => <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+    {fields.map(key => <div key={key} className="min-w-0">
+      <dt className="text-sm text-platforma-subtle">{t(`financeCashflow.${key}`)}</dt>
+      <dd className="font-semibold tabular-nums break-words">{money(values[key])}</dd>
+    </div>)}
+  </dl>;
+  return <section className="min-w-0 space-y-4" data-testid="finance-cashflow">
+    <h1 className="sr-only">{t("financeCashflow.title")}</h1>
+    <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4" to="/app/analytics?tab=finance">
+      {t("analyticsWorkspace.finance")}
+    </Link>
+    <Surface as="section" padding="md" className="space-y-3">
+      <p className="text-sm text-platforma-subtle">{t("financeCashflow.scope")}</p>
+      <form className="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_repeat(3,minmax(0,1fr))_auto]"
+        onSubmit={event => {
+          event.preventDefault();
+          if (!valid) return;
+          setGroup("");
+          setPage(1);
+          download.reset();
+          if (draft.start === filters.start && draft.end === filters.end && draft.branch === filters.branch
+            && draft.method === filters.method && draft.group_by === filters.group_by) void report.refetch();
+          else setFilters(draft);
+        }}>
+        <DateRangePicker label={t("analyticsWorkspace.period")} today={today} max={today} allowClear={false}
+          value={{ from: draft.start, to: draft.end }} onChange={({ from, to }) => setDraft({ ...draft, start: from, end: to })} />
+        <Select label={t("financeReconciliation.branch")} value={draft.branch || ""}
+          options={[{ value: "", label: t("branches.all") }, ...(report.data?.branches || []).map(branch => ({
+            value: branch.id, label: branch.name,
+          })), { value: "unassigned", label: t("financeReconciliation.noBranch") }]}
+          onChange={event => setDraft({ ...draft, branch: event.target.value || undefined })} />
+        <Select label={t("financeCashflow.method")} value={draft.method || ""}
+          options={[{ value: "", label: t("common.all") }, ...methods.map(value => ({ value, label: method(value) }))]}
+          onChange={event => setDraft({ ...draft, method: (event.target.value || undefined) as CashflowMethod | undefined })} />
+        <Select label={t("financeCashflow.group")} value={draft.group_by}
+          options={groups.map(value => ({ value, label: t(`financeCashflow.${value}`) }))}
+          onChange={event => setDraft({ ...draft, group_by: event.target.value as CashflowGroup })} />
+        <Button type="submit" isLoading={report.isFetching} disabled={!valid || download.isPending}>{t("financeCashflow.show")}</Button>
+      </form>
+    </Surface>
+    {report.isFetching && !data && <LoadingState />}
+    {report.error && <ErrorState error={report.error} />}
+    {data?.state === "too_many" && <StatusNotice tone="info" title={t("financeCashflow.tooMany", { limit: data.limit })} />}
+    {data?.state === "ready" && <>
+      <Surface as="section" padding="md" className="space-y-3">
+        {totals(data.totals, ["opening", "receipts", "refunds", "net", "closing"])}
+        <p className="text-sm text-platforma-subtle">{t("financeCashflow.unknown")}</p>
+      </Surface>
+      {data.rows.length === 0 ? <EmptyState title={t("financeCashflow.empty")} /> :
+        <Surface as="section" padding="md" className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold">{t("financeCashflow.movements")}</h2>
+            <Button variant="secondary" isLoading={download.isPending} disabled={report.isFetching || Boolean(download.error)}
+              onClick={() => download.mutate(data.revision)}>{t("financeCashflow.export")}</Button>
+          </div>
+          {download.error && (normalizeAppError(download.error).status === 409
+            ? <StatusNotice tone="warning" title={t("financeBalances.changed")} />
+            : <ErrorState error={download.error} />)}
+          <Select label={t("financeCashflow.detailsGroup")} value={group}
+            options={[{ value: "", label: t("common.all") }, ...data.groups.map(item => ({ value: item.date, label: date(item.date) }))]}
+            onChange={event => { setGroup(event.target.value); setPage(1); }} />
+          {selectedGroup && totals(selectedGroup, ["receipts", "refunds", "net"])}
+          <ul className="divide-y divide-platforma-border border-t border-platforma-border">
+            {rows.map(row => <li key={row.id} className="grid gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+              <div className="min-w-0 break-words">
+                <p className="font-semibold">{t(`financeCashflow.${row.kind}`)} #{row.payment}</p>
+                <p className="text-sm text-platforma-subtle">{date(row.posting_date)} · {method(row.method)} · {
+                  data.branches.find(item => item.id === row.branch)?.name ?? t("financeReconciliation.noBranch")}</p>
+                {row.source_date !== row.posting_date && <p className="text-sm text-platforma-subtle">
+                  {t("financePeriods.sourceDate")} {date(row.source_date)}
+                </p>}
+                <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+                  to={`/app/payments?client=${row.client}`}>{t("financeCashflow.paymentJournal")}</Link>
+              </div>
+              <p className="font-semibold tabular-nums">{money(row.kind === "refund" ? `-${row.amount}` : row.amount)}</p>
+            </li>)}
+          </ul>
+          {filtered.length > 10 && <CrmPagination compact shown={rows.length} total={filtered.length} page={page}
+            pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} previousLabel={t("pagination.previous")}
+            nextLabel={t("pagination.next")} />}
+        </Surface>}
+    </>}
+  </section>;
+}

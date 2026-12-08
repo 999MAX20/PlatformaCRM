@@ -2,6 +2,22 @@ import type { FinancialReport, Id } from "./index";
 
 export type AnalyticsPeriod = { start: string; end: string };
 
+export type CashflowMethod = "cash" | "card" | "transfer" | "other";
+export type CashflowGroup = "day" | "week" | "month";
+export type CashflowFilters = AnalyticsPeriod & { branch?: string; method?: CashflowMethod; group_by: CashflowGroup };
+export type CashflowTotals = { opening: null; closing: null; receipts: string; refunds: string; net: string };
+export type CashflowMovement = {
+  id: number; payment: number; client: number; branch: number | null; method: CashflowMethod;
+  kind: "receipt" | "refund"; amount: string; source_date: string; posting_date: string; group: string;
+};
+export type CashflowReport = {
+  start: string; end: string; currency: string; group_by: CashflowGroup; revision: string;
+  branches: { id: number; name: string }[];
+} & ({ state: "too_many"; limit: number } | {
+  state: "ready"; coverage: "confirmed_crm_movements"; totals: CashflowTotals;
+  groups: (CashflowTotals & { date: string })[]; rows: CashflowMovement[];
+});
+
 export type BalanceRegister = "receivables" | "advances";
 export type BalanceFilters = { as_of: string; branch?: string };
 export type BalanceRow = {
