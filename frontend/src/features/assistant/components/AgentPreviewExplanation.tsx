@@ -13,8 +13,8 @@ export function AgentPreviewExplanation({ result }: { result: AgentPreviewRespon
       </summary>
       <div className="grid min-w-0 gap-2 pb-1 break-words">
         <p>{t(`aiSetup.result.${decision}`)}</p>
-        {reason && <p>{t(`aiSetup.result.reason.${reason}`)}</p>}
-        {result.summary && <p className="whitespace-pre-wrap">{result.summary}</p>}
+        {reason && result.provider_state !== "unavailable" && <p>{t(`aiSetup.result.reason.${reason}`)}</p>}
+        {result.reply && result.summary && <p className="whitespace-pre-wrap">{result.summary}</p>}
         <div>
           <p className="font-semibold">{t("aiSetup.result.sources")}</p>
           {result.sources.length ? <ul className="list-disc space-y-1 pl-4">
@@ -22,6 +22,13 @@ export function AgentPreviewExplanation({ result }: { result: AgentPreviewRespon
           </ul> : <p>{t("aiSetup.result.noSources")}</p>}
         </div>
         <p>{t(`aiSetup.result.provider.${result.provider_state}`)}{result.provider_state !== "not_called" && result.model ? ` · ${result.model}` : ""}</p>
+        {result.memory_enabled !== undefined && <p>{t(result.memory_enabled ? "aiAgents.preview.memoryOn" : "aiAgents.preview.memoryOff")}</p>}
+        {result.simulated_actions && result.simulated_actions.length > 0 && <div>
+          <p className="font-semibold">{t("aiAgents.preview.simulatedActions")}</p>
+          <ul className="list-disc space-y-1 pl-4">
+            {result.simulated_actions.map(action => <li key={action}>{t(`aiAgents.preview.action.${action}`)}</li>)}
+          </ul>
+        </div>}
         <p>{t(result.automatic_reply_enabled && !result.handoff_required ? "aiSetup.result.autoAllowed" : "aiSetup.result.autoBlocked")}</p>
         <p>{t("aiSetup.result.simulation")}</p>
       </div>

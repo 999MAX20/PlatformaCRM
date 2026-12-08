@@ -20,7 +20,7 @@ def previous_period(start, end):
 
 
 def build_workspace_comparison(business, *, user, start_date, end_date, current, now):
-    from apps.analytics.workspace import _bounds, _during, _by, _rate
+    from apps.analytics.workspace import _bounds, _during, _by, _rate, count_repeat_visit_clients
 
     period = previous_period(start_date, end_date)
     if period is None:
@@ -33,6 +33,7 @@ def build_workspace_comparison(business, *, user, start_date, end_date, current,
     total = sum(counts.values())
     appointments = {
         "total": total, "completed": counts.get("completed", 0),
+        "repeat_clients": count_repeat_visit_clients(records, business) if available else None,
         "completion_rate": _rate(counts.get("completed", 0), total),
         "no_show_rate": _rate(counts.get("no_show", 0), total), "by_status": counts,
     }

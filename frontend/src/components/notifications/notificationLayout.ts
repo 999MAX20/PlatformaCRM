@@ -1,8 +1,14 @@
 import { createContext } from "react";
 
+export const notificationGroups = ["connection", "session", "recovery", "undo", "notifications", "messages", "arrivals"] as const;
+export type NotificationGroup = typeof notificationGroups[number];
 export type NoticePlacement = { visible: boolean; offset: number; contentHeight: number };
 type Entry = { node: HTMLElement; update: (value: NoticePlacement) => void; placement: NoticePlacement };
 export const NotificationLayoutContext = createContext<ReturnType<typeof createNotificationLayout> | null>(null);
+
+function groupOf(node: HTMLElement): NotificationGroup {
+  return (node.closest<HTMLElement>("[data-notification-group]")?.dataset.notificationGroup as NotificationGroup | undefined) ?? "notifications";
+}
 
 export function createNotificationLayout(stack: HTMLElement) {
   const entries = new Map<HTMLElement, Entry>();
@@ -14,32 +20,25 @@ export function createNotificationLayout(stack: HTMLElement) {
     const available = stack.clientHeight;
     const mobile = window.matchMedia("(max-width: 760px)").matches;
     const contentHeight = Math.max(48, Math.min(240, available - 52));
-    const groups = ["connection", "session", "undo", "notifications", "messages"];
-    const group = (entry: Entry) => entry.node.closest<HTMLElement>("[data-notification-group]")?.dataset.notificationGroup || "notifications";
-    const visualOrder = (a: Entry, b: Entry) => groups.indexOf(group(a)) - groups.indexOf(group(b)) || Number(a.node.dataset.order || 0) - Number(b.node.dataset.order || 0);
-    const ordered = Array.from(entries.values()).sort((a, b) => {
-      const engaged = (entry: Entry) => entry.placement.visible && (entry.node.matches(":hover, :focus-within") || Boolean(entry.node.querySelector("button:disabled")));
-      if (engaged(a) !== engaged(b)) return engaged(a) ? -1 : 1;
-      // System state takes precedence; an engaged action keeps its place.
-      return visualOrder(a, b);
-    });
+    // Personal cards persist. Operation feedback and system notices must still
+    // be reachable when the personal queue is full. Within each group, keep
+    // the existing order regardless of pointer, focus or pending buttons.
+    const ordered = Array.from(entries.values(), entry => ({ entry, group: groupOf(entry.node) }))
+      .sort((a, b) => notificationGroups.indexOf(a.group) - notificationGroups.indexOf(b.group)
+        || Number(a.entry.node.dataset.order || 0) - Number(b.entry.node.dataset.order || 0));
     let used = 0;
     let ordinary = 0;
-    const admitted = new Set<Entry>();
-    for (const entry of ordered) {
-      const isOrdinary = entry.node.closest<HTMLElement>("[data-notification-group]")?.dataset.notificationGroup === "notifications";
+    for (const { entry, group } of ordered) {
+      const isOrdinary = group === "notifications" || group === "arrivals";
       const height = entry.node.offsetHeight;
       const visible = height > 0 && used + height <= available + 1 && (!isOrdinary || ordinary < (mobile ? 1 : 4));
-      if (visible) { admitted.add(entry); used += height + 8; if (isOrdinary) ordinary++; }
-    }
-    used = 0;
-    for (const entry of ordered.sort(visualOrder)) {
-      const visible = admitted.has(entry);
-      const exiting = entry.placement.visible && entry.node.querySelector("[data-leaving]");
-      const offset = exiting ? entry.placement.offset : used;
+      const offset = used;
       const next = { visible, offset, contentHeight };
-      if (visible) used = Math.max(used, offset + entry.node.offsetHeight + 8);
-      if (Object.keys(next).some(key => next[key as keyof NoticePlacement] !== entry.placement[key as keyof NoticePlacement])) {
+      if (visible) {
+        used += height + 8;
+        if (isOrdinary) ordinary++;
+      }
+      if (visible !== entry.placement.visible || offset !== entry.placement.offset || contentHeight !== entry.placement.contentHeight) {
         entry.placement = next;
         entry.update(next);
       }
@@ -54,11 +53,9 @@ export function createNotificationLayout(stack: HTMLElement) {
       observer = new ResizeObserver(schedule);
       observer.observe(stack);
       for (const node of entries.keys()) observer.observe(node);
-      for (const event of ["pointerover", "pointerout", "focusin", "focusout"]) stack.addEventListener(event, schedule);
       schedule();
       return () => {
         observer?.disconnect(); observer = undefined; cancelAnimationFrame(frame);
-        for (const event of ["pointerover", "pointerout", "focusin", "focusout"]) stack.removeEventListener(event, schedule);
       };
     },
     register(node: HTMLElement, update: Entry["update"]) {

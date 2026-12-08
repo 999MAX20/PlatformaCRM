@@ -51,6 +51,7 @@ export type FinancialReport = {
   refunds: string | null;
   net_receipts: string | null;
   coverage?: "recorded_manual_operations";
+  accrual_coverage?: { state: "partial" | "unknown"; posted_amount: string | null };
   as_of?: string;
   last_recorded_at?: string | null;
   operation_count?: number;

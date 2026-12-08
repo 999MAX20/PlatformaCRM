@@ -1,18 +1,25 @@
 import { createCrudApi } from "./crud";
 import { apiClient } from "./client";
 import type { AnalyticsEvent, AnalyticsReportSummary, Id, OwnerDashboardMetrics, ReportWidget, ScheduledReport, TeamPerformanceMetrics } from "../types";
-import type { AnalyticsPeriod, AnalyticsWorkspace, WorkspaceRecord, WorkspaceRecordFilter } from "../types/analyticsWorkspace";
+import type { AccrualRegister, AnalyticsPeriod, AnalyticsWorkspace, WorkspaceRecord, WorkspaceRecordFilter } from "../types/analyticsWorkspace";
 
 export const analyticsApi = {
-  workspace: async (business: Id, period: AnalyticsPeriod) => {
+  workspace: async (business: Id, period: Partial<AnalyticsPeriod>, options?: { signal?: AbortSignal; compare?: boolean }) => {
     const { data } = await apiClient.get<AnalyticsWorkspace>("/api/analytics/reports/summary/", {
-      params: { business, view: "workspace", compare: "previous", ...period },
+      params: { business, view: "workspace", compare: options?.compare === false ? undefined : "previous", ...period },
+      signal: options?.signal,
     });
     return data;
   },
   records: async (business: Id, period: AnalyticsPeriod, filters: WorkspaceRecordFilter, page: number, pageSize: number, signal?: AbortSignal) => {
     const { data } = await apiClient.get<{ count: number; results: WorkspaceRecord[] }>("/api/analytics/reports/records/", {
       params: { business, ...period, ...filters, page, page_size: pageSize }, signal,
+    });
+    return data;
+  },
+  accrualRegister: async (business: Id, period: AnalyticsPeriod, signal?: AbortSignal) => {
+    const { data } = await apiClient.get<AccrualRegister>("/api/analytics/reports/accruals/", {
+      params: { business, ...period }, signal,
     });
     return data;
   },

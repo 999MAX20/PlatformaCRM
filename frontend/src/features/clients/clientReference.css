@@ -68,3 +68,165 @@ main:has(.client-reference-page) { max-width:none; padding-left:32px; padding-ri
 @media (max-width:767px) { main:has(.client-reference-page) { padding-left:16px; padding-right:16px; padding-bottom:80px; padding-top:calc(var(--app-header-height) + 8px); } .client-more { position:relative; top:auto; right:auto; margin-top:16px; } .client-more[open] { width:100%; } }
 @media (max-width:1100px) { .client-reference-page .entity-page-columns { grid-template-columns:minmax(0,1fr) 300px; } .client-reference-page .entity-next-visit { gap:16px; padding:18px; } .client-medical-details { grid-template-columns:minmax(0,1fr); } .client-chart-preview { border-left:0; padding-left:0; } }
 @media (max-width:767px) { .client-reference-page .entity-page-columns { grid-template-columns:minmax(0,1fr); } .client-reference-page .entity-heading h1 { font-size:27px; } .client-reference-page .entity-heading p { font-size:15px; } .client-reference-page .entity-identity { gap:12px; } .client-reference-page .entity-header-actions { margin:8px 0 0; width:100%; gap:8px; } .client-reference-page .entity-header-actions > * { padding-inline:10px; font-size:14px; } .client-reference-page .entity-page-tabs { gap:0; margin-bottom:20px; } .client-reference-page .entity-page-tabs [role=tab] { font-size:16px; padding-inline:12px; } .client-reference-page .entity-clinical-warning { padding:14px; gap:12px; font-size:16px; } .client-reference-page .client-next-icon { width:48px; height:48px; } .client-reference-page .entity-next-visit h2 { font-size:21px; } .client-reference-page .entity-next-visit p { font-size:15px; } .client-reference-page h2 { font-size:21px; } .client-recent-table { padding-left:20px; } .client-recent-table table { min-width:500px; font-size:14px; } .client-recent-table td:first-child::before { left:-18px; } .client-recent-table td:first-child::after { left:-14.5px; } .client-medical-summary > header { flex-wrap:wrap; gap:0; } .client-medical-details dl > div { grid-template-columns:38% minmax(0,1fr); font-size:14px; gap:12px; } .client-reference-page .client-contact-panel { min-height:0; } .client-contact-panel .entity-contact-row, .client-note-row { font-size:16px; } }
+
+.patient-clinical-content { min-width:0; padding-top:16px; }
+.patient-section-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-block:0 14px; }
+.patient-section-toolbar h2 { margin:0 auto 0 0; }
+.patient-section-toolbar > :last-child { min-width:0; }
+.patient-visits-table { overflow-x:auto; border:1px solid var(--platforma-border); border-radius:10px; margin-bottom:14px; }
+.patient-visits-table table { width:100%; min-width:580px; text-align:start; border-collapse:collapse; }
+.patient-visits-table :is(th,td) { text-align:start; padding:10px 14px; border-bottom:1px solid var(--platforma-border); }
+.patient-visits-table th { background:var(--platforma-brand-soft); font-weight:600; }
+.patient-visits-table tr:last-child td { border-bottom:0; }
+.patient-visits-table a { white-space:nowrap; min-height:32px; }
+.client-reference-page .patient-clinical-content .appointment-chart-toolbar h2 { margin:0; }
+.patient-subtabs { width:max-content; max-width:100%; background:transparent; padding:2px; }
+.patient-subtabs [role=tab] { flex:0 0 auto; white-space:nowrap; min-height:40px; }
+.patient-chart-card.appointment-exam-card { padding:0; border:0; }
+.client-reference-page .patient-chart-card .appointment-odontogram { padding-top:14px; }
+.patient-document-list { border:1px solid var(--platforma-border); border-radius:10px; }
+.patient-document-list:empty { display:none; }
+.patient-document-list li + li { border-top:1px solid var(--platforma-border); }
+.patient-document-row { display:grid; grid-template-columns:20px minmax(0,1fr) minmax(120px,auto) auto; gap:10px; align-items:center; padding:8px 12px; }
+.patient-document-row strong { overflow-wrap:anywhere; }
+.patient-document-row > span { color:var(--platforma-muted); }
+@media (max-width:767px) {
+  .patient-document-row { grid-template-columns:20px minmax(0,1fr) auto; }
+  .patient-document-row > span { grid-column:2; grid-row:2; }
+  .patient-document-row > button { grid-column:3; grid-row:1 / span 2; }
+}
+.patient-visits-toolbar { align-items:end; }
+@media (max-width:480px) {
+  .client-reference-page .patient-page-tabs [role=tab] { font-size:14px; padding-inline:8px; }
+  .patient-subtabs [role=tab] { font-size:13px; padding-inline:8px; }
+}
+
+/* Patient workspace: the shared shell stays in place while the content uses compact rows. */
+.client-reference-page.patient-reference-page .client-navigation,
+.client-reference-page.patient-reference-page .entity-back { min-height:28px; }
+.client-reference-page.patient-reference-page .entity-identity { min-height:44px; margin:4px 0 5px; gap:12px; }
+.patient-reference-page .entity-identity .entity-avatar { width:40px; height:40px; }
+.patient-reference-page .entity-identity .entity-avatar svg { width:22px; height:22px; }
+.patient-reference-page .entity-heading h1 { font-size:24px; line-height:1.2; }
+.patient-reference-page .entity-heading p { font-size:13px; line-height:18px; margin-top:2px; }
+.client-reference-page .patient-page-tabs { margin-bottom:12px; gap:8px; }
+.client-reference-page .patient-page-tabs [role=tab] { height:38px; min-height:38px; font-size:14px; padding-inline:12px; }
+.patient-reference-page .patient-subtabs [role=tab] { min-height:34px; }
+.patient-reference-page .patient-clinical-content { padding-top:12px; }
+.patient-reference-page .patient-visits-toolbar { align-items:center; margin-bottom:12px; }
+.patient-reference-page .patient-visits-table th,
+.patient-reference-page .patient-document-labels { background:var(--platforma-surface-muted); color:var(--platforma-muted); font-size:13px; }
+.patient-reference-page .patient-visits-table :is(th,td) { padding:8px 14px; }
+.patient-reference-page .patient-visits-table td { height:45px; }
+@media (max-width:767px) {
+  .patient-visit-records :is(table,tbody) { display:block; min-width:0; }
+  .patient-visit-records thead { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); }
+  .patient-visit-records tbody tr {
+    display:grid; grid-template-columns:minmax(0,1fr) auto;
+    grid-template-areas:"date status" "service action" "specialist action" "branch action";
+    align-items:center; gap:4px 12px; padding:12px 14px;
+  }
+  .patient-visit-records tbody tr + tr { border-top:1px solid var(--platforma-border); }
+  .patient-reference-page .patient-visit-records td { height:auto; min-width:0; padding:0; border:0; overflow-wrap:anywhere; }
+  .patient-visit-records .patient-visit-date { grid-area:date; font-size:13px; font-weight:600; }
+  .patient-visit-records .patient-visit-service { grid-area:service; }
+  .patient-visit-records .patient-visit-specialist { grid-area:specialist; font-size:13px; }
+  .patient-visit-records .patient-visit-branch { grid-area:branch; font-size:13px; }
+  .patient-visit-records .patient-visit-status { grid-area:status; justify-self:end; }
+  .patient-visit-records .patient-visit-action { grid-area:action; justify-self:end; }
+  .patient-visit-records .patient-visit-action a { min-height:44px; }
+}
+.patient-reference-page .patient-document-row { grid-template-columns:20px minmax(0,1fr) minmax(150px, .5fr) minmax(100px, .3fr) auto; }
+.patient-reference-page .patient-document-labels { padding-block:9px; }
+.patient-state { display:inline-flex; justify-self:start; border-radius:7px; padding:2px 8px; background:var(--platforma-brand-soft); color:var(--platforma-brand-content); font-size:12px; }
+.patient-treatment-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(230px,25%); gap:20px; align-items:start; }
+.patient-treatment-layout .entity-context-panel { padding:14px 16px; }
+.patient-treatment-layout .entity-context-panel h2 { font-size:18px; }
+.patient-source { color:var(--platforma-muted); font-size:13px; margin-bottom:8px; }
+.patient-reference-page .entity-next-visit { min-height:68px; padding:12px 16px; gap:14px; }
+.patient-reference-page .client-next-icon { width:40px; height:40px; }
+.patient-reference-page .entity-next-visit h2 { font-size:20px; margin:0; }
+.patient-reference-page .client-recent-section { padding-top:14px; }
+.patient-reference-page .client-recent-table { padding-left:0; }
+.patient-reference-page .client-recent-table td:first-child::before,
+.patient-reference-page .client-recent-table td:first-child::after { display:none; }
+@media(max-width:767px) {
+  .patient-treatment-layout { grid-template-columns:minmax(0,1fr); gap:12px; }
+  .patient-reference-page .patient-document-row { grid-template-columns:18px minmax(0,1fr) auto; }
+  .patient-reference-page .patient-document-labels { display:none; }
+  .patient-reference-page .patient-document-row .patient-state { grid-column:2; grid-row:3; }
+  .patient-reference-page .patient-document-row > button { grid-row:1 / span 3; }
+}
+.patient-reference-page .patient-safety-notes .entity-clinical-warning { min-height:0; padding:8px 10px; gap:8px; margin-bottom:8px; font-size:13px; align-items:flex-start; }
+.patient-reference-page .patient-safety-notes .entity-clinical-warning svg { width:18px; height:18px; flex:none; }
+.patient-reference-page .patient-safety-notes .entity-clinical-warning:last-child { margin-bottom:0; }
+@media(min-width:1251px) {
+  .patient-chart-card .appointment-chart-data { grid-template-columns:minmax(0,1fr) minmax(285px,27%); }
+  .patient-chart-card .appointment-chart-data > .grid { width:min(100%, 730px); justify-self:start; }
+  .patient-chart-card .appointment-chart-toolbar > button:only-of-type { margin-inline-end:36%; }
+}
+.patient-reference-page .patient-document-row { grid-template-columns:20px minmax(200px,1fr) minmax(145px,.5fr) minmax(145px,.5fr) minmax(95px,.3fr) 76px; }
+.patient-reference-page .patient-document-row > span.patient-state { color:var(--platforma-brand-content); }
+@media(max-width:767px) {
+  .patient-reference-page .patient-document-row { grid-template-columns:18px minmax(0,1fr) auto; }
+  .patient-reference-page .patient-document-row .patient-document-visit { grid-column:2; grid-row:3; }
+  .patient-reference-page .patient-document-row .patient-state { grid-column:2; grid-row:4; }
+  .patient-reference-page .patient-document-row > button { grid-row:1 / span 4; }
+}
+@media(min-width:768px) {
+  .platforma-calendar-popover[data-testid="patient-tooth-calendar"] { width:320px; padding:10px; }
+  [data-testid="patient-tooth-calendar"] [role="gridcell"] { height:27px; }
+  [data-testid="patient-tooth-calendar"] [role="grid"] > [role="row"] { margin-block:0; }
+  [data-testid="patient-tooth-calendar"] [role="combobox"],
+  [data-testid="patient-tooth-calendar"] button { min-height:28px; }
+  [data-testid="patient-tooth-calendar"] [role="group"] > div:first-child button,
+  [data-testid="patient-tooth-calendar"] [role="combobox"] { height:32px; }
+  [data-testid="patient-tooth-calendar"] [role="group"] > div:nth-child(2) > span { padding-block:4px; }
+  [data-testid="patient-tooth-calendar"] .appointment-history-time { margin-block:6px; }
+  [data-testid="patient-tooth-calendar"] > button { min-height:34px; }
+}
+.patient-chart-time { margin-block:5px; color:var(--platforma-muted); font-size:13px; }
+.patient-chart-time summary { cursor:pointer; padding-block:3px; }
+@media(min-width:768px) {
+  [data-testid="patient-tooth-calendar"] [role="gridcell"] { height:26px; }
+  [data-testid="patient-tooth-calendar"] > button { position:sticky; bottom:0; }
+}
+
+.patient-workflow-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.patient-clinical-content .patient-workflow-heading h2 { margin: 0; }
+
+.patient-card-actions { margin-block-start: 16px; }
+.client-reference-page .entity-header-actions > .patient-actions-trigger {
+  flex: 0 0 44px;
+  min-height: 44px;
+  margin-inline-start: 0;
+  padding-inline: 0;
+}
+
+.client-overview-columns .entity-page-main > section + section[aria-labelledby^="patient-"] {
+  margin-block-start: 16px;
+}
+.patient-data-page > .patient-section-toolbar { max-width:42rem; margin-inline:auto; }
+.patient-route-nav { display:flex; overflow-x:auto; gap:8px; border-bottom:1px solid var(--platforma-border); }
+.patient-route-nav > a { display:inline-flex; flex:none; align-items:center; min-height:38px; padding:0 12px; border-bottom:2px solid transparent; font-size:14px; }
+.patient-route-nav > a[aria-current="page"] { color:var(--platforma-brand-content); border-color:var(--platforma-brand); font-weight:650; }
+.patient-route-nav > a:hover { background:var(--platforma-brand-soft); }
+.patient-reference-page .patient-data-link { background:var(--platforma-surface); border:1px solid var(--platforma-border); color:var(--platforma-ink); }
+.patient-data-profile { position:relative; margin-inline:auto; }
+.patient-data-sections { display:grid; gap:5px; }
+.patient-data-sections a { display:flex; min-height:44px; align-items:center; padding:8px 12px; border-radius:8px; text-decoration:none; }
+.patient-data-sections a:hover, .patient-data-sections a[aria-current="location"] { background:var(--platforma-brand-soft); color:var(--platforma-brand-content); }
+.patient-data-anchor { scroll-margin-block-start:90px; }
+@media (min-width: 1280px) {
+  .patient-data-sections { position:sticky; inset-block-start:80px; float:inline-start; margin-inline-start:-250px; width:210px; }
+}
+@media (max-width: 1279px) {
+  .patient-data-sections { grid-template-columns:repeat(auto-fit, minmax(min(145px, 100%), 1fr)); }
+}

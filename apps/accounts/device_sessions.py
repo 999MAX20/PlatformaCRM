@@ -83,20 +83,31 @@ def validate_access_device(user, token):
 def refresh_browser_session(request, data, serializer):
     from apps.accounts.mfa import requires_mfa
     from apps.accounts.session_security import token_matches_auth_epoch
+    from apps.accounts.refresh_recovery import operation_binding, operation_key, recover_result, remember_result, signed_refresh
 
     raw = data.get("refresh")
     if not raw:
         serializer.is_valid(raise_exception=True)
         return serializer.validated_data
-    refresh = RefreshToken(raw)
+    operation = operation_key(request, data)
+    refresh = signed_refresh(raw) if operation else RefreshToken(raw)
     user = User.objects.select_for_update().filter(pk=refresh.payload.get(api_settings.USER_ID_CLAIM)).first()
     if not user or not user.is_active or not token_matches_auth_epoch(user, refresh):
         raise TokenError("Session epoch is no longer valid.")
     if requires_mfa(user) and not refresh.payload.get("mfa_verified"):
         raise TokenError("MFA verification is required.")
+    if operation:
+        recovered = recover_result(operation, raw, user, data)
+        if recovered is not None:
+            return recovered
+        if refresh.get("refresh_operation") == operation:
+            raise TokenError("Refresh recovery window has ended.")
     session = active_device_session(user, refresh, lock=True)
     # Recheck blacklist after acquiring the user lock; concurrent rotation must not fork.
     refresh = RefreshToken(raw)
+    if refresh.payload.pop("refresh_operation", None) is not None:
+        # The receipt binding belongs only to refresh credentials, never access.
+        serializer.initial_data["refresh"] = str(refresh)
     if session is None and settings.AUTH_DEVICE_SESSIONS_ENABLED:
         attach_device_session(user, refresh, request)
         serializer.initial_data["refresh"] = str(refresh)
@@ -121,10 +132,18 @@ def refresh_browser_session(request, data, serializer):
                 token=str(rotated), expires_at=datetime.fromtimestamp(rotated["exp"], tz=dt_timezone.utc),
             )
         session.refresh_jti = rotated["jti"]
+        session.refresh_operation_hash = operation_binding(operation, refresh["jti"], rotated["jti"]) if operation else ""
+        session.refresh_parent_jti = refresh["jti"] if operation else ""
         session.expires_at = datetime.fromtimestamp(rotated["exp"], tz=dt_timezone.utc)
         if not uses_persistent_session_policy(user):
             session.last_seen_at = timezone.now()
-        session.save(update_fields=["refresh_jti", "expires_at", "last_seen_at"])
+        session.save(update_fields=["refresh_jti", "refresh_operation_hash", "refresh_parent_jti", "expires_at", "last_seen_at"])
+    if operation and result.get("refresh"):
+        rotated = RefreshToken(result["refresh"])
+        rotated["refresh_operation"] = operation
+        result["refresh"] = str(rotated)
+        OutstandingToken.objects.filter(jti=rotated["jti"]).update(token=result["refresh"])
+    remember_result(operation, raw, user, data, result)
     return result
 
 

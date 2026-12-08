@@ -20,6 +20,10 @@ export type AssistantWorkspace = {
   appointment_id: number; start_at: string; branch_name: string; clinician_name: string;
   encounter_id: number | null; encounter_revision: number | null; actions: { create: boolean; update: boolean };
 };
+export type AssistantPreparation = {
+  day: string; has_more: boolean;
+  results: { invitation_id: number; start_at: string; branch_name: string; clinician_name: string; rooms: string[] }[];
+};
 export type AssistantDraftRow = {
   id: number; version_id: number; revision: number; title: string; created_at: string;
   prepared_by: DocumentVersion["snapshot"]["prepared_by"]; state: "draft";
@@ -42,9 +46,11 @@ async function command<T>(path: string, payload: object, key: string, signal?: A
 export const medicalAssistantsApi = {
   candidates: (scope: AssistantManagementScope & { query?: string }, signal?: AbortSignal) =>
     read<AssistantPage<{ member_id: number; name: string }> & { appointment_updated_at: string }>("candidates/", scope, signal),
-  managed: (scope: AssistantManagementScope, signal?: AbortSignal) =>
-    read<AssistantPage<AssistantAssignment> & { appointment_updated_at: string }>("managed/", scope, signal),
+  managed: (scope: Omit<AssistantManagementScope, "patient_id"> & { patient_id?: number }, signal?: AbortSignal) =>
+    read<AssistantPage<AssistantAssignment> & { appointment_updated_at: string; patient_id?: number }>("managed/", scope, signal),
   mine: (scope: AssistantPageScope, signal?: AbortSignal) => read<AssistantPage<AssistantInvitation>>("mine/", scope, signal),
+  preparation: (businessId: number, period: "today" | "tomorrow", signal?: AbortSignal) =>
+    read<AssistantPreparation>("preparation/", { business_id: businessId, period }, signal),
   invite: (payload: { business_id: number; patient_id: number; appointment_id: number; target_member_id: number; expected_updated_at: string }, key: string, signal?: AbortSignal) =>
     command<AssistantCommandResult>("", payload, key, signal),
   accept: (id: number, payload: { business_id: number; expected_revision: number }, key: string, signal?: AbortSignal) =>

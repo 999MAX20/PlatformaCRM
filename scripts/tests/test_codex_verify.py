@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -16,6 +17,29 @@ import codex_verify  # noqa: E402
 
 
 class SafeEnvironmentTests(unittest.TestCase):
+    def test_manage_gate_does_not_load_dotenv_but_normal_commands_still_do(self) -> None:
+        with codex_verify.isolated_runtime(python=sys.executable) as runtime:
+            script = """
+import json, os, runpy, sys
+import environ
+def synthetic_dotenv(cls, *args, **kwargs):
+    os.environ['DENTAL_MEDICAL_RELEASE_ENABLED'] = 'True'
+    os.environ['MEDICAL_DATA_KEYS'] = 'synthetic-dotenv-canary'
+environ.Env.read_env = classmethod(synthetic_dotenv)
+sys.argv = ['manage.py', 'shell', '-c', "from django.conf import settings; print(__import__('json').dumps({'release': settings.DENTAL_MEDICAL_RELEASE_ENABLED, 'key_present': bool(settings.MEDICAL_DATA_KEYS)}))"]
+runpy.run_path('manage.py', run_name='__main__')
+"""
+            for enabled in ("1", "0"):
+                with self.subTest(gate=enabled):
+                    environment = dict(runtime.environment, ZANI_QUALITY_GATE=enabled)
+                    result = subprocess.run(
+                        [sys.executable, "-c", script], cwd=codex_verify.ROOT,
+                        env=environment, capture_output=True, text=True, check=True,
+                    )
+                    observed = json.loads(result.stdout.strip().splitlines()[-1])
+                    expected = enabled != "1"
+                    self.assertEqual(observed, {"release": expected, "key_present": expected})
+
     def test_cookie_names_are_isolated_per_database_and_stable_on_rebuild(self) -> None:
         arguments = dict(python=sys.executable, django_port=18001, frontend_port=15174)
         path = Path(tempfile.gettempdir()) / "runtime-a" / "gate.sqlite3"
@@ -44,6 +68,9 @@ class SafeEnvironmentTests(unittest.TestCase):
             frontend_port=15174,
             base={
                 "DATABASE_URL": "postgresql://production",
+                "NOTIFICATION_EVENTS_ENABLED": "True",
+                "INBOX_EVENTS_ENABLED": "True",
+                "NOTIFICATION_EVENTS_REDIS_URL": "redis://production.example:6379/0",
                 "MEDIA_ROOT": "C:/live/media",
                 "PRIVATE_MEDIA_ROOT": "C:/live/private",
                 "E2E_PYTHON": "C:/unsafe/python.exe",
@@ -73,11 +100,16 @@ class SafeEnvironmentTests(unittest.TestCase):
         )
 
         self.assertEqual(environment["MEDICAL_READ_AUDIT_RESERVE"], "")
+        self.assertEqual(environment["NOTIFICATION_EVENTS_ENABLED"], "False")
+        self.assertEqual(environment["INBOX_EVENTS_ENABLED"], "False")
+        self.assertEqual(environment["NOTIFICATION_EVENTS_REDIS_URL"], "redis://127.0.0.1:1/0")
+        self.assertEqual(environment["CONNECTOR_CREDENTIAL_ACTIVE_KEY_ID"], "quality-gate")
+        self.assertEqual(set(json.loads(environment["CONNECTOR_CREDENTIAL_KEYS"])), {"quality-gate"})
         self.assertEqual(
             environment["DATABASE_URL"],
             f"sqlite:///{database_path.resolve().as_posix()}",
         )
-        self.assertEqual(environment["E2E_PYTHON"], str(Path(sys.executable).resolve()))
+        self.assertEqual(environment["E2E_PYTHON"], os.path.abspath(sys.executable))
         self.assertEqual(environment["MEDIA_ROOT"], str(database_path.resolve().parent / "media"))
         self.assertEqual(environment["PRIVATE_MEDIA_ROOT"], str(database_path.resolve().parent / "private"))
         self.assertEqual(environment["E2E_PASSWORD"], "ZaniTest123!")
@@ -282,6 +314,14 @@ class StagePlanTests(unittest.TestCase):
         self.assertIn("Vite gate environment isolation", names)
         self.assertIn("Final diff hygiene (working tree)", names)
 
+        order = [stage.name for stage in stages]
+        for dependency_check in (
+            "Python lock installability", "Python verification-tool lock installability",
+            "Python dependency audit", "Frontend dependency audit (moderate severity)",
+        ):
+            self.assertEqual(order.count(dependency_check), 1)
+            self.assertLess(order.index("Django system check"), order.index(dependency_check))
+            self.assertLess(order.index(dependency_check), order.index("Django tests"))
         django_tests = next(stage for stage in stages if stage.name == "Django tests")
         self.assertEqual(
             django_tests.command,

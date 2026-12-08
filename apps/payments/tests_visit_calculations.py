@@ -1,0 +1,348 @@
+import csv
+from datetime import timedelta
+from decimal import Decimal
+from io import StringIO
+from unittest.mock import patch
+from uuid import uuid4
+from zoneinfo import ZoneInfo
+
+from django.test import TestCase, override_settings
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from apps.accounts.models import User
+from apps.analytics.financial_metrics import financial_report
+from apps.branches.models import BranchAccess
+from apps.businesses.models import BusinessCapability, BusinessMember
+from apps.medical.encounter_content import COMPLETION_CLINICAL_FIELDS
+from apps.medical.encounter_completion import complete_primary_encounter
+from apps.medical.encounter_services import open_primary_encounter
+from apps.medical.models import TreatmentParticipation
+from apps.medical.tests_encounter_storage import MedicalEncounterStorageTests
+from apps.medical.tests_patient_services import key
+from apps.businesses.models import RolePermission
+from apps.core.models import AuditLog
+from apps.payments.financial_events import record_booked_visit_event
+from apps.payments.models import BookingPriceBasis, FinancialEvent, Payment, VisitCalculation
+from apps.payments.services import record_payment
+from apps.scheduling.models import VisitPlan, VisitPlanStep
+from apps.services.models import Service
+
+
+@override_settings(DENTAL_MEDICAL_RELEASE_ENABLED=True, DENTAL_FINANCIAL_EVENTS_ENABLED=True,
+                   MEDICAL_DATA_KEYS={"test": key(7)},
+                   MEDICAL_DATA_ACTIVE_KEY_ID="test", MEDICAL_IDENTITY_INDEX_KEY=key(8))
+class VisitCalculationTests(TestCase):
+    client_class = APIClient
+    url = "/api/client-payments/visit-calculation/"
+
+    @classmethod
+    def setUpTestData(cls):
+        MedicalEncounterStorageTests.setUpTestData.__func__(cls)
+        cls.business.business_type = "dentistry"
+        cls.business.save(update_fields=["business_type"])
+        cls.member.crm_access = {"appointments": {"view": "own", "update": "own"}}
+        cls.member.save(update_fields=["crm_access"])
+        for action in ("create", "update"):
+            RolePermission.objects.create(business_role=cls.role, resource="medical_records", action=action,
+                                          scope="own", is_allowed=True)
+        cls.patient.identity_status = "verified"
+        cls.patient.verified_at = timezone.now()
+        cls.patient.verified_by = cls.owner
+        cls.patient.verification_evidence_encrypted = "synthetic-evidence"
+        cls.patient.save(update_fields=["identity_status", "verified_at", "verified_by", "verification_evidence_encrypted"])
+        cls.appointment.service = None
+        cls.appointment.booking_reason = "Учебная причина"
+        cls.appointment.save(update_fields=["service", "booking_reason"])
+        cls.procedures = [str(uuid4()) for _ in range(3)]
+        content = {field: "Учебные данные" for field in COMPLETION_CLINICAL_FIELDS if field != "procedures"}
+        content["procedure_items"] = [
+            {"id": pid, "service_name": "Клиническое описание", "teeth": [16], "description": "Закрытый текст",
+             "duration_minutes": 15, **({"service_id": cls.service.pk} if index < 2 else {})}
+            for index, pid in enumerate(cls.procedures)
+        ]
+        scope = {"actor": cls.doctor, "business_id": cls.business.pk, "patient_id": cls.patient.pk}
+        cls.source, _ = open_primary_encounter(**scope, record_id=cls.record.pk, appointment_id=cls.appointment.pk,
+            expected_patient_revision=cls.patient.revision, expected_appointment_updated_at=cls.appointment.updated_at,
+            idempotency_key="visit-calculation-open", content=content)
+        cls.appointment.refresh_from_db()
+        complete_primary_encounter(**scope, encounter_id=cls.source.encounter_id, expected_revision=cls.source.revision,
+            expected_appointment_updated_at=cls.appointment.updated_at, idempotency_key="visit-calculation-complete",
+            reason="Учебное завершение визита")
+
+    def setUp(self):
+        self.params = {"business": self.business.pk, "appointment": self.appointment.pk}
+        self.payload = {**self.params, "source_version": self.source.pk, "consent": True,
+            "amounts": [{"procedure_id": pid, "amount": amount}
+                        for pid, amount in zip(self.procedures, ("100.02", "50.01"))]}
+        self.client.force_authenticate(self.owner)
+
+    def test_exact_source_amounts_existing_receipt_and_safe_repeat(self):
+        draft = self.client.get(self.url, self.params)
+        self.assertEqual(draft.status_code, 200, draft.data)
+        self.assertEqual(draft.data["excluded"], 1)
+        self.assertEqual([row["name"] for row in draft.data["lines"]], [self.service.name] * 2)
+        for private in ("teeth", "Закрытый текст", "Клиническое описание"):
+            self.assertNotContains(draft, private)
+        record_payment(actor=self.owner, data={"business": self.business.pk, "amount": Decimal("40.00"),
+            "client": self.patient_client.pk, "currency": self.business.currency, "appointment": self.appointment.pk,
+            "method": "cash", "occurred_at": timezone.now(), "submission_id": uuid4()})
+        result = self.client.post(self.url, self.payload, format="json")
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual([Decimal(result.data[key]) for key in ("total", "paid", "remaining")],
+                         [Decimal("150.03"), Decimal("40.00"), Decimal("110.03")])
+        self.assertEqual(self.client.post(self.url, self.payload, format="json").data, result.data)
+        self.assertEqual(self.client.get(self.url, self.params).data, result.data)
+        self.assertEqual(Payment.objects.count(), 1)
+        calculation = VisitCalculation.objects.get()
+        self.assertEqual(calculation.source_id, self.source.pk)
+        charge = FinancialEvent.objects.get(calculation=calculation)
+        self.assertEqual(charge.kind, FinancialEvent.Kinds.CHARGE)
+        self.assertEqual(charge.amount, Decimal("150.03"))
+        self.assertEqual(charge.business_id, self.business.pk)
+        self.assertEqual(charge.branch_id, self.appointment.branch_id)
+        self.assertEqual(charge.occurred_at, calculation.confirmed_at)
+        self.assertEqual(charge.service_ended_at, calculation.source.encounter.ended_at)
+        self.assertEqual(FinancialEvent.objects.exclude(pk=charge.pk).get().kind, FinancialEvent.Kinds.RECEIPT)
+        self.assertEqual(AuditLog.objects.filter(business=self.business, entity_type="VisitCalculation").count(), 1)
+        changed = self.payload | {"amounts": [self.payload["amounts"][0] | {"amount": "80.00"}, self.payload["amounts"][1]]}
+        self.assertEqual(self.client.post(self.url, changed, format="json").status_code, 409)
+
+    def test_charge_and_calculation_roll_back_together_after_audit_failure(self):
+        with patch("apps.payments.visit_calculations.write_actor_audit_log", side_effect=RuntimeError("Audit unavailable")) as audit:
+            response = self.client.post(self.url, self.payload, format="json")
+            self.assertEqual(response.status_code, 500)
+        audit.assert_called_once()
+        self.assertFalse(VisitCalculation.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
+        self.assertFalse(Payment.objects.exists())
+
+    def test_report_shows_partial_accrual_only_with_full_financial_and_branch_access(self):
+        self.business.financial_source_mode = "manual"
+        self.business.save(update_fields=["financial_source_mode"])
+        BusinessCapability.objects.update_or_create(business=self.business, module_key="analytics",
+            defaults={"is_enabled": True})
+        day = timezone.localdate(timezone=ZoneInfo(self.business.timezone))
+        url = "/api/analytics/reports/accruals/"
+        params = {"business": self.business.pk, "start": day.isoformat(), "end": day.isoformat()}
+        empty = self.client.get(url, params)
+        self.assertEqual(empty.status_code, 200, empty.data)
+        self.assertEqual(empty.data["state"], "unknown")
+
+        def do_report(actor):
+            return financial_report(self.business, user=actor, start_date=day, end_date=day)
+
+        initial = do_report(self.owner)
+        self.assertEqual(initial["state"], "available", initial)
+        self.assertEqual(initial["accrual_coverage"], {"state": "unknown", "posted_amount": None})
+        response = self.client.post(self.url, self.payload, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        report = do_report(self.owner)
+        self.assertEqual(report["accrual_coverage"], {"state": "partial", "posted_amount": "150.03"})
+        self.assertEqual(Decimal(report["net_receipts"]), Decimal("0"))
+        self.assertIsNone(report["profit"])
+        detail = self.client.get(url, params)
+        self.assertEqual(detail.status_code, 200, detail.data)
+        self.assertEqual(detail["Cache-Control"], "private, no-store")
+        self.assertEqual(detail.data["total"], report["accrual_coverage"]["posted_amount"])
+        row, = detail.data["rows"]
+        self.assertEqual(row["visit_id"], self.appointment.pk)
+        self.assertEqual(row["effective_date"], day.isoformat())
+        self.assertNotContains(detail, "Закрытый текст")
+        self.assertEqual(self.client.get(url, params | {"export_revision": empty.data["revision"]}).status_code, 409)
+        export_params = params | {"export_revision": detail.data["revision"]}
+        exported = self.client.get(url, export_params)
+        self.assertEqual(exported.status_code, 200)
+        csv_row, = csv.DictReader(StringIO(exported.content.decode()))
+        self.assertEqual(csv_row["amount"], row["amount"])
+        self.assertEqual(csv_row["coverage"], "partial")
+        self.assertEqual(csv_row["visit_id"], str(row["visit_id"]))
+        self.assertTrue(AuditLog.objects.filter(business=self.business, metadata__report="workspace_accruals").exists())
+        previous_day = (day - timedelta(days=1)).isoformat()
+        self.assertEqual(self.client.get(url, params | {"start": previous_day, "end": previous_day}).data["rows"], [])
+        with patch("apps.analytics.accrual_register.MAX_REGISTER_ROWS", 0):
+            self.assertEqual(self.client.get(url, params).data, {"state": "too_many", "limit": 0})
+            self.assertEqual(self.client.get(url, export_params).status_code, 409)
+        scoped_user = User.objects.create_user(username="limited-report-accountant", role="business_manager")
+        scoped_member = BusinessMember.objects.create(business=self.business, user=scoped_user, role="manager",
+            crm_access={resource: {"view": "business"}
+                        for resource in ("analytics", "billing", "payments", "appointments", "clients")})
+        grant = BranchAccess.objects.create(member=scoped_member)
+        grant.branches.add(self.second)
+        self.assertNotIn("accrual_coverage", do_report(scoped_user))
+        self.client.force_authenticate(scoped_user)
+        self.assertEqual(self.client.get(url, params).status_code, 403)
+        self.assertEqual(self.client.get(url, export_params).status_code, 403)
+        outsider = User.objects.create_user(username="out-of-business-analytics", email="outsider-finance@example.test")
+        self.client.force_authenticate(outsider)
+        self.assertEqual(self.client.get(url, params).status_code, 400)
+        self.client.force_authenticate(self.owner)
+        self.business.financial_source_mode = "external"
+        self.business.save(update_fields=["financial_source_mode"])
+        self.assertNotIn("accrual_coverage", do_report(self.owner))
+        self.assertEqual(self.client.get(url, export_params).status_code, 403)
+
+    def test_kpi_preview_uses_confirmed_charge_and_preserves_verified_total(self):
+        self.business.financial_source_mode = "manual"
+        self.business.save(update_fields=["financial_source_mode"])
+        BusinessCapability.objects.update_or_create(business=self.business, module_key="analytics",
+            defaults={"is_enabled": True})
+        response = self.client.post(self.url, self.payload, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        charge = FinancialEvent.objects.get(kind=FinancialEvent.Kinds.CHARGE)
+        colleagues = [self.member]
+        for i in range(2):
+            user = User.objects.create_user(username=f"kpi-colleague-{i}", email=f"kpi-colleague-{i}@example.test")
+            member = BusinessMember.objects.create(business=self.business, user=user, role="specialist")
+            BranchAccess.objects.create(member=member).branches.add(self.first)
+            colleagues.append(member)
+        scope = {"business": self.business.pk, "basis": "rendered"}
+        url = "/api/analytics/reports/kpi-preview/"
+        available = self.client.get(url, scope)
+        self.assertEqual(available.status_code, 200, available.data)
+        self.assertEqual(available.data["facts"][0]["id"], charge.pk)
+        self.assertEqual(self.client.get(url, scope | {"basis": "allocated"}).data["facts"], [])
+        options = self.client.get(url, scope | {"event_id": charge.pk})
+        self.assertEqual(options.status_code, 200, options.data)
+        self.assertTrue(set(member.pk for member in colleagues).issubset(row["id"] for row in options.data["staff"]))
+        shares = [{"member": member.pk, "percent": percent}
+                  for member, percent in zip(colleagues, ("33.33", "33.33", "33.34"), strict=True)]
+        payload = scope | {"event_id": charge.pk, "rate": "0.01", "verified": True, "shares": shares}
+        preview = self.client.post(url, payload, format="json")
+        self.assertEqual(preview.status_code, 200, preview.data)
+        self.assertEqual(preview.data["state"], "ready")
+        self.assertEqual(preview.data["total"], "0.02")
+        self.assertEqual(sorted(row["amount"] for row in preview.data["rows"]), ["0.00", "0.01", "0.01"])
+        self.assertEqual(self.client.post(url, payload | {"verified": False}, format="json").data["state"], "review_required")
+        self.assertEqual(self.client.post(url, payload | {"shares": shares[:2]}, format="json").data["total"], None)
+        self.assertEqual(self.client.post(url, payload | {"basis": "allocated"}, format="json").status_code, 404)
+        self.client.force_authenticate(self.doctor)
+        self.assertEqual(self.client.post(url, payload, format="json").status_code, 403)
+        self.assertEqual(FinancialEvent.objects.count(), 1)
+
+    def test_booked_service_replacement_confirms_new_amount_and_keeps_original_money(self):
+        booked = Service.objects.create(business=self.business, name="Originally booked service",
+                                        price_from=Decimal("200.00"), duration_minutes=30)
+        self.appointment.service = booked
+        self.appointment.booked_price = Decimal("200.00")
+        self.appointment.save(update_fields=["service", "booked_price"])
+        draft = self.client.get(self.url, self.params)
+        self.assertEqual(draft.status_code, 200, draft.data)
+        self.assertEqual(draft.data["state"], "pending")
+        self.assertEqual(draft.data["booking"], {"service": booked.pk, "name": booked.name,
+                                                 "price": "200.00", "currency": None})
+        self.assertNotContains(draft, "Закрытый текст")
+        self.assertEqual(self.client.post(self.url, self.payload, format="json").status_code, 400)
+        confirmed = self.payload | {"reason": "Client confirmed the performed services"}
+        outdated = confirmed | {"source_version": self.source.pk + 1000}
+        self.assertEqual(self.client.post(self.url, outdated, format="json").status_code, 409)
+        self.assertEqual(self.client.post(self.url, confirmed | {"consent": False}, format="json").status_code, 400)
+
+        record_payment(actor=self.owner, data={"business": self.business.pk, "amount": Decimal("160.00"),
+            "client": self.patient_client.pk, "currency": self.business.currency, "appointment": self.appointment.pk,
+            "method": "cash", "occurred_at": timezone.now(), "submission_id": uuid4()})
+        saved = self.client.post(self.url, confirmed, format="json")
+        self.assertEqual(saved.status_code, 200, saved.data)
+        self.assertEqual([Decimal(saved.data[key]) for key in ("total", "paid", "remaining", "overpaid")],
+                         [Decimal("150.03"), Decimal("160.00"), Decimal("0.00"), Decimal("9.97")])
+        self.appointment.refresh_from_db()
+        self.assertEqual(self.appointment.booked_price, Decimal("200.00"))
+        self.assertEqual(self.appointment.status, "completed")
+        self.assertEqual(Payment.objects.count(), 1)
+        calculation = VisitCalculation.objects.get(appointment=self.appointment)
+        audit = AuditLog.objects.get(business=self.business, entity_type="VisitCalculation", entity_id=str(calculation.pk))
+        self.assertEqual(audit.metadata["booked_terms"]["price"], "200.00")
+        self.assertIsNone(audit.metadata["booked_terms"]["currency"])
+        self.assertEqual(audit.metadata["calculated_currency"], "KZT")
+        self.assertEqual(audit.metadata["reason"], confirmed["reason"])
+        self.assertEqual(self.client.post(self.url, confirmed, format="json").data, saved.data)
+
+    def test_exact_booked_service_retains_agreed_price(self):
+        self.appointment.service = self.service
+        self.appointment.booked_price = Decimal("200.00")
+        self.appointment.save(update_fields=["service", "booked_price"])
+        BookingPriceBasis.objects.create(appointment=self.appointment, service=self.service,
+            amount=self.appointment.booked_price, currency="KZT")
+        line = {"procedure_id": self.procedures[0], "service_id": self.service.pk, "name": self.service.name}
+        self.appointment.refresh_from_db()
+        self.source.refresh_from_db()
+        record_booked_visit_event(self.appointment, version=self.source, items=[line],
+                                  service_ended_at=self.source.encounter.ended_at, actor=self.doctor)
+        data = self.payload | {"amounts": [{"procedure_id": self.procedures[0], "amount": "100.00"}],
+                               "reason": "Unexpected new price"}
+        self.business.currency = "USD"
+        self.business.save(update_fields=["currency"])
+        with patch("apps.payments.visit_calculations._lines", return_value=([line], 0)):
+            result = self.client.get(self.url, self.params).data
+            self.assertEqual((result["state"], result["total"], result["currency"]), ("booked", "200.00", "KZT"))
+            self.assertEqual(self.client.post(self.url, data, format="json").status_code, 409)
+        self.assertFalse(VisitCalculation.objects.exists())
+        self.assertEqual(FinancialEvent.objects.count(), 1)
+
+    def test_older_booking_with_unknown_price_basis_can_confirm_current_price(self):
+        self.appointment.service = self.service
+        self.appointment.booked_price = Decimal("200.00")
+        self.appointment.save(update_fields=["service", "booked_price"])
+        line = {"procedure_id": self.procedures[0], "service_id": self.service.pk, "name": self.service.name}
+        data = self.payload | {"amounts": [{"procedure_id": self.procedures[0], "amount": "200.00"}],
+                               "reason": "The patient accepted the price in KZT"}
+        with patch("apps.payments.visit_calculations._lines", return_value=([line], 0)):
+            self.assertEqual(self.client.get(self.url, self.params).data["state"], "pending")
+            confirmed = self.client.post(self.url, data, format="json")
+        self.assertEqual(confirmed.status_code, 200, confirmed.data)
+        self.assertEqual(confirmed.data["currency"], "KZT")
+        self.assertEqual(FinancialEvent.objects.get().amount, Decimal("200.00"))
+
+    def test_validation_and_finance_permissions(self):
+        for update, code in [
+            ({"source_version": self.source.pk + 1}, 409),
+            ({"consent": False}, 400),
+            ({"amounts": self.payload["amounts"][:1]}, 400),
+            ({"amounts": [self.payload["amounts"][0]] * 2}, 400),
+            ({"amounts": [self.payload["amounts"][0], {"procedure_id": self.procedures[-1], "amount": "1.00"}]}, 400),
+        ]:
+            self.assertEqual(self.client.post(self.url, self.payload | update, format="json").status_code, code)
+        doctor = APIClient()
+        doctor.force_authenticate(self.doctor)
+        self.assertEqual(doctor.get(self.url, self.params).status_code, 403)
+        self.assertEqual(doctor.post(self.url, self.payload, format="json").status_code, 403)
+        self.assertFalse(VisitCalculation.objects.exists())
+
+    def test_branch_scoped_cashier_cannot_load_or_confirm_another_branch(self):
+        cashier = User.objects.create_user(username="calculation-cashier")
+        member = BusinessMember.objects.create(business=self.business, user=cashier, role="accountant", crm_access={
+            "payments": {"view": "business", "manage": "business"}, "appointments": {"view": "business"},
+            "clients": {"view": "business"}, "billing": {"view": "business"},
+        })
+        BranchAccess.objects.create(member=member).branches.add(self.second)
+        api = APIClient()
+        api.force_authenticate(cashier)
+        self.assertIn(api.get(self.url, self.params).status_code, (403, 404))
+        self.assertIn(api.post(self.url, self.payload, format="json").status_code, (403, 404))
+        self.assertFalse(VisitCalculation.objects.exists())
+
+    def test_history_after_completion_uses_current_participation_in_the_visit_branch(self):
+        api = APIClient()
+        api.force_authenticate(self.doctor)
+        endpoint = "/api/medical/encounters/completed-history-scope/"
+        scope = {"business_id": self.business.pk, "appointment_id": self.appointment.pk}
+        self.assertEqual(api.get(endpoint, scope).status_code, 403)
+
+        now = timezone.now()
+        participation = TreatmentParticipation.objects.create(patient=self.patient, member=self.member, branch=self.first,
+            state="active", proposed_at=now, accepted_at=now, proposed_by=self.owner)
+        response = api.get(endpoint, scope)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["version_id"], self.source.pk)
+        self.assertEqual(response.data["participation_id"], participation.pk)
+        TreatmentParticipation.objects.filter(pk=participation.pk).update(state="revoked", closed_at=timezone.now(),
+                                                                            closed_by=self.owner)
+        self.assertEqual(api.get(endpoint, scope).status_code, 403)
+
+    def test_visit_already_covered_by_a_plan_cannot_be_charged_again(self):
+        plan = VisitPlan.objects.create(business=self.business, client=self.patient_client,
+            responsible_user=self.owner, created_by=self.owner)
+        VisitPlanStep.objects.create(plan=plan, position=1, service=self.service, appointment=self.appointment)
+        self.assertEqual(self.client.get(self.url, self.params).data, {"state": "unavailable"})
+        self.assertEqual(self.client.post(self.url, self.payload, format="json").status_code, 409)
+        self.assertFalse(VisitCalculation.objects.exists())

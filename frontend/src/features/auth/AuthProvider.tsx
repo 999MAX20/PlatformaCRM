@@ -19,9 +19,7 @@ import { normalizeAppError } from "../../api/appError";
 import { SERVICE_AVAILABLE_EVENT } from "../../api/connectivity";
 import { NotificationPortal, NotificationPresence, useConnectionNoticeState } from "../../components/notifications/NotificationHost";
 import { Button } from "../../components/ui/Button";
-import { ErrorState } from "../../components/ui/StateViews";
-import { StatusNotice } from "../../components/ui/StatusNotice";
-import { RecoveryDetails } from "../../components/ui/RecoveryDetails";
+import { appErrorNoticeTone, StatusNotice } from "../../components/ui/StatusNotice";
 import { useRecoveryDelay } from "../../components/actions/useRecoveryDelay";
 import { useI18n } from "../../lib/i18n";
 import { useBrowserSessionActivity } from "./useBrowserSessionActivity";
@@ -271,14 +269,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const message = recoveryAppError ? t(connectionRelated ? "auth.sessionRecoveryFailed" : recoveryAppError.messageKey) : "";
   const retry = <Button type="button" disabled={recoveryDelay > 0} isLoading={isRecovering} onClick={() => void restoreCurrentSession()}>{recoveryDelay > 0 ? t("fallback.retryAfter", { seconds: recoveryDelay }) : t("common.retry")}</Button>;
   return <AuthContext.Provider value={value}>
-    {recoveryError && !isAuthenticated ? <div data-testid="session-recovery" className="mx-auto max-w-xl p-6"><ErrorState error={recoveryError} action={retry} /></div> : children}
+    {recoveryAppError && !isAuthenticated ? (
+      <main className="grid min-h-dvh place-items-center px-4 py-8">
+        <StatusNotice data-testid="session-recovery" tone={appErrorNoticeTone(recoveryAppError)} title={message} action={retry} />
+      </main>
+    ) : children}
     <NotificationPortal group="session">
     <NotificationPresence>{(logoutError || isLoggingOut) ? <div data-testid="logout-status">
       <StatusNotice tone={logoutError ? "danger" : "info"} title={t(logoutError ? "auth.logoutFailed" : "auth.loggingOut")}
         action={logoutError ? <Button type="button" onClick={logout}>{t("common.retry")}</Button> : undefined} />
     </div> : null}</NotificationPresence>
     <NotificationPresence>{recoveryError && isAuthenticated && !logoutError && !isLoggingOut && !(unavailable && connectionRelated) ? <div data-testid="session-recovery">
-      <StatusNotice tone="warning" title={message} action={retry} details={recoveryAppError ? <RecoveryDetails error={recoveryAppError} /> : undefined} />
+      <StatusNotice tone="warning" title={message} action={retry} />
     </div> : null}</NotificationPresence>
     </NotificationPortal>
   </AuthContext.Provider>;

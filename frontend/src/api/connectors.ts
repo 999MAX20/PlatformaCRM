@@ -24,7 +24,7 @@ export type WhatsAppConnectionRequestPayload = {
   company_name: string;
   phone_number: string;
   contact_person?: string;
-  preferred_method: "not_sure" | "qr_pilot" | "meta_cloud" | "360dialog" | "twilio";
+  preferred_method: "not_sure" | "meta_cloud" | "360dialog" | "twilio";
   monthly_messages?: number;
   has_meta_assets?: boolean;
   comment?: string;
@@ -97,6 +97,8 @@ export type MoySkladConnectorStatus = {
   status: string;
   access_token_configured: boolean;
   moysklad_enabled: boolean;
+  demo_available?: boolean;
+  latest_pull?: { id: Id; status: string; events_processed: number; error: string } | null;
   api_base_url: string;
   entities: string[];
   page_size: number;
@@ -104,6 +106,32 @@ export type MoySkladConnectorStatus = {
   last_error: string;
   last_sync_at: string | null;
   next_sync_at: string | null;
+};
+
+export type MoySkladInventoryItem = {
+  external_id: string;
+  name: string | null;
+  sku: string | null;
+  quantity: string | null;
+  reserve: string | null;
+  available: string | null;
+};
+
+export type MoySkladInventory = {
+  connection: {
+    id: Id;
+    enabled: boolean;
+    available: boolean;
+    stock_selected: boolean;
+    token_saved: boolean;
+    stock_synced_at: string | null;
+    products_synced_at: string | null;
+    latest: { status: string; error: string } | null;
+  } | null;
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: MoySkladInventoryItem[];
 };
 
 export type MoySkladConnectorConfigPayload = {
@@ -160,6 +188,12 @@ export type OzonConnectorConfigPayload = {
 
 export const businessConnectorsApi = {
   ...createCrudApi<BusinessConnector, BusinessConnectorPayload, Partial<BusinessConnectorPayload>>("/api/business-connectors/"),
+  moyskladInventory: async (business: Id, search: string, page: number, signal?: AbortSignal) => {
+    const { data } = await apiClient.get<MoySkladInventory>("/api/business-connectors/moysklad-inventory/", {
+      params: { business, search, page }, signal,
+    });
+    return data;
+  },
   capabilities: async () => {
     const { data } = await apiClient.get<ConnectorCapability[] | { results: ConnectorCapability[] }>("/api/business-connectors/capabilities/");
     return unwrapList(data);
@@ -329,8 +363,9 @@ export const businessConnectorsApi = {
     const { data } = await apiClient.post<BusinessConnector>("/api/business-connectors/whatsapp-request/", payload);
     return data;
   },
-  startWhatsAppEmbeddedSignup: async ({ business, redirectUri, botChannel, onboardingMode, expectedPhone }: {
+  startWhatsAppEmbeddedSignup: async ({ business, redirectUri, botChannel, onboardingMode, expectedPhone, contactsConfirmed }: {
     business: Id; redirectUri?: string; botChannel?: Id; onboardingMode?: "cloud" | "coexistence"; expectedPhone?: string;
+    contactsConfirmed?: boolean;
   }) => {
     const { data } = await apiClient.post<WhatsAppEmbeddedSignupStartResponse>("/api/business-connectors/whatsapp-embedded-signup/start/", {
       business,
@@ -338,6 +373,7 @@ export const businessConnectorsApi = {
       bot_channel: botChannel,
       onboarding_mode: onboardingMode,
       expected_phone: expectedPhone,
+      contacts_confirmed: contactsConfirmed,
     });
     return data;
   },

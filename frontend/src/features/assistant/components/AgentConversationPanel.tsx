@@ -1,3 +1,5 @@
+import { DateRangePicker } from "../../../components/ui/DateRangePicker";
+import { localCalendarDay } from "../../../components/ui/calendarText";
 import { useRef, useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
@@ -6,7 +8,6 @@ import { aiConversationsApi, type AgentTurn, type ConversationMode } from "../..
 import { aiApi } from "../../../api/ai";
 import { Button } from "../../../components/ui/Button";
 import { Select } from "../../../components/ui/Select";
-import { Input } from "../../../components/ui/Input";
 import { Textarea } from "../../../components/ui/Textarea";
 import { ErrorState, LoadingState } from "../../../components/ui/StateViews";
 import { useActionConfirm } from "../../../components/actions/ActionConfirmProvider";
@@ -130,8 +131,7 @@ export function AgentConversationPanel({ businessId, agentId, mode }: { business
     {status.data?.mode === "mock" && <p role="status" className="text-sm text-platforma-subtle">{t("aiAssistant.mockModeText")}</p>}
     {!history.isError && !thread?.is_archived && <form className="space-y-3 border-t border-platforma-border pt-4" onSubmit={event => { event.preventDefault(); if (!busy && !running(latest) && canAsk && message.trim() && status.data?.ready) send.mutate(); }}>
       {mode === "analytics" && <div className="grid gap-3 sm:grid-cols-2">
-        <Input type="date" label={t("agentChat.periodStart")} value={start} max={end || undefined} disabled={busy} onChange={event => { setStart(event.target.value); requestKey.current = null; }} />
-        <Input type="date" label={t("agentChat.periodEnd")} value={end} min={start || undefined} disabled={busy} onChange={event => { setEnd(event.target.value); requestKey.current = null; }} />
+        <DateRangePicker label={t("analyticsWorkspace.period")} today={localCalendarDay()} disabled={busy} value={{ from: start, to: end }} onChange={next => { setStart(next.from); setEnd(next.to); requestKey.current = null; }} />
       </div>}
       <Textarea ref={input} label={t(mode === "analytics" ? "aiHistory.question" : "agentChat.message")} placeholder={t(mode === "analytics" ? "agentChat.analyticsPlaceholder" : "agentChat.placeholder")} value={message} maxLength={4000} disabled={!canAsk || busy}
         onChange={event => { setMessage(event.target.value); requestKey.current = null; send.reset(); }} />

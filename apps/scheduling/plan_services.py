@@ -6,7 +6,7 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from apps.activities.services import create_activity_event
-from apps.businesses.access import Actions
+from apps.businesses.access import Actions, Resources, assert_can
 from apps.businesses.models import Business
 from apps.core.audit import write_actor_audit_log
 from apps.core.domain_errors import InvalidTransition, UnfinishedWork
@@ -104,6 +104,8 @@ def change_plan(*, plan, actor, command, expected_revision, idempotency_key, dat
     if command in {"accept-terms", "settle-remainder", "use-credit"}:
         from apps.payments.plan_balances import assert_plan_money
         assert_plan_money(plan, actor, Actions.MANAGE if command == "settle-remainder" else Actions.CREATE)
+        if command == "settle-remainder" and data.get("choice") == "refund":
+            assert_can(actor, business, Resources.PAYMENTS, Actions.REFUND)
     if plan.client.is_archived:
         raise ValidationError({"client": "The client is archived."})
 

@@ -8,12 +8,6 @@
 - Avoid loading full timelines, messages, events, or exports when a page or summary is sufficient.
 - Bound worker retries, batches, concurrency, and provider timeouts.
 
-## Frontend
-
-- Inspect request waterfalls, duplicate fetches, cache keys, bundle chunks, expensive renders, large lists, and image/font weight.
-- Preserve loading/error/empty states while reducing work.
-- Virtualize or paginate only when measurement justifies the complexity.
-
 ## Proof
 
 - Compare the same scenario and dataset before/after.

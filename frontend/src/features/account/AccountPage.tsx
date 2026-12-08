@@ -107,10 +107,13 @@ export function AccountPage({ platform = false }: { platform?: boolean }) {
         {profileMutation.error ? <ErrorState error={profileMutation.error} message={getApiErrorMessage(profileMutation.error)} /> : null}
         <div className="grid gap-5 sm:grid-cols-[160px_minmax(0,1fr)]">
           <AvatarEditor user={user} />
-        <form className="grid max-w-[560px] gap-3 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]" onSubmit={(event) => { event.preventDefault(); profileMutation.mutate(); }}>
-          <Input label={t("account.fullName")} autoComplete="name" value={profileForm.full_name} disabled={profileMutation.isPending} onChange={(event) => setProfileForm((current) => ({ ...current, full_name: event.target.value }))} />
-          <Input label={t("account.phone")} type="tel" autoComplete="tel" value={profileForm.phone} disabled={profileMutation.isPending} onChange={(event) => setProfileForm((current) => ({ ...current, phone: event.target.value }))} />
-          <div className="flex items-end sm:col-span-2 sm:justify-end"><Button size="sm" type="submit" disabled={!profileDirty} isLoading={profileMutation.isPending}>{t("common.save")}</Button></div>
+        <form className="grid max-w-[560px] content-start gap-3 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]" onSubmit={(event) => {
+          event.preventDefault();
+          if (profileDirty && !profileMutation.isPending) profileMutation.mutate();
+        }}>
+          <Input label={t("account.fullName")} autoComplete="name" value={profileForm.full_name} disabled={profileMutation.isPending} onChange={(event) => { profileMutation.reset(); setProfileForm((current) => ({ ...current, full_name: event.target.value })); }} />
+          <Input label={t("account.phone")} type="tel" autoComplete="tel" value={profileForm.phone} disabled={profileMutation.isPending} onChange={(event) => { profileMutation.reset(); setProfileForm((current) => ({ ...current, phone: event.target.value })); }} />
+          {(profileDirty || profileMutation.isPending) && <div className="flex sm:col-span-2 sm:justify-end"><Button size="sm" type="submit" isLoading={profileMutation.isPending}>{t("common.save")}</Button></div>}
         </form>
         </div>
         {!platform && <AccountAccessSummary />}
@@ -130,7 +133,7 @@ export function AccountPage({ platform = false }: { platform?: boolean }) {
             action={<Button size="sm" variant="secondary" aria-label={t("account.changePassword")} onClick={() => { passwordMutation.reset(); setPasswordSubmitted(false); setPasswordModalOpen(true); }}>{t("account.securityEdit")}</Button>} />
           <MfaSecurityCard />
         </div>
-        <ActiveSessions />
+        <ActiveSessions key={user?.id} />
         {user?.social_identities?.length ? <details className="border-t border-platforma-border py-3">
           <summary className="cursor-pointer text-sm font-semibold">{t("account.connectedTitle")}</summary>
           {user.social_identities.map((identity) => <p key={`${identity.provider}-${identity.email}`} className="mt-2 break-all text-sm">{identity.provider} · {identity.email} · {identity.email_verified ? t("account.verified") : t("account.notVerified")}</p>)}

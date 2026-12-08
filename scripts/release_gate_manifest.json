@@ -1,0 +1,76 @@
+{
+  "schema": 1,
+  "groups": {
+    "diff": {
+      "stages": ["Diff hygiene (working tree)", "Diff hygiene (index)", "Diff hygiene (committed range)", "Final diff hygiene (working tree)", "Final diff hygiene (index)"],
+      "contract": "Reviewable candidate and index with no whitespace failures."
+    },
+    "django-checks": {
+      "stages": ["Django migration drift", "Django system check"],
+      "contract": "Runtime settings pass system checks and the model state has no migration drift."
+    },
+    "django-sqlite": {
+      "stages": ["Django tests"],
+      "contract": "Complete Django discovery and execution with every non-PostgreSQL skip explicitly resolved."
+    },
+    "django-postgresql": {
+      "stages": ["PostgreSQL-only Django tests"],
+      "contract": "Existing PostgreSQL suites and exact PostgreSQL-only skip IDs pass with successful teardown on a fresh owned PostgreSQL cluster."
+    },
+    "runner-tests": {
+      "stages": ["Verification tool tests", "AI transport verification tool tests"],
+      "contract": "Isolation, selection, locks and receipt reconciliation work on valid and incomplete runs."
+    },
+    "node": {
+      "stages": ["Node tests"],
+      "contract": "All discovered Node suites, including the recovery policy report, execute successfully."
+    },
+    "frontend-build": {
+      "stages": ["Frontend deterministic install", "Frontend installed runtime matches lock", "Vite gate environment isolation", "Frontend build and i18n", "Frontend bundle budget"],
+      "contract": "The exact lock installs and the isolated artifact passes types, locale and bundle checks."
+    },
+    "browser-smoke": {
+      "stages": ["Playwright fixture preparation", "Playwright mobile role smoke"],
+      "contract": "The mobile owner and manager smoke flows and desktop session recovery/re-login scenarios run in one isolated browser harness."
+    },
+    "dependencies": {
+      "stages": ["Python lock installability", "Python verification-tool lock installability", "Python dependency audit", "Frontend dependency audit (moderate severity)"],
+      "contract": "Production and verification lock files are installable and pass the applicable advisory thresholds."
+    },
+    "candidate-browser": {
+      "phase": "before-cutover",
+      "command": "Run Playwright on the exact production artifact using the release-specific config and changed-flow selectors recorded in the candidate plan.",
+      "contract": "Changed and high-risk reachable workflows pass with their actual configuration, roles, locales, and device projects."
+    },
+    "archive-packaging-tests": {
+      "phase": "before-cutover",
+      "command": "In Linux/WSL with bash, rsync and python3, run python3 -m unittest scripts.tests.test_clean_archive -v.",
+      "contract": "The local archive helper excludes private artifacts and safely handles links, special files and interrupted output."
+    },
+    "shared-auth-cache": {
+      "phase": "before-cutover",
+      "command": "With an installed Redis binary and locked Python runtime, run the exact SharedAuthCacheTests.test_distinct_processes_share_quota_and_cache_outage_denies ID with TEST_REDIS_SERVER pointing to that binary.",
+      "contract": "Independent processes share quota on a disposable Redis instance and deny safely when the cache is unavailable."
+    },
+    "server-artifact": {
+      "phase": "before-cutover",
+      "command": "Build with approved same-origin production configuration; hash the archive and verify the staged runtime and requested Linux locked install.",
+      "contract": "Server and local evidence identify the exact approved artifact, public build inputs and runtime lock."
+    },
+    "server-predeploy": {
+      "phase": "before-cutover",
+      "command": "Authorized candidate preflight via scripts/production_release_check.sh and no-write server inspection; record configuration, backup and rollback receipts.",
+      "contract": "Candidate configuration, readiness, backup, restore and rollback prerequisites are evidenced."
+    },
+    "database-rehearsal": {
+      "phase": "before-cutover",
+      "command": "Authorized restore of the intended backup into a disposable PostgreSQL cluster, exact migration plan, before/after invariants and clean teardown.",
+      "contract": "Fresh data-copy migration preserves rows and mandatory invariants; the rehearsal records any expected changes."
+    },
+    "postdeploy-smoke": {
+      "phase": "after-cutover",
+      "command": "Authorized health/readiness, asset manifest, sign-in, role and preservation smoke on the switched instance.",
+      "contract": "The running deployment resolves to the candidate and passes its live smoke and data preservation checks."
+    }
+  }
+}

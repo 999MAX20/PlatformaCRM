@@ -25,7 +25,7 @@ from apps.leads.services import assign_lead
 
 logger = logging.getLogger(__name__)
 from apps.notifications.models import Notification
-from apps.notifications.routing import create_role_notification
+from apps.notifications.routing import create_staff_notification
 from apps.tasks.models import Task
 from apps.tasks.services import assign_task, business_local_datetime, create_automation_task
 
@@ -623,7 +623,7 @@ def _create_follow_up(action, *, business, entity, payload):
 def _create_notification(action, *, business, entity, payload):
     config = action.config or {}
     preferred_user = _resolve_user(business, config.get("recipient_id") or config.get("user_id")) or _entity_preferred_user(entity)
-    return create_role_notification(
+    return create_staff_notification(
         business=business,
         preferred_user=preferred_user,
         client=_linked_client(entity),

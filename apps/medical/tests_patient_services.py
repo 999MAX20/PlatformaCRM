@@ -35,7 +35,8 @@ class PatientCreationTests(TestCase):
             business_type="dentistry", profile_key="dentistry", profile_version=2, profile_assigned_at=timezone.now())
         for module in ("medical_records", "clients", "appointments"):
             BusinessCapability.objects.create(business=cls.business, module_key=module, is_enabled=True)
-        cls.member = BusinessMember.objects.create(business=cls.business, user=cls.reception, role="specialist")
+        cls.member = BusinessMember.objects.create(business=cls.business, user=cls.reception, role="specialist",
+            crm_access={"clients": {"view": "business"}})
         role = BusinessRole.objects.create(business=cls.business, name="Medical reception")
         RolePermission.objects.create(business_role=role, resource="medical_patients", action="create", scope="business")
         cls.assignment = MedicalRoleAssignment.objects.create(member=cls.member, business_role=role,
@@ -172,9 +173,7 @@ class PatientCreationTests(TestCase):
         self.assertFalse(PatientProfile.objects.exists())
 
     def test_medical_permission_does_not_bypass_crm_client_denial(self):
-        role = BusinessRole.objects.create(business=self.business, name="No client reads")
-        RolePermission.objects.create(business_role=role, resource="clients", action="view", is_allowed=False)
-        BusinessMember.objects.filter(pk=self.member.pk).update(business_role=role)
+        BusinessMember.objects.filter(pk=self.member.pk).update(crm_access={})
         self.reception.is_superuser = True
         with self.assertRaises(PermissionDenied):
             self.create()

@@ -5,6 +5,7 @@ export type ActivityEvent = {
   business: Id;
   client: Id | null;
   actor: Id | null;
+  actor_name?: string;
   category: "crm" | "message" | "appointment" | "task" | "automation" | "system";
   event_type: string;
   source: string;

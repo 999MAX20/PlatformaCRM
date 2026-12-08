@@ -5,7 +5,7 @@ from django.db.models.functions import TruncDate
 from django.utils import timezone
 from apps.scheduling.valuation import appointment_price_expression
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -230,6 +230,30 @@ def report_summary(request):
             end_date=end_date,
         )
     )
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def report_accrual_register(request):
+    from apps.analytics.accrual_register import accrual_register_csv, build_accrual_register
+    from apps.analytics.manual_finance import can_view_manual_accruals
+    from apps.analytics.workspace import workspace_period
+
+    business = _resolve_business(request)
+    if not can_view_manual_accruals(business, request.user):
+        raise PermissionDenied()
+    start, end = workspace_period(business, request.query_params)
+    register = build_accrual_register(business, start, end)
+    revision = request.query_params.get("export_revision")
+    if revision is None:
+        response = Response(register)
+    else:
+        response = accrual_register_csv(register, revision=revision, start_date=start, end_date=end)
+        write_audit_log(request, AuditLog.Actions.CREATE, business, business=business,
+                        metadata={"kind": "export", "entity_type": "analytics_report",
+                                  "report": "workspace_accruals", "count": len(register["rows"])})
+    response["Cache-Control"] = "private, no-store"
+    return response
 
 
 @api_view(["GET"])

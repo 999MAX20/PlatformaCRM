@@ -40,7 +40,7 @@ export function ClientCardOverview({ data, onHistory, onOpenAppointment }: { dat
   return <div className="space-y-6">
     {canView ? <section aria-labelledby="client-card-next-title">
       <h3 id="client-card-next-title" className="mb-3 text-sm font-semibold text-platforma-subtle">{t("clients.card.nextAppointment")}</h3>
-      {next.isPending ? <LoadingState /> : next.error ? <ErrorState error={next.error} action={<Button variant="secondary" onClick={() => void next.refetch()}>{t("common.retry")}</Button>} /> : next.data ? <div className="rounded-card bg-brand-50 p-4" data-testid="client-card-next">
+      {next.isPending ? <LoadingState /> : next.error ? <ErrorState error={next.error} onReadRetry={() => next.refetch({ cancelRefetch: false })} retrying={next.isFetching} /> : next.data ? <div className="rounded-card bg-brand-50 p-4" data-testid="client-card-next">
         <div className="flex flex-wrap items-center gap-4">
           <p className="flex items-center gap-2 text-lg font-semibold"><CalendarDays size={20} className="shrink-0 text-brand-700" />{formatDateTime(next.data.start_at, zone, true, language)}</p>
           <div className="min-w-0 flex-[1_1_144px]"><p className="break-words text-sm font-medium">{next.data.service_name}</p><p className="text-xs text-platforma-subtle">{t("appointment.service")}</p></div>

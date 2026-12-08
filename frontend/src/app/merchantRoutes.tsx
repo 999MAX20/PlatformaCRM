@@ -1,22 +1,34 @@
 import { routeMetadata, merchantRoutePermission } from "./routeMetadata";
 import { Navigate } from "react-router";
 import { lazy } from "react";
-const VoiceSettingsPage = lazy(() => import("../features/voice/VoiceSettingsPage"));
+const DentalDocumentsPage = lazy(() => import("../features/medical/documents/DentalDocumentsPage"));
+const ColleagueDataPage = lazy(() => import("../features/medical/ColleagueDataPage"));
+const DentalCalendarHome = lazy(() => import("../features/calendar/DentalCalendarHome"));
+const WaitlistPage = lazy(() => import("../features/calendar/WaitlistPage"));
+const OutreachWorkspacePage = lazy(() => import("../features/outreach/OutreachWorkspacePage"));
+const AgentTemplateCatalogPage = lazy(() => import("../features/assistant/AgentTemplateCatalogPage"));
 const GoogleCallback = lazy(() => import("../features/integrations/GoogleCallback"));
 const VoiceHistoryPage = lazy(() => import("../features/voice/VoiceHistoryPage"));
 const ManagementPage = lazy(() => import("../features/management/ManagementPage").then(module => ({ default: module.ManagementPage })));
+const CashShiftsPage = lazy(() => import("../features/payments/CashShiftsPage"));
+const FinancialPeriodsPage = lazy(() => import("../features/payments/FinancialPeriodsPage"));
+const KpiPreviewPage = lazy(() => import("../features/payments/KpiPreviewPage"));
 import { RecordsPage, LegacyRecordsPage, ImportWorkspacePage } from "./routeLoaders";
 
-import { PageLoader, UserStartRedirect, BusinessRouteRedirect, SettingsAccessRoute, IntegrationsSettingsRedirect } from "./routeGuards";
+import { AIAgentsAccessRoute, BusinessHomeRoute, BusinessSettingsAccessRoute, FormyAccessRoute, PageLoader, UserStartRedirect, BusinessRouteRedirect, SettingsAccessRoute, IntegrationsSettingsRedirect, StockAccessRoute } from "./routeGuards";
 import { DashboardPage, AccountPage, ClientsPage, PaymentsPage, ClientWorkspacePage, TasksPage, TaskWorkspacePage, CalendarPage, AppointmentWorkspacePage, ConversationsPage, TimelinePage, BotsPage, BotDetailPage, PricingPage, AIAgentsPage, AutomationsPage, ResourcesPage, ServicesPage, BranchesPage, CompanyPage, BusinessPage, AnalyticsPage, SettingsPage, WorkingHoursPage, SupportListPage, SupportDetailPage } from "./routeLoaders";
 export const merchantFeatureRoutes = [
+  { path: routeMetadata.colleagueData.segment, element: <PageLoader><ColleagueDataPage /></PageLoader> },
+  { path: routeMetadata.outreach.segment, element: <PageLoader><OutreachWorkspacePage /></PageLoader> },
+  { path: `${routeMetadata.documents.segment}/:section?`, ...merchantRoutePermission("documents"), element: <PageLoader><DentalDocumentsPage /></PageLoader> },
   { path: "patients", ...merchantRoutePermission("clients"), element: <PageLoader><ClientsPage /></PageLoader> },
-  { path: "patients/:id", ...merchantRoutePermission("clients"), element: <PageLoader><ClientWorkspacePage /></PageLoader> },
+  { path: "patients/:id/:section?", ...merchantRoutePermission("clients"), element: <PageLoader><ClientWorkspacePage /></PageLoader> },
   { path: "integrations/google/callback", resource: "integrations", permissionAction: "manage", element: <PageLoader><GoogleCallback /></PageLoader> },
-  { path: "voice/history", resource: "ai_assistant", permissionAction: "suggest", element: <PageLoader><VoiceHistoryPage /></PageLoader> },
-  { path: "settings/voice", resource: "ai_assistant", permissionAction: "suggest", element: <PageLoader><VoiceSettingsPage /></PageLoader> },
+  { path: "voice/history", element: <FormyAccessRoute><PageLoader><VoiceHistoryPage /></PageLoader></FormyAccessRoute> },
+  { path: "settings/voice", element: <FormyAccessRoute><Navigate to="/app/account#formy-settings" replace /></FormyAccessRoute> },
 { path: "integrations/import", resource: "integrations", action: "manage", element: <PageLoader><ImportWorkspacePage /></PageLoader> },
 { path: routeMetadata.appointments.segment, ...merchantRoutePermission("appointments"), element: <PageLoader><RecordsPage /></PageLoader> },
+{ path: "appointments/waitlist", resource: "appointments", element: <PageLoader><WaitlistPage /></PageLoader> },
 { path: "appointments/:id", resource: "appointments", element: <PageLoader><AppointmentWorkspacePage /></PageLoader> },
 { path: routeMetadata.support.segment, ...merchantRoutePermission("support"), element: <PageLoader><SupportListPage /></PageLoader> },
 { path: "support/:id", element: <PageLoader><SupportDetailPage /></PageLoader> },
@@ -25,9 +37,9 @@ export const merchantFeatureRoutes = [
     element: <UserStartRedirect />,
   },
 { path: routeMetadata.dashboard.segment, ...merchantRoutePermission("dashboard"), element: (
-      <PageLoader>
-        <DashboardPage />
-      </PageLoader>
+      <BusinessHomeRoute dentalHome={<PageLoader><DentalCalendarHome /></PageLoader>}>
+        <PageLoader><DashboardPage /></PageLoader>
+      </BusinessHomeRoute>
     ) },
 { path: routeMetadata.account.segment, ...merchantRoutePermission("account"), element: (
       <PageLoader>
@@ -63,6 +75,9 @@ export const merchantFeatureRoutes = [
     ),
   },
 { path: routeMetadata.payments.segment, ...merchantRoutePermission("payments"), element: <PageLoader><PaymentsPage /></PageLoader> },
+{ path: "finance/shifts", resource: "payments", element: <PageLoader><CashShiftsPage /></PageLoader> },
+{ path: "finance/periods", resource: "analytics", element: <PageLoader><FinancialPeriodsPage /></PageLoader> },
+{ path: "finance/kpi-preview", resource: "analytics", element: <PageLoader><KpiPreviewPage /></PageLoader> },
 { path: routeMetadata.clients.segment, ...merchantRoutePermission("clients"), element: (
       <PageLoader>
         <ClientsPage />
@@ -185,25 +200,37 @@ export const merchantFeatureRoutes = [
       </PageLoader>
     ),
   },
+{ path: "ai-agents/templates", element: (
+      <AIAgentsAccessRoute>
+        <PageLoader><AgentTemplateCatalogPage /></PageLoader>
+      </AIAgentsAccessRoute>
+    ) },
+{ path: "ai-agents/:id/templates", element: <Navigate to="/app/ai-agents/templates" replace /> },
 { path: routeMetadata.aiAgents.segment, ...merchantRoutePermission("aiAgents"), element: (
-      <PageLoader>
-        <AIAgentsPage />
-      </PageLoader>
+      <AIAgentsAccessRoute>
+        <PageLoader>
+          <AIAgentsPage />
+        </PageLoader>
+      </AIAgentsAccessRoute>
     ) },
 {
     path: "ai-agents/:id",
     element: (
-      <PageLoader>
-        <AIAgentsPage />
-      </PageLoader>
+      <AIAgentsAccessRoute>
+        <PageLoader>
+          <AIAgentsPage />
+        </PageLoader>
+      </AIAgentsAccessRoute>
     ),
   },
 {
     path: "ai-agents/:id/:section",
     element: (
-      <PageLoader>
-        <AIAgentsPage />
-      </PageLoader>
+      <AIAgentsAccessRoute>
+        <PageLoader>
+          <AIAgentsPage />
+        </PageLoader>
+      </AIAgentsAccessRoute>
     ),
   },
 {
@@ -215,32 +242,37 @@ export const merchantFeatureRoutes = [
       </PageLoader>
     ),
   },
-{ path: routeMetadata.business.segment, ...merchantRoutePermission("business"), element: <BusinessRouteRedirect section="services" /> },
-{ path: "business/company", resource: "settings", element: <PageLoader><CompanyPage /></PageLoader> },
-{ path: "business/staff", resource: "settings", element: <PageLoader><ManagementPage section="staff" /></PageLoader> },
-{ path: routeMetadata.services.segment, ...merchantRoutePermission("services"), element: (
-      <PageLoader>
+{ path: routeMetadata.business.segment, element: <BusinessRouteRedirect section="services" /> },
+{ path: "business/company", element: <BusinessSettingsAccessRoute><PageLoader><CompanyPage /></PageLoader></BusinessSettingsAccessRoute> },
+{ path: "business/staff", element: <BusinessSettingsAccessRoute><PageLoader><ManagementPage section="staff" /></PageLoader></BusinessSettingsAccessRoute> },
+{ path: routeMetadata.services.segment, element: (
+      <BusinessSettingsAccessRoute resource="clinic_services"><PageLoader>
         <ManagementPage section="services" />
-      </PageLoader>
+      </PageLoader></BusinessSettingsAccessRoute>
     ) },
 {
     path: "business/branches",
-    resource: "settings",
-    element: <PageLoader><ManagementPage section="branches" /></PageLoader>,
+    element: <BusinessSettingsAccessRoute><PageLoader><ManagementPage section="branches" /></PageLoader></BusinessSettingsAccessRoute>,
   },
-{ path: routeMetadata.resources.segment, ...merchantRoutePermission("resources"), element: (
-      <PageLoader>
+{ path: routeMetadata.resources.segment, element: (
+      <BusinessSettingsAccessRoute resource="settings"><PageLoader>
         <ManagementPage section="resources" />
-      </PageLoader>
+      </PageLoader></BusinessSettingsAccessRoute>
     ) },
-{ path: routeMetadata.workingHours.segment, ...merchantRoutePermission("workingHours"), element: (
-      <PageLoader>
+{ path: routeMetadata.workingHours.segment, element: (
+      <BusinessSettingsAccessRoute resource="clinic_schedule"><PageLoader>
         <ManagementPage section="working-hours" />
-      </PageLoader>
+      </PageLoader></BusinessSettingsAccessRoute>
     ) },
+{ path: "business/shifts", element: (
+      <BusinessSettingsAccessRoute resource="clinic_schedule"><PageLoader>
+        <ManagementPage section="shifts" />
+      </PageLoader></BusinessSettingsAccessRoute>
+    ) },
+{ path: "business/stock", element: <StockAccessRoute><PageLoader><ManagementPage section="stock" /></PageLoader></StockAccessRoute> },
 {
     path: "services",
-    resource: "settings",
+    resource: "clinic_services",
     element: <BusinessRouteRedirect section="services" />,
   },
 {
@@ -250,7 +282,7 @@ export const merchantFeatureRoutes = [
   },
 {
     path: "working-hours",
-    resource: "settings",
+    resource: "clinic_schedule",
     element: <BusinessRouteRedirect section="working-hours" />,
   },
 { path: routeMetadata.analytics.segment, ...merchantRoutePermission("analytics"), element: (

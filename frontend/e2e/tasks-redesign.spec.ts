@@ -44,16 +44,16 @@ for (const [locale, dict] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
     await editor.getByRole("button", { name: dict["taskWorkspace.save"], exact: true }).click();
     await expect(editor).toBeHidden();
     await inspector.getByRole("textbox", { name: dict["taskWorkspace.comment"], exact: true }).fill("Draft comment");
-    await inspector.getByRole("button", { name: dict["taskWorkspace.close"], exact: true }).click();
+    await inspector.getByRole("button", { name: dict["common.close"], exact: true }).click();
     await page.getByRole("button", { name: dict["taskWorkspace.keepEditing"], exact: true }).click();
     await expect(inspector.getByRole("textbox", { name: dict["taskWorkspace.comment"], exact: true })).toHaveValue("Draft comment");
     await inspector.getByRole("button", { name: dict["taskWorkspace.send"], exact: true }).click();
     await expect(inspector.getByRole("textbox", { name: dict["taskWorkspace.comment"], exact: true })).toHaveValue("");
-    await inspector.getByRole("link", { name: dict["taskWorkspace.expand"], exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/app/tasks/${task.id}$`));
-    await page.getByRole("button", { name: dict["taskWorkspace.back"], exact: true }).click();
+    await expect(inspector.getByRole("button", { name: dict["taskWorkspace.complete"], exact: true })).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await expect(inspector).toBeHidden();
+    await expect(row).toBeFocused();
     await expect(page.getByRole("textbox", { name: dict["taskWorkspace.search"], exact: true })).toHaveValue(title);
-    await page.getByRole("button", { name: dict["taskWorkspace.close"], exact: true }).click();
     await page.getByRole("button", { name: dict["taskWorkspace.create"], exact: true }).click();
     await page.getByTestId("task-editor").getByLabel(dict["taskWorkspace.name"], { exact: true }).fill("Created " + title);
     await page.getByTestId("task-editor").getByRole("button", { name: dict["taskWorkspace.save"], exact: true }).click();
@@ -72,23 +72,14 @@ test("filters, links, stale edit recovery and terminal actions", async ({ page }
   await page.goto(`/app/tasks?search=${encodeURIComponent(title)}`);
   const row = page.getByTestId("task-row");
   await expect(row).toHaveCount(1);
-  await page.getByRole("button", { name: /^Overdue/ }).click();
+  await page.getByRole("combobox", { name: en["taskWorkspace.due"], exact: true }).click();
+  await page.getByRole("option", { name: en["taskWorkspace.overdue"], exact: true }).click();
   await expect(page.getByText(en["taskWorkspace.noResults"], { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: /^No deadline/ }).click();
+  await page.getByRole("combobox", { name: en["taskWorkspace.due"], exact: true }).click();
+  await page.getByRole("option", { name: en["taskWorkspace.noDue"], exact: true }).click();
   await expect(row).toHaveCount(1);
-  await page.getByRole("button", { name: en["taskWorkspace.filters"], exact: true }).click();
-  await page.getByRole("combobox", { name: en["taskWorkspace.filters"], exact: true }).click();
-  await page.getByRole("option", { name: en["taskWorkspace.created"], exact: true }).click();
-  await expect(row).toHaveCount(1);
-  await page.getByRole("combobox", { name: en["taskWorkspace.filters"], exact: true }).click();
-  await page.getByRole("option", { name: en["taskWorkspace.watching"], exact: true }).click();
-  await expect(page.getByText(en["taskWorkspace.noResults"], { exact: true })).toBeVisible();
-  await s.action(`tasks/${task.id}/add-watcher`);
-  await page.reload();
-  await expect(row).toHaveCount(1);
-  await page.getByRole("button", { name: en["taskWorkspace.team"], exact: true }).click();
+  await page.getByRole("button", { name: en["taskWorkspace.allAvailable"], exact: true }).click();
   await expect(page.getByRole("table")).toBeVisible();
-  await page.getByRole("table").getByRole("button").first().click();
   await expect(row).toHaveCount(1);
   await row.click();
   const inspector = page.getByTestId("task-inspector");
@@ -96,8 +87,8 @@ test("filters, links, stale edit recovery and terminal actions", async ({ page }
   const editor = page.getByTestId("task-editor");
   await editor.getByLabel(en["taskWorkspace.name"], { exact: true }).fill(title + " local");
   await editor.getByRole("button", { name: en["taskWorkspace.more"], exact: true }).click();
-  await editor.getByRole("textbox", { name: en["taskWorkspace.linkSearch"], exact: true }).fill(title);
-  await editor.getByRole("combobox", { name: /^Client / }).click();
+  await editor.getByRole("button", { name: /^Client / }).click();
+  await editor.getByRole("combobox", { name: en["common.search"], exact: true }).fill(title);
   await page.getByRole("option", { name: title + " Client", exact: true }).click();
   const changed = await page.request.patch(`${process.env.E2E_API_BASE_URL || "http://127.0.0.1:8000"}/api/tasks/${task.id}/update-details/`, { headers: s.headers, data: { description: "Concurrent change" } });
   expect(changed.ok()).toBeTruthy();
@@ -133,9 +124,9 @@ test("list error recovery and view-only inspector", async ({ page }) => {
   let fail = true;
   await page.route(/\/api\/tasks\/\?/, route => fail ? route.fulfill({ status: 503, json: { detail: "Unavailable" } }) : route.continue());
   await page.goto(`/app/tasks?search=${encodeURIComponent(title)}`);
-  await expect(page.getByRole("alert")).toBeVisible({ timeout: 20000 });
+  await expect(page.getByRole("heading", { name: en["routeError.sectionFailed"], exact: true })).toBeVisible({ timeout: 20000 });
   fail = false;
-  await page.getByRole("button", { name: en["taskWorkspace.refresh"], exact: true }).click();
+  await page.getByRole("button", { name: en["common.retry"], exact: true }).click();
   await expect(page.getByTestId("task-row")).toHaveCount(1);
   await page.route(new RegExp(`/api/tasks/${task.id}/\\?`), async route => {
     const response = await route.fetch();
@@ -147,4 +138,54 @@ test("list error recovery and view-only inspector", async ({ page }) => {
   await expect(inspector.getByRole("button", { name: en["taskWorkspace.edit"], exact: true })).toHaveCount(0);
   await expect(inspector.getByRole("button", { name: en["taskWorkspace.complete"], exact: true })).toHaveCount(0);
   await expect(inspector.getByRole("textbox", { name: en["taskWorkspace.comment"], exact: true })).toHaveCount(0);
+});
+
+test("booking from a task prefills its client, survives cancellation, and returns after saving", async ({ page }) => {
+  const s = await crmSession(page);
+  const marker = `Task follow-up ${Date.now()}`;
+  const client = await s.create<{ id: number }>("clients", { full_name: marker });
+  const branch = await s.create<{ id: number; name: string }>("branches", { name: `${marker} branch`, address: "Abay 25" });
+  const service = await s.create<{ id: number; name: string }>("services", { name: `${marker} visit`, duration_minutes: 30 });
+  const staff = await s.create<{ id: number; name: string }>("resources", { name: `${marker} specialist`, resource_type: "staff" });
+  const day = "2030-01-07";
+  await s.action(`branches/${branch.id}/offers`, { service: service.id, duration_minutes: 30, price_from: "1250.50" });
+  await s.action(`branches/${branch.id}/assignments`, { resource: staff.id, service_ids: [service.id] });
+  for (const resource of [null, staff.id]) {
+    await s.action(`branches/${branch.id}/schedule`, { resource, date: day, intervals: [{ start: "09:00", end: "18:00" }] });
+  }
+  const task = await s.create<Task>("tasks", { title: "Book a follow-up visit", client: client.id, assignee: s.userId });
+  await page.evaluate(() => localStorage.setItem("ai_smb_language", "en"));
+  await page.goto(`/app/tasks?tab=all&task=${task.id}`);
+  const inspector = page.getByTestId("task-inspector");
+  await inspector.getByRole("button", { name: en["taskWorkspace.bookAppointment"], exact: true }).click();
+  const booking = page.getByRole("dialog", { name: en["appointments.create"], exact: true });
+  async function choose(label: string, option: string | RegExp) {
+    await booking.getByRole("combobox", { name: new RegExp(`^${label}`) }).click();
+    await page.getByRole("option", { name: option, exact: true }).click();
+  }
+  async function confirmClient() {
+    const branchSelect = booking.getByRole("combobox", { name: new RegExp(`^${en["branches.branch"]}`) });
+    const clientName = booking.getByText(marker, { exact: true });
+    await expect(branchSelect.or(clientName).first()).toBeVisible();
+    if (await branchSelect.isVisible()) await choose(en["branches.branch"], `${branch.name} · Abay 25`);
+    await expect(clientName).toBeVisible();
+  }
+  await confirmClient();
+  await booking.getByRole("button", { name: en["common.close"], exact: true }).click();
+  await expect(inspector.getByRole("heading", { name: task.title, exact: true })).toBeVisible();
+  expect((await s.read(`tasks/${task.id}`)).status).toBe("open");
+  await inspector.getByRole("button", { name: en["taskWorkspace.bookAppointment"], exact: true }).click();
+  await confirmClient();
+  await booking.getByRole("textbox", { name: en["appointment.date"], exact: true }).fill("07.01.2030");
+  await choose(en["appointment.service"], new RegExp(`^${service.name}`));
+  await choose(en["appointment.resource"], staff.name);
+  await choose(en["appointment.slot"], "09:00 AM");
+  await booking.getByTestId("appointment-submit").click();
+  const appointment = inspector.getByRole("link", { name: en["taskWorkspace.openBookedAppointment"], exact: true });
+  await expect(appointment).toHaveAttribute("href", /^\/app\/appointments\/\d+$/);
+  const appointmentId = (await appointment.getAttribute("href"))!.split("/").at(-1);
+  expect(await s.read(`appointments/${appointmentId}`)).toMatchObject({ client: client.id, branch: branch.id });
+  expect((await s.read(`tasks/${task.id}`)).status).toBe("open");
+  await inspector.getByRole("button", { name: en["taskWorkspace.complete"], exact: true }).click();
+  await expect.poll(async () => (await s.read(`tasks/${task.id}`)).status).toBe("done");
 });

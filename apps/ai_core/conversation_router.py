@@ -7,6 +7,7 @@ from rest_framework.exceptions import PermissionDenied
 
 from apps.ai_core.ai_client import AIClientError
 from apps.ai_core.assistant import build_crm_context
+from apps.ai_core.conversation_access import can_use_private_dental_formy
 from apps.ai_core.conversation_copy import conversation_text
 from apps.ai_core.crm_tools import ENTITIES, MUTATIONS, scoped_entities, serialize_record, target_for_command
 from apps.ai_core.services import run_ai_request
@@ -71,6 +72,9 @@ For actions, steps is an ordered array of at most 6 objects with exact keys:
 {"entity":"clients|leads|deals|tasks|appointments","operation":"create|update|archive|restore|transition",
  "target_id":null,"query":"","request":"the explicit user-requested action with supplied details","after":null}.
 after is null or the zero-based index of an earlier step whose result is needed.
+Moving an existing appointment to another date or time is always appointments/transition.
+"Перенеси эту запись на три часа дня", "Осы жазбаны түстен кейінгі сағат үшке ауыстыр",
+and "Reschedule this appointment to 3 pm" all use operation=transition. Never use update for a schedule change.
 Create each requested entity once. Never repeat completed steps from conversation_memory.pending.plan.
 If a pending question is answered, continue only its unfinished work with the new information.
 If the user changes their mind, use the latest corrected request; old proposals cannot grant consent.
@@ -170,7 +174,8 @@ def routing_context(thread, user, memory, context, *, mode="work"):
             "fresh_references": fresh_references, "conversation_memory": memory,
             "selected_period": selected_period, "current_entity": current_entity,
             "capabilities": {"sources": sources if mode == "analytics" else config["sources"], "tools": config["tools"],
-                             "can_plan": mode == "work" and can(user, thread.business, Resources.AI_PIPELINE, Actions.SUGGEST).allowed,
+                             "can_plan": mode == "work" and (can_use_private_dental_formy(thread, user)
+                                 or can(user, thread.business, Resources.AI_PIPELINE, Actions.SUGGEST).allowed),
                              "can_analyze": can(user, thread.business, Resources.AI_ANALYST, Actions.VIEW).allowed}}
 
 
@@ -226,7 +231,13 @@ def parse_route(text, context, message=""):
             if dependency is not None and (type(dependency) is not int or not 0 <= dependency < index):
                 raise ValueError
         read = value.get("read")
-        if read is not None and (intent != "answer" or not isinstance(read, dict) or set(read) - {"entity", "query", "archive", "schedule"}
+        if isinstance(read, dict) and read.get("entity") == "clinic_facts":
+            from apps.ai_core.voice_clinic_facts import PATTERNS
+            query = read.get("query")
+            if (not context.get("allow_clinic_facts") or intent != "answer" or set(read) != {"entity", "query"}
+                    or not isinstance(query, str) or query not in PATTERNS or value.get("period") is not None):
+                raise ValueError
+        elif read is not None and (intent != "answer" or not isinstance(read, dict) or set(read) - {"entity", "query", "archive", "schedule"}
                                 or read.get("entity") not in ENTITIES or not isinstance(read.get("query", ""), str) or len(read.get("query", "")) > 200
                                 or read.get("archive", "active") not in ("active", "archived", "all")):
             raise ValueError
@@ -266,6 +277,11 @@ def normalize_new_requests(plan):
 def route_turn(*, thread, user, message, memory, context, mode="work", language=None, format_retry=False):
     inputs = routing_context(thread, user, memory, context, mode=mode)
     contract = ANALYTICS_ROUTE_CONTRACT if mode == "analytics" else ROUTE_CONTRACT
+    if thread.kind == "voice" and mode == "work":
+        from apps.ai_core.voice_clinic_facts import CLINIC_FACT_ROUTE, clinic_facts_available
+        if clinic_facts_available(thread.business):
+            contract += CLINIC_FACT_ROUTE
+            inputs["allow_clinic_facts"] = True
     if context.get("origin") == "voice":
         contract += VOICE_CONTRACT
     if format_retry:
@@ -332,7 +348,7 @@ def route_turn(*, thread, user, message, memory, context, mode="work", language=
 
 
 def resolve_step_target(*, thread, user, step, language, message="", memory=None, context=None, parent_target=None,
-                        allow_explicit_override=True):
+                        allow_explicit_override=True, clarification=None):
     if step["operation"] == "create":
         return None, "", []
     entity, target_id = step["entity"], step.get("target_id")
@@ -348,6 +364,17 @@ def resolve_step_target(*, thread, user, step, language, message="", memory=None
     if target_id and (target_id == parent_target or target_id in (named_ids if typed_ids else explicit_ids)):
         target = target_for_command(thread.business, user, entity, target_id)
         return target.pk, "", [{"entity": entity, "id": target.pk}]
+    selected_appointment = re.search(
+        r"\b(?:(?:эту|этой)\s+запис\w*|(?:этот|этого|этом)\s+при[её]м\w*|(?:это|этого)\s+посещени\w*|"
+        r"(?:this|that)\s+(?:appointment|visit)|(?:осы|сол)\s+(?:жазба\w*|қабылдау\w*))\b",
+        re.sub(r'[«“"][^»”"]*[»”"]', "", message), re.I)
+    if (entity == "appointments" and selected_appointment and not explicit_ids
+            and context.get("origin") == "voice"):
+        current = voice_reference(thread, user, context)
+        if current and current["entity"] == entity:
+            # The selected card is identity evidence; a model's query is not.
+            pk = current["record"]["id"]
+            return pk, "", [{"entity": entity, "id": pk}]
     # A recent model-selected ID is not identity evidence. Resolve the user's
     # literal name against the complete authorized set, including duplicates.
     if target_id and not query:
@@ -361,15 +388,16 @@ def resolve_step_target(*, thread, user, step, language, message="", memory=None
     quoted = re.findall(r'[«“"]([^»”"]+)[»”"]', message)
     if query and any(query.casefold() in text.casefold() and query.casefold() != text.casefold() for text in quoted):
         return None, conversation_text("record_missing", language), []
-    if not query and target_id and re.search(r"\b(?:его|её|ее|эту|этот|это|it|that|this|оны|осы|сол)\b", message, re.I):
+    if not query and re.search(r"\b(?:его|её|ее|эту|этой|этот|этого|это|it|that|this|оны|осы|сол)\b", message, re.I):
         messages = memory.get("messages", [])
         refs = messages[-1].get("references", []) if messages else []
         current = voice_reference(thread, user, context) if context.get("origin") == "voice" else None
         if current:
             refs = [{"entity": current["entity"], "id": current["record"]["id"]}]
         candidates = {(ref["entity"], ref["id"]) for ref in refs}
-        if candidates == {(entity, target_id)}:
-            target = target_for_command(thread.business, user, entity, target_id)
+        same_entity = [pk for name, pk in candidates if name == entity]
+        if len(same_entity) == 1 and (target_id == same_entity[0] or (entity == "tasks" and context.get("origin") == "voice")):
+            target = target_for_command(thread.business, user, entity, same_entity[0])
             return target.pk, "", [{"entity": entity, "id": target.pk}]
     if not query:
         return None, conversation_text("record_missing", language), []
@@ -381,6 +409,26 @@ def resolve_step_target(*, thread, user, step, language, message="", memory=None
     references = [{"entity": entity, "id": row.pk} for row in rows]
     if len(rows) == 1:
         return rows[0].pk, "", references
+    if clarification is not None and rows:
+        from apps.ai_core.formy_action_draft import action_question
+        from apps.scheduling.availability import business_zone
+
+        options = []
+        for row in rows[:5]:
+            if entity == "tasks":
+                label = row.title
+                if row.due_at:
+                    label = f"{label} · {row.due_at.astimezone(business_zone(thread.business)):%H:%M %d.%m.%Y}"
+            else:
+                client = scoped_entities(thread.business, user, "clients").filter(pk=row.client_id).first()
+                if not client:
+                    continue
+                label = f"{client.full_name} · {row.start_at.astimezone(business_zone(thread.business)):%H:%M %d.%m.%Y}"
+            options.append({"id": row.pk, "label": label})
+        if options:
+            clarification.update(action_question(language, step, options), more=len(rows) > 5)
+            return None, clarification["question"], references
+        return None, conversation_text("record_missing", language), []
     labels = []
     for row in rows[:5]:
         data = serialize_record(ENTITIES[entity], row, user)

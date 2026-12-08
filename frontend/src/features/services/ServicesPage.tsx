@@ -1,3 +1,4 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { useCustomColumns, customFilterParams } from "../../components/crm/CustomFieldColumns";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Search } from "lucide-react";
@@ -274,6 +275,8 @@ export function ServicesPage() {
     }
   }, [confirmAction, lifecycleMutation, t]);
 
+  const sectionFailure = useSectionQueryFailure(servicesQuery);
+  if (sectionFailure) return sectionFailure;
   if (!business) return <ErrorState message={t("services.noBusiness")} />;
   if (servicesQuery.isLoading) return <LoadingState scope="page" />;
 

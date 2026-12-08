@@ -6,9 +6,11 @@ import { Link, useNavigate } from "react-router";
 import { z } from "zod";
 
 import { getApiErrorMessage } from "../../api/client";
+import { normalizeAppError } from "../../api/appError";
 import { isMfaPendingResponse } from "../../api/auth";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
+import { Select } from "../../components/ui/Select";
 import { LanguageSelector } from "../../components/layout/LanguageSelector";
 import { useI18n } from "../../lib/i18n";
 import { useAuth } from "./AuthProvider";
@@ -17,6 +19,7 @@ import { PasswordVisibilityToggle } from "./PasswordVisibilityToggle";
 import { GoogleSignInButton } from "./GoogleSignInButton";
 import { isGooglePending } from "../../api/token";
 import { getPostAuthReturnPath } from "./authReturnPath";
+import { newPasswordSchema } from "./passwordPolicy";
 import { legalDocuments } from "../documents/documents";
 import "./authLoginSerenity.css";
 
@@ -26,6 +29,7 @@ type FormValues = {
   password: string;
   password_confirm: string;
   business_name: string;
+  business_type: "dentistry";
 };
 
 export function SignupPage() {
@@ -36,12 +40,10 @@ export function SignupPage() {
   const schema = z.object({
     full_name: z.string().min(2, t("validation.name")),
     email: z.string().email(t("validation.email")),
-    password: z.string()
-      .min(8, t("signup.passwordMinCheck"))
-      .regex(/^(?=.*\p{L})(?=.*\d).+$/u, t("signup.passwordLettersNumbersCheck"))
-      .refine((value) => !/\s/.test(value), t("signup.passwordNoSpacesCheck")),
+    password: newPasswordSchema(t),
     password_confirm: z.string().min(1, t("passwordReset.repeatPasswordRequired")),
     business_name: z.string().min(2, t("validation.businessName")),
+    business_type: z.literal("dentistry"),
   }).refine((values) => values.password === values.password_confirm, {
     message: t("passwordReset.passwordMismatch"),
     path: ["password_confirm"],
@@ -51,11 +53,12 @@ export function SignupPage() {
   const [isPasswordConfirmVisible, setPasswordConfirmVisible] = useState(false);
   const {
     register,
+    setError: setFieldError,
     handleSubmit,
     formState: { errors, isSubmitting, isDirty },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { full_name: "", email: "", business_name: "", password: "", password_confirm: "" },
+    defaultValues: { full_name: "", email: "", business_name: "", business_type: "dentistry", password: "", password_confirm: "" },
   });
   useUnsavedEntryWarning(isDirty || isSubmitting);
 
@@ -68,7 +71,7 @@ export function SignupPage() {
         email: values.email,
         password: values.password,
         business_name: values.business_name,
-        business_type: "other",
+        business_type: values.business_type,
         accepted_documents: legalDocuments.map(document => document.id),
         acceptance_method: "signup_submit",
       });
@@ -79,7 +82,14 @@ export function SignupPage() {
       }
       navigate("/app");
     } catch (err) {
-      setError(getApiErrorMessage(err));
+      const failure = normalizeAppError(err);
+      if (failure.fieldErrors.email?.includes("User with this email already exists.")) {
+        const message = t("signup.emailAlreadyRegistered");
+        setFieldError("email", { type: "server", message }, { shouldFocus: true });
+        setError(message);
+      } else {
+        setError(getApiErrorMessage(err));
+      }
     }
   }
 
@@ -163,7 +173,7 @@ export function SignupPage() {
 
             {import.meta.env.VITE_GOOGLE_CLIENT_ID ? <>
               <div className="serenity-login__social-row">
-                <GoogleSignInButton text="signup_with" disabled={isSubmitting || googleLoading} onCredential={completeGoogleSignup} />
+                <GoogleSignInButton disabled={isSubmitting || googleLoading} onCredential={completeGoogleSignup} />
               </div>
               <div className="serenity-login__divider"><span>{t("googleAuth.signupEmailDivider")}</span></div>
             </> : null}
@@ -173,7 +183,10 @@ export function SignupPage() {
                 <Input label={t("signup.yourName")} autoComplete="name" placeholder={t("signup.namePlaceholder")} error={errors.full_name?.message} {...register("full_name")} />
                 <Input label={t("auth.email")} type="email" autoComplete="email" placeholder={t("auth.emailPlaceholder")} error={errors.email?.message} {...register("email")} />
               </div>
-              <Input label={t("signup.businessName")} autoComplete="organization" placeholder={t("signup.businessNamePlaceholder")} error={errors.business_name?.message} {...register("business_name")} />
+              <div className="serenity-login__field-grid serenity-login__field-grid--business">
+                <Input label={t("signup.businessName")} autoComplete="organization" placeholder={t("signup.businessNamePlaceholder")} error={errors.business_name?.message} {...register("business_name")} />
+                <Select label={t("signup.businessType")} options={[{ value: "dentistry", label: t("businessType.dentistry") }]} error={errors.business_type?.message} {...register("business_type")} />
+              </div>
               <div className="serenity-login__field-grid">
                 <Input
                   label={t("auth.password")}

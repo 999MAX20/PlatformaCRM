@@ -1,3 +1,4 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { MessageSquareText, Plus, Radio, Settings2 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -49,6 +50,8 @@ export function BotsPage() {
     { value: "en", label: t("language.en") },
   ];
 
+  const sectionFailure = useSectionQueryFailure(bots);
+  if (sectionFailure) return sectionFailure;
   if (!business) return <ErrorState message={t("bots.noBusiness")} />;
   if (bots.isLoading || botChannels.isLoading || botConversations.isLoading) return <LoadingState scope="page" />;
 

@@ -3,13 +3,16 @@ import json
 import re
 
 from apps.ai_core.ai_client import AIClientError
+from apps.ai_core.context_service import is_knowledge_excerpt
 
 
 ANSWER_CONTRACT = (
     ' Return only JSON: {"answer":"concise answer in the saved agent language, or user language when no saved language is specified",'
-    '"source_ids":["CRM-summary"],"no_data":false}. '
+    '"source_ids":["CRM-summary"],"knowledge_evidence":{},"no_data":false}. '
     'Cite only source_catalog IDs supporting the answer. If the requested facts are absent, '
     'set no_data=true, source_ids=[], and answer that there is insufficient data. '
+    'For every cited KNOWLEDGE source, include its ID as a key in knowledge_evidence and a full verbatim '
+    'line or sentence from that source as the value. The original excerpts are displayed when only knowledge is cited. '
     'Do not use numbers supplied in the user message as verified workspace facts. '
     'A source citation never permits an unsupported financial conclusion.'
     ' Use exact entity types: LEAD is заявка, DEAL is сделка, TASK is задача, APPOINTMENT is запись. '
@@ -33,7 +36,9 @@ def source_catalog(context, knowledge, memory=None):
         for key, prefix in (("clients", "CLIENT"), ("latest_leads", "LEAD"), ("upcoming_appointments", "APPOINTMENT"),
                             ("services", "SERVICE"), ("tasks", "TASK"), ("deals", "DEAL")):
             for item in context.get(key, []):
-                sources.append({"id": f"{prefix}-{item['id']}", "label": f"{prefix}-{item['id']}", "data": item})
+                source_id = f"{prefix}-{item['id']}"
+                label = item.get("name") if key == "services" else None
+                sources.append({"id": source_id, "label": label or source_id, "data": item})
     for item in knowledge:
         sources.append({"id": f"KNOWLEDGE-{item['id']}", "label": item['title'], "data": item['content']})
     seen = set()
@@ -47,7 +52,7 @@ def source_catalog(context, knowledge, memory=None):
 
 
 def validate_answer(result, sources, language="ru"):
-    """Reject malformed or invented citations; semantic quality is evaluated separately."""
+    """Validate source IDs and quoted knowledge; CRM conclusions remain model-generated."""
     if result.is_mock:
         return result
     try:
@@ -67,11 +72,24 @@ def validate_answer(result, sources, language="ru"):
             raise ValueError
         if not no_data and not cited:
             raise ValueError
+        cited = list(dict.fromkeys(cited))
+        if not no_data:
+            knowledge_ids = [source_id for source_id in cited if source_id.startswith("KNOWLEDGE-")]
+            if knowledge_ids:
+                evidence = payload.get("knowledge_evidence")
+                if not isinstance(evidence, dict) or set(evidence) != set(knowledge_ids):
+                    raise ValueError
+                for source_id in knowledge_ids:
+                    quote = evidence[source_id]
+                    if not isinstance(quote, str) or not quote.strip() or len(quote) > 1200:
+                        raise ValueError
+                    if not is_knowledge_excerpt(quote, allowed[source_id]["data"]):
+                        raise ValueError
+                if len(knowledge_ids) == len(cited):
+                    answer = "\n\n".join(dict.fromkeys(evidence[source_id] for source_id in knowledge_ids))
     except (ValueError, TypeError):
         raise AIClientError(code="invalid_sources", retryable=False) from None
-    if no_data and cited:
-        # A declared absence of evidence cannot become a sourced factual answer.
-        # Preserve a safe no-data outcome, not the provider's contradictory text.
+    if no_data:
         cited = []
         answer = {
             "ru": "Недостаточно доступных данных для ответа на этот вопрос.",
@@ -79,6 +97,6 @@ def validate_answer(result, sources, language="ru"):
             "en": "There is not enough available data to answer this question.",
         }.get(language, "There is not enough available data to answer this question.")
     result.output_text = answer.strip()
-    result.sources = [{"id": item, "label": allowed[item]['label']} for item in dict.fromkeys(cited)]
+    result.sources = [{"id": item, "label": allowed[item]['label']} for item in cited]
     result.provider_state = "no_data" if no_data else "live"
     return result

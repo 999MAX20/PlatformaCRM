@@ -8,6 +8,27 @@ export function subscribeAnnouncementEvents(business: Id, callbacks: {
   invalidate: () => Promise<unknown>;
   forbidden: () => Promise<unknown>;
 }) {
+  return subscribeEvents(business, callbacks);
+}
+
+export function subscribeInboxEvents(business: Id, callbacks: {
+  invalidate: () => Promise<unknown>;
+  forbidden: () => Promise<unknown>;
+}) {
+  return subscribeEvents(business, callbacks, "inbox");
+}
+
+export function subscribePersonalEvents(business: Id, callbacks: {
+  invalidate: () => Promise<unknown>;
+  forbidden: () => Promise<unknown>;
+}) {
+  return subscribeEvents(business, callbacks, "personal");
+}
+
+function subscribeEvents(business: Id, callbacks: {
+  invalidate: () => Promise<unknown>;
+  forbidden: () => Promise<unknown>;
+}, stream?: "inbox" | "personal") {
   const controller = new AbortController();
   const generation = tokenStorage.getGeneration();
   const guard = () => {
@@ -22,7 +43,9 @@ export function subscribeAnnouncementEvents(business: Id, callbacks: {
       const access = tokenStorage.getAccess();
       if (!access) { controller.abort(); throw new Error("No active session"); }
       // SSE has its own same-origin proxy route, independent of the REST base URL.
-      const response = await fetch(`/api/notifications/events/?business=${encodeURIComponent(business)}`, {
+      const params = new URLSearchParams({ business: String(business) });
+      if (stream) params.set("stream", stream);
+      const response = await fetch(`/api/notifications/events/?${params}`, {
         headers: { Authorization: `Bearer ${access}`, Accept: "text/event-stream" },
         credentials: "omit", cache: "no-store", signal,
       });

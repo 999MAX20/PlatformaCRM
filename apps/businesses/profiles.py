@@ -129,8 +129,13 @@ def initialize_business_profile(business, *, actor):
 
 
 def create_profiled_business(*, owner, actor=None, **attributes):
+    from apps.onboarding.formy_progress import queue_formy_welcome
+
     reject_profile_input(attributes)
-    return initialize_business_profile(Business(owner=owner, **attributes), actor=actor or owner)
+    with transaction.atomic():
+        business = initialize_business_profile(Business(owner=owner, **attributes), actor=actor or owner)
+        queue_formy_welcome(business, owner)
+    return business
 
 
 def assert_business_type_change_allowed(business, business_type):

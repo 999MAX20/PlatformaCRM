@@ -4,8 +4,9 @@ from decimal import Decimal
 from django.db.models import Q, Sum
 from rest_framework.exceptions import PermissionDenied
 
-from apps.businesses.access import Actions, Resources, assert_can, can_view_sensitive_field
+from apps.businesses.access import Actions, Resources, assert_can, can, can_view_sensitive_field
 from apps.businesses.capabilities import assert_resource_enabled
+from apps.businesses.models import Business
 from apps.core.domain_errors import ModuleDisabled
 from apps.scheduling.plan_access import assert_plan_change
 from .models import Payment, PlanAllocation, PlanCreditTransfer
@@ -127,10 +128,17 @@ def plan_money_projection(plan, actor):
         except (PermissionDenied, ModuleDisabled):
             permissions[name] = False
     permissions["can_correct"] = permissions["can_manage"] and user_is_business_owner(actor, plan.business)
+    terms_current = bool(terms and terms.composition == composition(plan))
+    permissions["can_refund_allocated"] = (
+        permissions["can_manage"] and terms_current and allocated > ZERO
+        and plan.business.business_type == Business.BusinessTypes.DENTISTRY
+        and not (plan.is_archived or plan.client.is_archived or plan.terminated_at)
+        and can(actor, plan.business, Resources.PAYMENTS, Actions.REFUND).allowed
+    )
     return {"terms": None if terms is None else {"id": terms.pk, "mode": terms.mode,
         "currency": terms.currency, "total": str(terms.total), "lines": terms.lines,
         "revision": terms.revision, "reason": terms.reason, "created_at": terms.created_at},
-        "terms_current": bool(terms and terms.composition == composition(plan)),
+        "terms_current": terms_current,
         "received": str(received), "attached": str(attached), "incoming_credit": str(incoming), "outgoing_credit": str(outgoing),
         "refunded": str(refunded), "allocated": str(allocated), "unallocated": str(unallocated),
         "retained": str(retained), "remaining": str(max(ZERO, (terms.total if terms else ZERO) - allocated - (ZERO if plan.terminated_at else unallocated - retained - refused_advance(plan)))),

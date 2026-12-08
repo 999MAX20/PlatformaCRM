@@ -1,33 +1,37 @@
+import { DateRangePicker } from "../../../components/ui/DateRangePicker";
+import { localCalendarDay } from "../../../components/ui/calendarText";
 import { LoadingState } from "../../../components/ui/StateViews";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "react-router";
 import { aiCRMApi, type CRMEntity } from "../../../api/aiCRM";
 import { getApiErrorMessage } from "../../../api/client";
 import { Button } from "../../../components/ui/Button";
 import { Card, CardBody } from "../../../components/ui/Card";
-import { Input } from "../../../components/ui/Input";
 import { Textarea } from "../../../components/ui/Textarea";
 import { formatMoney } from "../../../lib/format";
 import { useI18n } from "../../../lib/i18n";
 import { FinancialStatus } from "../../analytics/FinancialSummary";
+import { useAuth } from "../../auth/AuthProvider";
 import type { Id } from "../../../types";
 
 export function AIHistoryPanel({ businessId, agentId, conversationMode = false }: { businessId: Id; agentId?: Id; conversationMode?: boolean }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const { user } = useAuth();
   const today = new Date().toLocaleDateString("en-CA");
   const [start, setStart] = useState(`${today.slice(0, 7)}-01`);
   const [end, setEnd] = useState(today);
   const [period, setPeriod] = useState({ start, end });
   const [question, setQuestion] = useState("");
-  const history = useQuery({ queryKey: ["ai-history", businessId, agentId, period], queryFn: () => aiCRMApi.history({ business: businessId, agent: agentId, ...period }) });
+  const history = useQuery({ queryKey: ["ai-history", user?.id, businessId, agentId, period], queryFn: () => aiCRMApi.history({ business: businessId, agent: agentId, ...period }) });
   const explain = useMutation({ mutationFn: () => aiCRMApi.explainHistory({ business: businessId, agent: agentId, ...period, question }) });
-  const report = history.data;
-  const money = (value: string | null | undefined) => value == null ? "—" : formatMoney(value, report?.financial.currency);
+  const report = history.isError ? undefined : history.data;
+  const money = (value: string | null | undefined) => value == null ? "—" : formatMoney(value, report?.financial.currency, language);
+  const accruals = report?.financial.accrual_coverage;
   return <Card aria-label={t("aiHistory.title")}><CardBody className="space-y-4">
     <h2 className="text-lg font-semibold">{t("aiHistory.title")}</h2>
     <form className="grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]" onSubmit={event => { event.preventDefault(); explain.reset(); setPeriod({ start, end }); }}>
-      <Input type="date" required label={t("aiHistory.start")} value={start} max={end} onChange={event => setStart(event.target.value)} />
-      <Input type="date" required label={t("aiHistory.end")} value={end} min={start} onChange={event => setEnd(event.target.value)} />
+      <DateRangePicker label={t("analyticsWorkspace.period")} today={localCalendarDay()} allowClear={false} value={{ from: start, to: end }} onChange={next => { setStart(next.from); setEnd(next.to); }} />
       <Button type="submit" disabled={!start || !end || start > end} isLoading={history.isFetching}>{t("aiHistory.show")}</Button>
     </form>
     {history.isLoading && <LoadingState />}
@@ -40,6 +44,15 @@ export function AIHistoryPanel({ businessId, agentId, conversationMode = false }
         <thead><tr><th className="p-2">{t("aiHistory.metric")}</th><th className="p-2">{t("aiHistory.current")}</th><th className="p-2">{t("aiHistory.previous")}</th><th className="p-2">{t("aiHistory.change")}</th></tr></thead>
         <tbody>{(["receipts", "refunds", "net_receipts"] as const).map(key => <tr key={key} className="border-t border-platforma-border"><th className="p-2 font-medium">{t(`finance.${key}`)}</th><td className="p-2 tabular-nums">{money(report.financial[key])}</td><td className="p-2 tabular-nums">{money(report.previous_financial[key])}</td><td className="p-2 tabular-nums">{money(report.financial_change[key].absolute)}{report.financial_change[key].percent !== null ? ` (${report.financial_change[key].percent}%)` : ""}</td></tr>)}</tbody>
       </table></div>
+      {accruals && <dl className="space-y-1 border-t border-platforma-border pt-3 text-sm">
+        <dt className="font-semibold">{t("finance.accrualCoverage.title")}</dt>
+        {accruals.state === "partial" && <dd className="tabular-nums">{money(accruals.posted_amount)}</dd>}
+        <dd className="text-platforma-subtle">{t(`finance.accrualCoverage.${accruals.state}`)}</dd>
+        {accruals.state === "partial" && <dd>
+          <Link className="platforma-focus-ring inline-flex min-h-11 items-center underline underline-offset-4"
+            to={`/app/analytics?${new URLSearchParams({ tab: "finance", ...period })}`}>{t("finance.accrualRegister.open")}</Link>
+        </dd>}
+      </dl>}
       <p className="text-sm text-platforma-subtle">{t("aiHistory.noProfitDebt")}</p>
       {report.previous_financial.state === "stale" && <FinancialStatus report={report.previous_financial} />}
       <div className="overflow-x-auto" tabIndex={0}><table className="w-full text-left text-sm" aria-label={t("aiHistory.crmTable")}>

@@ -49,6 +49,58 @@ async function warns(page: Page) {
 }
 
 for (const language of ["ru", "kk", "en"] as const) {
+  test(`login ${language}: password toggle and failure keep the form usable`, async ({ page }, info) => {
+    const t = dictionaries[language];
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.addInitScript(lang => localStorage.setItem("ai_smb_language", lang), language);
+    let finishResponse!: () => void;
+    const waiting = new Promise<void>(resolve => { finishResponse = resolve; });
+    let submissions = 0;
+    await page.route("**/api/auth/token/", async route => {
+      submissions++;
+      await waiting;
+      await route.fulfill({ status: 503, json: { detail: "Synthetic service failure" } });
+    });
+    await page.goto("/login");
+    const email = page.getByLabel(t["auth.email"], { exact: true });
+    const password = page.locator('input[name="password"]');
+    const submit = page.locator('form button[type="submit"]');
+    const toggle = page.getByRole("button", { name: t["auth.showPassword"], exact: true });
+    await email.fill("example@example.test");
+    await password.fill("Synthetic12345");
+    await password.press("Tab");
+    await expect(toggle).toBeFocused();
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await toggle.press("Space");
+    const hide = page.getByRole("button", { name: t["auth.hidePassword"], exact: true });
+    await expect(hide).toBeFocused();
+    await expect(hide).toHaveAttribute("aria-pressed", "true");
+    await expect(password).toHaveAttribute("type", "text");
+    await hide.press("Enter");
+    await expect(password).toHaveAttribute("type", "password");
+    expect(submissions).toBe(0);
+    try {
+      await submit.click();
+      await expect.poll(() => submissions).toBe(1);
+      await expect(submit).toBeDisabled();
+    } finally {
+      finishResponse();
+    }
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(page.getByRole("alert")).not.toContainText("Synthetic service failure");
+    await expect(email).toHaveValue("example@example.test");
+    await expect(password).toHaveValue("Synthetic12345");
+    await expect(submit).toBeEnabled();
+    await expect(submit).toHaveAccessibleName(t["auth.submit"]);
+    await expect(submit).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await page.locator(".serenity-login__ambient > *").evaluateAll(nodes =>
+      nodes.every(node => getComputedStyle(node).animationName === "none")
+    )).toBe(true);
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: info.outputPath(`login-${language}.png`), fullPage: true });
+  });
+
   test(`signup ${language}: precise password feedback and retained fields`, async ({ page }, info) => {
     const t = dictionaries[language];
     await page.addInitScript(lang => localStorage.setItem("ai_smb_language", lang), language);

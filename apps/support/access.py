@@ -47,7 +47,7 @@ def scoped_cases(actor, *, platform=False):
         return SupportCase.objects.all()
     businesses = clinic_businesses(actor)
     admin_ids = BusinessMember.objects.filter(
-        user_id=actor.pk, is_active=True, role__in=[BusinessMember.Roles.OWNER, BusinessMember.Roles.ADMIN],
+        user_id=actor.pk, is_active=True, crm_access__operations__view_support_cases="business",
     ).values("business_id")
     return SupportCase.objects.filter(business__in=businesses).filter(
         Q(created_by_id=actor.pk) | Q(requester_id=actor.pk)

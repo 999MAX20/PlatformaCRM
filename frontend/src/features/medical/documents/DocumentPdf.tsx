@@ -13,25 +13,30 @@ const PdfPreview = lazy(() => import("../files/MedicalPdfPreview"));
 
 type DocumentPdfProps = {
   scope: DocumentArtifactScope; versionId: number; title: string; onDenied: (cause: unknown) => void;
+  compact?: boolean; pdfLanguage?: "ru"; allowPrintWithoutExport?: boolean;
 };
 
 export function DocumentPdf(props: DocumentPdfProps) {
-  const { language } = useI18n();
+  const { language: interfaceLanguage } = useI18n();
+  const language = props.pdfLanguage ?? interfaceLanguage;
   const { scope, versionId } = props;
   const identity = JSON.stringify([scope.business_id, scope.patient_id, scope.appointment_id,
     scope.participation_id, scope.correction_access_id, scope.head_branch_id, versionId, language]);
   return <DocumentPdfContent key={identity} {...props} />;
 }
 
-function DocumentPdfContent({ scope, versionId, title, onDenied }: DocumentPdfProps) {
-  const { t, language } = useI18n();
+function DocumentPdfContent({ scope, versionId, title, onDenied, compact, pdfLanguage, allowPrintWithoutExport }: DocumentPdfProps) {
+  const { t, language: interfaceLanguage } = useI18n();
+  const language = pdfLanguage ?? interfaceLanguage;
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [blob, setBlob] = useState<Blob | null>(null);
   const [status, setStatus] = useState<DocumentArtifact["scan_status"] | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [canExport, setCanExport] = useState(false);
-  const [canDocx, setCanDocx] = useState(false);
+  const [permissions, setPermissions] = useState<DocumentArtifact | null>(null);
+  const canExport = !!permissions?.can_export;
+  const canPrint = canExport || !!(allowPrintWithoutExport && permissions?.can_print);
+  const canDocx = !!permissions?.can_docx;
   const [docxStatus, setDocxStatus] = useState<DocumentArtifact["scan_status"] | null>(null);
   const [historyRefresh, setHistoryRefresh] = useState(0);
   const [failedAction, setFailedAction] = useState<"preview" | "download" | "print" | "docx">("preview");
@@ -41,22 +46,20 @@ function DocumentPdfContent({ scope, versionId, title, onDenied }: DocumentPdfPr
   useEffect(() => () => { request.current?.abort(); printWindow.current?.close(); }, []);
   function close() {
     request.current?.abort(); printWindow.current?.close(); printWindow.current = null;
-    setOpen(false); setPending(false); setBlob(null); setError(null); setStatus(null); setCanExport(false);
-    setCanDocx(false); setDocxStatus(null);
+    setOpen(false); setPending(false); setBlob(null); setError(null); setStatus(null); setPermissions(null);
+    setDocxStatus(null);
     requestAnimationFrame(() => trigger.current?.focus());
   }
   async function show() {
     request.current?.abort();
     const controller = new AbortController(); request.current = controller;
     setOpen(true); setPending(true); setError(null); setBlob(null); setStatus(null);
-    setFailedAction("preview"); setCanExport(false);
-    setCanDocx(false); setDocxStatus(null);
+    setFailedAction("preview"); setPermissions(null); setDocxStatus(null);
     try {
       const result = await api.prepare(scope, versionId, language, controller.signal);
       if (controller.signal.aborted) return;
       setStatus(result.scan_status);
-      setCanExport(result.can_export);
-      setCanDocx(result.can_docx);
+      setPermissions(result);
       if (result.scan_status === "clean") {
         const value = await api.preview(scope, versionId, language, controller.signal);
         if (!controller.signal.aborted) setBlob(value);
@@ -70,7 +73,7 @@ function DocumentPdfContent({ scope, versionId, title, onDenied }: DocumentPdfPr
     } finally { if (!controller.signal.aborted) setPending(false); }
   }
   async function exportPdf(purpose: "download" | "print" | "docx") {
-    if (pending || !canExport || purpose === "docx" && !canDocx) return;
+    if (pending || (purpose === "print" ? !canPrint : !canExport) || purpose === "docx" && !canDocx) return;
     request.current?.abort(); printWindow.current?.close(); printWindow.current = null;
     const controller = new AbortController(); request.current = controller;
     setPending(true); setError(null); setFailedAction(purpose);
@@ -103,7 +106,8 @@ function DocumentPdfContent({ scope, versionId, title, onDenied }: DocumentPdfPr
           if (purpose === "docx") setDocxStatus("pending"); else { setBlob(null); setStatus("pending"); }
         }
         else if (purpose === "docx" && axios.isAxiosError(cause) && cause.response?.status === 409) {
-          setCanDocx(false); setDocxStatus(null); setFailedAction("preview"); setError(cause);
+          setPermissions(value => value && { ...value, can_docx: false });
+          setDocxStatus(null); setFailedAction("preview"); setError(cause);
         }
         else setError(cause);
       }
@@ -112,10 +116,12 @@ function DocumentPdfContent({ scope, versionId, title, onDenied }: DocumentPdfPr
   return <section className="min-w-0 space-y-3" data-testid="medical-document-pdf">
     <div className="flex flex-wrap gap-2">
       <Button ref={trigger} type="button" size="lg" variant="secondary" disabled={pending} onClick={() => void show()}>{t("medical.documents.pdfPreview")}</Button>
-      {open && canExport && status === "clean" ? <>
+      {open && canExport && status === "clean" ?
         <Button type="button" size="lg" variant="secondary" disabled={pending} onClick={() => void exportPdf("download")}>{t("medical.documents.downloadPdf")}</Button>
+      : null}
+      {open && canPrint && status === "clean" ?
         <Button type="button" size="lg" variant="secondary" disabled={pending} onClick={() => void exportPdf("print")}>{t("medical.documents.print")}</Button>
-      </> : null}
+      : null}
       {open && canDocx ? <Button type="button" size="lg" variant="secondary" disabled={pending}
         onClick={() => void exportPdf("docx")}>{t("medical.documents.downloadDocx")}</Button> : null}
       {open ? <Button type="button" size="lg" variant="secondary" onClick={close}>{t("common.close")}</Button> : null}
@@ -130,7 +136,7 @@ function DocumentPdfContent({ scope, versionId, title, onDenied }: DocumentPdfPr
       <p className="text-sm">PDF: {t(`medical.files.${status}`)}</p>
       <Button type="button" size="lg" variant="secondary" onClick={() => void show()}>{t("common.retry")}</Button>
     </div> : null}
-    <DocumentExportHistory scope={scope} versionId={versionId} refresh={historyRefresh} onDenied={onDenied} />
+    {(!compact || open) && <DocumentExportHistory scope={scope} versionId={versionId} refresh={historyRefresh} onDenied={onDenied} />}
     {open && blob ? <Suspense fallback={<LoadingState />}><PdfPreview blob={blob} name={title} onRetry={() => void show()} /></Suspense> : null}
   </section>;
 }

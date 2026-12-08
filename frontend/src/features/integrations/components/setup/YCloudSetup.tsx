@@ -13,6 +13,7 @@ import type { BotChannel } from "../../../../types";
 import { ycloudConnectionState } from "../../channelConnectionState";
 import { merchantSafeIntegrationError } from "../../utils";
 import { MessengerSetupShell } from "./IntegrationSetupUi";
+import { WhatsAppContactConfirmation } from "./WhatsAppContactConfirmation";
 
 type YCloudSetupProps = { channel: BotChannel; canManage: boolean; onBack?: () => void };
 type RecoveryAction = Parameters<typeof ycloudApi.recover>[1];
@@ -29,6 +30,7 @@ function YCloudChannelSetup({ channel, canManage, onBack }: YCloudSetupProps) {
   const [signupLink, setSignupLink] = useState<{ url: string; expiresAt: string } | null>(null);
   const [selectedMode, setSelectedMode] = useState<YCloudOnboardingType | null>(null);
   const [enteredNumber, setEnteredNumber] = useState<string | null>(null);
+  const [contactsConfirmed, setContactsConfirmed] = useState(false);
   const [checking, setChecking] = useState(false);
   const status = useQuery({
     queryKey,
@@ -63,7 +65,7 @@ function YCloudChannelSetup({ channel, canManage, onBack }: YCloudSetupProps) {
   const start = useMutation({
     mutationFn: async () => {
       const expectedNumber = coexistence ? normalizedNumber : "";
-      const response = await ycloudApi.start(channel.id, mode, expectedNumber);
+      const response = await ycloudApi.start(channel.id, mode, expectedNumber, coexistence ? contactsConfirmed : undefined);
       const url = new URL(response.onboarding_url);
       if (url.origin !== "https://connect.ycloud.com" || url.pathname !== "/open/whatsapp/onboard") {
         throw new Error("Invalid signup link");
@@ -176,7 +178,10 @@ function YCloudChannelSetup({ channel, canManage, onBack }: YCloudSetupProps) {
       </> : <>
         {expired ? <p className="text-sm leading-6 text-platforma-text">{message("expiredHelp")}</p> : null}
         <Select label={message("mode")} value={mode} disabled={!canManage || !data.available || busy}
-          onChange={event => setSelectedMode(event.target.value as YCloudOnboardingType)}
+          onChange={event => {
+            setSelectedMode(event.target.value as YCloudOnboardingType);
+            setContactsConfirmed(false);
+          }}
           options={[
             { value: "WHATSAPP_BUSINESS_PLATFORM", label: message("apiMode") },
             { value: "WHATSAPP_BUSINESS_APP", label: message("appMode") },
@@ -187,6 +192,8 @@ function YCloudChannelSetup({ channel, canManage, onBack }: YCloudSetupProps) {
             placeholder="+77010000000" error={phoneNumber && !validNumber ? message("invalidNumber") : undefined}
             aria-describedby={`ycloud-app-help-${channel.id}`} />
           <p className="text-sm leading-6 text-platforma-subtle" id={`ycloud-app-help-${channel.id}`}>{message("appStartHelp")}</p>
+          <WhatsAppContactConfirmation checked={contactsConfirmed} onChange={setContactsConfirmed}
+            disabled={!canManage || !data.available || busy} partner />
         </> : null}
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" size="lg" disabled={!canManage || !data.available || busy || (coexistence && !validNumber)}

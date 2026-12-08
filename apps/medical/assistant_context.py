@@ -1,5 +1,5 @@
 from django.contrib.auth import get_user_model
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
 from apps.businesses.models import Business, BusinessMember
 from apps.scheduling.models import Appointment, Resource
@@ -9,7 +9,8 @@ from .role_access import assert_medical_branch_permission
 
 def assistant_management_context(*, actor, business_id, patient_id, appointment_id):
     """Caller holds an atomic transaction for the shared scheduling Business lock."""
-    if any(type(value) is not int or value <= 0 for value in (business_id, patient_id, appointment_id)):
+    identifiers = (business_id, appointment_id) if patient_id is None else (business_id, appointment_id, patient_id)
+    if any(type(value) is not int or value <= 0 for value in identifiers):
         raise ValidationError({"invitation": "Provide valid identifiers."})
     if not actor or not actor.is_authenticated:
         raise PermissionDenied()
@@ -26,8 +27,7 @@ def assistant_management_context(*, actor, business_id, patient_id, appointment_
     permission = assert_medical_branch_permission(actor, business, "medical_participation", "create", branch=appointment.branch)
     if permission.kind != "head" and not (permission.kind == "doctor" and appointment.resource.linked_user_id == actor.pk):
         raise PermissionDenied()
-    patient = PatientProfile.objects.filter(pk=patient_id, business=business, client_id=appointment.client_id).first()
-    if patient is None or MedicalEncounter.objects.filter(appointment=appointment).exclude(state="draft", ended_at__isnull=True).exists():
+    if MedicalEncounter.objects.filter(appointment=appointment).exclude(state="draft", ended_at__isnull=True).exists():
         raise PermissionDenied()
     primary = BusinessMember.objects.select_related("user").filter(business=business,
         user_id=appointment.resource.linked_user_id, is_active=True).first()
@@ -35,5 +35,11 @@ def assistant_management_context(*, actor, business_id, patient_id, appointment_
         raise PermissionDenied()
     clinician_role = assert_medical_branch_permission(primary.user, business, "medical_records", "view", branch=appointment.branch)
     if clinician_role.kind not in ("doctor", "head"):
+        raise PermissionDenied()
+    patients = PatientProfile.objects.filter(business=business, client_id=appointment.client_id)
+    patient = (patients if patient_id is None else patients.filter(pk=patient_id)).first()
+    if patient is None:
+        if patient_id is None:
+            raise NotFound()
         raise PermissionDenied()
     return actor, business, patient, appointment, primary

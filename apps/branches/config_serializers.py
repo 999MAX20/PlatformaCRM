@@ -48,6 +48,7 @@ class AssignmentInput(serializers.Serializer):
 class IntervalInput(serializers.Serializer):
     start = serializers.RegexField(r"^\d{2}:\d{2}$")
     end = serializers.RegexField(r"^\d{2}:\d{2}$")
+    room = serializers.IntegerField(min_value=1, required=False, allow_null=True)
 
 
 class DayInput(serializers.Serializer):

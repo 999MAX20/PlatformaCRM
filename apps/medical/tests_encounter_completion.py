@@ -1,12 +1,23 @@
+from datetime import timedelta
+from decimal import Decimal
 from unittest.mock import patch
+from uuid import uuid4
 
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, NotFound, ValidationError
 from rest_framework.test import APIClient
 
-from apps.businesses.models import Business, RolePermission
+from apps.businesses.models import Business, BusinessCapability, RolePermission
 from apps.core.domain_errors import InvalidTransition
-from apps.scheduling.services import complete_appointment
+from apps.payments.models import BookingPriceBasis, FinancialEvent, Payment, PlanTerms
+from apps.payments.history_reconciliation import reconcile_dental_history
+from apps.payments.plan_balances import composition, plan_money_projection
+from apps.payments.plan_corrections import preview_correction
+from apps.payments.services import record_payment
+from apps.scheduling.models import VisitPlan, VisitPlanStep
+from apps.scheduling.plan_services import change_plan
+from apps.scheduling.services import complete_appointment, handle_appointment_created
 from . import tests_encounter_services as fixtures
 from .audit import MedicalAuditUnavailable
 from .encounter_completion import complete_primary_encounter, read_encounter_completion
@@ -40,6 +51,11 @@ class EncounterCompletionTests(TestCase):
         self.assertFalse(MedicalAuditEvent.objects.filter(action="encounter_finalized").exists())
 
     def test_complete_preserves_content_and_revokes_appointment_only_access(self):
+        Business.objects.filter(pk=self.business.pk).update(business_type=Business.BusinessTypes.DENTISTRY)
+        api = APIClient()
+        api.force_authenticate(self.owner)
+        detail = f"/api/appointments/{self.appointment.pk}/"
+        self.assertEqual(api.get(detail).data["visit_status"], "in_progress")
         before = read_encounter_revision(self.saved)
         version, replayed = self.complete()
         self.assertFalse(replayed)
@@ -47,6 +63,7 @@ class EncounterCompletionTests(TestCase):
         self.encounter_record.refresh_from_db()
         self.appointment.refresh_from_db()
         self.assertEqual((self.encounter_record.state, self.appointment.status), ("finalized", "completed"))
+        self.assertEqual(api.get(detail).data["visit_status"], "completed")
         self.assertEqual(read_encounter_revision(version), before)
         self.assertEqual(MedicalAuditEvent.objects.filter(action="encounter_finalized").count(), 1)
         with self.assertRaises(PermissionDenied):
@@ -59,6 +76,124 @@ class EncounterCompletionTests(TestCase):
         with self.assertRaises(InvalidTransition):
             complete_appointment(appointment=self.appointment, actor=self.owner, reason="Synthetic")
         self.unchanged()
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_completed_exact_booked_service_recognizes_original_price(self):
+        self.business.business_type = Business.BusinessTypes.DENTISTRY
+        self.business.save(update_fields=["business_type"])
+        self.appointment.booked_price = Decimal("94.25")
+        self.appointment.save(update_fields=["booked_price"])
+        handle_appointment_created(self.appointment)
+        self.assertEqual(BookingPriceBasis.objects.get(appointment=self.appointment).amount, Decimal("94.25"))
+        self.assertFalse(FinancialEvent.objects.exists())
+        self.appointment.service.price_from = Decimal("150.00")
+        self.appointment.service.save(update_fields=["price_from"])
+        content = {field: "Synthetic content" for field in CLINICAL_FIELDS if field != "procedures"}
+        content["procedure_items"] = [{"id": str(uuid4()), "service_id": self.appointment.service_id,
+            "service_name": "Synthetic service", "teeth": [16], "description": "Private", "duration_minutes": 15}]
+        save_primary_encounter_draft(actor=self.doctor, business_id=self.business.pk, patient_id=self.patient.pk,
+            encounter_id=self.encounter_record.pk, expected_revision=2, content=content, idempotency_key="booked-completion")
+        version, _ = self.complete(expected_revision=3)
+        event = FinancialEvent.objects.get(kind=FinancialEvent.Kinds.BOOKED_CHARGE)
+        self.assertEqual(event.amount, Decimal("94.25"))
+        self.assertEqual(event.encounter_version_id, version.pk)
+        self.assertEqual(event.currency, "KZT")
+        self.assertFalse(Payment.objects.exists())
+        scope = {"start_date": event.effective_date, "end_date": event.effective_date + timedelta(days=1)}
+        checks = reconcile_dental_history(self.business, **scope)["recorded_charge_checks"]
+        self.assertEqual(checks["totals"][FinancialEvent.Kinds.BOOKED_CHARGE]["matched_amount"], "94.25")
+        self.assertEqual(checks["issue_sample"], [])
+        FinancialEvent.objects.filter(pk=event.pk).update(amount=Decimal("99.25"))
+        conflicting = reconcile_dental_history(self.business, **scope)["recorded_charge_checks"]
+        self.assertEqual(conflicting["totals"][FinancialEvent.Kinds.BOOKED_CHARGE]["conflicting_count"], 1)
+        self.assertEqual(conflicting["issue_sample"], [
+            {"fact_id": event.pk, "kind": FinancialEvent.Kinds.BOOKED_CHARGE, "issue": "source_conflict"},
+        ])
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_plan_revenue_on_clinical_completion_with_separate_advance_and_allocation(self):
+        self.business.business_type = Business.BusinessTypes.DENTISTRY
+        self.business.timezone = "UTC"
+        self.business.save(update_fields=["business_type", "timezone"])
+        for module in ("clients", "appointments", "visit_plans", "plan_payments"):
+            BusinessCapability.objects.update_or_create(business=self.business, module_key=module,
+                defaults={"is_enabled": True})
+        plan = VisitPlan.objects.create(business=self.business, client_id=self.appointment.client_id,
+            responsible_user=self.owner, created_by=self.owner)
+        step = VisitPlanStep.objects.create(plan=plan, position=1, service=self.appointment.service,
+            appointment=self.appointment, branch=self.appointment.branch)
+        terms = PlanTerms.objects.create(plan=plan, revision=plan.revision, mode="package", currency="KZT",
+            total="100.00", lines=[{"step": step.pk, "amount": "100.00"}], composition=composition(plan),
+            actor=self.owner, consent=True, reason="Agreed plan")
+        previous_month = timezone.now().replace(day=1) - timedelta(days=1)
+        receipt, _ = record_payment(actor=self.owner, data={"business": self.business.pk,
+            "client": plan.client_id, "plan": plan.pk, "expected_revision": plan.revision, "method": "cash",
+            "amount": "60.00", "currency": "KZT", "occurred_at": previous_month, "submission_id": uuid4()})
+        self.assertEqual(list(FinancialEvent.objects.values_list("kind", flat=True)), [FinancialEvent.Kinds.RECEIPT])
+        version, _ = self.complete()
+        charge = FinancialEvent.objects.get(kind=FinancialEvent.Kinds.PLAN_CHARGE)
+        allocated = FinancialEvent.objects.get(kind=FinancialEvent.Kinds.ALLOCATION)
+        self.assertEqual(charge.amount, Decimal("100.00"))
+        self.assertEqual(charge.encounter_version_id, version.pk)
+        self.assertEqual(charge.plan_terms_id, terms.pk)
+        self.assertEqual(charge.plan_step_id, step.pk)
+        self.assertEqual(allocated.allocation.receipt_id, receipt.pk)
+        self.assertEqual(allocated.amount, Decimal("60.00"))
+        self.assertEqual(FinancialEvent.objects.get(payment=receipt).effective_date, previous_month.date())
+        self.assertGreater(charge.effective_date, previous_month.date())
+        self.assertEqual(allocated.effective_date, charge.effective_date)
+        plan.refresh_from_db()
+        self.assertEqual(Decimal(plan_money_projection(plan, self.owner)["remaining"]), Decimal("40.00"))
+        self.assertEqual(Payment.objects.count(), 1)
+        self.assertEqual(FinancialEvent.objects.count(), 3)
+        from apps.payments.kpi_preview import eligible_events
+        self.assertEqual(list(eligible_events(self.business, "allocated").values_list("pk", flat=True)), [allocated.pk])
+
+        command = "annul-completion"
+        details = {"step_id": step.pk, "reason": "Erroneous test completion", "consent": True}
+        details["preview_hash"] = preview_correction(plan, self.owner, command, details)["preview_hash"]
+        params = {"plan": plan, "actor": self.owner, "command": command, "expected_revision": plan.revision,
+                  "idempotency_key": str(uuid4()), "data": details}
+        change_plan(**params)
+        change_plan(**params)
+        charge_reversal = FinancialEvent.objects.get(kind=FinancialEvent.Kinds.PLAN_CHARGE_REVERSED)
+        self.assertEqual(charge_reversal.reverses_charge_id, charge.pk)
+        self.assertEqual(charge_reversal.amount, charge.amount)
+        self.assertEqual(charge_reversal.service_ended_at, charge.service_ended_at)
+        allocation_reversal = FinancialEvent.objects.get(kind=FinancialEvent.Kinds.ALLOCATION_REVERSED)
+        self.assertEqual(allocation_reversal.allocation.reversal_of_id, allocated.allocation_id)
+        self.assertEqual(allocation_reversal.amount, allocated.amount)
+        self.assertEqual(Payment.objects.count(), 1)
+        self.assertEqual(FinancialEvent.objects.count(), 5)
+        self.assertFalse(eligible_events(self.business, "allocated").exists())
+        from apps.analytics.accrual_register import build_accrual_register
+        register = build_accrual_register(self.business, charge.effective_date, charge_reversal.effective_date)
+        self.assertEqual(register["total"], "0.00")
+        self.assertEqual([(row["amount"], row["visit_id"], row["reverses_fact_id"]) for row in register["rows"]],
+                         [("-100.00", self.appointment.pk, charge.pk), ("100.00", self.appointment.pk, None)])
+        reconciliation = reconcile_dental_history(self.business, start_date=charge.effective_date,
+            end_date=charge.effective_date + timedelta(days=1))
+        self.assertEqual(reconciliation["allocation_reversals"]["matched_amount"], "60.00")
+        self.assertEqual(reconciliation["allocations"]["matched_amount"], "60.00")
+        self.assertEqual(reconciliation["by_branch"]["allocations"][0]["branch"], self.appointment.branch_id)
+        recorded = reconciliation["recorded_charge_checks"]
+        self.assertEqual(recorded["totals"][FinancialEvent.Kinds.PLAN_CHARGE]["matched_amount"], "100.00")
+        self.assertEqual(recorded["totals"][FinancialEvent.Kinds.PLAN_CHARGE_REVERSED]["matched_amount"], "100.00")
+        self.assertEqual(recorded["issue_sample"], [])
+
+    def test_structured_plan_and_non_applicable_treatment_allow_completion(self):
+        actor_scope = dict(actor=self.doctor, business_id=self.business.pk,
+            patient_id=self.patient.pk, encounter_id=self.encounter_record.pk)
+        content = {field: "Synthetic content" for field in CLINICAL_FIELDS if field not in ("plan", "procedures")}
+        content["not_applicable"] = {"procedures": "Consultation only"}
+        content["plan_steps"] = [{"id": "ce21521d-150c-4ffd-95ef-d6ae503c5528", "description": " "}]
+        save_primary_encounter_draft(**actor_scope, expected_revision=2, content=content, idempotency_key="empty-plan")
+        self.assertIn("plan", read_encounter_completion(**actor_scope)["missing_fields"])
+        content["plan_steps"][0]["description"] = "Synthetic follow-up"
+        save_primary_encounter_draft(**actor_scope, expected_revision=3, content=content, idempotency_key="structured-plan")
+        self.assertTrue(read_encounter_completion(**actor_scope)["ready"])
+        version, _ = self.complete(expected_revision=4)
+        self.assertEqual(version.revision, 4)
 
     def test_incomplete_sections_stale_version_and_missing_early_reason(self):
         for changes in ({"expected_revision": 1}, {"reason": ""}):

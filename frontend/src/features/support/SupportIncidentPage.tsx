@@ -1,3 +1,4 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useParams, useLocation } from "react-router";
@@ -35,6 +36,8 @@ function IncidentContent({ business, component, episode }: { business: number; c
   const result = useQuery({ queryKey: ["support", "platform", "incident", business, component, episode, page], queryFn: () => supportApi.incident(business, reference, page), refetchInterval: 30_000 });
   const candidates = useQuery({ queryKey: ["support", "platform", "incident-candidates", business, needle], queryFn: () => supportApi.list({ platform: true }, { business, search: needle, page_size: 20 }) });
   const link = useMutation({ mutationFn: () => supportApi.linkIncident(Number(caseId), business, reference), onSuccess: () => { setCaseId(""); setPage(1); queryClient.invalidateQueries({ queryKey: ["support", "platform"] }); } });
+  const sectionFailure = useSectionQueryFailure(result, "/platform");
+  if (sectionFailure) return sectionFailure;
   if (result.isPending) return <LoadingState scope="page" />;
   if (!result.data || (result.isError && !retainSupportData(result.error))) return <SupportError error={result.error} retry={() => result.refetch()} />;
   const item = result.data;

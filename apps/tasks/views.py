@@ -7,6 +7,7 @@ from django.utils.dateparse import parse_datetime
 from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 
 from apps.activities.services import write_activity_event
@@ -45,6 +46,11 @@ from apps.tasks.services import (
 from apps.tasks.templates import task_templates_payload
 
 
+class TaskPagination(PageNumberPagination):
+    page_size_query_param = "page_size"
+    max_page_size = 100
+
+
 class TaskViewSet(IdempotentCRMCreateMixin, TenantModelViewSet):
     queryset = Task.objects.select_related(
         "business",
@@ -66,6 +72,7 @@ class TaskViewSet(IdempotentCRMCreateMixin, TenantModelViewSet):
         "completed_by",
     ).prefetch_related("watchers")
     serializer_class = TaskSerializer
+    pagination_class = TaskPagination
 
     def get_queryset(self):
         return self._apply_ordering(self._build_queryset(apply_bucket=True))
@@ -312,6 +319,7 @@ class TaskViewSet(IdempotentCRMCreateMixin, TenantModelViewSet):
             create_task_notification(
                 serializer.instance,
                 f"New task: {serializer.instance.title}",
+                event_code="task-created",
             )
 
     @task_command

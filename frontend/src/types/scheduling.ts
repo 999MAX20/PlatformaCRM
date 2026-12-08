@@ -54,6 +54,7 @@ export type ScheduleException = Omit<WorkingHours, "weekday" | "resource"> & {
 };
 
 export type AppointmentMessageSetting = {
+  is_custom?: boolean;
   available_channels?: string[];
   id: Id;
   business: Id;
@@ -70,4 +71,6 @@ export type AppointmentMessageSetting = {
 export type AvailableSlot = {
   start_at: string;
   end_at: string;
+  room?: Id;
+  room_name?: string;
 };

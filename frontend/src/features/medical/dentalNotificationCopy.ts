@@ -1,0 +1,55 @@
+// Approved card copy, scoped to the existing dental workspace terminology provider.
+export const dentalNotificationCopy: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "ru": {
+    "notification.card.patient.action": "Открыть карту пациента",
+    "notification.card.visit-cancelled.body": "Запись отменена. Проверьте, нужен ли следующий контакт с пациентом.",
+    "notification.card.visit-no-show.title": "Пациент не пришёл",
+    "notification.card.patient-confirmed.title": "Пациент подтвердил запись",
+    "notification.card.patient-cancelled.title": "Пациент отменил запись",
+    "notification.card.patient-reschedule.title": "Пациент просит перенос",
+    "notification.card.reception-onsite.title": "Пациент уже в клинике",
+    "notification.card.reception-onsite.body": "Поступила заявка с отметкой о присутствии пациента. Нужна обработка.",
+    "notification.card.reception-contact.title": "С пациентом связались",
+    "notification.card.reception-no-answer.title": "Пациент пока не ответил",
+    "notification.card.reception-booked.title": "Пациент записан",
+    "notification.card.reception-declined.title": "Пациент отказался от записи",
+    "notification.card.announcement-published.title": "Новое объявление клиники"
+  },
+  "en": {
+    "notification.card.patient.action": "Open patient record",
+    "notification.card.visit-cancelled.body": "Check whether the patient needs a follow-up contact.",
+    "notification.card.visit-no-show.title": "Patient did not attend",
+    "notification.card.patient-confirmed.title": "Patient confirmed the appointment",
+    "notification.card.patient-confirmed.body": "The patient's confirmation was received.",
+    "notification.card.patient-cancelled.title": "Patient cancelled the appointment",
+    "notification.card.patient-cancelled.body": "The patient's cancellation was received.",
+    "notification.card.patient-reschedule.title": "Patient requests a new time",
+    "notification.card.reception-onsite.title": "Patient is at the clinic",
+    "notification.card.reception-onsite.body": "A request marked as patient present needs attention.",
+    "notification.card.reception-contact.title": "Patient contacted",
+    "notification.card.reception-no-answer.title": "Patient has not answered",
+    "notification.card.reception-booked.title": "Patient booked",
+    "notification.card.reception-declined.title": "Patient declined booking",
+    "notification.card.reception-expired.title": "Unable to reach the patient",
+    "notification.card.announcement-published.title": "New clinic announcement"
+  },
+  "kk": {
+    "notification.card.patient.action": "Пациент картасын ашу",
+    "notification.card.visit-cancelled.body": "Пациентпен қайта байланысу қажет пе, тексеріңіз.",
+    "notification.card.visit-no-show.title": "Пациент келмеді",
+    "notification.card.visit-no-show.body": "Пациенттің келмегені белгіленді. Келесі байланысты тексеріңіз.",
+    "notification.card.patient-confirmed.title": "Пациент қабылдауды растады",
+    "notification.card.patient-confirmed.body": "Пациенттің растауы алынды.",
+    "notification.card.patient-cancelled.title": "Пациент қабылдаудан бас тартты",
+    "notification.card.patient-cancelled.body": "Пациенттің бас тартуы алынды.",
+    "notification.card.patient-reschedule.title": "Пациент уақытты ауыстыруды сұрайды",
+    "notification.card.reception-onsite.title": "Пациент клиникада",
+    "notification.card.reception-onsite.body": "Пациенттің келгені белгіленген өтінімді өңдеу қажет.",
+    "notification.card.reception-contact.title": "Пациентпен байланыс орнатылды",
+    "notification.card.reception-no-answer.title": "Пациент әзірге жауап бермеді",
+    "notification.card.reception-booked.title": "Пациент қабылдауға жазылды",
+    "notification.card.reception-declined.title": "Пациент жазылудан бас тартты",
+    "notification.card.reception-expired.title": "Пациентпен байланысу мүмкін болмады",
+    "notification.card.announcement-published.title": "Клиниканың жаңа хабарландыруы"
+  }
+};

@@ -107,6 +107,16 @@ class AgentTurn(TimeStampedModel):
         indexes = [models.Index(fields=["conversation", "status", "created_at"], name="ai_turn_thread_status")]
 
 
+class FormyInboxSchedule(TimeStampedModel):
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="formy_inbox_schedules")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="formy_inbox_schedules")
+    local_time = models.TimeField()
+    next_run_at = models.DateTimeField(null=True, db_index=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("business", "user"), name="formy_inbox_schedule_per_user")]
+
+
 class BusinessKnowledgeItem(TimeStampedModel):
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="knowledge_items")
     bot = models.ForeignKey("bots.Bot", on_delete=models.PROTECT, null=True, blank=True, related_name="knowledge_items")

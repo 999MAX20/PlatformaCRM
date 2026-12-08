@@ -10,7 +10,7 @@ type Entry = { key: string; at: string; title: string; detail?: string; kind: "a
 
 export function CalendarBoard({ loading, canViewTasks, date, periodDate = date, viewMode, today, locale, timeZone, appointments, tasks, onSelectDay, onNavigate, t }: {
   loading: boolean; canViewTasks: boolean;
-  date: string; viewMode: Exclude<CalendarViewMode, "year">; today: string; locale: string; timeZone: string;
+  date: string; viewMode: Extract<CalendarViewMode, "week" | "month">; today: string; locale: string; timeZone: string;
   periodDate?: string;
   appointments: Appointment[]; tasks: Task[];
   onSelectDay: (date: string) => void; onNavigate: (date: string) => void; t: CalendarTranslate;
@@ -30,7 +30,7 @@ export function CalendarBoard({ loading, canViewTasks, date, periodDate = date, 
       const key = dateInTimeZone(entry.at, timeZone);
       days.set(key, [...(days.get(key) || []), entry]);
     }
-    appointments.forEach(item => add({ key: `appointment-${item.id}`, at: item.start_at, title: item.client_name || t("common.client"), detail: item.service_name, kind: "appointment" }));
+    appointments.forEach(item => add({ key: `appointment-${item.id}`, at: item.start_at, title: item.client_name || t("common.client"), detail: item.service_name || undefined, kind: "appointment" }));
     if (canViewTasks) tasks.forEach(item => { if (item.due_at && !item.is_archived && !["done", "cancelled"].includes(item.status)) add({ key: `task-${item.id}`, at: item.due_at, title: item.title, kind: "task" }); });
     for (const rows of days.values()) rows.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.key.localeCompare(b.key));
     return days;

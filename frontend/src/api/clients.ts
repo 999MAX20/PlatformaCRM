@@ -51,6 +51,8 @@ export type ClientMergeDryRun = {
   target_client_id: Id;
   duplicate: Pick<Client, "id" | "full_name" | "phone" | "email" | "whatsapp_id" | "telegram_id" | "instagram_id">;
   transferred: Record<
+    | "visit_plans"
+    | "payments"
     | "leads"
     | "appointments"
     | "conversations"
@@ -80,6 +82,12 @@ export type ClientMergeResult = {
 
 export const clientsApi = {
   ...createCrudApi<Client>("/api/clients/"),
+  createForBooking: async (payload: Partial<Client>, idempotencyKey: string): Promise<Pick<Client, "id">> => {
+    const { data } = await apiClient.post<Pick<Client, "id">>("/api/clients/", payload, {
+      headers: { "Idempotency-Key": idempotencyKey },
+    });
+    return data;
+  },
   listFiltered: async (params: ClientListFilterParams): Promise<ClientListResult> => {
     const payload = params.client_ids
       ? {

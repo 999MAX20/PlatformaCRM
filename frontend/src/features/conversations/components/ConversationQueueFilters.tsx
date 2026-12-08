@@ -3,9 +3,14 @@ import { useMemo, useState } from "react";
 
 import type { InboxFilters } from "../../../api/inbox";
 import { Select } from "../../../components/ui/Select";
+import { Input } from "../../../components/ui/Input";
+import { Dialog } from "../../../components/ui/Overlay";
+import { useMediaQuery } from "../../../hooks/useMediaQuery";
 import { cn } from "../../../lib/cn";
 
 type ConversationQueueFiltersProps = {
+  search: string;
+  onSearchChange: (value: string) => void;
   filters: InboxFilters;
   sortBy: string;
   hasActiveFilters: boolean;
@@ -18,6 +23,7 @@ type ConversationQueueFiltersProps = {
   statusOptions: Array<{ value: string; label: string }>;
   sortOptions: Array<{ value: string; label: string }>;
   labels: {
+    search: string;
     filters: string;
     advancedFilters: string;
     resetFilters: string;
@@ -39,6 +45,8 @@ type ConversationQueueFiltersProps = {
 };
 
 export function ConversationQueueFilters({
+  search,
+  onSearchChange,
   filters,
   sortBy,
   hasActiveFilters,
@@ -58,6 +66,7 @@ export function ConversationQueueFilters({
   onReset,
 }: ConversationQueueFiltersProps) {
   const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
+  const desktop = useMediaQuery("(min-width: 1024px)");
 
   const queueValue = useMemo(() => {
     if (filters.unanswered === "true") return "unanswered";
@@ -71,8 +80,10 @@ export function ConversationQueueFilters({
   const ownerValue = filters.assigned_to || "all";
   const advancedCount = activeFilterSummary.length;
 
-  return (
-    <div className="relative z-10 border-b border-platforma-border p-3">
+  const toolbar = (
+    <>
+      <Input type="search" data-testid="inbox-search" aria-label={labels.search} placeholder={labels.search}
+        value={search} onChange={event => onSearchChange(event.target.value)} className="mb-2 min-w-0" />
       <div className="grid grid-cols-[minmax(0,1fr)_44px] [&>div:first-child]:col-span-2 gap-2">
         <Select
           expandedMenu
@@ -92,6 +103,7 @@ export function ConversationQueueFilters({
         />
         <button
           type="button"
+          data-focus-return-id="inbox-advanced-filters"
           className={cn(
             "relative grid h-10 w-11 place-items-center rounded-control border border-platforma-border bg-platforma-card text-platforma-muted shadow-xs transition hover:border-brand-200 hover:bg-surface-hover",
             isAdvancedOpen && "border-brand-200 bg-brand-50 text-brand-700",
@@ -131,11 +143,13 @@ export function ConversationQueueFilters({
           </button>
         </div>
       ) : null}
+    </>
+  );
 
-      {isAdvancedOpen ? (
-        <div className="absolute left-3 right-3 top-[calc(100%+8px)] z-40 rounded-card border border-platforma-border bg-platforma-card p-3 shadow-premium">
+  const advanced = (
+    <>
           <div className="mb-3 flex items-center justify-between gap-3">
-            <p className="text-xs font-bold text-platforma-muted">{labels.advancedFilters}</p>
+            {desktop && <p className="text-xs font-bold text-platforma-muted">{labels.advancedFilters}</p>}
             {hasActiveFilters ? (
               <button type="button" className="text-xs font-bold text-brand-600" onClick={onReset}>
                 {labels.resetFilters}
@@ -200,8 +214,18 @@ export function ConversationQueueFilters({
               options={sortOptions}
             />
           </div>
+    </>
+  );
+
+  return (
+    <div className="relative z-10 min-w-0 border-b border-platforma-border p-3">
+      {toolbar}
+      {desktop ? isAdvancedOpen && (
+        <div className="absolute left-3 right-3 top-[calc(100%+8px)] z-40 rounded-card border border-platforma-border bg-platforma-card p-3 shadow-premium">
+          {advanced}
         </div>
-      ) : null}
+      ) : <Dialog title={labels.advancedFilters} open={isAdvancedOpen} onClose={() => setIsAdvancedOpen(false)}
+        size="sm" focusReturnId="inbox-advanced-filters" bodyClassName="p-4">{advanced}</Dialog>}
     </div>
   );
 }

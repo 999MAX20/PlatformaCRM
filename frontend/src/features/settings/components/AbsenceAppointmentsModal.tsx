@@ -25,7 +25,8 @@ export function AbsenceAppointmentsModal({ resource, date, appointments, loading
   const queryClient = useQueryClient();
   const [selected, setSelected] = useState<Appointment | null>(null);
   const resources = useQuery({ queryKey: ["resources", "options"], queryFn: resourcesApi.options });
-  const canUpdate = hasPermission(user, resource.business, "appointments", "update");
+  const canReschedule = hasPermission(user, resource.business, "appointments", "reschedule");
+  const canCancel = hasPermission(user, resource.business, "appointments", "cancel");
   const mutation = useMutation({
     mutationFn: ({ appointment, payload, reason }: { appointment: Appointment; payload?: AppointmentReschedulePayload; reason?: string }) =>
       payload ? appointmentsApi.reschedule({ id: appointment.id, payload }) : appointmentsApi.cancel(appointment.id, { reason: reason! }),
@@ -55,8 +56,8 @@ export function AbsenceAppointmentsModal({ resource, date, appointments, loading
                 {new Date(item.start_at).toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit", timeZone })} · {item.client_name} · {item.service_name}
               </Link>
               <div className="flex gap-2">
-                <Button variant="secondary" type="button" disabled={!canUpdate || mutation.isPending || resources.isLoading || Boolean(resources.error)} onClick={() => setSelected(item)}>{t("workingHours.reassignOrReschedule")}</Button>
-                <Button variant="secondary" type="button" disabled={!canUpdate || mutation.isPending} onClick={() => void cancel(item)}>{t("appointment.actionCancel")}</Button>
+                {canReschedule && <Button variant="secondary" type="button" disabled={mutation.isPending || resources.isLoading || Boolean(resources.error)} onClick={() => setSelected(item)}>{t("workingHours.reassignOrReschedule")}</Button>}
+                {canCancel && <Button variant="secondary" type="button" disabled={mutation.isPending} onClick={() => void cancel(item)}>{t("appointment.actionCancel")}</Button>}
               </div>
             </li>)}
           </ul>

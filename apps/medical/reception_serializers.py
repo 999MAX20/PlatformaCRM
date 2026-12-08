@@ -29,6 +29,10 @@ class ReceptionAdministrativeSerializer(ReceptionBusinessSerializer):
     reason = serializers.CharField(max_length=1000)
 
 
+class CompletedReceptionScopeSerializer(ReceptionBusinessSerializer):
+    appointment_id = serializers.IntegerField(min_value=1)
+
+
 class ReceptionPageSerializer(ReceptionBusinessSerializer):
     offset = serializers.IntegerField(min_value=0, max_value=10000, default=0)
     limit = serializers.IntegerField(min_value=1, max_value=50, default=25)
@@ -60,6 +64,7 @@ class ReceptionCreateSerializer(ReceptionBusinessSerializer):
     encounter_id = serializers.IntegerField(min_value=1)
     expected_revision = serializers.IntegerField(min_value=1)
     participation_id = serializers.IntegerField(min_value=1, required=False)
+    source_plan_step_id = serializers.UUIDField(required=False)
     service_id = serializers.IntegerField(min_value=1)
     preferred_resource_id = serializers.IntegerField(min_value=1)
     recommended_from = serializers.DateField()

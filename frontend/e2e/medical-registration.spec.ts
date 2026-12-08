@@ -1,3 +1,4 @@
+import { withCrmConfirmation } from "./crm-confirm";
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { ru } from "../src/lib/i18n/ru";
@@ -38,7 +39,7 @@ for (const language of ["ru", "kk", "en"] as const) {
       const create = form.getByRole("button", { name: t["medical.registration.create"], exact: true });
       const keys: string[] = [];
       if (recovery) {
-        page.once("dialog", message => message.dismiss()); await page.keyboard.press("Escape"); await expect(dialog).toBeVisible();
+         await withCrmConfirmation(page, "dismiss", () => page.keyboard.press("Escape")); await expect(dialog).toBeVisible();
         await page.route("**/api/medical/patients/register/", route => {
           keys.push(route.request().headers()["idempotency-key"]);
           return keys.length === 1 ? route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ code: "service_unavailable" }) }) : route.continue();

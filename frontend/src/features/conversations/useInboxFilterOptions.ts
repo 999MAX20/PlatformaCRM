@@ -51,6 +51,7 @@ export function useInboxFilterOptions({
         filters.unread ||
         filters.unanswered ||
         filters.handoff_required ||
+        filters.handoff_category ||
         filters.bot_enabled,
       ),
     [filters],
@@ -66,7 +67,8 @@ export function useInboxFilterOptions({
       );
     if (filters.unread === "true")
       parts.push(t("conversations.unreadMessages"));
-    if (filters.handoff_required === "true")
+    if (filters.handoff_category) parts.push(t(`aiAgents.activity.handoff.${filters.handoff_category}`));
+    else if (filters.handoff_required === "true")
       parts.push(t("conversations.needsOperator"));
     if (filters.bot_enabled === "false")
       parts.push(t("conversations.botPaused"));

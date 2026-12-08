@@ -35,7 +35,7 @@ export function CalendarAppointmentPreview({
   t: CalendarTranslate;
 }) {
   const client = appointment.client !== null ? clientById.get(appointment.client) : undefined;
-  const service = serviceById.get(appointment.service);
+  const service = appointment.service !== null ? serviceById.get(appointment.service) : undefined;
   const resource = appointment.resource ? resourceById.get(appointment.resource) : null;
 
   return (
@@ -58,7 +58,7 @@ export function CalendarAppointmentPreview({
           <p className="truncate text-sm font-bold text-platforma-text">{client?.full_name || appointment.client_name || t("common.client")}</p>
           <p className="mt-1 flex items-center gap-1 truncate text-xs font-bold text-platforma-muted">
             <Clock size={13} />
-            <span className="truncate">{formatTime(appointment.start_at, locale, businessTimeZone)}–{formatTime(appointment.end_at, locale, businessTimeZone)} · {service?.name || appointment.service_name || t("common.service")}</span>
+            <span className="truncate">{formatTime(appointment.start_at, locale, businessTimeZone)}–{formatTime(appointment.end_at, locale, businessTimeZone)} · {service?.name || appointment.service_name || t("calendar.visit")}</span>
           </p>
         </div>
         <StatusBadge status={appointment.status} />

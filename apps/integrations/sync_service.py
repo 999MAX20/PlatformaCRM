@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.conf import settings
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
@@ -44,6 +45,14 @@ SYNC_HANDLERS = {
 def execute_connector_sync(connector):
     if connector.status == BusinessConnector.Statuses.DEFERRED:
         raise ValidationError("Deferred connectors must be explicitly resumed before syncing.")
+    if connector.provider == BusinessConnector.Providers.MOYSKLAD:
+        if settings.MOYSKLAD_ENABLED:
+            from apps.integrations.moysklad.pull import queue_moysklad_sync
+
+            run = queue_moysklad_sync(connector.pk)
+            return {"ok": True, "mock": False, "events": [], "sync_run": run, "audit_kind": "moysklad_sync"}
+        if not settings.ALLOW_DEMO_MERCHANT_FLOWS:
+            raise ValidationError("MoySklad synchronization is disabled.")
     config = SYNC_HANDLERS.get(connector.provider)
     if config is None:
         raise ValidationError("This connector does not support safe pull sync retry.")

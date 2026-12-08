@@ -19,12 +19,14 @@ class ToothObservationSerializer(EncounterScopeSerializer):
     expected_tooth_revision = serializers.IntegerField(min_value=0)
     observation = serializers.CharField(max_length=32768, trim_whitespace=False, allow_blank=True)
     tooth_status = serializers.ChoiceField(choices=TOOTH_STATUSES, required=False)
+    diagnosis = serializers.CharField(required=False, allow_blank=True, max_length=2000, trim_whitespace=False)
     reason = serializers.CharField(required=False, allow_blank=True, max_length=2000, trim_whitespace=False)
     participation_id = serializers.IntegerField(required=False, min_value=1)
 
 
 class ToothSnapshotSerializer(EncounterReadSerializer):
     as_of = serializers.DateTimeField(required=False)
+    completed_only = serializers.BooleanField(required=False, default=False)
     after_state_id = serializers.IntegerField(min_value=1, required=False)
     limit = serializers.IntegerField(min_value=1, max_value=50, required=False, default=50)
 

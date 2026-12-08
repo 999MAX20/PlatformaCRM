@@ -24,7 +24,8 @@ class PermissionReadTests(TestCase):
         self.foreign = Business.objects.create(owner=self.other, name="Read B", slug="read-b")
         ensure_default_roles(self.business)
         self.role = self.business.roles.get(preset_key="admin")
-        self.member = BusinessMember.objects.create(business=self.business, user=self.user, role="admin", business_role=self.role)
+        self.member = BusinessMember.objects.create(business=self.business, user=self.user, role="admin", business_role=self.role,
+            crm_access={"tasks": {"view": "business"}, "clients": {"view": "business", "update": "business"}})
         self.client_record = Client.objects.create(business=self.business, full_name="Visible")
         self.foreign_client = Client.objects.create(business=self.foreign, full_name="Hidden")
         refresh = RefreshToken.for_user(self.user)
@@ -38,9 +39,9 @@ class PermissionReadTests(TestCase):
         request = getattr(APIRequestFactory(), method)("/api/tasks/", HTTP_AUTHORIZATION="Bearer " + self.token)
         return SessionEpochJWTAuthentication().authenticate(request)[0]
 
-    def test_read_permissions_fetch_membership_and_rules_once(self):
+    def test_read_permissions_fetch_individual_matrix_once(self):
         actor = self.actor()
-        with self.assertNumQueries(2):
+        with self.assertNumQueries(1):
             for _ in range(5):
                 self.assertTrue(can(actor, self.business, Resources.TASKS, Actions.VIEW).allowed)
                 self.assertTrue(can(actor, self.business, Resources.CLIENTS, Actions.UPDATE).allowed)
@@ -65,7 +66,7 @@ class PermissionReadTests(TestCase):
     def test_new_request_observes_rule_revocation(self):
         path = f"/api/clients/{self.client_record.pk}/"
         self.assertEqual(self.api.get(path).status_code, 200)
-        self.role.permissions.filter(resource=Resources.CLIENTS, action=Actions.VIEW).update(is_allowed=False)
+        BusinessMember.objects.filter(pk=self.member.pk).update(crm_access={"clients": {"update": "business"}})
         self.assertIn(self.api.get(path).status_code, (403, 404))
 
     def test_auth_epoch_and_device_revocation_stay_authoritative(self):
@@ -77,7 +78,7 @@ class PermissionReadTests(TestCase):
         self.assertEqual(self.api.get("/api/auth/me/").status_code, 401)
 
     def test_tenant_and_object_scopes_are_not_cached_as_global_access(self):
-        self.role.permissions.filter(resource=Resources.TASKS, action=Actions.VIEW).update(scope="own")
+        BusinessMember.objects.filter(pk=self.member.pk).update(crm_access={"tasks": {"view": "own"}})
         own = Task.objects.create(business=self.business, title="Mine", assignee=self.user, created_by=self.owner)
         other = Task.objects.create(business=self.business, title="Other", assignee=self.owner, created_by=self.owner)
         actor = self.actor()
@@ -86,11 +87,10 @@ class PermissionReadTests(TestCase):
         self.assertFalse(can(actor, self.foreign, Resources.CLIENTS, Actions.VIEW).allowed)
         self.assertIn(self.api.get(f"/api/clients/{self.foreign_client.pk}/").status_code, (403, 404))
 
-    def test_manage_fallback_and_explicit_deny_are_preserved(self):
-        self.role.permissions.filter(resource=Resources.CLIENTS, action=Actions.VIEW).delete()
-        RolePermission.objects.create(business_role=self.role, resource=Resources.CLIENTS, action=Actions.MANAGE, scope="team")
-        self.assertEqual(can(self.actor(), self.business, Resources.CLIENTS, Actions.VIEW).scope, "team")
-        RolePermission.objects.create(business_role=self.role, resource=Resources.CLIENTS, action=Actions.VIEW, is_allowed=False)
+    def test_legacy_management_grant_cannot_restore_removed_individual_read(self):
+        self.role.permissions.update_or_create(resource=Resources.CLIENTS, action=Actions.MANAGE,
+            defaults={"scope": "team", "is_allowed": True})
+        BusinessMember.objects.filter(pk=self.member.pk).update(crm_access={"clients": {"manage": "team"}})
         self.assertFalse(can(self.actor(), self.business, Resources.CLIENTS, Actions.VIEW).allowed)
 
     def test_profile_permission_queries_are_bounded(self):

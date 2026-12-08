@@ -14,6 +14,7 @@ TOKEN_URL = f"https://api.elevenlabs.io/v1/single-use-token/realtime_scribe?max_
 
 def realtime_ready():
     return bool(settings.AI_ENABLED and settings.VOICE_INPUT_ENABLED
+                and settings.VOICE_TRANSCRIPTION_PROVIDER != "speechkit"
                 and settings.ELEVENLABS_SCRIBE_REALTIME_ENABLED and is_configured())
 
 

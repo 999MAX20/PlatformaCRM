@@ -16,10 +16,11 @@ import type { BusinessConnector, ConnectorCapability, Id } from "../../../types"
 import { integrationProviderCatalog, type ProviderKey } from "../config/providerCatalog";
 import { merchantSafeIntegrationError } from "../utils";
 import { ImportPanel } from "./ImportPanel";
+import { ConnectionCard } from "./ConnectionCard";
 import { LogoMark } from "./setup/IntegrationSetupUi";
 import { KaspiInlineSetup } from "./setup/KaspiSetup";
 import { KaspiPricingInlineSetup } from "./setup/KaspiPricingSetup";
-import { MoySkladInlineSetup } from "./setup/MoySkladSetup";
+import { MoySkladInlineSetup, useMoySkladStatus } from "./setup/MoySkladSetup";
 import { WildberriesInlineSetup } from "./setup/WildberriesSetup";
 import { OzonInlineSetup } from "./setup/OzonSetup";
 
@@ -111,6 +112,8 @@ export function ProviderCard({
   const [webhookSecret, setWebhookSecret] = useState("");
   const [manualSetupOpen, setManualSetupOpen] = useState(false);
   const isPricingProvider = provider.provider === "kaspi_pricing";
+  const isMoySklad = provider.provider === "moysklad";
+  const moySklad = useMoySkladStatus(isMoySklad ? connector?.id : undefined);
   const status = isPricingProvider ? "setup_required" : deriveProviderStatus({ capability, connector });
   const title = providerTitle(provider.provider, t, capability);
   const primaryUse = t(provider.primaryUseKey);
@@ -213,6 +216,25 @@ export function ProviderCard({
   });
 
   const error = requestConnector.error || healthCheck.error || saveGenericConfig.error || retrySyncRun.error;
+  const focusId = `provider-${businessId}-${provider.provider}`;
+
+  if (isMoySklad) {
+    const demo = moySklad.data?.demo_available;
+    const disabled = moySklad.data && !moySklad.data.moysklad_enabled && !demo;
+    const statusKey = demo ? "integrations.connections.demo" : disabled ? "integrations.connections.unavailable" : moySklad.error ? "integrations.status.needsAttention" : undefined;
+    const badge = statusKey ? <Badge variant={disabled ? "neutral" : "warning"}>{t(statusKey)}</Badge>
+      : connector && !moySklad.data ? null
+        : <Badge variant={connector ? statusVariant(status) : "neutral"}>{connector ? readableStatus(status, t) : t("integrations.status.notConnected")}</Badge>;
+    return <>
+      <ConnectionCard title={title} description={t("integrations.connections.moySkladUse")}
+        icon={<LogoMark logo={provider.logo} label={title} />} status={badge}
+        action={t("integrations.card.configure")} actionId={focusId} disabled={!canManage} onOpen={() => setConnectOpen(true)} />
+      <Modal title={<span className="flex items-center gap-2"><LogoMark logo={provider.logo} label={title} compact />{title}</span>}
+        open={connectOpen} size="sm" focusReturnId={focusId} onClose={() => setConnectOpen(false)}>
+        <MoySkladInlineSetup businessId={businessId} canManage={canManage} connector={connector} status={moySklad} />
+      </Modal>
+    </>;
+  }
 
   const handlePrimaryAction = () => {
     setConnectOpen(true);
@@ -324,8 +346,6 @@ export function ProviderCard({
             <KaspiInlineSetup businessId={businessId} canManage={canManage} connector={connector} />
           ) : provider.provider === "kaspi_pricing" ? (
             <KaspiPricingInlineSetup businessId={businessId} canManage={canManage} />
-          ) : provider.provider === "moysklad" ? (
-            <MoySkladInlineSetup businessId={businessId} canManage={canManage} connector={connector} />
           ) : provider.provider === "wildberries" ? (
             <WildberriesInlineSetup businessId={businessId} canManage={canManage} connector={connector} />
           ) : provider.provider === "ozon" ? (

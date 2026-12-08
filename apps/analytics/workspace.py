@@ -53,6 +53,11 @@ def _by(queryset, field):
     return {row[field]: row["count"] for row in queryset.order_by().values(field).annotate(count=Count("pk", distinct=True))}
 
 
+def count_repeat_visit_clients(appointments, business):
+    return (appointments.filter(status=Appointment.Statuses.COMPLETED, client__business=business)
+            .order_by().values("client_id").annotate(visits=Count("pk", distinct=True)).filter(visits__gte=2).count())
+
+
 def build_analytics_workspace(business, *, user, start_date, end_date, now=None, compare=False):
     now = now or timezone.now()
     bounds = _bounds(business, start_date, end_date)
@@ -119,6 +124,7 @@ def build_analytics_workspace(business, *, user, start_date, end_date, now=None,
         "appointments": {
             "total": appointment_total if availability[Resources.APPOINTMENTS] else None,
             "completed": appointment_counts.get("completed", 0) if availability[Resources.APPOINTMENTS] else None,
+            "repeat_clients": count_repeat_visit_clients(appointments, business) if availability[Resources.APPOINTMENTS] else None,
             "completion_rate": _rate(appointment_counts.get("completed", 0), appointment_total) if availability[Resources.APPOINTMENTS] else None,
             "by_status": appointment_counts if availability[Resources.APPOINTMENTS] else None,
             "no_show_rate": _rate(appointment_counts.get(Appointment.Statuses.NO_SHOW, 0), appointment_total)

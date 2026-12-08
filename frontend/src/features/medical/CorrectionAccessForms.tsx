@@ -101,7 +101,7 @@ export function CorrectionDraftForm({ item, businessId, control }: { item: Corre
         versionId={data.version_id} title={t("medical.correctionAccess.document")} onDenied={control.onDenied} /> : null}
     <MedicalRoleCommand payload={payload} dirty={dirty} submit={(value, key) => api.save(item.id, value, key)} control={control} label={t("medical.clinical.save")}>
     {error ? <ErrorState message={getApiErrorMessage(error)} action={<Button type="button" variant="secondary" onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</Button>} /> : !data ? <LoadingState /> : <>
-      {!editable ? <p role="status" className="text-sm text-platforma-subtle">{t("medical.correctionAccess.immutable")}</p> : null}
+      {!editable ? <p role="status" className="text-sm text-platforma-subtle">{t(item.document_id ? "medical.correctionAccess.immutable" : "medical.correctionAccess.finalizedEncounter")}</p> : null}
       {item.document_id && data.state === "finalized" ? <p className="text-sm text-platforma-subtle">{t("medical.documents.correctionNotice")}</p> : null}
       {item.document_id ? <Textarea label={t("medical.correctionAccess.document")} value={text} onChange={event => setText(event.target.value)} readOnly={!editable} rows={12} maxLength={131072} />
         : clinicalFields.map(field => <ClinicalSectionInput key={field} field={field} content={content}

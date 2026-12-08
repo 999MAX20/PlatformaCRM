@@ -36,7 +36,12 @@ test("installed SDK browser pipelines sanitize automatic and manual URL metadata
     await page.goto("https://crm.invalid/reset-password/SYNTHETIC_UID/SYNTHETIC_TOKEN", { referer: "https://crm.invalid/invite/SYNTHETIC_REFERRER" });
     await page.addScriptTag({ content: bundled.outputFiles[0].text });
     await page.waitForFunction(() => window.probe.sentry.getClient() && window.probe.posthog.__loaded);
-    const observed = await page.evaluate(async () => {
+    const posthogEvent = page.waitForResponse(response => {
+      const request = response.request();
+      return request.url().startsWith("https://analytics.invalid/") && !request.url().includes("/flags/")
+        && Boolean(request.postDataBuffer());
+    });
+    const probe = page.evaluate(async () => {
       const { monitoring, posthog, sentry } = window.probe;
       const events = [];
       const beforeSend = posthog.config.before_send;
@@ -58,10 +63,12 @@ test("installed SDK browser pipelines sanitize automatic and manual URL metadata
       posthog.reloadFeatureFlags();
       history.pushState({}, "", "/clients/42");
       monitoring.trackFrontendEvent("ordinary", { count: 4 });
-      await sentry.flush(3000);
-      return { events, replayDisabled: posthog.config.disable_session_recording, referrer: document.referrer };
+      const sentryFlushed = await sentry.flush(3000);
+      return { events, replayDisabled: posthog.config.disable_session_recording, referrer: document.referrer, sentryFlushed };
     });
-    await page.waitForTimeout(250);
+    const [observed, posthogResponse] = await Promise.all([probe, posthogEvent]);
+    assert.equal(observed.sentryFlushed, true);
+    assert.equal(posthogResponse.ok(), true);
     assert.match(observed.referrer, /SYNTHETIC_REFERRER/);
     assert.equal(observed.replayDisabled, true);
     assert.equal(observed.events.length, 4, JSON.stringify(observed));

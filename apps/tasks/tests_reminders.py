@@ -147,7 +147,8 @@ class ScheduledTaskReminderTests(TestCase):
         users = {}
         for role, active in [("operator", False), ("manager", True), ("specialist", True)]:
             users[role] = User.objects.create_user(username=role, email=f"{role}@reminder.example", password="pass")
-            BusinessMember.objects.create(business=self.business, user=users[role], role=role, is_active=active)
+            BusinessMember.objects.create(business=self.business, user=users[role], role=role, is_active=active,
+                crm_access={"notifications": {"receive_operations": "business"}} if role == "manager" else {})
         Task.objects.filter(pk=self.task.pk).update(assignee=users["operator"])
         enqueue_due_task_reminders()
         self.assertEqual(list(Notification.objects.values_list("recipient_id", flat=True)), [users["manager"].pk])

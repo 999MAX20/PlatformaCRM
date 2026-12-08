@@ -29,7 +29,12 @@ export function ClinicalFieldAssistance({scope,text,disabled,onAccept,onDenied,o
  async function accept(){if(!suggestion||pending||disabled||current.current.text!==input.current)return;
   const controller=new AbortController();active.current=controller;setPending(true);setFailed(false);
   try{const result=await api.accept(scope,input.current,suggestion,controller.signal);
-   if(!controller.signal.aborted&&current.current.text===input.current&&JSON.stringify(current.current.scope)===scopeKey&&!current.current.disabled){current.current.onAccept(result.text);setSuggestion(null);requestButton.current?.focus();}
+   if (!controller.signal.aborted && current.current.text === input.current
+       && JSON.stringify(current.current.scope) === scopeKey && !current.current.disabled) {
+     current.current.onAccept(result.text);
+     setSuggestion(null);
+     requestButton.current?.focus();
+   }
   }catch(cause){if(!controller.signal.aborted){setSuggestion(null);if(medicalRoleDenied(cause))onDenied(cause);else setFailed(true);}}
   finally{if(!controller.signal.aborted)setPending(false);}
  }
@@ -37,8 +42,11 @@ export function ClinicalFieldAssistance({scope,text,disabled,onAccept,onDenied,o
   const original=input.current;const capturedScope=scopeKey;const audio=await recorder.stop();
   if(!audio||current.current.disabled||current.current.text!==original||JSON.stringify(current.current.scope)!==capturedScope)return;
   const controller=new AbortController();active.current=controller;setPending(true);setFailed(false);
-  try{const result=await api.dictate(scope,original,audio,language==="kk"?"kk":"ru",controller.signal);
-   if(!controller.signal.aborted&&current.current.text===original&&JSON.stringify(current.current.scope)===capturedScope)setSuggestion(result);
+  try{const result=await api.dictate(scope,original,audio,language==="en"?"auto":language,controller.signal);
+   if (!controller.signal.aborted && current.current.text === original
+       && JSON.stringify(current.current.scope) === capturedScope && !current.current.disabled) {
+     setSuggestion(result);
+   }
   }catch(cause){if(!controller.signal.aborted){if(medicalRoleDenied(cause))onDenied(cause);else setFailed(true);}}
   finally{if(!controller.signal.aborted)setPending(false);}
  }
@@ -53,7 +61,12 @@ export function ClinicalFieldAssistance({scope,text,disabled,onAccept,onDenied,o
   {suggestion?<div ref={preview} tabIndex={0} role="region" aria-label={t("medical.assistance.preview")} className="platforma-focus-ring space-y-3 rounded-card border border-platforma-border p-3"
    onKeyDown={event=>{if(event.key==="Escape"){event.preventDefault();event.stopPropagation();dismiss();}else if(event.key==="Tab"&&!event.shiftKey&&event.target===event.currentTarget){event.preventDefault();void accept();}}}>
    <p className="text-sm font-medium">{t("medical.assistance.preview")}</p><p className="whitespace-pre-wrap break-words text-sm">{suggestion.text}</p>
-   <div className="flex flex-wrap gap-2"><Button size="lg" type="button" disabled={pending} onClick={()=>void accept()}>{t("medical.assistance.accept")}</Button><Button size="lg" type="button" variant="secondary" disabled={pending} onClick={dismiss}>{t("medical.assistance.dismiss")}</Button></div>
+   <div className="flex flex-wrap gap-2">
+     <Button size="lg" type="button" disabled={pending} onClick={() => void accept()}>
+       {t("medical.assistance.accept")}
+     </Button>
+     <Button size="lg" type="button" variant="secondary" disabled={pending} onClick={dismiss}>{t("medical.assistance.dismiss")}</Button>
+   </div>
   </div>:null}
  </div>;
 }

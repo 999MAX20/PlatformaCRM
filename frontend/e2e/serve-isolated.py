@@ -1,7 +1,9 @@
 """Disposable browser backend with an explicit fake ClamD, never a production mode."""
 from datetime import datetime, timezone
+import base64
 import os
 from pathlib import Path
+import secrets
 import socketserver
 import struct
 import sys
@@ -59,10 +61,40 @@ os.environ["CLAMD_PORT"] = str(scanner.server_address[1])
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 import django
 django.setup()
+from django.conf import settings
+
+if not settings.MEDICAL_DATA_KEYS:
+    settings.MEDICAL_DATA_ACTIVE_KEY_ID = "browser-test"
+    settings.MEDICAL_DATA_KEYS = {"browser-test": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii")}
+
+# Explicit provider fixtures for the Test Chat walkthrough, scoped to its
+# synthetic prompts and this disposable process.
+from apps.ai_core import services as ai_services
+from apps.ai_core.ai_client import AIClientError, AIClientResult
+
+browser_generate_text = ai_services.generate_text
+
+
+def generate_browser_text(prompt, **kwargs):
+    if kwargs.get("prompt_type") == "conversation_qualification":
+        customer_context = " ".join(message["content"] for message in prompt.messages)
+        if "e2e-preview-model-outage" in customer_context:
+            raise AIClientError(code="provider_timeout")
+        intent = ("appointment_request" if "e2e-preview-booking" in customer_context
+                  else "price_question" if "e2e-preview-price" in customer_context else None)
+        if intent:
+            return AIClientResult(
+                f'{{"intent":"{intent}","request_kind":"business","confidence":0.99,'
+                '"summary":"Preview fixture","requires_human_review":false}',
+                "browser-fixture", is_mock=True,
+            )
+    return browser_generate_text(prompt, **kwargs)
+
+
+ai_services.generate_text = generate_browser_text
 
 # This file already asserts a disposable quality-gate database above. Never a runtime provider.
 if os.environ.get("E2E_BILLING_COMMERCE") == "1":
-    from django.conf import settings
     from dataclasses import replace
     from apps.billing.tests_commerce import FakeCard
     class IsolatedCard(FakeCard):

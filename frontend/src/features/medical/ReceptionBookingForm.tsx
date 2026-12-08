@@ -1,3 +1,4 @@
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import axios from "axios";
@@ -19,6 +20,7 @@ export function ReceptionBookingForm({ businessId, row, onDirty, onPending, onDe
   businessId: number; row: ReceptionRequest; onDirty: (value: boolean) => void;
   onPending: (value: boolean) => void; onDenied: (cause: unknown) => void; onDone: () => void;
 }) {
+  const confirmCrm = useCrmConfirm();
   const { t } = useI18n();
   const { user } = useAuth();
   const { business } = useActiveBusiness();
@@ -55,7 +57,8 @@ export function ReceptionBookingForm({ businessId, row, onDirty, onPending, onDe
         !payload.resource || !payload.start_at || !payload.expected_duration_minutes || payload.expected_price === undefined) {
       throw new Error(t("medical.plan.reviewBooking"));
     }
-    if (!window.confirm(t("medical.plan.confirmBooking"))) return;
+    if (!(await confirmCrm(t("medical.plan.confirmBooking")))) return;
+    if (pending.current) return;
     const command = { business_id: businessId, expected_revision: row.revision, resource_id: payload.resource,
       start_at: payload.start_at, expected_price: payload.expected_price,
       expected_duration_minutes: payload.expected_duration_minutes, confirmed: true as const };
@@ -81,12 +84,12 @@ export function ReceptionBookingForm({ businessId, row, onDirty, onPending, onDe
   if (business?.id !== businessId) return null;
   return <div className="space-y-4" data-testid="reception-booking">
     <p>{row.recommended_from} — {row.recommended_until}{row.duration_minutes ? ` · ${row.duration_minutes} ${t("appointment.minutes")}` : ""}</p>
+    {conflict ? <Button size="lg" variant="secondary" onClick={async () => {
+      if ((await confirmCrm(t("medical.clinical.discard")))) { onDirty(false); onDone(); }
+    }}>{t("medical.clinical.reload")}</Button> : null}
     <AppointmentForm businessId={businessId} clients={[client]} services={catalog.services.data || []} resources={catalog.resources.data || []}
       leads={[]} recordFirst fixedClient fixedContext fixedBranch hideNotes currency={business.currency} timeZone={business.timezone}
       onDirtyChange={onDirty} onSubmit={book} prefill={{ client: row.client_id, branch: row.branch_id,
         service: row.service_id, resource: row.preferred_resource_id, responsible_user: user?.id }} />
-    {conflict ? <Button size="lg" variant="secondary" onClick={() => {
-      if (window.confirm(t("medical.clinical.discard"))) { onDirty(false); onDone(); }
-    }}>{t("medical.clinical.reload")}</Button> : null}
   </div>;
 }

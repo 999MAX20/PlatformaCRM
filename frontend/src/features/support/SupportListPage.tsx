@@ -1,3 +1,4 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
@@ -24,6 +25,7 @@ export function SupportListPage({ platform = false, fixedBusiness }: { platform?
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const [creating, setCreating] = useState(false);
+  const createFromLink = !platform && params.get("new") === "1";
   const root = platform ? "/platform/support" : "/app/support";
   const scope: SupportScope = { platform, business: platform ? undefined : active.business?.id };
   const search = params.get("search") || "";
@@ -42,6 +44,12 @@ export function SupportListPage({ platform = false, fixedBusiness }: { platform?
   function update(values: Record<string, string>) {
     setParams(current => { const next = new URLSearchParams(current); for (const [key, value] of Object.entries(values)) { if (value) next.set(key, value); else next.delete(key); } return next; }, { replace: true, state: location.state });
   }
+  function closeCreate() {
+    setCreating(false);
+    if (createFromLink) update({ new: "" });
+  }
+  const sectionFailure = useSectionQueryFailure(list, platform ? "/platform" : undefined);
+  if (sectionFailure) return sectionFailure;
   if (!platform && active.isLoading) return <LoadingState scope="page" />;
   if (!platform && active.isError) return <SupportError error={active.error} retry={() => active.refetch()} />;
   if (!platform && !scope.business) return <EmptyState title={t("supportCases.noBusiness")} />;
@@ -85,6 +93,10 @@ export function SupportListPage({ platform = false, fixedBusiness }: { platform?
       </table>
       <CrmPagination compact shown={rows.length} total={list.data?.count || 0} page={page} pageSize={pageSize} onPageChange={value => update({ page: String(value) })} onPageSizeChange={value => update({ page_size: String(value), page: "" })} previousLabel={t("pagination.previous")} nextLabel={t("pagination.next")} />
     </Card>}
-    {creating && <SupportCreateDialog scope={scope} initialBusiness={business} fixedBusiness={Boolean(fixedBusiness)} onClose={() => setCreating(false)} onCreated={item => { setCreating(false); navigate(`${root}/${item.id}`, { state: { returnTo: location.pathname + location.search } }); }} />}
+    {(creating || createFromLink && list.isSuccess) && <SupportCreateDialog scope={scope} initialBusiness={business} fixedBusiness={Boolean(fixedBusiness)}
+      onClose={closeCreate} onCreated={item => {
+        closeCreate();
+        navigate(`${root}/${item.id}`, { state: { returnTo: createFromLink ? root : location.pathname + location.search } });
+      }} />}
   </div>;
 }

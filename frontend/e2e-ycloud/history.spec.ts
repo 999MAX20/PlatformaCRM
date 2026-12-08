@@ -31,22 +31,26 @@ for (const [lang, dictionary] of Object.entries({ ru, kk, en })) {
   });
 }
 
-test("new channel can enter YCloud and return without modifying a connected channel", async ({ page }) => {
+test("new channel uses provider-neutral setup without modifying a connected channel", async ({ page }, info) => {
+  let available = true;
   await page.route("http://127.0.0.1:6027/api/**", route => {
     expect(route.request().method()).toBe("GET");
     const isYcloud = route.request().url().includes("/ycloud/");
     return route.fulfill({ json: isYcloud
-      ? { available: true, status: "not_connected", channel_status: "draft", onboarding_type: "WHATSAPP_BUSINESS_PLATFORM" }
+      ? { available, status: "not_connected", channel_status: "draft", onboarding_type: "WHATSAPP_BUSINESS_PLATFORM" }
       : { phone_number_id_configured: false, access_token_configured: false } });
   });
   await page.goto("/e2e-ycloud/fixture.html?lang=en&entry=1");
-  await page.getByRole("button", { name: "Connect via YCloud", exact: true }).click();
   await expect(page.getByTestId("ycloud-setup")).toBeVisible();
-  await page.getByRole("button", { name: "Another connection method", exact: true }).click();
-  await expect(page.getByTestId("ycloud-setup")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Connect via YCloud", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Create connection link", exact: true })).toHaveCount(1);
+  await expect(page.getByText(/YCloud/i)).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("provider-neutral-entry.png"), fullPage: true });
   await page.goto("/e2e-ycloud/fixture.html?lang=en&entry=1&paused=1");
-  await expect(page.getByRole("button", { name: "Connect via YCloud", exact: true })).toHaveCount(0);
+  await expect(page.getByTestId("ycloud-setup")).toHaveCount(0);
   await page.goto("/e2e-ycloud/fixture.html?lang=en&entry=1&readonly=1");
-  await expect(page.getByRole("button", { name: "Connect via YCloud", exact: true })).toHaveCount(0);
+  await expect(page.getByTestId("ycloud-setup")).toHaveCount(0);
+  available = false;
+  await page.goto("/e2e-ycloud/fixture.html?lang=en&entry=1");
+  await expect(page.getByTestId("ycloud-setup")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Connect", exact: true })).toHaveCount(1);
 });

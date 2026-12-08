@@ -9,6 +9,8 @@ export type Business = {
   city: string;
   address: string;
   phone: string;
+  contact_email?: string;
+  website?: string;
   whatsapp: string;
   telegram: string;
   instagram: string;
@@ -17,6 +19,7 @@ export type Business = {
   currency: "KZT" | "USD" | "EUR" | "RUB" | string;
   financial_source_mode?: "external" | "manual";
   financial_connector?: Id | null;
+  cash_shifts_enabled?: boolean;
   legal_name: string;
   tax_id: string;
   invoice_email: string;

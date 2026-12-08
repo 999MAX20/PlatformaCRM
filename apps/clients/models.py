@@ -18,6 +18,8 @@ class Client(TimeStampedModel):
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="clients")
     full_name = models.CharField(max_length=255)
     phone = models.CharField(max_length=32, blank=True)
+    booking_contacts = models.JSONField(default=dict, blank=True)
+    booking_status = models.CharField(max_length=255, blank=True, default="")
     email = models.EmailField(blank=True)
     normalized_phone = models.CharField(max_length=32, blank=True, editable=False)
     normalized_email = models.EmailField(blank=True, editable=False)

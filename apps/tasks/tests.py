@@ -11,7 +11,6 @@ from apps.accounts.models import User
 from apps.activities.models import ActivityEvent
 from apps.activities.taxonomy import ActivityEvents
 from apps.bots.models import Bot, BotConversation
-from apps.businesses.access import Actions, Resources
 from apps.businesses.models import Business, BusinessMember, BusinessRole, RolePermission
 from apps.clients.models import Client
 from apps.core.exceptions import SAFE_INTERNAL_DETAIL
@@ -441,7 +440,8 @@ class TasksAndNotificationsPolishTests(TestCase):
             password="pass",
             role=User.Roles.STAFF,
         )
-        BusinessMember.objects.create(business=self.business, user=staff, role=BusinessMember.Roles.STAFF)
+        member = BusinessMember.objects.create(business=self.business, user=staff, role=BusinessMember.Roles.STAFF,
+            crm_access={"tasks": {"view": "own"}})
         self.api.force_authenticate(self.owner)
 
         response = self.api.get("/api/tasks/templates/", {"business": self.business.id})
@@ -458,6 +458,9 @@ class TasksAndNotificationsPolishTests(TestCase):
         staff_response = self.api.get("/api/tasks/templates/", {"business": self.business.id})
 
         self.assertEqual(staff_response.status_code, 200)
+        member.crm_access = {"tasks": {"view": "none"}}
+        member.save(update_fields=["crm_access"])
+        self.assertEqual(self.api.get("/api/tasks/templates/", {"business": self.business.id}).status_code, 403)
 
     def test_task_workload_groups_active_tasks_by_assignee(self):
         manager = User.objects.create_user(
@@ -548,7 +551,8 @@ class TasksAndNotificationsPolishTests(TestCase):
             password="pass",
             role=User.Roles.STAFF,
         )
-        BusinessMember.objects.create(business=self.business, user=manager, role=BusinessMember.Roles.MANAGER)
+        BusinessMember.objects.create(business=self.business, user=manager, role=BusinessMember.Roles.MANAGER,
+            crm_access={"notifications": {"receive_operations": "business"}})
         BusinessMember.objects.create(business=self.business, user=staff, role=BusinessMember.Roles.STAFF)
         task = Task.objects.create(business=self.business, title="Manager routed task", client=self.client)
         self.api.force_authenticate(self.owner)
@@ -569,7 +573,8 @@ class TasksAndNotificationsPolishTests(TestCase):
             password="pass",
             role=User.Roles.BUSINESS_MANAGER,
         )
-        BusinessMember.objects.create(business=self.business, user=manager, role=BusinessMember.Roles.MANAGER)
+        BusinessMember.objects.create(business=self.business, user=manager, role=BusinessMember.Roles.MANAGER,
+            crm_access={"notifications": {"receive_operations": "business"}})
         NotificationPreference.objects.create(
             business=self.business,
             user=manager,
@@ -689,6 +694,7 @@ class TasksAndNotificationsPolishTests(TestCase):
             business=self.business,
             user=assignee,
             role=BusinessMember.Roles.STAFF,
+            crm_access={"tasks": {"assign": "business"}},
             availability_status=BusinessMember.AvailabilityStatuses.UNAVAILABLE,
             unavailable_until=timezone.now() + timezone.timedelta(hours=2),
         )
@@ -1063,22 +1069,8 @@ class TasksAndNotificationsPolishTests(TestCase):
             password="pass",
             role=User.Roles.STAFF,
         )
-        task_role = BusinessRole.objects.create(business=self.business, name="Task viewer", preset_key="task-viewer")
-        RolePermission.objects.create(
-            business_role=task_role,
-            resource=Resources.TASKS,
-            action=Actions.VIEW,
-            scope=RolePermission.Scopes.BUSINESS,
-            is_allowed=True,
-        )
-        RolePermission.objects.create(
-            business_role=task_role,
-            resource=Resources.TASKS,
-            action=Actions.UPDATE,
-            scope=RolePermission.Scopes.BUSINESS,
-            is_allowed=False,
-        )
-        BusinessMember.objects.create(business=self.business, user=viewer, role=BusinessMember.Roles.STAFF, business_role=task_role)
+        BusinessMember.objects.create(business=self.business, user=viewer, role=BusinessMember.Roles.STAFF,
+            crm_access={"tasks": {"view": "business", "update": "none"}})
         task = Task.objects.create(business=self.business, title="Permission gated task", client=self.client)
         self.api.force_authenticate(viewer)
 

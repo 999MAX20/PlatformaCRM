@@ -9,6 +9,7 @@ from apps.businesses.models import Business
 from . import tests_tooth_services as fixtures
 from .tests_patient_services import key
 from .audit import MedicalAuditUnavailable
+from .form_058 import collect_form_058_tooth_findings
 from .identity_crypto import MedicalDataUnavailable
 from .models import DentalToothHistory, MedicalAuditEvent, TreatmentParticipation
 from .tooth_reads import read_tooth_observation, read_tooth_snapshot, read_tooth_revision_history
@@ -45,6 +46,23 @@ class ToothObservationReadTests(TestCase):
         self.assertEqual(result["observation"], "Private synthetic tooth observation")
         self.assertEqual(result["revision"], 1)
 
+    def test_completed_snapshot_excludes_drafts_and_later_finalization(self):
+        scope = dict(actor=self.doctor, business_id=self.business.pk, patient_id=self.patient.pk,
+            appointment_id=self.appointment.pk, completed_only=True)
+        before_completion = timezone.now()
+        self.assertEqual(read_tooth_snapshot(**scope, as_of=before_completion)["observations"], [])
+        cutoff = timezone.now()
+        type(self.encounter_record).objects.filter(pk=self.encounter_record.pk).update(
+            state="finalized", ended_at=cutoff, finalized_at=cutoff, finalized_by=self.doctor)
+        self.assertEqual(read_tooth_snapshot(**scope, as_of=before_completion)["observations"], [])
+        result = read_tooth_snapshot(**scope, as_of=cutoff)
+        self.assertEqual([row["history_id"] for row in result["observations"]], [self.history.pk])
+        source_scope = {key: value for key, value in scope.items() if key != "completed_only"}
+        findings = collect_form_058_tooth_findings(**source_scope, finalized_at=cutoff)
+        self.assertEqual([row["source_history_id"] for row in findings], [self.history.pk])
+        with self.assertRaises(PermissionDenied):
+            collect_form_058_tooth_findings(**(source_scope | {"actor": self.owner}), finalized_at=cutoff)
+
     def test_participation_reads_snapshot_and_history_without_active_booking_then_denies_after_end(self):
         self.save(expected_tooth_revision=1, idempotency_key="later", observation="Later synthetic")
         type(self.appointment).objects.filter(pk=self.appointment.pk).update(status="completed")
@@ -57,8 +75,14 @@ class ToothObservationReadTests(TestCase):
         self.assertEqual(read_tooth_snapshot(**scope, as_of=self.history.observed_at)["observations"][0]["revision"], 1)
         self.assertEqual(len(read_tooth_revision_history(**scope, tooth_state_id=self.history.tooth_state_id)["versions"]), 2)
         self.assertEqual(read_tooth_observation(**scope, history_id=self.history.pk)["revision"], 1)
+        type(self.encounter_record).objects.filter(pk=self.encounter_record.pk).update(
+            state="finalized", ended_at=now, finalized_at=now, finalized_by=self.doctor)
+        findings = collect_form_058_tooth_findings(**scope, finalized_at=now)
+        self.assertEqual([finding["observation"] for finding in findings], ["Later synthetic"])
         participation.state, participation.closed_at, participation.closed_by = "ended", now, self.owner
         participation.save(update_fields=["state", "closed_at", "closed_by"])
+        with self.assertRaises(PermissionDenied):
+            collect_form_058_tooth_findings(**scope, finalized_at=now)
         count = MedicalAuditEvent.objects.count()
         for reader, params in ((read_tooth_snapshot, {}),
                 (read_tooth_revision_history, {"tooth_state_id": self.history.tooth_state_id}),

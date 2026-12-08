@@ -1,3 +1,4 @@
+import { useCrmConfirm } from "../../../components/actions/useCrmConfirm";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { medicalDocumentRulesApi as api, type DocumentRuleAccess, type DocumentRuleVersion } from "../../../api/medicalDocumentRules";
 import { getApiErrorMessage } from "../../../api/client";
@@ -11,6 +12,7 @@ import { DocumentRuleEditor } from "./DocumentRuleEditor";
 import { DocumentRequirementsSummary as RequirementsSummary } from "./DocumentRequirementsSummary";
 
 export function DocumentRuleWorkspace({ businessId, control }: { businessId: number; control: RoleFormControl }) {
+  const confirmCrm = useCrmConfirm();
   const { t } = useI18n();
   const [access, setAccess] = useState<DocumentRuleAccess | null>(null);
   const [rows, setRows] = useState<DocumentRuleVersion[]>([]);
@@ -33,8 +35,8 @@ export function DocumentRuleWorkspace({ businessId, control }: { businessId: num
   }, [businessId, search, control.onDenied]);
   useEffect(() => { void load(); return () => request.current?.abort(); }, [load]);
   useEffect(() => { if (!loading && !selected && returnTo.current) { document.getElementById(returnTo.current)?.focus(); returnTo.current = null; } }, [loading, selected, rows]);
-  function close(saved = false) {
-    if (control.guard.current.pending || (!saved && control.guard.current.dirty && !window.confirm(t("medical.clinical.discard")))) return;
+  async function close(saved = false) {
+    if (control.guard.current.pending || (!saved && control.guard.current.dirty && !(await confirmCrm(t("medical.clinical.discard"))))) return;
     control.guard.current = { dirty: false, pending: false }; control.onDraft(control.guard.current);
     setSelected(null); void load();
   }

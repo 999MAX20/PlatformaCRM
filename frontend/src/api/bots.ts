@@ -2,7 +2,8 @@ import { createCrudApi } from "./crud";
 import { apiClient, unwrapList } from "./client";
 import type { AgentProfile, Bot, BotChannel, BotConversation, BotMessage, IntegrationEventLog } from "../types";
 
-export const botsApi = createCrudApi<Bot>("/api/bots/");
+type StarterProfile = { role_description: string; system_prompt: string; rules: string[]; handoff: string[] };
+export const botsApi = createCrudApi<Bot, Partial<Bot> & { starter_profile?: StarterProfile }>("/api/bots/");
 export const saveAgentConfiguration = async (id: Bot["id"], payload: {
   bot: Pick<Bot, "name" | "default_language" | "settings_json">;
   profile: Partial<AgentProfile>;
@@ -53,8 +54,15 @@ export type BotSuggestedReplyResponse = {
 };
 
 export const botAiApi = {
-  preview: async (botId: number, messages: AgentPreviewMessage[]) => {
-    const { data } = await apiClient.post<AgentPreviewResponse>(`/api/bots/${botId}/preview/`, { messages }, { timeout: 120_000 });
+  managementSources: async (botId: Bot["id"]) => {
+    const { data } = await apiClient.get<AgentManagementSources>(`/api/bots/${botId}/management-sources/`);
+    return data;
+  },
+  preview: async (botId: number, messages: AgentPreviewMessage[], bookingOfferToken?: string, sessionToken?: string) => {
+    const { data } = await apiClient.post<AgentPreviewResponse>(`/api/bots/${botId}/preview/`, {
+      messages, ...(bookingOfferToken ? { booking_offer_token: bookingOfferToken } : {}),
+      ...(sessionToken ? { session_token: sessionToken } : {}),
+    }, { timeout: 120_000 });
     return data;
   },
   suggestReply: async (conversationId: number) => {
@@ -64,14 +72,38 @@ export const botAiApi = {
 };
 
 export type AgentPreviewMessage = { direction: "inbound" | "outbound"; text: string };
+export type AgentManagementGap = { id: number; label: string; branch_id?: number; branch_label?: string };
+export type AgentManagementSources = {
+  enabled: boolean;
+  services: number;
+  prices: number;
+  specialists: number;
+  locations: number;
+  addresses: number;
+  hours_today: number;
+  scheduled_locations?: number;
+  branch_scope?: "available" | "unavailable" | "none";
+  gap_targets?: Partial<Record<"services" | "locations" | "hours_today", AgentManagementGap[]>>;
+  example_services?: { price?: string; booking?: string };
+};
 export type AgentPreviewResponse = {
   reply: string;
+  outcome?: "reply" | "clarification" | "booking_offer" | "booking_intake" | "booking_selection" | "booking_confirmed" | "missing_data" | "handoff" | "paused" | "no_reply" | "ignored";
+  session_token?: string;
+  memory_enabled?: boolean;
+  customer_notice?: string;
+  simulated_actions?: string[];
+  reason?: string;
+  price_source?: { id: number; label: string } | null;
+  booking_offer?: { token: string; intro: string; options: string[]; fields: string[] } | null;
+  booking_intake_token?: string;
+  booking_selected_at?: string;
   handoff_required: boolean;
   decision: string;
   summary: string;
   automatic_reply_enabled: boolean;
   automation_enabled: boolean;
-  provider_state: "live" | "mock" | "not_called";
+  provider_state: "live" | "mock" | "not_called" | "unavailable";
   sources: Array<{ type: string; id: number; label: string }>;
   log_id: number | null;
   model: string;

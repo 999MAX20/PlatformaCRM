@@ -2,6 +2,7 @@ from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
@@ -11,6 +12,13 @@ from apps.scheduling.models import Appointment, Resource, ScheduleException, Wor
 
 
 SLOT_STEP_MINUTES = 30
+
+
+def scheduled_staff_assignment(resource):
+    assignments = Q(resource=resource) | Q(second_resource=resource)
+    if resource.linked_user_id:
+        assignments |= Q(booking_assistant__user_id=resource.linked_user_id)
+    return assignments
 
 
 def require_booking_specialist(business, resource):
@@ -112,8 +120,13 @@ def apply_working_hours_preset(business, preset_key, resource=None):
     return updated
 
 
-def get_available_slots(business, service, date, resource=None, after_time=None, exclude_appointment=None, branch=None):
-    if service.business_id != business.id:
+def appointment_duration_minutes(appointment):
+    return (appointment.end_at - appointment.start_at).total_seconds() / 60
+
+
+def get_available_slots(business, service, date, resource=None, after_time=None, exclude_appointment=None, branch=None,
+                        *, duration_minutes=None):
+    if service is not None and service.business_id != business.id:
         raise ValueError("Service must belong to the selected business.")
     if resource and resource.business_id != business.id:
         raise ValueError("Resource must belong to the selected business.")
@@ -123,15 +136,21 @@ def get_available_slots(business, service, date, resource=None, after_time=None,
 
     from apps.branches.schedule import resolve_branch, branch_available_slots
     branch = resolve_branch(business, branch)
+    from apps.branches.schedule import booking_terms
+    if duration_minutes is None:
+        if exclude_appointment and exclude_appointment.service_id == getattr(service, "pk", None):
+            duration_minutes = appointment_duration_minutes(exclude_appointment)
+        else:
+            _, duration_minutes, _ = booking_terms(business, service, resource, branch, appointment=exclude_appointment)
     if branch is not None and not branch.uses_business_defaults:
         slots = branch_available_slots(business, service, date, resource=resource, branch=branch,
-                                       after_time=after_time, exclude_appointment=exclude_appointment)
-        from apps.branches.schedule import booking_terms
+                                       after_time=after_time, exclude_appointment=exclude_appointment,
+                                       duration_minutes=duration_minutes)
         from .resource_booking import filter_resource_slots
-        _, minutes, _ = booking_terms(business, service, resource, branch, appointment=exclude_appointment)
         from apps.integrations.google_calendar_availability import filter_slots
-        slots = filter_slots(business, resource, slots, minutes)
-        return filter_resource_slots(business, service, branch, slots, minutes, exclude_appointment=exclude_appointment)
+        slots = filter_slots(business, resource, slots, duration_minutes)
+        return filter_resource_slots(business, service, branch, slots, duration_minutes,
+                                     exclude_appointment=exclude_appointment) if service is not None else slots
 
     from apps.branches.schedule import resource_absent
     if resource_absent(resource, date, branch):
@@ -153,9 +172,7 @@ def get_available_slots(business, service, date, resource=None, after_time=None,
             raise ValueError("after_time must be a time or datetime instance.")
         day_start = max(day_start, threshold)
 
-    from apps.branches.schedule import booking_terms
-    _, minutes, _ = booking_terms(business, service, resource, branch, appointment=exclude_appointment)
-    duration = timedelta(minutes=minutes)
+    duration = timedelta(minutes=duration_minutes)
     step = timedelta(minutes=SLOT_STEP_MINUTES)
     busy_query = Appointment.objects.filter(
         business=business,
@@ -163,7 +180,7 @@ def get_available_slots(business, service, date, resource=None, after_time=None,
         end_at__gt=day_start,
     ).exclude(status__in=[Appointment.Statuses.CANCELLED, Appointment.Statuses.RESCHEDULED])
     if resource:
-        busy_query = busy_query.filter(resource=resource)
+        busy_query = busy_query.filter(scheduled_staff_assignment(resource))
     if exclude_appointment:
         busy_query = busy_query.exclude(pk=exclude_appointment.pk)
 
@@ -178,12 +195,43 @@ def get_available_slots(business, service, date, resource=None, after_time=None,
 
     from .resource_booking import filter_resource_slots
     from apps.integrations.google_calendar_availability import filter_slots
-    slots = filter_slots(business, resource, slots, minutes)
-    return filter_resource_slots(business, service, branch, slots, minutes, exclude_appointment=exclude_appointment)
+    slots = filter_slots(business, resource, slots, duration_minutes)
+    return filter_resource_slots(business, service, branch, slots, duration_minutes,
+                                 exclude_appointment=exclude_appointment) if service is not None else slots
 
 
-def validate_appointment_availability(business, service, start_at, resource=None, exclude_appointment=None, branch=None):
-    if service.business_id != business.id:
+def dental_booking_slot_options(business, branch, resource, slots, duration, *, exclude=None):
+    from apps.branches.schedule import day_intervals
+    from .resource_booking import ResourceAvailability
+
+    if not slots:
+        return []
+    delta = timedelta(minutes=duration)
+    zone = business_zone(business)
+    intervals = day_intervals(branch, resource, date=slots[0].astimezone(zone).date())
+    room_ids = {row["room"] for row in intervals if row.get("room")}
+    rooms = {room.pk: room for room in Resource.objects.filter(pk__in=room_ids, branch=branch,
+        business=business, resource_type=Resource.ResourceTypes.ROOM, is_active=True, retired_at__isnull=True)}
+    available = {pk: ResourceAvailability(business, branch, [room], slots[0], slots[-1] + delta, exclude=exclude)
+                 for pk, room in rooms.items()}
+    result = []
+    for start in slots:
+        end = start + delta
+        first, last = start.astimezone(zone), end.astimezone(zone)
+        interval = next((row for row in intervals if row.get("room") and first.date() == last.date()
+            and row["start"] <= f"{first:%H:%M}" and f"{last:%H:%M}" <= row["end"]), None)
+        if interval:
+            pk = interval["room"]
+            if pk in available and available[pk].permits(start, end):
+                result.append({"start_at": start, "end_at": end, "room": pk, "room_name": rooms[pk].name})
+        elif branch.uses_business_defaults:
+            result.append({"start_at": start, "end_at": end})
+    return result
+
+
+def validate_appointment_availability(business, service, start_at, resource=None, exclude_appointment=None, branch=None,
+                                      *, duration_minutes=None, room_id=None, allow_calendar_fetch=True):
+    if service is not None and service.business_id != business.id:
         raise ValueError("Service must belong to the selected business.")
     if resource and resource.business_id != business.id:
         raise ValueError("Resource must belong to the selected business.")
@@ -195,11 +243,12 @@ def validate_appointment_availability(business, service, start_at, resource=None
         if timezone.is_naive(start_at):
             start_at = timezone.make_aware(start_at, business_zone(business))
         end_at = validate_branch_slot(business, service, start_at, resource=resource, branch=branch,
-                                     exclude_appointment=exclude_appointment)
+                                     exclude_appointment=exclude_appointment, duration_minutes=duration_minutes)
         from .resource_booking import validate_resource_availability
-        validate_resource_availability(business, service, branch, start_at, end_at, exclude_appointment=exclude_appointment)
+        validate_resource_availability(business, service, branch, start_at, end_at,
+            exclude_appointment=exclude_appointment, room_id=room_id, preserve_snapshot=service is not None)
         from apps.integrations.google_calendar_availability import validate_slot
-        validate_slot(business, resource, start_at, end_at)
+        validate_slot(business, resource, start_at, end_at, allow_fetch=allow_calendar_fetch)
         return end_at
 
     tz = business_zone(business)
@@ -212,7 +261,7 @@ def validate_appointment_availability(business, service, start_at, resource=None
         raise ScheduleConflict(errors={"start_at": "The specialist is unavailable on this date."})
     from apps.branches.schedule import booking_terms
     _, minutes, _ = booking_terms(business, service, resource, branch, appointment=exclude_appointment)
-    duration = timedelta(minutes=minutes)
+    duration = timedelta(minutes=minutes if duration_minutes is None else duration_minutes)
     end_at = start_at + duration
 
     window = _working_window(business, local_start.date(), resource, branch)
@@ -237,7 +286,7 @@ def validate_appointment_availability(business, service, start_at, resource=None
         end_at__gt=start_at,
     ).exclude(status__in=[Appointment.Statuses.CANCELLED, Appointment.Statuses.RESCHEDULED])
     if resource:
-        busy_query = busy_query.filter(resource=resource)
+        busy_query = busy_query.filter(scheduled_staff_assignment(resource))
     if exclude_appointment:
         busy_query = busy_query.exclude(pk=exclude_appointment.pk)
     if busy_query.exists():
@@ -246,7 +295,8 @@ def validate_appointment_availability(business, service, start_at, resource=None
         )
 
     from .resource_booking import validate_resource_availability
-    validate_resource_availability(business, service, branch, start_at, end_at, exclude_appointment=exclude_appointment)
+    validate_resource_availability(business, service, branch, start_at, end_at,
+        exclude_appointment=exclude_appointment, room_id=room_id, preserve_snapshot=service is not None)
     from apps.integrations.google_calendar_availability import validate_slot
-    validate_slot(business, resource, start_at, end_at)
+    validate_slot(business, resource, start_at, end_at, allow_fetch=allow_calendar_fetch)
     return end_at

@@ -10,7 +10,7 @@ const day = "2030-01-07";
 test.use({ actionTimeout: 15_000 });
 test.beforeEach(() => { test.skip(process.env.ZANI_QUALITY_GATE !== "1", "Disposable calendar fixtures required"); test.setTimeout(180_000); });
 
-async function fixture(page: Page, completePages = false) {
+async function fixture(page: Page, completePages = false, withRoom = false) {
   const session = await crmSession(page);
   const stamp = Date.now();
   const branch = await session.create<{ id: number; name: string }>("branches", { name: `Calendar ${stamp}`, address: "Abay 25" });
@@ -18,6 +18,8 @@ async function fixture(page: Page, completePages = false) {
   const resource = await session.create<{ id: number; name: string }>("resources", { name: `Doctor ${stamp}`, resource_type: "staff" });
   await session.action(`branches/${branch.id}/offers`, { service: service.id, duration_minutes: 30, price_from: "10000" });
   await session.action(`branches/${branch.id}/assignments`, { resource: resource.id, service_ids: [service.id] });
+  const room = withRoom ? await session.create<{ id: number; name: string }>("resources", { name: "Cabinet 1", branch: branch.id, resource_type: "room" }) : null;
+  if (room) await session.action(`branches/${branch.id}/resource-requirements`, { service: service.id, resource_ids: [room.id] });
   for (const staff of [null, resource.id]) await session.action(`branches/${branch.id}/schedule`, { resource: staff, date: day, intervals: [{ start: "09:00", end: "18:00" }] });
   const slots = await session.read("appointments/available-slots", { business_id: session.business, branch_id: branch.id, resource_id: resource.id, service_id: service.id, date: day });
   const visits: Appointment[] = [];
@@ -35,8 +37,31 @@ async function fixture(page: Page, completePages = false) {
       for (const slot of available.slice(0, 16)) await session.create("appointments", { client: visits[0].client, branch: branch.id, service: service.id, resource: resource.id, start_at: slot.start_at });
     }
   }
-  return { ...session, branch, service, resource, visits, tasks };
+  return { ...session, branch, service, resource, visits, tasks, room };
 }
+
+test("day schedule shows saved appointments by room and clinician", async ({ page }, info) => {
+  const fixtureData = await fixture(page, false, true);
+  await page.evaluate(() => localStorage.setItem("ai_smb_language", "ru"));
+  await page.goto(`/app/calendar?date=${day}&view=day&branch=${fixtureData.branch.id}`);
+  const grid = page.getByTestId("calendar-day-grid");
+  await expect(grid.getByText(fixtureData.room!.name, { exact: true })).toBeVisible();
+  for (const appointment of fixtureData.visits) {
+    await expect(grid.locator(`[data-appointment-id="${appointment.id}"]`)).toBeVisible();
+  }
+  await info.attach("day-by-room", { body: await page.screenshot(), contentType: "image/png" });
+  await page.getByTestId("calendar-toolbar").getByRole("button", { name: /По врачам|По специалистам/ }).click();
+  await expect(grid.getByText(fixtureData.resource.name, { exact: true })).toBeVisible();
+  const first = grid.locator(`[data-appointment-id="${fixtureData.visits[0].id}"]`);
+  await expect(first).toContainText(fixtureData.room!.name);
+  await expect(page.getByTestId("calendar-view-day")).toHaveAttribute("aria-pressed", "true");
+  const dateSidebar = page.getByTestId("calendar-date-sidebar");
+  const nextDate = dateSidebar.locator('[data-date="2030-01-08"]:visible');
+  if (!(await nextDate.isVisible())) await dateSidebar.locator("summary").click();
+  await nextDate.click();
+  await expect(page).toHaveURL(/date=2030-01-08/);
+  await expect(first).toHaveCount(0);
+});
 
 for (const [locale, copy] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
   test(`month/week, complete pages, day/detail return and visit actions ${locale}`, async ({ page }, info) => {
@@ -54,7 +79,7 @@ for (const [locale, copy] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
       expect(pages.has("/api/appointments/:2")).toBeTruthy();
       expect(pages.has("/api/tasks/:2")).toBeTruthy();
     }
-    await expect(page.getByTestId("calendar-view-day")).toHaveCount(0);
+    await expect(page.getByTestId("calendar-view-day")).toHaveAttribute("aria-pressed", "false");
     await expect(page.getByTestId("calendar-view-list")).toHaveCount(0);
     const cell = page.locator(`[data-calendar-day="${day}"]`);
     if (!info.project.name.startsWith("mobile")) await cell.hover();
@@ -62,7 +87,7 @@ for (const [locale, copy] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
     await page.waitForTimeout(700);
     await expect(page.getByTestId("calendar-day-preview")).toHaveCount(0);
     await expect(page.getByTestId("calendar-period-picker")).toHaveCount(0);
-    await expect(page.getByTestId("calendar-view-week")).toHaveCount(0);
+    await expect(page.getByTestId("calendar-view-week")).toHaveAttribute("aria-pressed", "false");
     await cell.focus();
     await cell.press("ArrowRight");
     await expect(page.locator('[data-calendar-day="2030-01-08"]')).toBeFocused();
@@ -71,6 +96,10 @@ for (const [locale, copy] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
     await page.keyboard.press("Enter");
     const inspector = page.getByTestId("calendar-day-inspector");
     await expect(inspector).toBeVisible();
+    const bounds = await inspector.boundingBox();
+    expect(bounds).not.toBeNull();
+    expect(Math.abs(bounds!.x + bounds!.width / 2 - page.viewportSize()!.width / 2)).toBeLessThan(3);
+    if (locale === "ru") await page.screenshot({ path: info.outputPath("calendar-day-modal.png"), animations: "disabled" });
     await expect(inspector.locator("[data-appointment-id]")).toHaveCount(3);
     for (const task of s.tasks) await expect(inspector.locator(`a[href="/app/tasks/${task.id}"]`)).toHaveCount(1);
     const visit = inspector.locator(`[data-appointment-id="${s.visits[0].id}"]`);

@@ -15,6 +15,7 @@ from apps.core.models import AuditLog
 from apps.core.domain_errors import InvalidTransition
 from apps.crm.models import Deal
 from apps.scheduling.models import Appointment
+from .financial_events import record_manual_payment_event
 from .models import Payment
 from .selectors import payment_business, payment_queryset, visible_entities
 
@@ -23,7 +24,7 @@ from .selectors import payment_business, payment_queryset, visible_entities
 def record_payment(*, actor, data, touch_plan=True):
     original_id = data.get("original")
     action = Actions.MANAGE if original_id else Actions.CREATE
-    business = payment_business(actor, data["business"], action)
+    business = payment_business(actor, data["business"], Actions.REFUND if original_id else action)
     # All ledger writers lock the same row: prevents over-refund and concurrent
     # submissions even when they use distinct command identities.
     Business.objects.select_for_update().get(pk=business.pk)
@@ -53,7 +54,7 @@ def record_payment(*, actor, data, touch_plan=True):
     plan = None
     if original_id:
         original = get_object_or_404(payment_queryset(actor, business), pk=original_id)
-        assert_can(actor, business, Resources.PAYMENTS, Actions.MANAGE, obj=original)
+        assert_can(actor, business, Resources.PAYMENTS, Actions.REFUND, obj=original)
         if original.kind != Payment.Kinds.RECEIPT or original.source != "manual":
             raise ValidationError({"original": "Only manual receipts can be refunded here."})
         if not data.get("reason", "").strip():
@@ -132,10 +133,15 @@ def record_payment(*, actor, data, touch_plan=True):
         created_by=actor, submission_id=data["submission_id"], request_hash=request_hash,
     )
     assert_can(actor, business, Resources.PAYMENTS, action, obj=payment if not original else original)
+    if data.get("preparation_token"):
+        from apps.scheduling.booking_preparation import Kind, consume_booking_preparation
+
+        consume_booking_preparation(actor=actor, appointment=appointment, token=data["preparation_token"], kind=Kind.PAYMENT)
     payment.save(force_insert=True)
     if original:
         original.refunded_amount += amount
         original.save(update_fields=["refunded_amount"])
+    record_manual_payment_event(payment)
     if plan is not None:
         if not original:
             from .plan_services import allocate_completed

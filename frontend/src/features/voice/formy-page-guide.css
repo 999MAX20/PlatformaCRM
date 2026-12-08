@@ -1,0 +1,49 @@
+/* Hallmark: existing PlatformaCRM system, field guidance. */
+/* Keep the user's place in the form and put the pointer beside the actual control. */
+[data-formy-page-target] {
+  outline: 3px solid var(--color-brand-default);
+  outline-offset: 4px;
+  scroll-margin-block: 4rem;
+}
+
+.formy-page-marker {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: calc(var(--platforma-z-modal) + 1);
+  width: 44px;
+  height: 44px;
+  transform: translate(var(--formy-guide-x, 0), var(--formy-guide-y, 0));
+  pointer-events: none;
+  background: url("./assets/formy-head-front.png") center / 62px auto no-repeat;
+}
+
+body:has(.formy-page-marker:not([hidden])) :is(.formy-drawer-mascot, .formy-pet) {
+  visibility: hidden;
+}
+
+@media (min-width: 1024px) {
+  body:has(.formy-dock[data-placement="drawer"] .formy-dock-panel:not([hidden])) {
+    --formy-workspace-rail: 400px;
+  }
+
+  body:has(.formy-dock[data-placement="drawer"] .formy-dock-panel:not([hidden])) main[data-workspace-content] {
+    inline-size: calc(100% - var(--formy-workspace-rail));
+    margin-inline: 0 auto;
+  }
+
+  .platforma-overlay-backdrop:has(> [aria-modal="true"] .formy-dock[data-placement="drawer"] .formy-dock-panel:not([hidden])) {
+    padding-inline-end: calc(var(--formy-workspace-rail) + 1.25rem);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .formy-page-marker {
+    animation: formy-point-to-field 340ms ease-out;
+  }
+
+  @keyframes formy-point-to-field {
+    from {
+      translate: var(--formy-guide-from-x, 16px) var(--formy-guide-from-y, 0);
+    }
+  }
+}

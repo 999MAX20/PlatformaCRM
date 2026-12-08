@@ -1,3 +1,4 @@
+import { withCrmConfirmation } from "./crm-confirm";
 import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { ru } from "../src/lib/i18n/ru";
@@ -93,11 +94,11 @@ test("clinical recovery: retained draft, stable retry, real conflict and revocat
   await expect(step).toHaveValue("Retained synthetic plan step");
   await expect(save).toBeDisabled();
   await workspace.screenshot({ path: info.outputPath("clinical-conflict-mobile.png") });
-  page.once("dialog", dialog => dialog.dismiss());
-  await workspace.getByRole("button", { name: ru["medical.clinical.reload"], exact: true }).click();
+
+  await withCrmConfirmation(page, "dismiss", () => workspace.getByRole("button", { name: ru["medical.clinical.reload"], exact: true }).click());
   await expect(complaint).toHaveValue("Local unsaved conflict draft");
-  page.once("dialog", dialog => dialog.accept());
-  await workspace.getByRole("button", { name: ru["medical.clinical.reload"], exact: true }).click();
+
+  await withCrmConfirmation(page, "accept", () => workspace.getByRole("button", { name: ru["medical.clinical.reload"], exact: true }).click());
   await expect(complaint).toHaveValue("Another saved version");
   await complaint.fill("Draft removed on revocation");
   execFileSync(process.env.E2E_PYTHON!, ["e2e/clinical-runtime.py", "revoke"], { env: process.env, windowsHide: true, stdio: "pipe" });

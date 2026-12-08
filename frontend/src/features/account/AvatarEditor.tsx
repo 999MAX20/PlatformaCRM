@@ -65,7 +65,7 @@ export function AvatarEditor({ user }: { user: CurrentUser | null }) {
         </div>
         <div className="flex justify-end gap-2 border-t border-platforma-border pt-3">
           <Button variant="secondary" disabled={mutation.isPending} onClick={close}>{t("common.cancel")}</Button>
-          <Button disabled={!file || dimensions.width === 0 || fileError} isLoading={mutation.isPending} onClick={() => mutation.mutate(false)}>{t("common.save")}</Button>
+          {file && dimensions.width > 0 && !fileError && <Button isLoading={mutation.isPending} onClick={() => mutation.mutate(false)}>{t("common.save")}</Button>}
         </div>
       </div>
     </Modal>

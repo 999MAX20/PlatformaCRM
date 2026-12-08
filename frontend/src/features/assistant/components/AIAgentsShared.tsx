@@ -1,10 +1,9 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
-import { ArrowRight, BookOpen, CheckCircle2, Circle, Plus, Radio, Sparkles } from "lucide-react";
+import { ArrowRight, CheckCircle2, Circle, Plus, Sparkles } from "lucide-react";
 
 import { Button } from "../../../components/ui/Button";
 import { useI18n } from "../../../lib/i18n";
-import { cn } from "../../../lib/cn";
 import type { OnboardingStep } from "../aiAgentsTypes";
 export function EmptyAgentsState({ canManage, onCreate }: { canManage: boolean; onCreate: () => void }) {
   const { t } = useI18n();
@@ -45,37 +44,18 @@ export function FieldHint({ children }: { children: ReactNode }) {
   return <p className="mt-2 text-xs font-semibold leading-5 text-platforma-faint">{children}</p>;
 }
 
-export function OnboardingProgress({ steps }: { steps: OnboardingStep[] }) {
+export function OnboardingProgress({ steps, canViewChannels }: { steps: OnboardingStep[]; canViewChannels: boolean }) {
   const { t } = useI18n();
-  const icons = [null, BookOpen, Radio];
-  const complete = steps.every(step => step.done);
   return (
-    <section className="space-y-4">
-      <div>
-        <h3 className="text-base font-semibold text-platforma-ink">{t("aiAgents.preparation.title")}</h3>
-        <p className="mt-1 text-sm leading-6 text-platforma-subtle">{t(complete ? "aiAgents.preparation.allComplete" : "aiAgents.preparation.requiredSteps")}</p>
-      </div>
-      <nav aria-label={t("aiAgents.firstLaunchTitle")} className="grid gap-3 sm:grid-cols-3">
-      {steps.map((step, index) => {
-        const Icon = icons[index];
-        return <Link key={step.href} to={step.href} className={cn(
-          "platforma-focus-ring flex min-w-0 flex-col gap-3 rounded-xl border p-4 transition-colors hover:border-brand-800",
-          step.done ? "border-platforma-success/30 bg-[var(--platforma-success-soft)]" : "border-brand-700 bg-white hover:bg-brand-50",
-        )}>
-          <span className={cn("flex items-center gap-2 text-xs font-semibold", step.done ? "text-platforma-success" : "text-platforma-subtle")}>
-            {step.done ? <CheckCircle2 aria-hidden="true" size={18} className="shrink-0" /> : <Circle aria-hidden="true" size={18} className="shrink-0" />}
-            {t(step.done ? "aiAgents.preparation.complete" : "aiAgents.preparation.required")}
-          </span>
-          <span className="flex min-w-0 items-center gap-2 text-sm font-semibold text-platforma-ink">
-            {Icon && <Icon aria-hidden="true" size={20} className="shrink-0" />}{step.title}
-          </span>
-          <span className={cn("mt-auto flex min-h-11 items-center justify-between gap-2 rounded-control text-sm font-semibold leading-5", step.done ? "text-platforma-success" : "bg-brand-800 px-3 py-2 text-white")}>
-            <span className="min-w-0 break-words">{step.text}</span>
-            {!step.done && <ArrowRight aria-hidden="true" size={18} className="shrink-0" />}
-          </span>
-        </Link>;
-      })}
-      </nav>
-    </section>
+    <ul aria-label={t("aiAgents.launchChecklist")} className="space-y-1 border-y border-platforma-border py-3">
+      {steps.map(step => <li key={step.href} className="flex min-h-11 items-center gap-3 text-sm font-medium">
+        {step.done ? <CheckCircle2 aria-hidden="true" size={18} className="shrink-0 text-platforma-success" />
+          : <Circle aria-hidden="true" size={18} className="shrink-0 text-platforma-subtle" />}
+        {step.done || (!canViewChannels && step.href.endsWith("/channels")) ? <span>{step.text}</span>
+          : <Link to={step.href} className="platforma-focus-ring inline-flex min-h-11 items-center gap-2 text-brand-800 underline">
+            {step.text}<ArrowRight size={15} aria-hidden="true" />
+          </Link>}
+      </li>)}
+    </ul>
   );
 }

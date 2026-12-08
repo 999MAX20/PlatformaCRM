@@ -2,13 +2,13 @@ import { apiClient } from "./client";
 import { createCrudApi } from "./crud";
 import type { Appointment, Id, Resource } from "../types";
 
-export type Branch = { id: Id; business: Id; name: string; city?: string; address: string; phone: string; is_active: boolean; archived_at: string | null; uses_business_defaults?: boolean; setup_state?: "configured" | "incomplete"; can_manage: boolean; can_book: boolean; can_work: boolean };
+export type Branch = { id: Id; business: Id; name: string; city?: string; address: string; phone: string; is_active: boolean; archived_at: string | null; uses_business_defaults?: boolean; setup_state?: "configured" | "incomplete"; can_manage: boolean; can_edit_schedule?: boolean; can_book: boolean; can_work: boolean };
 export type BranchOffer = { id: Id; branch: Id; service: Id; service_name: string; duration_minutes: number; price_from: string | null; is_active: boolean };
 export type BranchAssignment = { id: Id; branch: Id; resource: Id; resource_name: string; service_ids: Id[]; is_active: boolean };
-export type Interval = { start: string; end: string };
+export type Interval = { start: string; end: string; room?: Id | null };
 export type BranchDay = { id: Id; branch: Id; resource: Id | null; weekday: number | null; date: string | null; effective_from?: string; intervals: Interval[] };
 export type BranchTravel = { id: Id; from_branch: Id; to_branch: Id; minutes: number };
-export type BranchCatalog = { offers: BranchOffer[]; assignments: BranchAssignment[]; days?: BranchDay[]; physical_resources?: PhysicalResource[]; resource_requirements?: { service_id: Id; resource_id: Id }[]; absences?: { resource_id: Id; starts_on: string; ends_on: string }[] };
+export type BranchCatalog = { offers: BranchOffer[]; assignments: BranchAssignment[]; days?: BranchDay[]; physical_resources?: PhysicalResource[]; resource_requirements?: { service_id: Id; resource_id: Id }[]; absences?: { resource_id: Id; starts_on: string; ends_on: string }[]; booking_assistants?: { id: Id; name: string }[]; booking_curators?: { id: Id; name: string }[] };
 export type PhysicalResource = Pick<Resource, "id" | "name" | "resource_type" | "is_active" | "branch">;
 export type BranchConfiguration = BranchCatalog & { days: BranchDay[]; travel: BranchTravel[]; physical_resources: PhysicalResource[]; resource_requirements: { service_id: Id; resource_id: Id }[] };
 export type Absence = { id: Id; branch: Id | null; starts_on: string; ends_on: string; reason: "unavailable" | "vacation" | "sick" };

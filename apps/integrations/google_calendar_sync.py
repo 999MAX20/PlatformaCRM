@@ -35,7 +35,10 @@ def _marker(mirror):
 
 
 def _payload(mirror, appointment):
-    return {"summary": f"{appointment.client.full_name}: {appointment.service.name}",
+    summary = appointment.client.full_name
+    if appointment.service_id:
+        summary = f"{summary}: {appointment.service.name}"
+    return {"summary": summary,
         "start": {"dateTime": appointment.start_at.isoformat()},
         "end": {"dateTime": appointment.end_at.isoformat()},
         "visibility": "private", "transparency": "opaque", "status": "confirmed",

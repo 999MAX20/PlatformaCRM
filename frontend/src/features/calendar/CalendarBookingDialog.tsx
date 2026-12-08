@@ -94,6 +94,7 @@ export function CalendarBookingDialog({
     >
       <AppointmentForm
         recordFirst
+        surface="dialog"
         useBranchServices
         currency={business.currency}
         businessId={business.id}

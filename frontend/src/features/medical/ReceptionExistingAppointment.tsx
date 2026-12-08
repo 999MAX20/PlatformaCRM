@@ -1,3 +1,4 @@
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
 import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { medicalReceptionApi as api, type ReceptionCandidate, type ReceptionRequest } from "../../api/medicalReception";
@@ -12,6 +13,7 @@ export function ReceptionExistingAppointment({ businessId, row, timeZone, onDirt
   businessId: number; row: ReceptionRequest; timeZone: string; onDirty: (value: boolean) => void;
   onPending: (value: boolean) => void; onDenied: (cause: unknown) => void; onDone: () => void;
 }) {
+  const confirmCrm = useCrmConfirm();
   const { t, language } = useI18n();
   const [rows, setRows] = useState<ReceptionCandidate[]>([]);
   const [selected, setSelected] = useState<ReceptionCandidate | null>(null);
@@ -41,7 +43,8 @@ export function ReceptionExistingAppointment({ businessId, row, timeZone, onDirt
   }, [businessId, row.id, offset, attempt, onDenied]);
   async function link() {
     if (!selected || inFlight.current || conflict) return;
-    if (!window.confirm(t("medical.reception.confirmLink"))) return;
+    if (!(await confirmCrm(t("medical.reception.confirmLink")))) return;
+    if (inFlight.current) return;
     const payload = { business_id: businessId, expected_revision: row.revision, appointment_id: selected.id,
       expected_updated_at: selected.updated_at, confirmed: true as const };
     const fingerprint = JSON.stringify(payload);
@@ -61,8 +64,8 @@ export function ReceptionExistingAppointment({ businessId, row, timeZone, onDirt
     <h2 ref={title} tabIndex={-1} className="text-lg font-semibold">{t("medical.reception.link")}</h2>
     <p className="break-words">{row.client_name} · {row.service_name}</p>
     {error ? <ErrorState message={conflict ? t("medical.clinical.conflict") : getApiErrorMessage(error)} /> : null}
-    {conflict ? <Button size="lg" variant="secondary" onClick={() => {
-      if (window.confirm(t("medical.clinical.discard"))) { onDirty(false); onDone(); }
+    {conflict ? <Button size="lg" variant="secondary" onClick={async () => {
+      if ((await confirmCrm(t("medical.clinical.discard")))) { onDirty(false); onDone(); }
     }}>{t("medical.clinical.reload")}</Button> : <>
       <fieldset disabled={pending} className="space-y-2">
         <legend className="mb-2 text-sm font-semibold">{t("medical.reception.chooseAppointment")}</legend>
@@ -74,8 +77,8 @@ export function ReceptionExistingAppointment({ businessId, row, timeZone, onDirt
       </fieldset>
       {loading ? <LoadingState /> : !rows.length && !error ? <p>{t("medical.reception.noAppointments")}</p> : null}
       <div className="flex flex-wrap gap-2">
-        <Button size="lg" variant="secondary" disabled={pending || loading} onClick={() => {
-          if (!selected || window.confirm(t("medical.clinical.discard"))) { setSelected(null); onDirty(false); setOffset(0); setAttempt(value => value + 1); }
+        <Button size="lg" variant="secondary" disabled={pending || loading} onClick={async () => {
+          if (!selected || (await confirmCrm(t("medical.clinical.discard")))) { setSelected(null); onDirty(false); setOffset(0); setAttempt(value => value + 1); }
         }}>{t("medical.clinical.reload")}</Button>
         {next !== null ? <Button size="lg" variant="secondary" disabled={pending || loading} onClick={() => setOffset(next)}>{t("medical.templates.more")}</Button> : null}
         <Button size="lg" disabled={!selected || loading} isLoading={pending} onClick={() => void link()}>{t("medical.reception.confirm")}</Button>

@@ -1,10 +1,14 @@
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { useActiveBusiness } from "../../hooks/useBusiness";
 import { useAuth } from "../auth/AuthProvider";
+import { dentalVisitRefreshInterval } from "../calendar/appointmentDisplayStatus";
 import { hasPermission } from "../../lib/permissions";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { ClientReferenceView } from "./components/ClientReferenceView";
+import { ClientMergePreviewDialog } from "./components/ClientMergePreviewDialog";
 
 import { appointmentsApi } from "../../api/appointments";
 import { normalizeAppError } from "../../api/appError";
@@ -30,17 +34,25 @@ function asNumericId(value: string | undefined): number | null {
 }
 
 export function ClientWorkspacePage() {
+  const confirmCrm = useCrmConfirm();
   const { t } = useI18n();
   const navigate = useNavigate();
   const { business } = useActiveBusiness();
   const { user } = useAuth();
-  const { id: routeId } = useParams();
+  const { id: routeId, section } = useParams();
   const clientId = asNumericId(routeId);
+  const capabilities = user?.capabilities?.[String(business?.id)];
+  const dental = capabilities?.business_type === "dentistry";
+  const overviewInterval = dental && !section ? dentalVisitRefreshInterval : false;
   const actions = useClientWorkspaceActions(clientId);
   const restoreClient = useRestoreClient();
   const [editState, setEditState] = useState({ dirty: false, pending: false });
   useUnsavedEntryWarning(editState.dirty || editState.pending);
-  const closeEdit = () => { if (!editState.pending && (!editState.dirty || window.confirm(t("medical.clinical.discard")))) actions.setEditOpen(false); };
+  const closeEdit = async () => {
+    if (editState.pending || actions.mergeClient.isPending || (editState.dirty && !(await confirmCrm(t("medical.clinical.discard"))))) return;
+    actions.previewMerge.reset();
+    actions.setEditOpen(false);
+  };
 
   const cardQuery = useQuery({
     queryKey: ["crm-card", "client", clientId, business?.id, user?.id],
@@ -56,16 +68,19 @@ export function ClientWorkspacePage() {
         page_size: RELATED_PAGE_SIZE,
       }),
     enabled: Boolean(clientId && business && hasPermission(user, business.id, "appointments", "view")),
+    refetchInterval: dental && section === "visits" && !capabilities?.modules?.medical_records ? dentalVisitRefreshInterval : false,
   });
   const nextAppointmentQuery = useQuery({
     queryKey: ["appointments", "client-next", clientId, business?.id, user?.id],
     enabled: Boolean(clientId && business && hasPermission(user, business.id, "appointments", "view")),
+    refetchInterval: overviewInterval,
     queryFn: async () => {
       const now = Date.now();
       for (let page = 1; ; page += 1) {
         const result = await appointmentsApi.workspace({ business: business!.id, client: clientId!, workflow: "planned",
           start_from: dateInTimeZone(new Date(now - 86400000).toISOString(), business!.timezone), ordering: "start_at", page, page_size: 100 });
-        const next = result.results.find(item => Date.parse(item.end_at) >= now);
+        const active = dental ? result.results.find(item => item.visit_status === "in_progress") : undefined;
+        const next = active ?? result.results.find(item => Date.parse(item.end_at) >= now);
         if (next || !result.next) return next ?? null;
       }
     },
@@ -74,6 +89,7 @@ export function ClientWorkspacePage() {
     queryKey: ["appointments", "client-completed", clientId, business?.id, user?.id],
     enabled: Boolean(clientId && business && hasPermission(user, business.id, "appointments", "view")),
     queryFn: () => appointmentsApi.workspace({ business: business!.id, client: clientId!, status: "completed", ordering: "-start_at", page_size: 3 }),
+    refetchInterval: overviewInterval,
   });
   const tasksQuery = useQuery({
     queryKey: ["tasks", "client-workspace", clientId, business?.id, user?.id],
@@ -120,6 +136,8 @@ export function ClientWorkspacePage() {
     ],
   );
 
+  const sectionFailure = useSectionQueryFailure(cardQuery);
+  if (sectionFailure) return sectionFailure;
   if (!clientId)
     return <EntityWorkspaceErrorState message={t("clients.notFoundTitle")} />;
   if (isLoading) return <EntityWorkspaceLoadingState />;
@@ -138,6 +156,7 @@ export function ClientWorkspacePage() {
 
   const canEdit = !client.is_archived && card.available_action_details?.some(action => action.id === "add_note" && action.allowed) === true;
   const canArchive = hasPermission(user, client.business, "clients", "delete");
+  const preview = actions.previewMerge.data;
 
   return (
     <>
@@ -148,12 +167,15 @@ export function ClientWorkspacePage() {
         userId={Number(user?.id)} medical={!client.is_archived && user?.capabilities?.[String(business?.id)]?.modules?.medical_records === true}
         canEdit={canEdit} canBook={!client.is_archived && hasPermission(user, business?.id, "appointments", "create")}
         onEdit={() => actions.setEditOpen(true)} onTag={() => actions.setTagOpen(true)}
-        extraActions={<>
-          {hasPermission(user, business?.id, "tasks", "create") && <Button variant="secondary" onClick={() => navigate(`/app/tasks?create=1&client=${client.id}`)}>{t("taskWorkspace.create")}</Button>}
-          {canArchive && (client.is_archived
-            ? <Button variant="secondary" isLoading={restoreClient.isPending} onClick={() => void restoreClient.restore(client)}>{t("clients.restoreAction")}</Button>
-            : <Button variant="warning" isLoading={actions.archiveMutation.isPending} onClick={() => void actions.requestArchiveClient(client)}>{t("clients.archiveAction")}</Button>)}
-        </>}
+        createTaskAction={hasPermission(user, business?.id, "tasks", "create") && (
+          <Button variant="secondary" onClick={() => navigate(`/app/tasks?create=1&client=${client.id}`)}>{t("taskWorkspace.create")}</Button>
+        )}
+        archiveAction={canArchive ? {
+          pending: client.is_archived ? restoreClient.isPending : actions.archiveMutation.isPending,
+          onSelect: client.is_archived
+            ? () => void restoreClient.restore(client)
+            : () => void actions.requestArchiveClient(client),
+        } : undefined}
       />
 
       <Modal
@@ -169,15 +191,33 @@ export function ClientWorkspacePage() {
             onSubmit={(payload) =>
               actions.saveClientMutation.mutateAsync(payload)
             }
+            onMergeDuplicate={canArchive ? async (id) => {
+              if (editState.pending || actions.previewMerge.isPending || actions.mergeClient.isPending) return;
+              if (!editState.dirty || await confirmCrm(t("medical.clinical.discard"))) actions.previewMerge.mutate(id);
+            } : undefined}
+            onCancel={() => void closeEdit()}
             onOpenClient={(id) => {
-              actions.setEditOpen(false);
-              navigate(`/app/clients/${id}`);
+              if (editState.pending || actions.mergeClient.isPending) return;
+              void (async () => {
+                if (editState.dirty && !(await confirmCrm(t("medical.clinical.discard")))) return;
+                actions.previewMerge.reset();
+                actions.setEditOpen(false);
+                navigate(`/app/clients/${id}`);
+              })();
             }}
           />
         ) : (
           <ErrorState message={t("account.businessRequired")} />
         )}
       </Modal>
+
+      <ClientMergePreviewDialog
+        preview={canArchive && canEdit && actions.editOpen && preview?.target_client_id === client.id ? preview : null}
+        targetName={client.full_name}
+        pending={actions.mergeClient.isPending}
+        onCancel={actions.previewMerge.reset}
+        onConfirm={item => actions.mergeClient.mutate(item.duplicate.id)}
+      />
 
       <Modal
         title={t("clients.addTag")}

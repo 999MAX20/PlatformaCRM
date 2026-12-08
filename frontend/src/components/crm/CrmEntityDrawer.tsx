@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useActiveBusiness } from "../../hooks/useBusiness";
 import { useAuth } from "../../features/auth/AuthProvider";
-import { VoiceAssistantTrigger } from "../../features/voice/VoiceAssistantTrigger";
 
 import { crmCardsApi } from "../../api/crmCards";
 import { cn } from "../../lib/cn";
@@ -22,7 +21,6 @@ import { CrmEntityHeader, CrmEntityTabs } from "./drawers/shell";
 import type { CrmCardTab, CrmDrawerEntity } from "./drawers/types";
 import { Drawer } from "../ui/Overlay";
 import { ErrorState, LoadingState } from "../ui/StateViews";
-import { Button } from "../ui/Button";
 import type { Client } from "../../types";
 
 export type { CrmCardTab, CrmDrawerEntity } from "./drawers/types";
@@ -128,16 +126,14 @@ function LegacyEntityDrawer({
         isOpen ? "translate-x-0" : "translate-x-full",
       )}
     >
-      <CrmEntityHeader data={data} entity={entity} titleId={titleId} onClose={onClose}
-        actions={entity.type === "appointment" && data?.appointment && !query.isError
-          ? <VoiceAssistantTrigger currentEntity={{ entity: "appointments", id: entity.id }} /> : undefined} />
+      <CrmEntityHeader data={data} entity={entity} titleId={titleId} onClose={onClose} />
       {!historical ? <CrmEntityTabs active={activeTab} onChange={setActiveTab} data={data} /> : null}
       <div
         className="min-h-0 flex-1 overflow-y-auto px-5 pb-8 sm:px-7"
         data-testid="crm-entity-drawer-content"
       >
         {query.isLoading ? <LoadingState /> : null}
-        {query.error ? <ErrorState error={query.error} action={<Button onClick={() => void query.refetch()}>{t("common.retry")}</Button>} /> : null}
+        {query.error ? <ErrorState error={query.error} onReadRetry={() => query.refetch({ cancelRefetch: false })} retrying={query.isFetching} /> : null}
         {tabContent}
       </div>
     </Drawer>

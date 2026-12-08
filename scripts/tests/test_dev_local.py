@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location('dev_local', Path(__file__).resolve().parents[1] / 'dev_local.py')
@@ -13,6 +14,24 @@ SPEC.loader.exec_module(dev)
 class DevLaunchTests(unittest.TestCase):
     def setUp(self):
         self.service = dict(name='frontend', port=5173, marker='vite/bin/vite.js')
+
+    def test_events_require_enabled_flag_and_local_broker(self):
+        config = SimpleNamespace(NOTIFICATION_EVENTS_ENABLED=False, NOTIFICATION_EVENTS_REDIS_URL='redis://127.0.0.1:6379/0')
+        with self.assertRaisesRegex(RuntimeError, 'NOTIFICATION_EVENTS_ENABLED'):
+            dev.validate_event_config(config)
+        config.NOTIFICATION_EVENTS_ENABLED = True
+        dev.validate_event_config(config)
+        config.NOTIFICATION_EVENTS_REDIS_URL = 'redis://remote.example:6379/0'
+        with self.assertRaisesRegex(RuntimeError, 'local Redis'):
+            dev.validate_event_config(config)
+
+    def test_dev_plan_contains_dedicated_events_process(self):
+        with patch.object(Path, 'is_file', return_value=True), patch.object(dev.shutil, 'which', return_value='node'):
+            events = next(spec for spec in dev.specs() if spec['name'] == 'events')
+        self.assertEqual(events['port'], 8001)
+        self.assertEqual(events['cwd'], dev.ROOT)
+        self.assertIn('config.notification_asgi:application', events['args'])
+        self.assertIn('--no-access-log', events['args'])
 
     def test_foreign_listener_is_rejected_before_starting_anything(self):
         snapshot = {'ports': [{'LocalPort': 5173, 'OwningProcess': 7}],
@@ -68,17 +87,19 @@ class DevLaunchTests(unittest.TestCase):
                     dev.run_probe('health')
             self.assertNotIn('private diagnostic', str(caught.exception))
 
-    def test_pending_schema_reports_partial_readiness_without_duplicate_start(self):
-        process = {'ProcessId': 7, 'CreationDate': 'now', 'CommandLine': f'node {dev.ROOT}/frontend/node_modules/vite/bin/vite.js'}
-        snapshot = {'ports': [{'LocalPort': 5173, 'OwningProcess': 7}], 'processes': [process]}
+    def test_pending_schema_stops_before_launching_or_touching_running_services(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(dev, 'STATE', Path(folder)), \
                 patch.object(dev, 'specs', return_value=[self.service]), \
-                patch.object(dev, 'inventory', return_value=snapshot), \
-                patch.object(dev, 'run_probe', side_effect=[{'pending_migrations': ['branches.pending']}, {'worker': True}]), \
-                patch.object(dev, 'http_status', side_effect=lambda url: 401 if '/api/' in url else 200), \
-                patch.object(dev.subprocess, 'Popen') as launch, patch('builtins.print'):
+                patch.object(dev, 'inventory') as inventory, \
+                patch.object(dev, 'run_probe', return_value={'pending_migrations': ['businesses.0019_individual_crm_access']}) as probe, \
+                patch.object(dev, 'http_status') as http, \
+                patch.object(dev.subprocess, 'Popen') as launch, patch('builtins.print') as output:
             self.assertEqual(dev.start(), 2)
+            probe.assert_called_once_with('config')
+            inventory.assert_not_called()
+            http.assert_not_called()
             launch.assert_not_called()
+            output.assert_any_call('Unapplied migrations: businesses.0019_individual_crm_access')
 
 
 if __name__ == '__main__':

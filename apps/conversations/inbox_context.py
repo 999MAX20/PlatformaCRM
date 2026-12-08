@@ -1,15 +1,20 @@
 """Small, independently authorized read projection for the Inbox inspector."""
+from urllib.parse import urlencode
+
 from django.db.models import CharField, F, Q, Subquery
 from django.db.models.functions import Cast
 from django.utils import timezone
 
 from apps.activities.models import ActivityEvent
 from apps.activities.taxonomy import ActivityEvents
+from apps.bots.models import BotMessage
 from apps.businesses.access import Actions, Resources, can, can_view_sensitive_field
 from apps.businesses.capabilities import resource_is_enabled
 from apps.core.crm_read_scope import readable_link, readable_queryset
+from apps.scheduling.availability import business_zone
 from apps.scheduling.models import Appointment
 from apps.tasks.models import Task
+from apps.conversations.appointment_requests import appointment_request_kind, requested_slot
 from apps.conversations.read_results import REFERENCE_MODELS, REFERENCE_RESOURCES, metadata_reference_ids
 from apps.clients.models import Client
 from apps.leads.models import Lead
@@ -95,6 +100,52 @@ def _appointment_payload(appointment, *, actor, business):
     }
 
 
+def _upcoming_appointments(client, *, now):
+    return Appointment.objects.filter(
+        business_id=client.business_id, client=client, is_archived=False, start_at__gte=now,
+        status__in=[Appointment.Statuses.CREATED, Appointment.Statuses.CONFIRMED, Appointment.Statuses.RESCHEDULED],
+    )
+
+
+def _appointment_request(conversation, client, *, actor, now):
+    business = conversation.business
+    if not client or client.is_archived or not _allowed(actor, business, Resources.APPOINTMENTS):
+        return None
+    inbound = conversation.messages.filter(
+        direction=BotMessage.Directions.INBOUND, sender_type=BotMessage.SenderTypes.CLIENT,
+    ).order_by("-created_at", "-id").values("text", "created_at").first()
+    if not inbound:
+        return None
+    message = inbound["text"].strip().casefold()
+    kind = appointment_request_kind(message, allow_short=conversation.channel == "whatsapp")
+    if not kind:
+        return None
+    # Scope the candidate set to the customer before checking the operator's view.
+    # A single visible visit is not an unambiguous match if other visits are hidden.
+    upcoming = _upcoming_appointments(client, now=now)
+    ids = list(upcoming.order_by("pk").values_list("pk", flat=True)[:2])
+    if len(ids) != 1:
+        return None
+    appointment = readable_queryset(upcoming, actor=actor, business=business,
+                                    resource=Resources.APPOINTMENTS).filter(
+        pk=ids[0], updated_at__lte=inbound["created_at"],
+    ).first()
+    if not appointment or not _allowed(actor, business, Resources.APPOINTMENTS, Actions.UPDATE, appointment):
+        return None
+    requested = requested_slot(message, now.astimezone(business_zone(business)).date()) if kind == "reschedule" else None
+    form_params = {"form": kind}
+    if requested:
+        form_params.update(date=requested[0], time=requested[1])
+    query = urlencode(form_params)
+    return {
+        "kind": kind,
+        "start_at": appointment.start_at.isoformat(),
+        "requested_date": requested[0] if requested else None,
+        "requested_time": requested[1] if requested else None,
+        "href": f"/app/calendar/{appointment.pk}?{query}",
+    }
+
+
 def _appointments(conversation, client, *, actor, now):
     business = conversation.business
     empty = {"state": "empty", "kind": "client", "items": [], "has_more": False}
@@ -103,10 +154,8 @@ def _appointments(conversation, client, *, actor, now):
     if client is None:
         return empty
     upcoming = readable_queryset(
-        Appointment.objects.select_related("service", "resource").filter(
-            client=client, is_archived=False, start_at__gte=now,
-            status__in=[Appointment.Statuses.CREATED, Appointment.Statuses.CONFIRMED, Appointment.Statuses.RESCHEDULED],
-        ), actor=actor, business=business, resource=Resources.APPOINTMENTS,
+        _upcoming_appointments(client, now=now).select_related("service", "resource"),
+        actor=actor, business=business, resource=Resources.APPOINTMENTS,
     ).order_by("start_at", "id")
     # Staff and automatic booking both write this existing provenance event.
     # A shared client or lead alone is not evidence of a conversation booking.
@@ -127,6 +176,7 @@ def _appointments(conversation, client, *, actor, now):
 
 
 def build_inbox_context(conversation, *, actor, now=None):
+    now = now or timezone.now()
     business = conversation.business
     links = readable_inbox_links(conversation, actor)
     sections = {
@@ -172,7 +222,8 @@ def build_inbox_context(conversation, *, actor, now=None):
     return {
         "conversation_id": conversation.id, "business": business.id, "timezone": business.timezone,
         **sections,
-        "appointments": _appointments(conversation, client, actor=actor, now=now or timezone.now()),
+        "appointments": _appointments(conversation, client, actor=actor, now=now),
+        "appointment_request": _appointment_request(conversation, client, actor=actor, now=now) if update else None,
         "task": {"id": task.id, "title": task.title, "due_at": task.due_at.isoformat() if task.due_at else None,
                  "href": f"/app/tasks?task={task.id}"} if task else None,
         "actions": actions,

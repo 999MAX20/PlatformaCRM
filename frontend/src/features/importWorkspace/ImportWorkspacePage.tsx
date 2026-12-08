@@ -1,3 +1,4 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { ImportErrorNotice } from "./ImportErrorNotice";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -94,6 +95,8 @@ function WorkspacePage({ businessId, timezone }: { businessId: number; timezone:
       return current;
     });
   };
+  const sectionFailure = useSectionQueryFailure(id ? workspace : history);
+  if (sectionFailure && id && !dirty && !busy) return sectionFailure;
   return <main className="mx-auto w-full max-w-[1440px] space-y-4 py-4">
     <input ref={uploadRef} hidden type="file" accept=".csv,.xlsx" multiple disabled={dirty || busy} aria-label={label("upload")} onChange={event => { const files = Array.from(event.target.files || []); event.target.value = ""; void upload(files); }} />
     <header className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-3"><Link to="/app/integrations" aria-label={t("nav.integrations")} className="rounded-control p-2 text-platforma-muted hover:bg-surface-hover"><ArrowLeft size={20} /></Link><h1 className="text-xl font-semibold text-platforma-text">{label("title")}</h1></div><Button disabled={dirty || busy} onClick={() => { uploadMode.current = "new"; uploadRef.current?.click(); }}><Plus size={16} />{label("new")}</Button></header>

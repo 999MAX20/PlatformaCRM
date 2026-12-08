@@ -16,7 +16,7 @@ from apps.integrations.sanitization import sanitize_error_payload, sanitize_erro
 from apps.notifications.models import Notification
 from apps.notifications.delivery_selectors import stale_external_deliveries
 from apps.notifications.personal_selectors import personal_business
-from apps.notifications.routing import MANAGER_ROLES, TECHNICAL_ROLES, create_role_notification
+from apps.notifications.routing import OPERATIONS_GRANT, TECHNICAL_GRANT, create_staff_notification
 from apps.scheduling.models import Appointment
 from apps.scheduling.services import cancel_appointment, confirm_appointment
 from apps.tasks.models import Task
@@ -270,7 +270,7 @@ def handle_appointment_followup_reply(*, business, channel, external_user_id, te
                     "reason": "The appointment can no longer be confirmed.",
                     "appointment_id": appointment.id,
                 }
-        _notify_manager_for_reply(appointment, f"Клиент подтвердил запись: {client.full_name}")
+        _notify_manager_for_reply(appointment, f"Клиент подтвердил запись: {client.full_name}", event_code="patient-confirmed")
         return {"status": "confirmed", "appointment_id": appointment.id}
 
     if normalized in CANCEL_WORDS:
@@ -288,7 +288,7 @@ def handle_appointment_followup_reply(*, business, channel, external_user_id, te
                 "reason": "The appointment can no longer be cancelled.",
                 "appointment_id": appointment.id,
             }
-        _notify_manager_for_reply(appointment, f"Клиент отменил запись: {client.full_name}")
+        _notify_manager_for_reply(appointment, f"Клиент отменил запись: {client.full_name}", event_code="patient-cancelled")
         return {"status": "cancelled", "appointment_id": appointment.id}
 
     if normalized in RESCHEDULE_WORDS:
@@ -302,10 +302,10 @@ def handle_appointment_followup_reply(*, business, channel, external_user_id, te
             priority=Task.Priorities.HIGH,
             due_at=timezone.now() + timezone.timedelta(minutes=30),
         )
-        _notify_manager_for_reply(appointment, f"Клиент просит перенести запись: {client.full_name}", task=task)
+        _notify_manager_for_reply(appointment, f"Клиент просит перенести запись: {client.full_name}", task=task, event_code="patient-reschedule")
         return {"status": "reschedule_requested", "appointment_id": appointment.id, "task_id": task.id}
 
-    _notify_manager_for_reply(appointment, f"Неясный ответ по записи: {client.full_name} — {text}")
+    _notify_manager_for_reply(appointment, f"Неясный ответ по записи: {client.full_name} — {text}", event_code="patient-unclear")
     return {"status": "needs_review", "appointment_id": appointment.id}
 
 
@@ -339,9 +339,25 @@ def _deliver(notification):
             from apps.integrations.ycloud.visit_confirmation import send
             return send(channel, notification)
         recipient_id = _recipient_id(notification)
+        payload = _delivery_payload(notification)
+        if notification.category == Notification.Categories.OUTREACH:
+            recipient = notification.outreach_recipients.select_related("client", "campaign__business").first()
+            if recipient and recipient.campaign.workspace is not None:
+                from apps.outreach.workspace import workspace_delivery_parameters, workspace_delivery_target
+
+                recipient_id = workspace_delivery_target(recipient, channel)
+                if not recipient_id:
+                    return {"ok": False, "retryable": False, "reason": "The reviewed WhatsApp recipient, sender or template changed."}
+                if recipient.campaign.workspace.get("message_revision"):
+                    parameters = workspace_delivery_parameters(recipient)
+                    if parameters is None:
+                        return {"ok": False, "retryable": False, "reason": "The reviewed WhatsApp message changed."}
+                    payload["template_parameters"] = parameters
+                elif "{client_name}" not in recipient.campaign.message_text:
+                    payload["template_parameters"] = []
         if not recipient_id:
             return {"ok": False, "reason": "Client channel id is missing."}
-        return send_message(channel, recipient_id, notification.text, payload=_delivery_payload(notification))
+        return send_message(channel, recipient_id, notification.text, payload=payload)
     if notification.channel == Notification.Channels.SMS:
         return {"ok": False, "reason": "SMS provider is not configured."}
     return {"ok": False, "reason": f"Unsupported channel: {notification.channel}."}
@@ -428,25 +444,26 @@ def _client_reply_cancellation_reason(*, channel, text):
     return f"Client reply via {channel}: {(text or '').strip()}"
 
 
-def _notify_manager_for_reply(appointment, text, *, task=None):
+def _notify_manager_for_reply(appointment, text, *, task=None, event_code=""):
     preferred_user = appointment.lead.responsible_user if appointment.lead_id and appointment.lead.responsible_user_id else None
-    notifications = create_role_notification(
+    notifications = create_staff_notification(
         business=appointment.business,
         client=appointment.client,
         appointment=appointment,
         category=Notification.Categories.SALES,
         priority=Notification.Priorities.HIGH,
         text=text,
+        event_code=event_code,
         action_url=f"/app/tasks?task={task.id}" if task else f"/app/calendar?appointment={appointment.id}",
         action_label="Открыть",
         preferred_user=preferred_user,
-        roles=MANAGER_ROLES,
+        grant=OPERATIONS_GRANT,
     )
     return notifications[0] if notifications else None
 
 
 def _notify_delivery_failure(notification, result):
-    create_role_notification(
+    create_staff_notification(
         business=notification.business,
         client=notification.client,
         appointment=notification.appointment,
@@ -455,7 +472,7 @@ def _notify_delivery_failure(notification, result):
         text=f"Не удалось отправить уведомление клиенту: {result.get('reason') or result}",
         action_url=f"/app/calendar?appointment={notification.appointment_id}" if notification.appointment_id else "/app/settings",
         action_label="Проверить",
-        roles=TECHNICAL_ROLES,
+        grant=TECHNICAL_GRANT,
     )
 
 

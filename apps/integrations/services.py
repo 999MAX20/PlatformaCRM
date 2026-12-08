@@ -1,6 +1,7 @@
 from urllib.parse import urlsplit, urlunsplit
 
 from django.conf import settings
+from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
@@ -9,7 +10,7 @@ from apps.core.models import AuditLog
 from apps.integrations.connectors import create_or_update_credential, defaults_for_provider, normalize_business_event, run_connector_healthcheck
 from apps.integrations.instagram_oauth import build_instagram_oauth_url, complete_instagram_oauth
 from apps.integrations.kaspi import build_kaspi_mock_events, kaspi_connector_safe_config, validate_kaspi_credentials
-from apps.integrations.models import BusinessConnector
+from apps.integrations.models import BusinessConnector, ConnectorSyncRun
 from apps.integrations.sanitization import sanitize_error_text
 from apps.integrations.moysklad import build_moysklad_mock_events, moysklad_connector_safe_config, validate_moysklad_credentials
 from apps.integrations.one_c import build_one_c_mock_events
@@ -157,9 +158,10 @@ CONNECTOR_TEST_SPECS = {
 }
 
 
+@transaction.atomic
 def save_provider_connector_config(*, business, user, provider, validated_data, request=None):
     spec = CONNECTOR_CONFIG_SPECS[provider]
-    connector, created = BusinessConnector.objects.get_or_create(
+    connector, created = BusinessConnector.objects.select_for_update().get_or_create(
         business=business,
         provider=provider,
         name=spec.get("name") or defaults_for_provider(provider)["label"],
@@ -180,6 +182,7 @@ def save_provider_connector_config(*, business, user, provider, validated_data, 
 
     connector.capability = spec["capability"]
     connector.auth_type = spec["auth_type"]
+    old_status = connector.status
     connector.status = (
         BusinessConnector.Statuses.CONNECTED
         if all(config.get(key) for key in spec["required_configured_keys"])
@@ -187,9 +190,17 @@ def save_provider_connector_config(*, business, user, provider, validated_data, 
     )
     connector.config_json = config
     connector.last_error = ""
+    if provider == BusinessConnector.Providers.MOYSKLAD and (settings.MOYSKLAD_ENABLED or not settings.ALLOW_DEMO_MERCHANT_FLOWS):
+        if created or validated_data.get("access_token"):
+            connector.last_sync_at = connector.next_sync_at = connector.connected_at = None
+            connector.status = BusinessConnector.Statuses.NEEDS_ATTENTION
+        elif connector.connected_at is None or not settings.MOYSKLAD_ENABLED:
+            connector.status = BusinessConnector.Statuses.NEEDS_ATTENTION
+        else:
+            connector.status = old_status
     if connector.status == BusinessConnector.Statuses.CONNECTED and connector.connected_at is None:
         connector.connected_at = timezone.now()
-    connector.save(update_fields=["capability", "auth_type", "status", "config_json", "last_error", "connected_at", "updated_at"])
+    connector.save(update_fields=["capability", "auth_type", "status", "config_json", "last_error", "connected_at", "last_sync_at", "next_sync_at", "updated_at"])
 
     if request is not None:
         write_audit_log(
@@ -210,7 +221,7 @@ def save_whatsapp_connection_request(*, business, user, config, request=None):
         name="WhatsApp connection request",
         defaults={
             "capability": BusinessConnector.Capabilities.COMMUNICATIONS,
-            "auth_type": BusinessConnector.AuthTypes.QR,
+            "auth_type": BusinessConnector.AuthTypes.CONNECTOR,
             "status": decision["status"],
             "config_json": config,
             "scopes_json": [],
@@ -229,7 +240,8 @@ def save_whatsapp_connection_request(*, business, user, config, request=None):
     return connector, created
 
 
-def start_whatsapp_embedded_signup(*, business, user, redirect_uri, bot_channel=None, onboarding_mode="cloud", expected_phone=""):
+def start_whatsapp_embedded_signup(*, business, user, redirect_uri, bot_channel=None, onboarding_mode="cloud",
+                                   expected_phone="", contacts_confirmed=False):
     # Tenant/channel identity belongs to signed state, never the callback path.
     origin = urlsplit(redirect_uri)
     redirect_uri = urlunsplit((origin.scheme, origin.netloc, "/app/ai-agents", "zani_provider=whatsapp", ""))
@@ -240,6 +252,7 @@ def start_whatsapp_embedded_signup(*, business, user, redirect_uri, bot_channel=
         bot_channel=bot_channel,
         onboarding_mode=onboarding_mode,
         expected_phone=expected_phone,
+        contacts_confirmed=contacts_confirmed,
     )
     return {
         "authorization_url": authorization_url,
@@ -349,11 +362,25 @@ def connector_status_payload(connector, expected_provider):
     }
     for output_key, credential_key in spec["credentials"].items():
         payload[output_key] = connector.credentials.filter(key=credential_key).exists()
+    if expected_provider == BusinessConnector.Providers.MOYSKLAD:
+        payload["demo_available"] = not settings.MOYSKLAD_ENABLED and settings.ALLOW_DEMO_MERCHANT_FLOWS
+        payload["latest_pull"] = connector.sync_runs.filter(mode=ConnectorSyncRun.Modes.PULL).values(
+            "id", "status", "events_processed", "error",
+        ).first() if settings.MOYSKLAD_ENABLED else None
     return payload
 
 
 def test_connector_connection(connector, expected_provider):
     _ensure_connector_provider(connector, expected_provider)
+    if expected_provider == BusinessConnector.Providers.MOYSKLAD:
+        if not settings.MOYSKLAD_ENABLED and not settings.ALLOW_DEMO_MERCHANT_FLOWS:
+            raise ValidationError("MoySklad synchronization is disabled.")
+        if settings.MOYSKLAD_ENABLED:
+            # A probe checks credentials. A completed pull owns synchronization status.
+            result = validate_moysklad_credentials(connector)
+            return {"ok": result["ok"], "mock": False, "reason": result.get("reason", ""),
+                    "status": connector.status, "access_token_configured": bool(connector.credentials.filter(key="access_token").exists()),
+                    "rows_count": result.get("rows_count", 0)}
     spec = CONNECTOR_TEST_SPECS[expected_provider]
     result = spec["validate"](connector)
     connector.status = BusinessConnector.Statuses.CONNECTED if result.get("ok") else BusinessConnector.Statuses.FAILED
@@ -390,13 +417,16 @@ def sync_connector(connector, expected_provider, *, request=None):
 
 
 def ingest_connector_business_event(*, connector, data):
+    payload = data.get("payload_json", data.get("payload", {}))
+    if connector.provider == BusinessConnector.Providers.MOYSKLAD and isinstance(payload, dict) and "inventory_run" in payload:
+        raise ValidationError("Inventory snapshots are managed by the integration.")
     return normalize_business_event(
         business=connector.business,
         connector=connector,
         source=connector.provider,
         event_type=data.get("event_type", "integration.event"),
         external_id=data.get("external_id", ""),
-        payload=data.get("payload_json", data.get("payload", {})),
+        payload=payload,
     )
 
 

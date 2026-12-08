@@ -82,6 +82,7 @@ class OutreachCampaign(TimeStampedModel):
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="created_outreach_campaigns")
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
+    workspace = models.JSONField(null=True, blank=True, editable=False)
 
     class Meta:
         ordering = ["-updated_at"]

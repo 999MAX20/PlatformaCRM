@@ -97,8 +97,9 @@ class VoiceCorrectionTests(TestCase):
         turn, job = start_turn(conversation_id=self.thread.pk, user=self.owner, message=message,
             idempotency_key=key, context={"execution": "direct"})
         if job:
-            with patch("apps.ai_core.services.generate_text", side_effect=[
-                    action_route(create_step("appointments", request=message)), output(change)]):
+            replies = {"agent_turn_plan": action_route(create_step("appointments", request=message)),
+                       "crm_action_plan": output(change)}
+            with patch("apps.ai_core.services.generate_text", side_effect=lambda _prompt, *, prompt_type, **_: replies[prompt_type]):
                 process_ai_job(job.pk)
         turn.refresh_from_db()
         return turn
@@ -263,7 +264,11 @@ class VoiceCorrectionTests(TestCase):
         self.assertFalse(clarified.tool_calls.exists())
         corrected = self.correct("Anna", {"patch": {}, "visits": [{"index": 1, "specialist": "Anna"}]}, key="answer")
         self.assertEqual(corrected.status, "awaiting_confirmation", corrected.error_code)
-        self.assertEqual(corrected.context_json["schedule_draft"], initial.context_json["schedule_draft"])
+        reviewed = corrected.tool_calls.get().input_json["values"]["visits"][0]
+        self.assertEqual(reviewed["resource"], initial.tool_calls.get().input_json["values"]["visits"][0]["resource"])
+        expected = deepcopy(initial.context_json["schedule_draft"])
+        expected["visits"][0]["specialist"] = f"#{reviewed['resource']}"
+        self.assertEqual(corrected.context_json["schedule_draft"], expected)
 
     def test_cancelled_schedule_cannot_supply_patch_context(self):
         initial = self.run_turn(self.draft(), confirm_client=False)

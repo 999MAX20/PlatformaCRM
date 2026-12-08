@@ -85,6 +85,15 @@ class AnalyticsWorkspaceTests(TestCase):
         self.assertEqual(result["services"][0]["total"], 53)
         self.assertEqual(result["appointments"]["no_show_rate"], 100.0)
 
+    def test_repeat_clients_count_distinct_clients_with_two_completed_period_visits(self):
+        completed = Appointment.Statuses.COMPLETED
+        self.appointment(status=completed)
+        self.appointment(at="2026-10-02T10:00:00+05:00", status=completed)
+        self.appointment(at="2026-10-03T10:00:00+05:00")
+        self.appointment(at="2026-11-02T10:00:00+05:00", status=completed)
+        self.assertEqual(self.report().data["appointments"]["repeat_clients"], 1)
+        self.assertEqual(self.report(start="2026-10-02").data["appointments"]["repeat_clients"], 0)
+
     def test_invalid_dates_rejected(self):
         for params in ({"start": "2026-02-30"}, {"start": "bad"}, {"start": "2026-11-01"},
                        {"start": "2000-01-01"}, {"end": "2026-13-01"}):
@@ -147,12 +156,16 @@ class AnalyticsWorkspaceTests(TestCase):
 
     def test_manager_cannot_see_other_owner_records_or_team_counts(self):
         manager = User.objects.create_user(username="manager", email="manager@example.com", password="pass")
-        BusinessMember.objects.create(business=self.business, user=manager, role=BusinessMember.Roles.MANAGER)
+        BusinessMember.objects.create(business=self.business, user=manager, role=BusinessMember.Roles.MANAGER,
+            crm_access={"analytics": {"view": "own", "team_performance": "own"},
+                        "leads": {"view": "own"}, "deals": {"view": "own"}})
         mine = self.lead(responsible_user=manager)
         self.lead(responsible_user=self.owner)
         self.deal(mine, owner=self.owner)
         self.api.force_authenticate(manager)
-        result = self.report().data
+        response = self.report()
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data
         self.assertEqual(result["leads"]["total"], 1)
         self.assertEqual(result["leads"]["converted"], 0)
         self.assertEqual([row["id"] for row in result["team"]["rows"]], [manager.pk])

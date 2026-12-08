@@ -7,6 +7,56 @@ import { readSessionIdentity, SessionIdentityChangedError } from "./sessionIdent
 const baseURL = import.meta.env.VITE_API_URL || "";
 const cookieRequestOptions = { withCredentials: true, timeout: 20_000 };
 
+// A refresh can commit token rotation before its cookie reaches the browser.
+// Give the observed slow response time to finish before releasing the cookie lock.
+const refreshResponseTimeout = 60_000;
+
+type RefreshOperation = { operation_id: string; activity: boolean };
+const refreshOperationKey = `platforma:refresh-operation:${baseURL}`;
+
+function pendingRefreshOperation(): RefreshOperation | null {
+  const raw = localStorage.getItem(refreshOperationKey);
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as RefreshOperation;
+    if (typeof value.activity === "boolean" && typeof value.operation_id === "string"
+      && /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value.operation_id)) return value;
+  } catch { /* Invalid local state cannot select a server operation. */ }
+  localStorage.removeItem(refreshOperationKey);
+  return null;
+}
+
+function clearRefreshOperation(operation: RefreshOperation) {
+  if (pendingRefreshOperation()?.operation_id === operation.operation_id) localStorage.removeItem(refreshOperationKey);
+}
+
+async function performRefreshOperation(generation: number | undefined, operation: RefreshOperation) {
+  const options = await csrfCookieOptions(generation);
+  // Persist only a nonce and activity intent. Credentials stay in memory/HttpOnly cookies.
+  localStorage.setItem(refreshOperationKey, JSON.stringify(operation));
+  try {
+    const response = await axios.post<{ access: string }>(`${baseURL}/api/auth/token/refresh/`, operation,
+      { ...options, timeout: refreshResponseTimeout });
+    clearRefreshOperation(operation);
+    return response;
+  } catch (error) {
+    const status = (error as { response?: { status?: number } }).response?.status;
+    if (status === 400 || status === 401) clearRefreshOperation(operation);
+    throw error;
+  }
+}
+
+async function settleInterruptedRefresh(generation: number | undefined) {
+  const pending = pendingRefreshOperation();
+  if (!pending) return;
+  try {
+    await performRefreshOperation(generation, pending);
+  } catch (error) {
+    const status = (error as { response?: { status?: number } }).response?.status;
+    if (status !== 400 && status !== 401) throw error;
+  }
+}
+
 async function csrfCookieOptions(generation?: number) {
   // Fetch inside the serialized cookie operation: sibling tabs and expired
   // CSRF cookies must not leave this request using a stale cached token.
@@ -25,8 +75,10 @@ export function assertCurrentSession(generation: number | undefined) {
 // Refresh/logout/login responses all mutate the same HttpOnly cookie. Preserve
 // their order as well as guarding the in-memory token against late responses.
 let cookieOperation: Promise<unknown> = Promise.resolve();
-export function sessionCookieRequest<T>(generation: number | undefined, request: () => Promise<T>) {
+export function sessionCookieRequest<T>(generation: number | undefined, request: () => Promise<T>, recoverRefresh = true) {
   const execute = async () => {
+    if (generation !== undefined) assertCurrentSession(generation);
+    if (recoverRefresh) await settleInterruptedRefresh(generation);
     if (generation !== undefined) assertCurrentSession(generation);
     const response = await request();
     if (generation !== undefined) assertCurrentSession(generation);
@@ -270,18 +322,19 @@ export function refreshToken({ activity = false }: { activity?: boolean } = {}):
   }
   const originalAccess = tokenStorage.getAccess();
   const promise = sessionCookieRequest(generation, async () => {
+    const pending = pendingRefreshOperation();
+    if (pending) {
+      const recovered = await performRefreshOperation(generation, pending);
+      if (!activity || pending.activity) return recovered;
+      assertCurrentSession(generation);
+    }
     const current = tokenStorage.getAccess();
     // A sibling tab may have completed the same refresh while this one waited.
     if (!activity && current !== originalAccess && (readSessionIdentity(current)?.expiresAt || 0) > Date.now() + 60_000) {
       return { data: { access: current! } };
     }
-    return axios
-      .post<{ access: string }>(
-        `${baseURL}/api/auth/token/refresh/`,
-        activity ? { activity: true } : {},
-        await csrfCookieOptions(generation),
-      );
-  })
+    return performRefreshOperation(generation, { operation_id: crypto.randomUUID(), activity });
+  }, false)
       .then(({ data }) => {
         assertCurrentSession(generation);
         assertSameRefreshUser(data.access, originalAccess);
@@ -299,12 +352,14 @@ export async function clearRefreshCookie() {
   const generation = tokenStorage.getGeneration();
   await sessionCookieRequest(undefined, async () => {
     assertCurrentSession(generation);
-    await axios.post(`${baseURL}/api/auth/logout/`, {}, await csrfCookieOptions(generation));
+    const pending = pendingRefreshOperation();
+    await axios.post(`${baseURL}/api/auth/logout/`, pending || {}, await csrfCookieOptions(generation));
     assertCurrentSession(generation);
+    if (pending) clearRefreshOperation(pending);
     // Invalidate queued refreshes before releasing the cookie-operation lock.
     tokenStorage.broadcastLogout();
     tokenStorage.clear();
-  });
+  }, false);
 }
 
 export function isMfaPendingResponse(value: unknown): value is MfaPendingResponse {

@@ -1,24 +1,31 @@
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import axios from "axios";
-import type { ClinicalPlanBookingAccess } from "../../api/medicalClinical";
-import { medicalReceptionApi, type FollowUpOption, type ReceptionResult } from "../../api/medicalReception";
+import { medicalReceptionApi, receptionPrimaryQueryKey, type FollowUpOption, type FollowUpPlanStep, type FollowUpScope, type ReceptionResult } from "../../api/medicalReception";
 import { getApiErrorMessage } from "../../api/client";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
+import { Select } from "../../components/ui/Select";
 import { ErrorState } from "../../components/ui/StateViews";
 import { useI18n } from "../../lib/i18n";
 import { useUnsavedEntryWarning } from "../auth/useUnsavedEntryWarning";
 import { FollowUpOptionPicker } from "./FollowUpOptionPicker";
 
-export function ClinicalFollowUp({ access, onClose, closeControl }: { access: ClinicalPlanBookingAccess; onClose: () => void; closeControl?: Ref<{ close: () => void }> }) {
+export function ClinicalFollowUp({ scope, revision, planSteps, initialPeriod, onSaved, onDenied, onReload, onClose, closeControl }: {
+  scope: FollowUpScope; revision: number; onDenied: (cause: unknown) => void; onReload: () => void;
+  onClose: () => void; closeControl?: Ref<{ close: () => void }>; planSteps?: FollowUpPlanStep[];
+  initialPeriod?: { from: string; until: string }; onSaved?: (result: ReceptionResult) => void;
+}) {
+  const confirmCrm = useCrmConfirm();
+  const queryClient = useQueryClient();
   const { t } = useI18n();
-  const { context } = access;
-  const scope = { business_id: context.business_id, patient_id: context.patient.id, encounter_id: context.encounter!.id };
   const [service, setService] = useState<FollowUpOption | null>(null);
   const [staff, setStaff] = useState<FollowUpOption | null>(null);
-  const [from, setFrom] = useState("");
-  const [until, setUntil] = useState("");
+  const [from, setFrom] = useState(initialPeriod?.from ?? "");
+  const [until, setUntil] = useState(initialPeriod?.until ?? "");
   const [duration, setDuration] = useState("");
+  const [planStepId, setPlanStepId] = useState("");
   const [onsite, setOnsite] = useState(false);
   const [pending, setPending] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -34,26 +41,30 @@ export function ClinicalFollowUp({ access, onClose, closeControl }: { access: Cl
     const active = new AbortController(); controller.current = active; title.current?.focus();
     return () => active.abort();
   }, []);
-  function close() {
-    if (!inFlight.current && (!dirty || window.confirm(t("medical.clinical.discard")))) onClose();
+  async function close() {
+    if (!inFlight.current && (!dirty || (await confirmCrm(t("medical.clinical.discard"))))) onClose();
   }
   useImperativeHandle(closeControl, () => ({ close }));
   async function submit() {
     if (inFlight.current || conflict || !service || !staff) return;
-    const payload = { ...scope, expected_revision: access.revision, service_id: service.id,
+    const payload = { ...scope, expected_revision: revision, service_id: service.id,
       preferred_resource_id: staff.id, recommended_from: from, recommended_until: until,
-      duration_minutes: duration ? Number(duration) : null, patient_in_clinic: onsite };
+      duration_minutes: duration ? Number(duration) : null, patient_in_clinic: onsite,
+      ...(planStepId ? { source_plan_step_id: planStepId } : {}) };
     const fingerprint = JSON.stringify(payload);
     if (request.current?.fingerprint !== fingerprint) request.current = { fingerprint, key: crypto.randomUUID() };
     inFlight.current = true; setPending(true); setError(null);
     const signal = controller.current.signal;
     try {
       const saved = await medicalReceptionApi.create(payload, request.current.key, signal);
-      if (!signal.aborted) { setResult(saved); setDirty(false); }
+      if (!signal.aborted) {
+        setResult(saved); setDirty(false); onSaved?.(saved);
+        void queryClient.invalidateQueries({ queryKey: receptionPrimaryQueryKey(scope) });
+      }
     } catch (cause) {
       if (!signal.aborted) {
         const status = axios.isAxiosError(cause) ? cause.response?.status : undefined;
-        if (status === 401 || status === 403 || status === 404) access.onDenied(cause);
+        if (status === 401 || status === 403 || status === 404) onDenied(cause);
         else { setError(cause); if (status === 409) setConflict(true); }
       }
     } finally { inFlight.current = false; if (!signal.aborted) setPending(false); }
@@ -68,9 +79,12 @@ export function ClinicalFollowUp({ access, onClose, closeControl }: { access: Cl
       <p className="text-sm text-platforma-subtle">{t(`medical.reception.state.${result.state}`)}</p>
     </div> : <form autoComplete="off" className="space-y-4" onChange={() => setDirty(true)} onSubmit={event => { event.preventDefault(); void submit(); }}>
       <p className="text-sm text-platforma-subtle">{t("medical.reception.notBooking")}</p>
+      {!!planSteps?.length && <Select label={t("medical.reception.planStep")} value={planStepId} disabled={pending || conflict}
+        options={[{ value: "", label: t("medical.reception.withoutPlanStep") }, ...planSteps.map(step => ({ value: step.id, label: step.label }))]}
+        onChange={event => { setPlanStepId(event.target.value); setDirty(true); }} />}
       <div className="grid min-w-0 gap-4 md:grid-cols-2">
-        <FollowUpOptionPicker scope={scope} kind="service" value={service} onChange={(value, changed) => { setService(value); if (changed) setDirty(true); }} onDenied={access.onDenied} disabled={pending || conflict} />
-        <FollowUpOptionPicker scope={scope} kind="staff" value={staff} onChange={(value, changed) => { setStaff(value); if (changed) setDirty(true); }} onDenied={access.onDenied} disabled={pending || conflict} />
+        <FollowUpOptionPicker scope={scope} kind="service" value={service} onChange={(value, changed) => { setService(value); if (changed) setDirty(true); }} onDenied={onDenied} disabled={pending || conflict} />
+        <FollowUpOptionPicker scope={scope} kind="staff" value={staff} onChange={(value, changed) => { setStaff(value); if (changed) setDirty(true); }} onDenied={onDenied} disabled={pending || conflict} />
         <Input type="date" label={t("medical.reception.from")} value={from} required disabled={pending || conflict}
           onChange={event => { setFrom(event.target.value); if (!until || until < event.target.value) setUntil(event.target.value); }} />
         <Input type="date" label={t("medical.reception.until")} value={until} min={from || undefined} required disabled={pending || conflict}
@@ -83,8 +97,8 @@ export function ClinicalFollowUp({ access, onClose, closeControl }: { access: Cl
         </label>
       </div>
       {error ? <ErrorState message={conflict ? t("medical.clinical.conflict") : getApiErrorMessage(error)} /> : null}
-      {conflict ? <Button type="button" size="lg" variant="secondary" onClick={() => {
-        if (!dirty || window.confirm(t("medical.clinical.discard"))) access.onReload();
+      {conflict ? <Button type="button" size="lg" variant="secondary" onClick={async () => {
+        if (!dirty || (await confirmCrm(t("medical.clinical.discard")))) onReload();
       }}>{t("medical.clinical.reload")}</Button> : <Button type="submit" size="lg" isLoading={pending}
         disabled={!service || !staff || !from || !until}>{t("medical.reception.send")}</Button>}
     </form>}

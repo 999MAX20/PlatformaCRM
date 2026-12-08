@@ -291,6 +291,260 @@ UI; реальные отказы подтверждены отдельно в b
 
 ## Q1 follow-up 26.11.2026 (in progress)
 
+### Continued Q1/Q2 cycle after exact-candidate checks
+
+Owner-resumed cycle27.11 supersedes the QA011-only stop below: finish exactly
+QA011/003/018/025/026/027/007, preserving other IDs. Canonical HEADb98a5a61 and
+existing candidate2 PASS remain; new delta is evidence/classification for QA011,
+code+reachable UI for003/018, original-environment evidence for025–027 and local
+preview/provider-correlation boundary for007. No CI/deploy/working DB/live spend
+or shutdown. Stop at owner-reported80% remaining Codex; no new heavy run at82%.
+Percentage is not exposed by current shell tools; coordinator reports threshold.
+Resumed results: approved UI-owner boundary allows only TimelineList event-type
+label and !patientPage CustomFieldsEditor wiring in ClientReferenceView; existing
+showEventType, patient overview and patient routes retained. Browser remaining-
+resume-1:4 PASS1.3m desktop/mobile client history and phone400/no persistence,
+declined dirty-navigation retains draft, corrected phone200/save/reload. Error
+and mobile history screenshots visually inspected; existing page styling retained.
+Backend remaining-resume-backend.log:34 tests PASS54.149s (custom phone/core fields
+and bot preview/scenarios); permissions, tenant isolation, bulk rollback and mocked
+provider failure included. All provider responses remain mocked; QA007 original
+three errors need request/time/provider correlation. No real-provider PASS.
+Signup contract confirmed in docs/current/product.md owner decision24.11; tests.py
+was clean. Two fixture business_type values now dentistry with release enabled
+only for those tests; all original assertions retained. Expanded auth plus existing
+unsupported-niche DentalSignupTests:101 PASS192.131s (signup-reconciled-auth.log),
+system check clean. Signup gate blocker resolved; no serializer/product changes.
+Additional UI attempt2 failed only in test setup: manager login reused owner
+context and /login redirected to dashboard, so email locator timed out. Retained
+FAIL log; corrected test uses a separate manager browser context. Attempt3 covers
+readonly/hidden fields and EN/KK history:6 automated PASS1.8m, production source
+unchanged. QA018 readonly/mobile screenshot inspected: disabled field, save disabled,
+hidden field absent, inherited shell notification overlay not recertified. Build/
+types/i18n8638/app/widget PASS; dirty shell466.2KiB still FAIL400. Build process13068
+exited; dist/types released to Formy executor for its separate authorized bundle fix.
+QA018 candidate1 exact9 hashes sent to independent acceptance; source frozen.
+QA011 original16 hashes plus3 signup-test/serializer dependencies saved as
+recovery-candidate2-signup-gate-hashes.json and sent for independent reconciliation.
+QA003 visual inspection of EN/KK exposed untranslated primary server event text
+despite translated event-type subtitle. Thus automated contains-label PASS is not
+full localization PASS. Strengthened assertion rejects Russian primary text in
+EN/KK; helper/TaskInspector boundary requested before edits outside agreed slice.
+Attempt4 corrected role=tab locator reaches real task history; FAIL: expected
+Task completed, received Russian system text including task creation/completion.
+This proves the task localization defect independently of the earlier locator
+timeout. One desktop FAIL, mobile unrun due max-failures=1; log preserved.
+Line-level overlap review: TaskInspector foreign changes concern Tabs/useId,
+while history event.text line is unchanged from HEAD; timelineHelpers is clean.
+Within authorized QA003, changed only that unchanged event rendering plus helper
+fallback to existing timeline.eventType translations. No foreign Tabs edits or
+patient routing changes. Unknown free text and visit_plan_changed label preserved.
+Focused timeline-event-text + timeline-presentation:13 PASS. Browser attempt5
+checks RU/EN/KK client labels (including no Russian primary in EN/KK) and EN task
+completion on desktop/mobile: 8 PASS in browser-remaining-resume-5.log. Final
+qa003-final-build.log: build/types/i18n/app/widget PASS, bundle FAIL466.2/400KiB
+(qa003-final-check-bundle.log). Build window released to Formy. Exact10 SHA256
+in qa003-localized-history-candidate1-hashes.json sent to independent acceptance. Independent
+qa003-localized-candidate1/ACCEPTANCE.md:4 unit +8 browser PASS1.5m,2 QA028
+skips; all10 hashes unchanged. Client RU/EN/KK desktop/mobile and task EN mobile
+visual PASS. Desktop task capture initially missed history; targeted isolated capture60377
+completed exit0/cleanup: browser-qa003-viewport.log1 PASS24.2s,1 mobile skip.
+Final desktop viewport PNG personally inspected: History, Task completed and
+Task created readable/unobscured. Independent reviewer opened the final desktop
+image and updated ACCEPTANCE.md: targeted desktop visual remainder resolved,
+all10 hashes match. Full QA003/error coverage and bundle remain open.
+Concurrent foreign drift: frontend/e2e/fixtures/page-errors.tsx, page-errors.html,
+frontend/src/components/ui/FallbackSurfaces.tsx. Therefore no immutable whole-app
+or error-surface PASS; foreign changes neither reverted nor claimed.
+QA018 independent functional4 and targeted visual PASS (reviewer ACCEPTANCE.md
+under output/q1-independent-20261126/qa018-reachable-candidate1); overall bundle
+gate remains FAIL. Mobile viewport attempt6:2 PASS/2 desktop
+skips, all three affected-area screenshots visually inspected. Error, retained abc
+and manager disabled field are unobscured; notification dismissed by normal close.
+QA003 task mobile viewport attempt7:1 PASS/1 desktop skip, screenshot inspected:
+Task completed/Task created visible above bottom navigation. Capture attempt8 regenerated all four viewport images together (Playwright cleans
+its shared output folder):3 PASS52.3s/3 predefined desktop skips. All final images
+visually inspected; same findings. Isolated browser session55623 stopped normally,
+disposable DB cleaned; canonical Vite left running. Final process readback finds canonical
+frontend Vite5173 now PID3632 (changed externally from earlier9740); no stop/restart
+performed by this continuation. QA003 acceptance is limited to
+known client/task event labels; no blanket event/error localization claim. Source dental
+technical specification section23.2 was re-read: broader QA003 error wording has
+no concrete remaining route/message/response example; that evidence is needed
+before any further error rewrite. QA025/026/027 original criteria were reconciled
+with the same section and missing inputs above; no equivalent fixture claimed.
+Bundle saved same-lock reports identify7dc→b98 growth in Formy placement/avatar/
+trigger (rendered chars2080/524/1031), final shell399.05→401.1KiB. QA011 token adds
+896 final bytes→402.0KiB. Formy owner received exact overlay recipe; no foreign
+shell or400KiB budget edits here. Auth notice suppression when a connection banner
+is active is intentional existing behavior; old failed run lacks readiness telemetry,
+so its cause remains an evidence gap, not a proven candidate2 regression or waived FAIL.
+Frontend skills: zani-review-frontend, Anti Slop during/copywriting/human; reuse
+existing event translations and CustomFieldsEditor, retain input on failure,
+honor canEdit and pending/dirty navigation protection, inspect desktop/mobile.
+Checks: focused event/phone API+UI, localized history, save/recovery/reload/denial;
+build/types once after coherent UI changes. Shared dirty client components require
+minimal non-overlapping edits with current owner boundary; no adjacent redesign.
+QA025 lacks historical release/time/refresh/MFA trace; QA026 lacks original linked
+user/branch assignment; QA027 lacks original date/service/resource116 configuration.
+Existing local controls do not close those original reports. QA007 prior mocked15
+tests PASS is not real-provider correlation. Inspect inputs before reruns.
+
+Continuation verification27.11: HEAD still b98a5a61, all16 candidate2 hashes match,
+lock SHA unchanged. Vite5173 is already restored as PID9740; obsolete PID16956 is
+absent. Owner permission to stop/restore is retained, but no repeat install or
+restart is needed. Remaining session controls browser-recovery-v2-7:6 PASS,
+6 predefined mobile skips. Natural QA011 watching-state repeat5 per viewport:
+browser-recovery-v2-8 completed10 PASS1.8m against the same isolated runtime.
+Exact command arguments: --grep "watching state" --repeat-each=5 --max-failures=1,
+desktop-chromium and mobile-chromium. No test changes, retries or skipped repeats.
+Desktop repeat4/mobile repeat2 screenshots captured and visually inspected:
+authenticated task shell, readable menu with disabled watching action, no connection
+banner or horizontal overflow in the affected view. Menu keyboard Enter/Escape and
+focus-return, reopen/reload and server watcher membership asserted in all10 runs.
+Anti Slop applicable behavior/geometry evidence PASS within this unchanged UI flow;
+no copy/style/assets added, so new-design/localization gates N/A. This does not
+waive the earlier notice failure or certify unrelated UI. Independent final reconciliation confirms the scoped QA011/logout fix; overall
+required gates remain blocked below. All11 existing session scenarios have passing
+results across separate runs, but earlier order-dependent failure is not waived.
+Prior v2-3 offline-notice assertion FAIL is retained. Diagnostic v2-4:2 PASS/
+2 skips (current/original token); v2-5:1 PASS/1 skip with online=true, ready200,
+connection banner absent and session notice visible beyond6s; v2-6 unchanged
+offline/startup:2 PASS/2 skips. These do not establish the original order failure's
+cause. Independent candidate2 acceptance evidence reports41 backend+4 browser PASS;
+follow-up4 browser PASS and mobile telemetry1 PASS show no persistent connectivity
+banner through35s, online=true and ready200 before/after injected loss. See
+output/q1-independent-20261126/recovery-candidate2/ACCEPTANCE.md. General signup/
+bundle failures remain; no full acceptance, publication or shutdown claimed.
+
+Earlier owner steering27.11 (superseded by resumed scope above): QA011 ONLY. Do not proceed to
+other registry IDs after its acceptance. Preserve their open status. PC shutdown
+must not occur before required green checks and independent acceptance; it has
+not been attempted. Executor natural navigation and remaining session controls are now complete;
+independent final reconciliation confirms the scoped fix, not full green acceptance. Earlier intermittent notice
+failure remains recorded without a proven root cause. General signup/bundle/publication blockers remain explicit.
+
+27.11 resume: canonical HEAD2c15f948, same branch; backend refresh paths clean,
+token.ts now has foreign 60-second response-timeout WIP, preserved pending overlap
+coordination. Owner authorized narrowly recovering the exact refresh result for
+the same operation/device after interruption. QA011 unchanged repeat experiment
+had 2 PASS then the same rotation200/broken-pipe/refresh401 failure (refresh-probe.log).
+Implementation contract: encrypted shared-cache receipt, 90-second recovery window,
+cookie-bound operation UUID, existing user/session locks and all epoch/MFA/expiry/
+revocation checks; no renewed timestamps or tokens during replay. Candidate2 adds
+accounts0013 metadata migration after independent logout-eviction finding; apply
+only to disposable test DBs. No working DB, notification/BusinessEvent/AI or provider
+effects. First verify isolated
+backend recovery/denials/rollback tests, then browser nonce persistence/cookie ordering,
+lost response and natural navigation, affected auth suites/build and independent
+exact-candidate acceptance. Cache loss fails closed. Preserve foreign AuthProvider,
+Formy shell and timeout change. No CI/deployment. This is a code gap, not closure
+of the original QA025 incident or the remaining registry.
+
+Backend attempt1 (refresh-recovery-backend.log): 19 tests, 3 failures; not acceptance.
+Two logout failures came from editing the helper/view while the process was loading
+modules (mixed source snapshot). Cookie equality test retained a mutable Django
+client Morsel; capture the returned string before replacing the test client's
+cookie. Attempt2 freezes the source and runs all 23 recovery/session tests including
+new logout-after-loss, cache rollback, expired/access-token and MFA denial cases.
+No credentials are printed in assertions added for the corrected cookie comparison.
+Attempt2: 22/23 PASS; cache-failure test incorrectly expected a propagated exception,
+but the existing API exception handler returns500. Corrected to require500 followed
+by successful use of the original credential (rollback). Attempt3 uses the same
+isolated_runtime with a named test DB inside its disposable directory; keepdb is
+only for this runtime and avoids repeated unchanged migrations during follow-ups.
+No failing gate is relabelled PASS. Backend source remains frozen during attempt3.
+Attempt3: all23 PASS. Review then identified received-cookie/lost-body replay after
+receipt expiry: bind the operation to the signed refresh credential, reject the same
+operation without its receipt, and remove that claim before minting access. Added
+two regression cases. Window adjusted to90 seconds to cover the already-established
+60-second response timeout plus20-second CSRF bootstrap; session/access expiry and
+activity timestamps are never extended by recovery. This is a receipt lifetime,
+not a grace period for arbitrary old-token reuse. Attempt4 covers the resulting25.
+
+Historical candidate1 at HEADb98a5a61 plus named dirty auth delta; exact14 hashes in
+output/qa-q1-20261126/recovery-candidate1-hashes.json, sent to CRM acceptance.
+Attempt4 all25 PASS; token-csrf13 PASS (preserved foreign60s/31s regression plus
+new operation tests); system check and migration drift PASS (backend logs7/8).
+Expanded backend89:87 PASS, two signup failures reject beauty/other in foreign
+OwnerSignupSerializer. Same two failures reproduced with original b98 auth_views
+and device_sessions loaded read-only in memory (log6), without replacing source.
+This is a proven baseline boundary, not a passing full auth gate.
+Frontend gate-env/types/i18n8638/app/widget build PASS, lock SHA remainsfa6f3aa6…;
+reuse installed deterministic dependencies, no npm ci needed. Budget dirty466.2KiB
+FAIL. Read-only Git-source Vite comparison: b98 base410738 bytes (401.1KiB),
+b98+current token.ts411634 (+896 bytes,402.0KiB), both FAIL unchanged400KiB
+check-bundle. Separate outputs/logs bundle-recovery-{base,candidate} and budget-
+recovery-{base,candidate}. No unrelated shell edits or limit changes.
+Initial recovery browser:8 PASS then mobile account switch429 from fixture login
+density; one scenario unrun. Same source short rerun account-switch+QA011 desktop/
+mobile4 PASS. Evidence retained as browser-recovery-initial-{1,2}.log and matching
+browser-results-recovery-initial-{1,2}. Desktop/mobile recovered dashboard and
+desktop watcher screenshots captured AND visually inspected: authenticated shell,
+readable controls, responsive layout and disabled watching action retained.
+No appearance/copy change; keyboard menu/escape/focus-return still exercised by
+QA011. Additional existing-session pack is in progress: first503 notice assertion
+failed, cause under diagnosis; no overall browser PASS claimed. Original and
+current token comparison diagnostic uses browser response substitution only.
+API/access contract updated; no env/provider/README setup change required.
+
+Candidate1 REJECTED by independent acceptance: after lost response and cache
+eviction, logout returned200 but did not revoke the device. Owner authorized the
+in-scope fix. Candidate2 adds AccountSession.refresh_parent_jti and an HMAC binding
+of operation+parentJTI+currentJTI, via accounts0013_refresh_operation_binding.
+Only logout uses this durable binding; access recovery still requires the90s
+encrypted cache receipt. Different operation/device, expired parent and subsequent
+rotation (including a worker that does not update new metadata) remain denied.
+Legacy sidless adoption is also covered. No working DB migration performed.
+Focused attempt9:29 PASS; added expired-parent/mixed-worker guards, attempt10:31
+PASS. Exact16 hashes in recovery-candidate2-hashes.json sent to independent acceptance;
+frontend/config/AuthProvider/lock hashes verified unchanged from candidate1, so
+frontend build/client13 evidence remains applicable. Expanded95 attempt11:93 PASS,
+same2 signup baseline failures. System check/log12 and migration drift/log13 PASS.
+New browser-recovery-v2 batches1/2:4+4 PASS (lost response/reload/logout and sibling
+tab/account switch on desktop/mobile). Existing-session and natural-repeat checks
+remain in progress. Candidate2 source frozen; independent decision still pending.
+Runtime cleanup27.11: backend exec9657 and browser exec40229 both exited0 after
+explicit stop; isolated runtimes cleaned up. Canonical Vite5173 PID9740 remains
+listening. Final candidate16 hashes match after checks. Previous browserexec96837 stopped
+normally after diagnostic; no foreign service stopped. Canonical Vite5173 left alone.
+503 diagnostic original/current token both PASS (browser-recovery-4.log,2passed/
+2mobile skips, navigator.online=true). It does not explain away the earlier order-
+dependent missing notice. Diagnostic attempts2/3 failed on config path/project
+selection, corrected before execution; no application assertions were weakened.
+
+Independent retained baseline browser-remainingqa-1.log: QA028 active client-task
+list return without reload PASS (desktop; mobile deliberately skipped). QA003
+client history exposes client_created on desktop/mobile; task-history test has an
+unresolved locator timeout and is not evidence of a localization defect. Four
+failures/one pass/one skip overall, no closure claimed. Old interactive runtime's
+stdin is already closed; no foreign processes stopped to recover it.
+
+Owner authorized continued work across the agreed Q1/Q2 remainder, including
+minimal proven session fixes and independent QA IDs between acceptance handoffs.
+Preserve dental pauses, Market exclusion, no CI/deploy/working DB/live calls.
+Current base0ad21af5; exact7dc snapshot remains a read-only reproduction source.
+Prior result: one interrupted-refresh failure plus later PASS → new evidence:
+refresh response aborted during navigation after server rotation → minimal delta
+must preserve cookie-write ordering, token rotation/revocation and session identity.
+Repeat unchanged QA011 five times as a bounded order/timing experiment, not synthetic
+evidence of the original QA025 report. No new UI appearance/copy planned.
+Skills already applied: access review, verification, frontend review and Anti Slop
+during; retain existing session notices/drafts, safe retry and isolation contracts.
+Checks: problem navigation order, cookie serialization across tabs/reload/login/logout,
+identity/denial/revocation, focused auth tests if backend changes, frontend build and
+affected browser gate. Scope permits clean token.ts/regression paths; coordinator
+confirmed no known competing work there. Dirty AuthProvider remains untouched.
+Naive fetch keepalive alone is insufficient to guarantee cookie ordering after
+unload: Web Locks termination releases document locks. See
+[W3C termination](https://www.w3.org/TR/web-locks/#termination-of-locks) and
+[Fetch lifecycle](https://fetch.spec.whatwg.org/#concept-fetch-group-terminate).
+Do not weaken blacklist/rotation or introduce grace policy to hide the failure.
+Independent remainder: QA003 history/error localization; QA028 current client-task
+projection; QA018 reuse existing custom-field editor, but ClientReferenceView and
+ClientForm currently contain foreign WIP and require a concrete boundary first.
+QA025–027 original-report evidence gaps remain distinct from local fixtures.
+
 ### Bundle follow-up authorized 26.11
 
 Measured result (same installed lock SHA256
@@ -818,3 +1072,584 @@ diff hygiene and registry/link checks PASS. CI44928103156 was in_progress at
 publication check; not a claimed PASS. No deployment was performed.
 Whole-tree whitespace debt in foreign google-button-design-20261119.md is excluded;
 no foreign file is repaired or staged for this phase.
+
+### Пересборка «Сотрудники» для стоматологии, начальный срез 27.11.2026
+
+Принято владельцем: шаблон служит отправной точкой. Индивидуальные изменения
+при приглашении и в карточке сотрудника не должны менять доступ остальных.
+Владелец управляет доступами. Медицинские действия требуют отдельного назначения
+и действующего основания. Сохранены текущие бизнесы, назначения и модель доступа.
+
+Срез UI: для dentistry добавлен вход «Роли и доступ» в существующий редактор
+общих ролей, поиск ограничен по ширине. Карточка сотрудника открывается по центру,
+содержит действующие CRM-роль и филиалы и ведёт в медицинские назначения.
+В приглашении роль явно названа CRM-ролью; переход к редактированию общей роли
+убран из формы. Использованы существующие Dialog, токены, поля и локали RU/KK/EN.
+Состав кнопок привязан к разрешениям, проверена доступность закрытия Escape.
+
+Проверено под владельцем dental-acceptance-local в Chrome «Максим» на desktop:
+строка ресепшена открывает модалку, Escape закрывает, «Роли и доступ» открывает
+свой раздел, приглашение показывает фактический предварительный просмотр.
+Снимок модалки просмотрен. Запись прав и отправку приглашения на рабочей базе
+не выполняли. Мобильная и сквозная приёмка остаются открыты.
+
+Следующий незакрытый результат: сохранить выбранные индивидуальные CRM-права,
+филиалы и допустимое медназначение в приглашении, применить атомарно при принятии
+с повторной проверкой полномочий, изоляции и актуальности; подключить тот же
+редактор к действующему сотруднику и шаблонам. Существующее приглашение хранит
+CRM-роль и ссылку на общую роль, а медназначение привязано к существующему участнику.
+Проверить новый контракт на изолированных данных: принятие, отказ, повтор,
+чужая клиника, изменение/отзыв прав пригласившего, прямые URL/API и шаблон,
+изменённый после отправки. Снимок UI этого не доказывает.
+
+Уточнение владельца: «Роли и доступ» остаётся вкладкой «Сотрудники». Добавлен интерактивный референс по выбранному сотруднику с колонками действий и отключением строки в черновике. Записи прав нет. В Chrome под владельцем проверены неизменный URL, возврат к сотрудникам и снятие всех флажков строки у ресепшена. Изменение назначения CRM-роли меняет одного участника; редактирование правил общей роли меняет их для использующих эту роль участников.
+
+### Матрица сотрудников и шаблоны приглашений для стоматологии
+
+Матрица остаётся вкладкой «Сотрудники». Владелец исключён из выбора.
+Крестик означает, что действие отсутствует в каталоге данного раздела.
+Матрица показывает все действия каталога CRM. При включении нового действия
+выбирается область own, разрешения, которые не редактировались, сохраняют область.
+
+Сохранение прав доступно владельцу стоматологии. POST
+`/api/team/members/:id/individual-access/` проверяет клинику, активного
+сотрудника и ревизию. Новые правила записываются в отдельную роль и назначаются
+этому сотруднику атомарно с аудитом. Права других сотрудников и медицинские
+назначения не меняются этой командой. Миграция не требуется.
+
+«Приглашения → Шаблоны приглашений» открывает редактор отдельных шаблонов.
+В форме приглашения шаблон необязателен. При отправке правила копируются в
+отдельную роль, поэтому изменение шаблона не меняет существующие назначения
+и созданные приглашения. CRM-роль по-прежнему задаёт базовые права для действий
+без явного правила. Медицинские назначения оформляются в «Медицинский доступ».
+
+Chrome, профиль «Максим», владелец локальной клиники: выбор без владельца,
+снятие флажков и активная кнопка сохранения, переход к настройке шаблонов.
+В рабочей БД для браузерной проверки правки не сохранялись и приглашения не
+отправлялись. Изолированные результаты: `individual-access-backend-final.log`,
+`individual-access-build-final.log` в `output/roles-access-20261127/`.
+
+### Упрощение настройки доступов стоматологии
+
+Предыдущая матрица и необязательные шаблоны → владелец подтвердил сетку, но сократил её до пяти действий и ежедневных разделов → общий стоматологический набор для сотрудника и приглашения. Anti Slop — существующие токены, понятные строки, прокрутка таблицы внутри диалога, подписанные чекбоксы. Убираем отдельный экран из настроек, клиническую авторизацию сохраняем. Приглашение с индивидуальными правами требует изолированной проверки снимка и отказа для не-владельца, затем сборки и проверки интерфейса.
+
+Срез `c6a5f1a2` + локальные изменения. Сборка `npm run build` прошла (включая TypeScript, RU/KK/EN, приложение и виджет). Изолированные `check`, `makemigrations --check --dry-run`, `test apps.businesses.tests_individual_crm_access apps.businesses.tests_settings_team` прошли, 12 тестов. Chrome «Максим», владелец `dental-acceptance-local`: осмотрен скриншот приглашения, видны пять действий и шесть строк, «Оплаты → Просмотр» переключается клавишей Space, отдельного пункта медицинского доступа нет. Приглашение отменено. Проверка отдельной вкладки действующих сотрудников прервана таймаутом Chrome, мобильная проверка не выполнена. Локальная БД, доставка писем, CI и деплой не задействованы.
+
+### Уточнение матрицы и навигации
+
+Пять действий в компактной сетке → владелец уточнил отличие редактирования от сохранённого запрета → отдельное состояние редактирования, подсказки разделов, плоская навигация. Anti Slop: существующие токены, фокус у подсказки, отступы без заголовков, сохранение границ действующего каталога. Проверки: типы/сборка и сценарий владельца без записи в рабочую БД.
+
+Сборка и словари RU/KK/EN прошли. Chrome «Максим», владелец тестовой клиники: три вкладки без отделов, сайдбар без заголовков, просмотр и редактирование матрицы, Space изменяет право и активирует сохранение, подсказка доступна с клавиатуры, скриншоты осмотрены. В приглашении нет крестиков, действие вне серверного каталога визуально отключено. Черновики отменены. Мобильную проверку и запись прав в рабочую БД не выполняли. Настройки бизнеса и делегирование остаются продуктовым решением.
+
+### Делегирование настроек клиники
+
+Матрица скрывала общее право настроек → владелец запросил три независимых действия → добавляем серверные разрешения изменения расписания, каталога услуг и сообщений о приёме. Старые роли сохраняют ранее выданный доступ через общее право, явные назначения имеют приоритет. Проверки: разрешённая операция, перекрёстные отказы и граница филиалов; сборка и доступность экрана. Личные настройки не входят в выдачу прав.
+
+Изолированная SQLite: `check`, `makemigrations --check --dry-run`, 44 теста в наборах `apps.businesses.tests_individual_crm_access`, `apps.businesses.tests_settings_team`, `apps.branches.tests_management`, `apps.branches.tests_schedule_weekdays`, `apps.scheduling.tests_settings_delivery`: 43 PASS, 1 пропуск. Повтор на итоговом коде с созданием временной БД из моделей подтвердил тот же результат, включая перекрёстные отказы, 403 чужого филиала внутри сети и 403 общей смены для сотрудника с ограничением филиалов. Сборка приложения и виджета, TypeScript, RU/KK/EN прошли. Chrome под владельцем: три активных галочки в приглашении, осмотрен скриншот, изменение расписания активирует сохранение в матрице сотрудника. Черновики отменены. Браузерной записи, мобильной приёмки, CI и публикации не было.
+
+### Отдельный стоматологический стенд для проверки ролей
+
+Новый стенд `127.0.0.1:57639` → Django `127.0.0.1:57638`, канонический checkout, новая SQLite `dental-role-review.sqlite3` в отдельной папке Temp, isolated cookie namespace, почта в памяти. `/ready/` и страница входа доступны, 272 миграции применены только к этой базе. Smoke с настоящими логинами всех шести синтетических аккаунтов: три настройки у владельца и CRM-администратора (медруководителя), очередь записи у ресепшена, чтение готовности завершения у назначенного врача; остальные аккаунты получают 403 на том же черновике. При создании данных подтверждён отказ ресепшену для второго тенанта. Вкладки на 5173 относятся к одному фронту, вкладка на 58315 — другой стенд с собственной временной SQLite. Основная PostgreSQL `platformacrm` на 55432 имеет 272 записи миграций и ту же дату последней записи до/после, хеш `db.sqlite3` совпал. Существующие процессы не остановлены. В браузере открыт экран входа нового стенда, запись клинических действий не выполнялась.
+
+### Видимость ИИ-агентов в стоматологии
+
+План локальной приёмки. Ранее доступные действия проверялись на уровне API → на экране врача видны пункт и кнопка создания при отказе → для стоматологии согласовать видимость входов и прямых URL с правом просмотра агентов. Переиспользовать экран 403 без монтирования рабочих компонентов; проверить клавиатурный возврат, меню и действия под врачом и владельцем на отдельной базе. Риск — случайно скрыть рабочий путь владельца или изменить доступ в общей CRM. Гейты — сборка и целевые браузерные сценарии.
+
+Приёмка 29.11.2026, dirty snapshot на `00845874`, стенд `127.0.0.1:57639` → `57638`, отдельная SQLite `dental-role-review.sqlite3`. Chrome, реальные учётные записи врача и владельца. Врач: пункта нет в боковом меню и палитре Ctrl+K, основной и вложенный URL показывают 403 без формы/CTA, Enter по ссылке возврата ведёт на главную. Владелец: пункт есть, основной и вложенный URL открывают рабочую область, на пустом стенде кнопка открывает диалог «Новый агент». Снимки отказа и рабочего экрана визуально проверены. Агент не сохранялся, провайдеры не запускались. Проверка API: у врача GET списка 200 с пустым результатом и POST создания 403, у владельца GET 200. Настройки и права API не менялись. Сборка `npm.cmd run build` (RU/KK/EN, TypeScript, web/widget) прошла с предупреждением Vite о размере чанков. Отдельные мобильные размеры, остальные роли и операции с уже созданным агентом этим срезом не проверены. Основная БД, CI и деплой не использовались.
+
+### Видимость настроек по матрице приглашения
+
+Предыдущий срез закрыл ИИ-агентов → в приглашении отсутствует отдельное редактирование общих настроек, а ссылки управления могут открываться по праву чтения → добавить настройку в существующую сетку и согласовать навигацию с прямыми URL. Независимые разрешения на расписание, услуги и шаблоны сохраняются. Приёмка: серверный сценарий приглашения, сборка и браузерная проверка двух аккаунтов на отдельной базе. Переиспользовать 403, пять столбцов и существующие поля, без новых экранов.
+
+Анализ покрытия приглашения в текущем интерфейсе
+
+| Область | Что может настроить владелец | Что остаётся отдельно |
+| --- | --- | --- |
+| Пациенты, заявки на приём, календарь, сообщения, оплаты, задачи | Права на поддерживаемые действия в пяти столбцах | Область записи и назначение. Новый общий CRM-флаг даёт область «свои», существующая область сохраняется. Чтение оплат дополнительно требует чтения пациентов. |
+| Настройки бизнеса | Изменение профиля, управление филиалами, специалистами и ресурсами | Личный интерфейс остаётся в «Мой аккаунт». Явно выданный доступ к подключениям или медицинской конфигурации по-прежнему открывает соответствующие разделы. |
+| Расписание, услуги, шаблоны сообщений | Три независимых переключателя изменений | Сервер проверяет фактическую область филиала. Изменение общих настроек сохраняет видимые значения трёх переключателей при записи. |
+| Сотрудники, интеграции, аналитика, ИИ, аудит, автоматизации | Нет независимых переключателей в приглашении | Действуют имеющиеся права роли и шаблона. Отсутствие строки не означает отсутствия права. |
+| Клиническая работа | CRM-матрица не выдаёт клинические полномочия | Медицинские назначения, филиалы, пациент, конкретный приём, подпись и выдача проверяются отдельными правилами. |
+
+Доказательства 29.11.2026, dirty snapshot на 00845874. На 57639 с отдельной SQLite у владельца проверены открытие профиля и независимое переключение общих настроек и расписания в приглашении. Осмотрен снимок модального окна, закрыто через «Отмена». Врач получил отказ на прямых адресах профиля и филиалов. В тестовой учётной записи врача отдельно разрешены медицинские шаблоны и реквизиты, эти разделы остаются видны. В изолированной SQLite тесты individual CRM access и settings team — 15 PASS, включая создание и принятие ручного приглашения, сохранение права на расписание и отказ API изменения профиля. Позднее проверен сквозной сценарий на 57641 → 57640. Приглашение создано и принято через API, после входа нового сотрудника через Chrome пункт «Настройки» отсутствует, прямые ссылки на настройки и услуги показывают 403, а из «Управления» открывается только выданный «График работы». Осмотрен финальный экран отказа. Первичный отказ 503 при проверке медицинских прав исправлен. Перед повтором принятия миграция onboarding.0001 применена только к тестовой SQLite. Полный обход полей и кнопок рабочих экранов и мобильная приёмка открыты. CI, деплой и рабочая БД не использовались.
+
+Итоговая сборка npm.cmd run build, Django check и makemigrations --check --dry-run прошли. Промежуточная сборка встретила временную ошибку типов в параллельном WIP Formy; повтор на текущем checkout прошёл без изменений Formy в этой задаче.
+
+### Рабочие экраны стоматологии с ограниченными правами
+
+Ранее проверены ИИ-агенты и настройки → карточки, поиск и действия имеют отдельные точки входа → согласовать доказанные расхождения с существующими разрешениями. Проверить отдельного сотрудника с выборочными запретами и врача на локальном стенде: прямые URL, видимые команды, read-only поля и доступ к разрешённым страницам. Переиспользовать существующие экраны отказа, стили и i18n. API остаётся источником объектных и клинических разрешений.
+
+Проверки 29.11.2026, dirty snapshot 00845874, отдельная SQLite dental-role-review.sqlite3; фронт 57641/57643, API 57640/57642. Под оператором с запретами подтверждены 403 на /app/appointments, /app/calendar, /app/leads, /app/tasks, /app/conversations, /app/payments, /app/analytics, /app/timeline, /app/automations, /app/integrations. После обновления auth/me проверены 403 на /app/documents, /app/documents/form-057, а также у пациента на visits, payments, medical-record, documents и patient-data. Карточка пациента в разрешённом режиме чтения открывается без редактирования и закрытых вкладок. У назначенного врача открылись реестр, 057/у и медкарта пациента. Второй профиль того же тестового оператора с разрешением читать переписки открыл синтетический диалог: отсутствуют поле и кнопка отправки, операции в шапке, массовый выбор и закрытые блоки контекста; Cmd+K показывает пациентов и сообщения и скрывает команды приёмов. Проверены скриншоты разрешённой карточки, реестра, отказа и переписки. Никаких сообщений наружу не отправлялось.
+
+Серверные тесты apps.medical.tests_role_access, apps.medical.tests_record_registry, apps.medical.tests_form_057 в отдельной SQLite — 28 PASS. Клиентские global-search и daily-workspaces-policy — 10 PASS. Дополнительно применены серверные флаги медицинской навигации; объектные, филиальные и медицинские проверки в API сохранены. Вручную не пройдены все комбинации полей, ролей, филиалов и действий в каждой карточке, отдельные мобильные размеры и полный цикл медицинского редактирования. Основная БД, CI и деплой не использовались.
+
+### Приёмка филиалов и мобильных прав
+
+Добавлены синтетические второй филиал, другая клиника и приём в отдельной SQLite. Chrome ресепшена подтвердил ошибку: URL второго филиала показывал очередь первого. Минимальная правка — при явном недоступном филиале экран 403 и ссылка возврата вместо подстановки первого. Переиспользовать существующий 403, сохранить рабочий выбор филиала и раздельные CRM/медправа. Проверки: свой/чужой филиал и другой тенант, настольный и мобильный размеры, роли ресепшен/ассистент/врач/медруководитель, сборка и допустимые действия.
+
+Chrome 29.11.2026, checkout 00845874 + рабочие изменения, 57643 → 57642, отдельная SQLite. Второй филиал той же клиники и филиал другой клиники — синтетические. Приём № 3 во втором филиале. Мобильная ширина 390, высота 844, Chrome viewport override, в конце сброшен.
+
+| Роль | Компьютер | Мобильный экран и филиалы |
+| --- | --- | --- |
+| Ресепшен | Ссылка второго филиала сначала показывала первый, после исправления 403. | Первый филиал доступен: поиск, создание, вкладки очереди и записи. Другой тенант 403; реестр документов 403. |
+| Ассистент | Принятый приём открывается, ресепшен по прямой ссылке 403. | Принял приглашение, открыл свой приём, дошёл до списка шаблонов. Есть создание черновика, кнопок подписи и выдачи нет. После добавления утверждённого синтетического шаблона и нового приёма под текущим ключом проверены поля текста и комментария и сохранён черновик на 390×844. На старом приёме предпросмотр возвращал 503: в процессе стенда отсутствовал ключ тестовой зашифрованной версии. |
+| Второй врач | Открыл свой приём № 2. | Свой приём отображается, карточка приёма второго филиала не выдаётся. API также проверен для чужого назначения в первом филиале. |
+| Медруководитель / CRM-администратор | Открыл создание личного медицинского шаблона, видны поля и блокировка пустого сохранения. | Открыл 057/у, в выборе филиалов только разрешённый. Независимого полного прогона подписи и выдачи через Chrome здесь не было. |
+| CRM-менеджер | Выяснено, что карточка приёма второго филиала возвращалась с заметками. После серверного исправления 404 на карточке, 403 на прямом адресе календаря с закрытым филиалом. | Свой филиал и создание задач доступны. Ввели название задачи, сохранение стало активным, черновик отменён. Закрытый филиал приёмов показывает 403. |
+| Ограниченный оператор | График по ссылке филиала другой клиники 403. | График первого филиала открывается, второй филиал 403. |
+| CRM-администратор без медицинского назначения | Приём своего второго филиала открыт, клинический блок закрыт. | Приём первого филиала и прямой URL 057/у недоступны. |
+| Владелец | Открывает второй филиал клиники, ссылка на филиал чужой клиники 403. | В приглашении переключили право настройки бизнеса и отменили черновик. Заголовок строки после прокрутки был обрезан, после закрепления колонка остаётся видимой, Space переключает чекбокс. |
+
+API под шестью отдельными реальными логинами: очередь первого/второго/чужого филиалов, контекст трёх приёмов, медицинский реестр и приглашения ассистента. Только ресепшен прочитал очередь первого филиала, у врача 1 открыт приём 1, у врача 2 — приём 2, приём 3 обоим закрыт. Для менеджера CRM-карточки первого/второго филиала 200/404, у владельца 200/200. Списки и связанные приёмы в карточке пациента повторяют ту же область. До принятия приглашения API рабочего пространства ассистента вернул 403. После принятия — 200. Два параллельных запроса при первом открытии в dev давали 503/200. Повтор после правки двойного запуска: принятый приём открыли на компьютере и мобильном размере сразу, экран выбора шаблона доступен; серверный аудит сохранён.
+
+Изолированные серверные наборы: 27 PASS (CRM-карточки, рабочее пространство ассистента, завершение приёма) после правки филиалов. Дополнительный срез до этой правки: 22 PASS, 1 skip (ассистент API и workspace, завершение приёма, недельное расписание). Проверены снимки 403, ассистента, реестра 057/у и сетки прав. Рабочая БД, внешняя доставка, CI и деплой не задействованы.
+
+Итоговые npm.cmd run build, Django check, makemigrations --check --dry-run и git diff --check прошли. В календаре и списке приёмов дополнительно проверено, что закрытый branch из URL даёт 403, а доступный остаётся рабочим при 390×844. Настольные и мобильные права проверены репрезентативными операциями, не исчерпывающим произведением ролей, объектов и полей. Клинические подпись и выдача опираются на ранее записанную API-приёмку, в новом прогоне пользовательский цикл обеих операций не выполнялся.
+
+### Филиалы, область записей и сводка доступа сотрудника
+
+03.12.2026, согласованное расширение CRM ROLES/ACCESS. Приёмка 29.11 покрыла ограничения приёмов и компактную матрицу → в приглашении нет филиалов, область новых прав скрыта → добавляем выбор и сводку в существующие приглашение и карточку, сохраняя пять действий и необязательный шаблон. Кандидат `aa18241c` в каноническом checkout `codex/patients-list-reference`, рабочая копия смешанная. Переиспользуем BranchAccess и individual access. Риски: назначение чужого филиала, устаревший филиал при принятии, расхождение сводки и настроенных прав. Проверки: изолированная миграция, Django check и drift, положительные/отрицательные и совместимые сценарии приглашений/филиалов, сборка и достижимая форма на тестовом стенде. Клинические назначения и доставка за рамками изменений.
+
+Стенд `http://127.0.0.1:52622` → `52621`, отдельная SQLite, миграция businesses 0017 применена в изолированной среде. Почта в памяти. Под владельцем в браузере проверены два активных филиала и исключение неактивного, блокировка отправки без выбора в клинике с двумя филиалами, необязательный шаблон, пять действий и изменение сводки по двум областям. Браузер выпустил синтетическое приглашение во второй филиал. HTTP принятие вернуло 200. Предпросмотр API подтвердил appointments.view=business и appointments.update=own. После входа API отметил доступным только второй филиал. В карточке владельца подтверждены исходный филиал, обе области, сохранение второго филиального назначения и отдельное сохранение изменения области записей. У действий сохранения роли и прав разные подписи.
+
+Встроенный браузер, настольный размер и 390×844. Снимки формы и карточки визуально проверены. На мобильном размере филиал переключается клавишей Space, пять действий в прокручиваемой матрице, ширина документа 390. Приглашение без шаблона на мобильном проверено до отправки, черновик отменён. Рабочая БД, внешняя доставка и деплой не задействованы.
+
+Итоговая сборка `npm.cmd run build` прошла, включая TypeScript, RU/KK/EN и виджет. Vite выдал предупреждение о размере отдельных чанков. `manage.py check` и `manage.py makemigrations --check --dry-run` прошли. Изолированный `manage.py test` для `apps.businesses.tests_invitation_branches`, `apps.businesses.tests_individual_crm_access`, `apps.businesses.tests_invitation_preview_access`, `apps.businesses.tests_invitation_token`, `apps.businesses.tests_invitation_delivery` и `apps.branches.tests_access` завершился 46/46. Промежуточный прогон получил 429 вместо 409 в существующей проверке повторной отправки со старой ревизией. Повтор того же набора без изменения логики повторной отправки прошёл. Diff hygiene проверена, включая новые файлы.
+
+Локальная приёмка этого среза завершена. Рабочий кандидат зависит от уже имеющихся незакоммиченных изменений индивидуальной стоматологической матрицы. В индексе есть отдельные изменения, в исходящем диапазоне ветки есть коммиты других задач, поэтому результат сохранён в рабочей копии. CI не запускался.
+
+### Точечные действия и поля стоматологии
+
+04.12.2026. Предыдущий срез сохранил филиалы и области пяти действий → требуется контроль отдельных операций → раскрываемые настройки переноса/отмены приёма, возврата и чтения/изменения внутренних заметок. База aa18241c и смешанный WIP. Переиспользуем RolePermission, существующие денежные и клинические команды, индивидуальную матрицу, шаблоны приглашений и текущие проверки объекта. Риск: ложное обещание доступа или обход через альтернативную команду/импорт. Проверки: точечная настройка, отсутствие расширения базовых прав, положительные и запрещённые команды, регрессии базы, сборка, достижимые настройки и интерфейс ограниченного сотрудника в изолированной среде.
+
+Изолированный стенд `49672` → `49671`, SQLite из синтетического стенда 29.11,
+новая тестовая клиника и учётные записи, почта в памяти. Вызовы обычного HTTP API
+под владельцем и сотрудником. До ограничений доступны обе операции с приёмом,
+возврат и заметка. После индивидуальной настройки прямые cancel/reschedule/refund
+и PATCH заметки вернули 403, обе операции приёма исчезли из разрешённых действий
+карточки, can_refund=false. Право на приход сохранилось (201). Без редактирования
+заметка читается, после запрета просмотра текст скрыт, владелец продолжает его
+видеть. Тестовое приглашение создано (201) и принято (200), запрет отмены
+сохранился при разрешённом общем update. Сборка и три словаря прошли.
+
+`manage.py check` и `manage.py makemigrations --check --dry-run` прошли.
+`npm.cmd run build` прошёл, включая RU/KK/EN, TypeScript и виджет. Целевой
+набор `manage.py test apps.businesses.tests_dental_detail_access --keepdb`
+прошёл 5/5, включая защиту запрета от общего редактора. Повтор с закрытыми
+SQLite-соединениями завершился кодом 0 после ошибки очистки временного файла
+в первом запуске. Итоговый расширенный набор — 109/109 через `manage.py test
+--keepdb` в отдельной копии актуальной схемы после flush и проверки отсутствия
+записей Business. Метки: `apps.businesses.tests_dental_detail_access`,
+`apps.businesses.tests_individual_crm_access`, `apps.businesses.tests_invitation_branches`,
+`apps.clients.tests_sensitive_notes`, `apps.payments.tests`, `apps.core.tests_crm_cards`,
+`apps.scheduling.tests`. Дублирующий запуск с развёртыванием схемы с нуля остановлен
+после успешного расширенного набора.
+
+Chrome подключился после первоначальных сбоев. У владельца проверены пять
+действий, три закрытых по умолчанию блока и переключение отмены в приглашении
+с отменой черновика. В карточке реального тестового сотрудника включён просмотр
+заметки при выключенном редактировании, сохранение подтверждено повторным чтением.
+Под сотрудником прямая ссылка `/app/appointments/5?form=reschedule` открыла
+карточку без диалога переноса. В меню статуса остались подтверждение, завершение
+и «Не пришёл», отмены нет. Поле заметки в редакторе отображалось текстом без
+ввода. В журнале оплат видны поступления и «Добавить оплату», кнопки возврата
+нет. Снимки приглашения на компьютере и карточки приёма при 390×844 осмотрены.
+Мобильный override сброшен.
+
+Локальная приёмка среза завершена. Изменения в смешанной рабочей копии
+`codex/patients-list-reference` на `aa18241c`. Публикация блокируется общими
+незакоммиченными зависимостями и отдельными исходящими коммитами. Новых миграций
+в этом срезе нет. CI, внешние провайдеры и рабочая база не задействованы.
+
+## Компания и доступы из прототипа
+
+04.12.2026. Предыдущий срез подтвердил права по действиям и филиалам.
+Согласованный прототип добавил компактную «Компанию», матрицу по сотрудникам,
+отдельный экран приглашения и замену пользовательской роли. Перенос использует
+действующие разрешения, карточку сотрудника и процессы приглашений. Для email
+и сайта компании добавлена миграция `businesses.0018`; логотип задаётся URL.
+
+- Изолированная SQLite, `manage.py check`, `makemigrations --check --dry-run`
+  и `manage.py test --noinput` по `apps.businesses.tests_settings_roles`,
+  `tests_settings_team`, `tests_individual_crm_access`, `tests_dental_detail_access`,
+  `tests_invitation_branches`, `tests_invitation_preview_access`,
+  `tests_profile_writes`, `tests_role_visibility`. 53 PASS. После добавления
+  проверки принятия по сохранённой ссылке `tests_settings_roles` повторён, 4 PASS.
+  Проверены запрет чужой роли-замены, отказ для другого сотрудника, устаревшая
+  сверка назначений и запрет изменения роли владельца.
+- Chromium Desktop Chrome и Pixel 7, тестовые данные, реальные локальные Django
+  API. Сохранение компании после перезагрузки, фильтры по роли и филиалу,
+  назначение и переименование роли, отражение изменений в матрице, сохранение
+  индивидуальной ячейки, выпуск приглашения с изменённым правом и филиалом.
+  Перед удалением показаны сотрудник и приглашение, требуется замена. После
+  замены филиалы и ссылка сохранились, лишнее право на создание не появилось.
+  Кадры и журналы в `output/settings-redesign-20261204`. Почта перехвачена
+  тестовым транспортом.
+- Локальная сборка `npm run build` и проверка RU/KK/EN. Рабочая база требует
+  применения `0018`; здесь схема применялась в изолированном прогоне.
+  Срез в `C:/Users/user/Desktop/PlatformaCRM`, ветка
+  `codex/patients-list-reference`, база `aa18241c`. Общие файлы содержат чужой
+  WIP, в исходящем диапазоне 28 коммитов. Коммит, push, CI и выкладка не выполнялись.
+
+### Применение на рабочей локальной базе
+
+04.12.2026. По явному поручению владельца выполнен целевой `migrate businesses
+0018_business_company_contacts` на закреплённом PostgreSQL `127.0.0.1:55432/platformacrm`.
+План содержал обязательную `0017` и целевую `0018`, обе применены. До изменения
+сделан локальный `pg_dump` и проверен каталог архива через `pg_restore --list`.
+Новые поля и журнал миграций подтверждены запросами, число бизнесов осталось 4.
+Остальные миграции по другим приложениям не применялись.
+
+`dev.ps1` переиспользовал все запущенные службы и завершился предупреждением об
+отдельных миграциях. Backend health и Vite HTTP200, anonymous auth HTTP401.
+В Chrome открыт «Доступы → Роли и доступ» под действующей сессией специалиста.
+Через локальный API с теми же правами подтверждены HTTP200 на чтении сотрудников,
+ролей, каталога и филиалов в read-only транзакциях. В браузере при первой загрузке
+были ошибки запроса, расширение не подтвердило заполненную таблицу при повторном
+осмотре. Для редактирования матрицы и замены роли требуется сессия владельца.
+Уведомления остаются на устаревшей схеме (`notifications.0008`). Серверная среда
+и назначения ролей не менялись.
+
+### Единая страница «Сотрудники»
+
+05.12.2026. Индивидуальные права, филиалы и приглашение приняты в прежнем UI → утверждён референс одной таблицы → переносим приглашение в её новый столбец и сохраняем управление правами существующих сотрудников. Канонический checkout, `codex/patients-list-reference`, база `aa18241c`, предшествующий смешанный WIP. Переиспользуем текущие CRM API, роли, клинические проверки отдельно, управление филиалами и жизненный цикл ссылки. Изменение схемы, медицинских полномочий, уведомлений, BusinessEvent и AI за рамками. Проверяем сборку и изолированный сценарий desktop/mobile: независимые права сотрудников, филиалы, предварительная сводка, отправка/принятие, ошибка и повтор, доступ при старом URL. Основной стенд используется для демонстрации без записи.
+
+В стоматологии экран «Сотрудники» объединил матрицу, индивидуальные права и
+приглашение. Сводка черновика отражает точечные запреты. Карточка сотрудника
+доступна по имени в столбце. Работа с отправленными ссылками находится в
+раскрываемой истории. Медицинский доступ указан как отдельное назначение.
+
+На основном стенде `127.0.0.1:5173` под владельцем подтверждены заголовок,
+матрица, открытие и закрытие нового столбца без отправки. В изолированном
+Chromium итоговые два сценария матрицы прошли при 1440 и 390 px. Смена права
+сохранилась у одного сотрудника, право второго осталось прежним. Проверены
+перенаправление `#roles`, карточка сотрудника, новый столбец, сводка с запретом
+отмены, 503 со сохранением полей и галочек, повтор с 201 и принятие с 200.
+Получатель сохранил право редактировать приёмы без права отмены и получил
+выбранный филиал. Снимки осмотрены. Доставка в локальную почту, база SQLite.
+
+`npm.cmd run build` прошла для приложения и виджета, включая три словаря.
+Django `check`, `makemigrations --check --dry-run` и 40/40 в наборах
+`tests_individual_crm_access`, `tests_invitation_branches`,
+`tests_dental_detail_access`, `tests_invitation_preview_access`,
+`tests_invitation_token` и `tests_invitation_delivery` прошли.
+Браузерный запуск `playwright.dental-signup.config.ts --grep "dental employees matrix"`
+дал 2/2. Четыре сценария входа после регистрации RU/KK/EN прошли в предыдущем
+прогоне того же интерфейса. Логи в `output/employees-matrix-20261205`.
+Локальная приёмка завершена. Код остался в смешанной рабочей копии и зависит
+от предыдущего незакоммиченного кода прав. Исходящие коммиты других задач
+блокируют публикацию с этой ветки. CI, деплой и миграции рабочей базы не запускались.
+
+### Компактная матрица стоматологии
+
+06.12.2026. Принята одна таблица с приглашением в столбце → утверждён компактный референс после сверки с MacDent → добавляем обзор, фильтры, видимые филиалы и области, редактирование одного столбца и ручную настройку приглашения. Канонический checkout `codex/patients-list-reference`, база `aa18241c`, смешанная рабочая копия. Используем прежние catalog, individual access и invitation API, проверку филиалов и локальную почту. Схема, клинические назначения, допустимые области, события, уведомления и AI вне изменений. Риски: видимость области с запретом и зависимостями, правка другого сотрудника, расхождение сводки с выданными правами. План приёмки: Chromium 1440/390 с поиском, фильтрами, сохранением одной правки и штатной карточкой, приглашением с филиалом, ошибкой/повтором и проверкой принятых прав, сборка, существующие изолированные тесты доступа и приглашений.
+
+Код UI добавляет отдельную строку владельца, компактные столбцы с филиалами,
+поиск и фильтры, статусы групп, области в строках и точечное редактирование
+одного сотрудника. Рабочую базу не меняли. На изолированном стенде с тестовой
+SQLite и локальной почтой принят сценарий 390 px. На 1440 px прошли изменение
+прав одного сотрудника, повтор отправки после синтетической 503, принятие
+ручного приглашения и проверка эффективных прав. Итоговая проверка списка
+филиалов упала: приглашение содержало выбранный филиал, получатель с выданным
+`appointments:update` без `appointments:view` получил пустой список филиалов.
+Следующий шаг — отдельно подтвердить сохранение привязки и выяснить ожидаемую
+видимость филиала при таком наборе прав. Этот сценарий остаётся OPEN.
+
+Артефакты в `output/employees-compact-20261206`. Команда Playwright через
+`playwright.dental-signup.config.ts` с фильтром `dental employees matrix|manual dental signup`
+нашла 2 сценария матрицы: 1 PASS, 1 FAIL. `npm --prefix frontend run build`
+прошла проверку 10060 ключей RU/KK/EN, типизацию и сборку приложения и виджета.
+Результат изолированного набора шести модулей приглашений и доступа см. в
+`django.log`; на момент остановки он ещё выполнялся. Проверка пробелов в
+затронутых отслеживаемых файлах и новом файле матрицы пройдена. Новые прогоны
+остановлены по лимиту владельца при остатке Codex 71%. Основной стенд 5173
+браузером на этом срезе не проверен. Коммит, публикация, CI и деплой не выполнялись.
+
+### Статичные строки прав сотрудников
+
+Уточнение владельца после статичного референса: оставить все действия видимыми
+без раскрытия и убрать сводный статус «Частично». Меняем только представление
+матрицы в каноническом checkout `codex/patients-list-reference`, база `aa18241c`.
+Границы полномочий, API, схема, уведомления и клинические назначения прежние.
+Проверяем двоичные состояния, наличие всех строк, сохранение у одного сотрудника
+и принятие приглашения с филиалом на 1440 и 390 px. Для ранее открытого случая
+проверяем сохранённую привязку у владельца отдельно от видимости списка у
+получателя. Владелец явно разрешил продолжить ниже прежнего порога Codex.
+
+В матрице семь групп со статичными заголовками. Все действия показаны сразу.
+Каждая ячейка показывает «Разрешено» или «Закрыто», область записей вынесена
+на отдельную строку разрешённой ячейки. Удалены агрегатные статусы групп.
+
+Изолированный Chromium 1440/390, `playwright.dental-signup.config.ts --grep "dental
+employees matrix"`: 2 PASS. Проверены отсутствие раскрытия у строк, права
+переноса, возврата и заметок, запрет и разрешение после изменения у одного
+сотрудника, фильтры и штатная карточка, retry после синтетической 503,
+принятие приглашения и эффективные права. В обоих сценариях подтверждена
+сохранённая филиальная привязка через список сотрудников владельца. В ручном
+сценарии без `appointments:view` получатель закономерно получает пустой список:
+`BranchViewSet` требует право просмотра приёмов для списка филиалов. На мобильном
+сценарии с правом просмотра доступен к записи только выбранный филиал. Снимки
+обеих ширин осмотрены. Логи и снимки в `output/employees-static-20261206`.
+
+`npm --prefix frontend run build` PASS, 10058 ключей RU/KK/EN, типизация,
+приложение и виджет. Изолированный `manage.py test --noinput` для
+`tests_individual_crm_access`, `tests_invitation_branches`, `tests_dental_detail_access`,
+`tests_invitation_preview_access` и `tests_invitation_token` дал 31 PASS.
+Проверка пробелов в затронутых документах, словарях и незакоммиченных файлах
+матрицы и сценария не нашла нарушений. Предыдущий расширенный серверный прогон до этой правки
+показал отдельное расхождение в тесте повторной отправки: 429 вместо 409 для
+устаревшей ревизии. Данный срез не меняет отправку или серверную авторизацию.
+
+Канонический `dev.ps1` вернул 0. На основном стенде получены HTTP 200 для
+здоровья Django, маршрута настроек и текущего модуля матрицы со статичными
+строками. Прикладные браузерные изменения выполнялись на изолированном стенде.
+Рабочие данные и схема не менялись. Текущая ветка содержит 28 исходящих
+коммитов разных задач и ранее застейдженные изменения других авторов. Этот
+срез зависит от незакоммиченного компонента предыдущей матрицы, поэтому
+коммит, push, CI и деплой не выполнялись.
+
+### Содержимое страницы «Сотрудники» скрыто
+
+После приёмки статичной матрицы владелец поручил убрать всё содержимое
+стоматологической страницы. Сохраняем шапку CRM, навигацию настроек и текущий
+маршрут. Убираем подключение стоматологической панели в интерфейсе, сохраняем
+её исходный код, данные, API и настройки остальных отраслей. Проверяем чистую
+область на обычном URL и на прямой ссылке приглашения, доступность навигации
+на компьютере и телефоне, сборку и раздачу изменения основным стендом.
+
+В стоматологической ветке маршрута панель сотрудников не монтируется. Навигация
+к другим разделам работает как прежде. `playwright.dental-signup.config.ts --grep
+"dental signup .*real module"`: 4/4 PASS, Chromium 1440/390, RU/KK/EN.
+Проверены переход с «Компания» из меню, пустая рабочая область и прямая ссылка
+приглашения через прежний `#roles`. Прежние сценарии матрицы сохранены как
+отключённые, пока интерфейс скрыт. В логе изолированного стенда зафиксированы
+фоновые 500 при обновлении токена на SQLite; проверки страницы завершились.
+`npm --prefix frontend run build` PASS. На 5173 маршрут и обновлённый модуль
+ответили HTTP 200. Логи в `output/employees-empty-20261206`. Данные сотрудников
+и рабочую базу не изменяли. Публикации не было из-за смешанной ветки.
+
+## Матрица сотрудников по утверждённому референсу
+
+Пустая панель 06.12 → владелец утвердил матрицу → вернуть существующий TeamSection в layout настроек, обновить ячейки и заголовки, использовать действующие CRM-права и BranchAccess. Граница: стоматология, без изменений авторизации, базы и клинических назначений. Риски: показ и сохранение неправильного права, повторная запись, мобильный скролл. Проверки: сборка, изолированные сценарии матрицы с сохранением и повторным чтением на 1440/390. База aa18241c, codex/patients-list-reference, уже смешанная рабочая копия.
+
+- `npm --prefix frontend run build`: PASS (i18n, TypeScript, CRM и виджет).
+- В изолированном runtime `manage.py test apps.businesses.tests_individual_crm_access apps.businesses.tests_dental_detail_access apps.businesses.tests_invitation_branches --noinput`: 17 PASS, system check без замечаний.
+- В изолированном runtime `playwright test -c playwright.dental-signup.config.ts -g "dental employees matrix|real module survives login"`: 6 PASS, включая 1440/390. Оба прогона матрицы подтвердили POST 200, сохранённый запрет после перезагрузки, сохранённое право соседа, фильтры и приглашение с филиалом. Первый запуск остановился по таймауту запуска Django. Повтор использовал копию одноразовой тестовой SQLite и применил недостающие миграции. После PASS Windows задержала закрытие файла, временная БД удалена после остановки серверов. Скриншоты 1440/390 просмотрены.
+- Chrome на основном стенде 5173: секция и внутренний сайдбар открываются. В выбранной клинике только владелец, изменение рабочих прав не выполнялось.
+- Матрица использует действующие действия API. Очередь ресепшена зависит от клинического назначения и филиала. Для её индивидуальных переключателей нужен отдельный серверный контракт.
+- Публикация заблокирована 28 предшествующими коммитами вне этого изменения и зависимостью от ранее незакоммиченных файлов матрицы и backend. CI и деплой не запускались.
+
+### Пустая матрица и приглашение в модалке
+
+Предыдущая матрица прошла тесты с сотрудниками → владелец показал пустую клинику и форму в заголовке таблицы → оставляем каркас и переносим приглашение в Dialog. Проверки: пустая матрица, плюс и прямая ссылка, отмена, ошибка/повтор отправки, роль и филиал после принятия. Серверный контракт прав не меняется.
+
+Проверено 06.12 на грязной копии `aa18241c`: сборка `npm --prefix frontend run build` PASS. Изолированная выборка `playwright test -c playwright.dental-signup.config.ts -g "dental employees matrix|real module survives login"` дала 6 PASS. После закрепления подвала и сворачивания филиалов повтор `-g "dental employees matrix"` дал 2 PASS на 1440/390. Подтверждены сохранение индивидуального права, повтор отправки после 503, ответ 201 и сохранение выбранных роли и филиала после принятия. На 5173 проверены пустая таблица, плюс, закрытие и открытие по прямой ссылке. Полные снимки до и после сохранены вне репозитория. Рабочих писем не отправляли. Публикация остаётся заблокированной текущей веткой и смешанными зависимостями выше.
+
+Пустая матрица с плюсом → владелец попросил убрать оформление вокруг неё → скрыть плашку владельца, фильтры, легенду и подсказки при отсутствии сотрудников. При нуле результатов фильтры и сообщение сохраняются. Проверки: сборка и Chrome 5173.
+Сборка npm --prefix frontend run build прошла. Chrome на 127.0.0.1:5173 показал два заголовка и одну строку с плюсом, без поиска, фильтров и подсказок. Плюс открыл модалку. Заполненная матрица и сохранение в этом срезе повторно не проверялись. Публикация заблокирована теми же 28 коммитами и смешанными зависимостями.
+
+### Рабочая область сотрудников скрыта
+
+Пустая матрица с плюсом → владелец потребовал удалить весь контент страницы → секция стоматологии не монтируется, включая прямую ссылку приглашения. Серверные права не затронуты. Контроль: сборка и Chrome обеих ссылок на 5173.
+Проверено: сборка прошла, Chrome на 5173 показал ноль видимых элементов рабочей области и ноль модалок на обеих ссылках; сайдбар доступен. Playwright-ожидания обновлены, полный набор не запускался. Изменение локальное: ветка опережает origin/main на 28 коммитов вне этого среза.
+
+### Матрица с раскрываемыми разделами
+
+Секция скрыта по прошлому решению → утверждён новый референс → вернуть секцию в существующий SettingsSection (сайдбар 216 px, h1 22/30, отступы 12/20, общий Dialog sm), добавить сворачиваемые группы с количеством доступов и сводку роли на той же функции расчёта ячейки. Проверки: сборка, Chrome на 5173 и изолированный браузер на 1440/390 с реальным API. Граница: стоматология, без изменения серверной политики.
+Проверено на aa18241c с рабочими изменениями: npm --prefix frontend run build PASS. Изолированный Playwright dental-signup, выборка dental employees matrix|real module survives login: 6 PASS. После корректировки колонок и состояния отсутствия предпросмотра выборка dental employees matrix: 2 PASS, 1440/390. Покрыты раскрытие, счётчик, сохранение после перезагрузки, приглашение после 503 и принятие с филиалом. Chrome 5173: 216 px сайдбар, 22 px заголовок, 512 px Dialog, пустая таблица/прямая ссылка подтверждены. В текущей клинике для Менеджера предпросмотр недоступен: UI показывает сообщение. Серверную конфигурацию рабочего стенда не меняли. Публикация заблокирована прежним смешанным диапазоном из 28 коммитов и зависимостями.
+
+### Права черновика до отправки
+
+Приглашение сразу из формы → владелец подтвердил обязательную правку в колонке до отправки → вернуть колонку владельца, добавить черновик и передать access_cells в существующий API. Для старых клиник загрузить системные пресеты из каталога без записи в рабочую БД. Проверки: сборка, изолированный API и Chromium с запретом переноса, принятием приглашения, проверкой фактической CRM-команды и отображением ожидающего приглашения.
+Версия aa18241c, смешанная каноническая копия. npm --prefix frontend run build PASS. Изолированный Playwright dental-signup: 6 PASS, после финальной корректировки 2 PASS на 1440/390. Запрет отправлен как scope=none, после 503 черновик сохранился, после принятия колонка приглашения заменена сотрудником. Django tests_dental_detail_access, tests_individual_crm_access, tests_invitation_branches: 18 PASS, system check PASS. Реальный reschedule под принявшим тестовым сотрудником вернул 403, базовое appointments:update осталось доступно. Chrome 5173 подтвердил колонку владельца, ожидающее приглашение и переход через «Настроить доступы». Опубликование требует чистого согласованного диапазона: ветка опережает origin/main на 28 предыдущих коммитов, часть зависимостей ранее не закоммичена. CI/деплой не запускались.
+
+### Индивидуальные права во всей CRM — 07.12.2026
+
+Ранее настройки стоматологии выдавали права через черновик матрицы. Текущая сверка выявила общие шаблоны, матрицы и дополнительные проверки по ролям за пределами стоматологии. Решение владельца — убрать старую настраиваемую модель во всей CRM и сохранить доступы существующих сотрудников и приглашений, действующие границы клиник и филиалов и медицинские назначения.
+
+Изменение в каноническом checkout `C:/Users/user/Desktop/PlatformaCRM`, ветка `codex/patients-list-reference`, старт `aa18241c`. Рабочее дерево смешанное, включая отдельный staged WIP медицинских компонентов. Принятие — новая выдача прав на сотрудника и на приглашение, совпадение действующих разрешений, отказов и областей при переносе, отказ старым API назначения ролей, действующие независимые веточные и клинические проверки. Сначала изолированная миграция и серверные проверки, затем работающий интерфейс и сборка. Рабочая БД, CI и деплой вне scope.
+
+Chrome, изолированная SQLite, 63551/63550, отдельные синтетические аккаунты. Под владельцем клиники сохранено «Только своё» для просмотра карточек и проверено после повторного открытия. Создано ручное приглашение без внешней доставки. Получатель принял его под своим аккаунтом, получил отказ 403 только со страницей отказа по прямому URL настроек. В списке владельца подтверждены сотрудник и статус принятия. На ширине 390 форма клиники и общей CRM показала выбор филиалов без горизонтального переполнения. В общей CRM старый `#roles` ведёт к сотрудникам. Временный стенд остановлен.
+
+Сборка CRM и виджета, проверка ru/kk/en — PASS (`npm --prefix frontend run build`). PostgreSQL 17 в одноразовом кластере, итоговые 7/7 — PASS, в том числе перенос роли и открытого приглашения, поля карточки и автоназначение, точечные отказы, филиал, отдельное медицинское назначение и сохранение истории при отключении входа. Кластер штатно остановлен. [Отчёт PostgreSQL](../../../output/direct-crm-access-postgres-final/result.json).
+
+Рабочую БД и основной стенд 5173 не мигрировали. Медицинская выдача и назначение по действующему API сохранены, отдельное клиническое WIP и существующий индекс не затрагивались. Код использует предшествующий смешанный WIP и миграции 0017/0018. В исходящем диапазоне 28 существующих коммитов. Публикация, CI и деплой не выполнялись.
+
+### Таблица сотрудников стоматологии — 07.12.2026
+
+Индивидуальная выдача прав локально принята → владелец утвердил одну таблицу с тремя фильтрами должностей, статичными строками и столбцом приглашения → переиспользуем каталог, команды выдачи и принятия, области записей и филиалы. Должность для фильтра хранится отдельно от полномочий. Риск: ошибочная выдача, перенос области или затрагивание соседней колонки. Проверки: изолированные Django API, схема и миграции, сборка, сохранение и принятие в браузере на временном стенде. Канонический checkout, `aa18241c`, существующий смешанный WIP сохраняется.
+
+- Chrome, временный стенд 58652/58651, одноразовая SQLite, синтетические
+  аккаунты. Все три фильтра показали соответствующие столбцы. На компьютере
+  владелец включил и затем снял право редактировать приёмы у врача. Оба
+  сохранения вернули 200 и подтверждены после полной перезагрузки. Соседний
+  ассистент изменения не получил. В таблице отсутствуют раскрываемые строки.
+- При 390 px черновик приглашения показан отдельным выбранным столбцом без
+  горизонтального переполнения страницы. Создание по ручной ссылке вернуло
+  201 без отправки письма. Тестовый получатель принял приглашение (200).
+  Владелец увидел статус «Принято», должность ассистента, выбранный филиал и
+  просмотр приёмов с областью «Весь бизнес» в пределах разрешённых данных.
+  Право редактирования отсутствовало. Прямая ссылка на настройки под
+  получателем показала только отказ 403. Порты стенда освобождены.
+- Django из `isolated_runtime`: `manage.py test apps.businesses.tests_direct_crm_access apps.businesses.tests_invitation_delivery apps.branches.tests_access --noinput -v 1` — 27 PASS. Включены перенос от 0018 через 0019/0020, изоляция, конфликт версии, отсутствие медицинских полномочий после выбора должности и сохранение филиалов. `manage.py check` и `makemigrations --check --dry-run` прошли. [Лог Django](../../../output/staff-table-backend.log).
+- `npm run check:i18n`, `tsc -b`, Vite build приложения и виджета в отдельных
+  каталогах `output/staff-table-production` прошли. Сборка общего `dist`
+  столкнулась с `ENOTEMPTY`. Для существующего импорта Formy через API-модуль
+  добавлен реэкспорт уже реализованного нормализатора ошибок; файлы Formy
+  не редактировались. [Лог сборки](../../../output/staff-table-production.log).
+- `businesses.0020` применялась в одноразовой БД. Рабочую БД и стенд 5173 для
+  этой дельты не меняли. Дельта зависит от незакоммиченного переноса прав 0019.
+  В текущем исходящем диапазоне 28 прежних коммитов. Коммит, публикация,
+  CI и деплой не выполнялись.
+
+### Группы прав стоматологии и история приглашений — 07.12.2026
+
+Таблица и сквозное приглашение приняты → владелец попросил убрать технические строки,
+свернуть уточнения по примеру MacDent и перенести историю в окно → меняем
+представление действующего каталога, переиспользуем API и повторно проверяем,
+что сворачивание и открытие истории сохраняют черновик. Проверки: фильтры,
+раскрытие, сохранение одной колонки, история приглашений, мобильная ширина, сборка.
+
+| Что сверили | MacDent | PlatformaCRM |
+| --- | --- | --- |
+| Обзор | Права по строкам, сотрудники по столбцам. Календарь, пациенты, оплаты, отчёты и другие группы раскрываются. | Основные действия видны сразу. Перенос, отмена, удаление, детали оплаты и заметок доступны при раскрытии. Филиалы и область записей задаются отдельно. |
+| Поля и деньги | Отдельные доступы к телефону, ФИО, изменению суммы, переводу средств и правкам оплаченного визита. | Отдельные доступы к заметкам и возврату уже действуют. Общий просмотр защищённых CRM-полей используется, в частности, для финансовых данных. Отдельное разрешение на каждое поле и денежную операцию требует серверного контракта. |
+| Отчёты и записи коллег | Отдельные категории и отчёты. У врачей возможен выбор коллег по одному. | Аналитика и показатели сотрудников доступны по действующим правам. Отдельные категории отчётов, выгрузка как самостоятельное право и выбор конкретного коллеги в общей матрице остаются открытыми. |
+| Дополнительные функции | В демо есть автоматические рассылки, задачи, склад и отдельные разделы рабочего процесса. | Кампании используют права на рассылки и базу пациентов. Настройки напоминаний относятся к шаблонам сообщений. Formy, управление агентами и сценарии CRM по событиям имеют отдельные проверки и показаны под пользовательскими названиями. Склад связан с доступом к услугам и филиалу. |
+
+Новые права не вводились. Экран исключает сделки и служебные варианты каталога,
+у которых нет отдельного пользовательского действия в стоматологии. Старые
+выдачи не пересчитываются. Медицинские полномочия проверяются по отдельным
+назначениям и основаниям доступа.
+
+Chrome, изолированная SQLite, 56961/56960: 24 строки вместе с заголовками при
+первой загрузке, детали и дополнительные группы сложены. Врач получил
+галочки редактирования и отмены из того же столбца. Сворачивание и открытие
+истории сохранили черновик. После сохранения и перезагрузки право отмены
+сохранилось. В раскрытом Formy проверены названия планирования и анализа.
+История показала ожидающее и принятое приглашения с датами. На 390 px созданное
+по ручной ссылке приглашение появилось в окне со статусом и кнопкой копирования.
+Переполнение страницы отсутствовало. Отправка в почту, повторная отправка и
+отзыв реальных приглашений не выполнялись.
+
+Проверены локализации ru/kk/en, TypeScript и сборка приложения и виджета в
+отдельных каталогах [лог сборки](../../../output/staff-groups-final.log).
+Изменение интерфейсное, серверные разрешения и миграции этой дельтой не
+менялись. Рабочая БД, публикация, CI и деплой вне локальной приёмки.
+
+### Рабочие права в таблице стоматологии
+
+Сгруппированный экран принят → владелец исключил Formy, ИИ-агентов и правила
+автоматизации из таблицы → убираем группы и их подписи, включая дополнительные
+настройки и редактор областей записей. Сохраняем рабочие разрешения, каталог
+сервера и историю выдачи. Проверки: список разрешений, сборка, три фильтра
+должностей и черновик приглашения на изолированном стенде.
+
+Chrome, временный стенд 61010/61009, одноразовая SQLite. Под владельцем раскрыты
+все 11 групп, включая дополнительные. Во всех трёх фильтрах и черновике
+приглашения проверены 67 доступных действий. Строки Formy, агентов и автоматизаций
+отсутствуют. Просмотр приёма, доступ к заметкам и возврат оплаты доступны для
+настройки. Приглашение не отправлялось. Выдачи и рабочая БД не менялись.
+
+Node с `--experimental-strip-types`: исключённые ресурсы остаются скрытыми
+даже при включённых модулях. Основные права и фильтр отключённого модуля
+прошли проверку. Локализации ru/kk/en, TypeScript, сборка Vite приложения и
+виджета прошли. [Лог](../../../output/staff-working-permissions-build.log).
+
+Итоговая выборка SQLite — 87/87. Django system check и makemigrations --check --dry-run прошли. В выборку вошли перенос, прямые права, изоляция, филиалы, доставка и срок приглашений, медицинские разрешения, завершение приёма, финализация, подпись и выдача. В двух старых тестах медицинского модуля ожидались ответы снятых API ролей. Новый тест проверяет 404 прежнего API, 409 на удаление связи сотрудника с медицинской историей и фактический отзыв доступа при отключении входа. Остальные сценарии медролей в выборке сохранены. Более широкий прогон выявил совпадающие версии при повторной отправке в один такт часов. Сохранение индивидуальных прав и обновление приглашения теперь гарантируют продвижение версии. Этот случай проверен с фиксированным временем в обоих движках. Полный репозиторный прогон не выполнялся. Стенд Chrome завершён, временный PostgreSQL штатно остановлен.
+
+### Сверка рабочих доступов стоматологии с MacDent — 07.12.2026
+
+Ранее каталог и выдача приняты локально. В текущем исходном коде стоматологическая «Главная» монтирует сетку без просмотра приёмов, прямая ссылка склада монтирует оболочку управления без права на оба источника, а при доступе только к шаблонам сообщений отображается вкладка кампаний. Минимальная дельта приводит видимость и прямой вход к действующим проверкам. Риск — потерять штатные входы клиники и независимый доступ к МойСкладу. Проверки: три должности и владелец в Chrome, прямые URL и действия, существующие серверные проверки прав, филиалов и оснований, сборка. Старт `aa18241c`, канонический checkout со смешанным WIP. MacDent читается под директором. Рабочая БД, реальные отправки, CI и деплой вне этой приёмки.
+
+**MacDent.** В демо «Демо для ОП» №764 под директором в таблице администраторов 91 строка с раскрытыми деталями и один сотрудник. Семь раскрываемых групп покрывают календарь, пациентов, оплату, отчёты, заявки, склад и кассовые операции. Блок отчётов содержит восемь категорий и пять отдельных отчётов. У врача и ассистента один и тот же набор из 98 строк, включая редактирование данных, записи коллег, платежи, базу пациентов, врачебную часть, задачи, каталоги, планы лечения, лабораторные работы и склад. У семи врачей включены вход, календарь, редактирование данных и врачебная часть. Доступ к записям коллег с нарядом включён у 3 из 7, к созданию для коллег без наряда у 1 из 7, к платежам у 1 из 7, к базе пациентов у 4 из 7, к телефонам у 3 из 7, к изменению ФИО у 6 из 7. Вкладка ассистентов пуста. Источник показывает доступные переключатели и настройки демо, а вывод о предустановленных правах или о серверных отказах MacDent из этого не следует. [Матрица](https://macdent.kz/app/settings_new) · [Выдача](https://macdent.kz/help/16) · [Отключение](https://macdent.kz/help/17).
+
+| Область | Рабочее правило PlatformaCRM и проверяемый вход | Разница с MacDent или остаток |
+| --- | --- | --- |
+| Приёмы и календарь | `appointments:view/create/update/delete`; перенос и отмена требуют своего переключателя и `update`. Главная, список и карточка приёма, `/api/appointments/`. Учитываются свои записи, команда, бизнес и филиал. | Нет выборочного списка врачей и самостоятельного права на работу вне графика. Граница визита и документа проверяется отдельно. |
+| Пациенты | Карточка, список и `/api/clients/`. Просмотр, создание, изменение, удаление. Просмотр и правка внутренних заметок отдельны, правка требует права видеть заметку и применимого права на карточку. | Нет отдельных переключателей чтения телефона, изменения телефона и ФИО. Перед добавлением согласовать действия поиска, выгрузки и общения, в которых контакт нужен или скрывается. |
+| Оплаты | Журнал `/api/client-payments/`. Просмотр, приём оплаты, управление и возврат разделены. Возврат требует `refund` и `manage` и проверяет связанные данные. | MacDent отдельно показывает суммы, правку оплаченной записи, задолженность и переводы. В PlatformaCRM операции расчётного плана ещё зависят от его прав и записей. Нужна сверка каждой фактически доступной операции, включая исторические платежи. |
+| Заявки, сообщения, задачи и напоминания | `leads`, `conversations`, `tasks`, отдельные разрешения на назначения и `clinic_messages` для шаблонов. Кампании требуют прав на рассылки и пациентов. API `leads`, `conversations`, `tasks`, `appointment-message-settings`, `outreach/campaigns`. | Группировать по реальным действиям клиники. Демо-воронки, рассылки с автоматизацией и технические инструменты MacDent не описывают автоматически нужный объём. |
+| Отчёты | `analytics:view` и `team_performance`, фильтрация источников и записей. `/api/analytics/reports/summary/`, `/records/`, `/export/`. | Нет отдельных доступов по категориям отчётов и самостоятельного права выгрузки. Нужна карта существующих отчётов до разбиения. |
+| Склад | Внутренний склад использует `clinic_services:view/update` в области бизнеса и допуск к филиалу. МойСклад имеет собственный доступ к интеграциям. Сервер склада `/api/stock/`. Списание из визита проверяет визит. | Нет выделенного права склада, независимого от прайса. Внутренние остатки ведутся по филиалам. Перечень складов MacDent зависит от клиники. |
+| Настройки и команда | Настройки бизнеса, услуг, расписания, сообщений и команды имеют разные серверные права. Изменять выдачу вправе владелец. `/api/team/members/{id}/individual-access/`, `/api/team/invitations/`. | Галочка зависит от ресурса, действия, области и филиала. Например, вход в настройки сейчас не учитывает одно `team:view`; требуется отдельное решение о понятной точке входа для делегата без права изменения бизнеса. |
+| Медицинские действия и документы | Медицинское назначение и филиал дополняются основанием по приёму, участию, временному исправлению либо выдаче. CRM-должность права не добавляет. Регистры документов, API `medical/records`, `medical/encounters`, `medical/correction-access`, `medical/documents`, `medical/document-grants` и `medical/appointment-assistants`. | Выдача CRM-прав не заменяет медицинское назначение. Клиническая приёмка текущего среза частична, в том числе по сочетаниям оснований и временному исправлению. |
+
+Исправлены маршруты и видимость «Главной» на компьютере и в мобильном меню, источники склада и прямые ссылки на кампании, контакты и редактор рассылки. Стартовый маршрут стоматологии при закрытом календаре выбирает доступное рабочее место ресепшена либо личный аккаунт. Для пользователя с единственным разрешённым источником склада вход через «Управление» ведёт в остатки. Общий реестр CRM-прав и клинические проверки сервера сохранены.
+
+- Интерфейс Chromium во встроенном браузере, SQLite 56124/56123, четыре отдельные тестовые учётные записи. У администратора только шаблоны видимы в рассылках; ссылки кампаний, контактов, создания, склада, настроек, агентов и аналитики показали страницу отказа. У врача есть календарь и вход через «Управление» в доступный склад; оплаты, сообщения, задачи, документы, агенты, рассылки и сотрудники закрыты по URL. У ассистента с отдельным `integrations:view` открылась вкладка МойСклад, внутренний склад закрыт на API. После отзыва просмотра приёмов и повторного входа на 390 px скрылись «Главная» и «Приёмы», старт ведёт в аккаунт и открытие старой ссылки даёт 403. В матрице подтверждены три фильтра, запись отзыва после перезагрузки, приглашение вручную на 390 px с выбранным филиалом и одним правом, история и принятие (HTTP 200) под отдельным аккаунтом. Ссылки на пациентов, оплаты и сотрудников для получателя закрыты.
+- На одном синтетическом пациенте администратор увидел оплату на 10 KZT без кнопок создания и возврата. Заметка у администратора скрыта. Врач увидел заметку только для чтения, действия оплаты отсутствовали.
+- [HTTP-проверка](../../../output/dental-access-coverage-20261207/http-matrix-check.log) — 44 проверки endpoint × учётная запись, 4 проверки доступных филиалов, отдельная чужая клиника, маскирование заметки, запрет её изменения при просмотре, приём оплаты владельцем, просмотр без права приёма и возврата и отказ просмотра без `payments:view`. Для list API `200` с пустым результатом обозначает отфильтрованную коллекцию. Inbox на проверочных данных пуст и у владельца, поэтому это проверка маршрута и статуса, без доказательства исключения существующей беседы. Первую попытку параллельного входа остановила блокировка SQLite, последовательный прогон прошёл.
+- [Django, основные группы](../../../output/dental-access-coverage-20261207/backend.log) — 200 тестов, 102 прошли, 66 падений, 32 ошибки. [Дополнительные группы](../../../output/dental-access-coverage-20261207/backend-additional.log) — 97 тестов, 58 прошли, 23 падения, 15 ошибок, 1 пропуск. Успешны группы миграции и прямой выдачи, назначений и филиалов, API ассистента и его документов, финализации, подписанного экспорта, выдачи и архива выданного комплекта. Несколько красных классов всё ещё создают CRM-права только через старый `BusinessRole` без индивидуальных грантов. Например, временное исправление останавливается на отсутствии `clients:view` у медруководителя в fixture, а фактический визит — на отсутствии прав записи из старой CRM-роли. Остальные причины требуют проверки; полная приёмка не пройдена.
+- `manage.py check`, `makemigrations --check --dry-run`, локали, TypeScript, сборки приложения и виджета прошли. [Лог сборки](../../../output/dental-access-coverage-20261207/frontend-final.log). Приоритет остатка — перевести затронутые проверки на действующую выдачу с положительными и отрицательными контролями, затем дать владельцу явную сводку зависимости галочек и филиалов. Для новых прав требуется отдельный продуктовый контракт. Рабочий стенд, публикация, CI и внешний контур не использовались.
+
+### Расписание и медицинский просмотр владельца — 07.12.2026
+
+Сетка владельца показывает все доступные филиалы и приёмы, медицинское чтение требует отдельного назначения → владелец утвердил переключатель врача и просмотр медицинских сведений фактическим владельцем клиники → сохраняем календарь, API, медицинские проекции и аудит; добавляем фильтр отображения и явное основание чтения. Запись осмотра, корректировка, подпись и выдача остаются клиническими командами с собственными требованиями к автору. Область — стоматология, основной checkout `aa18241c` со смешанным WIP, без миграций рабочей БД. Риски: выдача данных чужой клиники, подмена основания доступа врача, показ скрытого занятого слота как свободного. Приёмка: независимые владельцы и врач, положительные и отрицательные сценарии чтения и записи на API, отсутствие подмены сессии, два врача/филиала, desktop/mobile, сборка. Сверка MacDent только чтение расписания.
+
+**MacDent.** В доступном Chrome-профиле под директором демо-клиники сравнили один филиал и день. В исходной сетке 10 колонок, пять подписаны как кабинеты или кресла. При выборе одного врача остаётся одна колонка с его именем и 8 карточек вместо 15. После сброса все 10 колонок возвращаются. В режиме трёх дней наблюдалась одна колонка врача на каждый день. Профиль Никиты Голубева расширение в этот момент не показывало. [Расписание MacDent](https://macdent.kz/app/).
+
+**Основной 5173, Chrome.** 8 декабря под владельцем «Акварель Дент» селектор находится внутри общей шапки. «Все врачи» — 22 карточки, выбор Софии — 2. Названия и порядок 6 кабинетов совпали. Дата сохраняется в URL. Запуск Django на порте 8000 использует `--noreload`; приёмка новой серверной части проходила отдельно.
+
+**Изолированный интерфейс.** Синтетическая стоматология, один владелец, два врача расписания, два филиала, 4 кабинета. Состояния «Все врачи» → первый → второй показали 3 → 2 → 1 запись. У первого записи в кабинетах 101 и 102, у второго — в 201. Кабинет 202 остаётся на месте. При ширине 390 px фильтр и список вариантов помещаются в экран. Во врачебной сессии параметр `doctor` другого врача не показал селектор и не изменил набор своих записей; прямой вход в чужой приём вернул 404 без данных пациента. Владелец открыл осмотр и точную версию учебного документа, поля осмотра доступны для чтения. В SQLite один параллельный запрос версии получил 503 и повтор успешен; медицинские данные не возвращаются при сбое аудита. [Журнал HTTP](../../../output/owner-doctor-filter-20261207/django.log).
+
+**Сборка.** TypeScript, отдельные Vite-сборки приложения и виджета и бюджет оболочки прошли. Первый запуск локалей остановился на незавершённых терминах голосового помощника из параллельной работы; повтор `npm run check:i18n` на обновившейся рабочей копии прошёл. [Приложение](../../../output/owner-doctor-filter-20261207/build-app.log) · [Виджет](../../../output/owner-doctor-filter-20261207/build-widget.log).
+
+**Сервер.** В изолированной SQLite прошли 95/95 сценариев по сводке календаря, клиническим назначениям и отказам, доступу к приёму и карточке пациента, реестрам и вложениям. Новые проверки подтверждают фактического владельца, исключение другой клиники, отзыв владения, отключение модуля, аудит и отказ на запись или экспорт по основанию просмотра. Устаревшие фикстуры в затронутых тестах переведены на индивидуальные разрешения; клинические роли остаются отдельными. `manage.py check`, `makemigrations --check --dry-run`, проверка терминологии и `git diff --check` для затронутых путей прошли. [Команда и результаты](../../../output/owner-doctor-filter-20261207/backend-acceptance.log).
+
+Изменения локальные. Код затрагивает файлы со смешанным WIP, ветка содержит 28 прежних исходящих коммитов. Отдельную публикацию и CI не запускали. Рабочую БД и запущенный до задачи Django на 8000 не меняли. Тестовый прогон не сертифицирует отдельную генерацию отчёта 057, экспорт, подпись и выдачу.
+
+### Formy и компактные права сотрудников стоматологии — 07.12.2026
+
+Ранее матрица показывала основные строки, раскрывала подробности и снимала отдельную выдачу Formy. Кнопка и личный API всё ещё требовали скрытый `ai_assistant:suggest`. Новое правило владельца включает личный Formy активным сотрудникам клиники. Матрица становится компактной и двоичной. Переиспользуются личные диалоги, проверка CRM-команд, штатная модалка сотрудника и выдача филиалов. Проверки охватывают три должности, чужую клинику и диалог, текущие права на задачу, явное подтверждение, отсутствие записи до подтверждения, сохранение и отмену галочек, доступ к филиалам и ширину таблицы.
+
+**MacDent.** Под директором демо-клиники проверены вкладки администраторов, врачей и ассистентов. Столбец врача около 100–104 px, верхняя строка содержит имя, отдельная строка содержит карандаш. Ячейки имеют два состояния. Часть действий находится в раскрываемых группах. У ассистентов таблица открылась без сотрудников. В видимых элементах шапки и раздела отдельный личный помощник не обнаружен. Наблюдение ограничено интерфейсом директора. [Матрица MacDent](https://macdent.kz/app/settings_new).
+
+**Основной 5173.** Под владельцем «Акварель Дент» видимая высота заголовка 41 px, у обоих сотрудников ширина 160 px. В таблице 134 ячейки прав для двух сотрудников. ФИО Софии открывает диалог с должностью, доступом к компании и филиалами. Под Софией кнопка Formy появилась. API основного Django запущен без автоперезагрузки, проверка новой авторизации и команд прошла на отдельном сервере.
+
+**Изолированный интерфейс.** Снятая галочка при отмене возвращается, после сохранения и перезагрузки снятие сохраняется, право на карточки пациентов не изменилось. При ширине 390 px один столбец сотрудника занимает свою часть таблицы без прокрутки страницы по горизонтали. У врача, администратора и ассистента загружаются личная история и поле ввода Formy. У врача прошёл текстовый диалог, у ассистента и врача «Возьми эту задачу в работу» предложила проверку, сохранила изменение только после подтверждения, после обновления кэша карточка перешла в «В работе» без перезагрузки. Прямая ссылка на задачу ассистента под врачом показывает отказ без данных. [Браузерный HTTP](../../../output/staff-formy-20261207/django-accepted.log).
+
+**Фокусная приёмка API.** Четыре сценария прошли на одноразовой SQLite. Подтверждены все три должности без грантов на ИИ-агентов, приватность истории, отказ после отзыва членства и выключения модуля, отказ чужой клинике и чужой задаче, явное подтверждение и отсутствие повторной записи. Общая CRM сохранила свою отдельную проверку AI Pipeline. [Фокусный лог](../../../output/staff-formy-20261207/api-recheck.log).
+
+**Итоговые проверки.** 45/45 Django на изолированной SQLite после уточнения точной связи подтверждения и личного диалога. Прогон также проверяет прежний маршрут создания пациента с приёмом. `manage.py check`, `makemigrations --check --dry-run`, RU/KK/EN, TypeScript, Vite-сборки приложения и виджета, бюджет оболочки и проверка пробелов прошли. Живой микрофон и внешние провайдеры не вызывались. Рабочая БД, основной процесс Django, чужая рабочая копия, CI и публикация в эту приёмку не входили. [Django](../../../output/staff-formy-20261207/release-gate.log) · [Сборка](../../../output/staff-formy-20261207/build-final.log).
+
+### Четыре должности и детальная сверка MacDent — 08.12.2026
+
+Ранее настройки сотрудников показывали три фильтра, а профиль использовал общие подписи CRM. В активном стоматологическом интерфейсе подключены четыре названия: директор, врач, администратор и ассистент. Основой отображения служат фактический директор, выбранная должность либо действующее медицинское назначение в той же клинике. Старт `aa18241c`, рабочая копия со сторонними правками и шестью чужими staged-удалениями. Дельта касается представления и чтения должности, без миграции и выдачи доступа. Риск — принять название должности за полномочия или ошибиться филиалом/клиникой. Проверки покрывают профиль, приглашение, отсутствие выдачи прав и отклонение действий без основания.
+
+**Обход MacDent.** Под директором демо-клиники №764 раскрыты все группы трёх таблиц и просмотрена вкладка «Настройки». После исключения верхней кнопки добавления у администратора 91 строка, у врача и ассистента по 96. В число строк входят группы и объекты конкретной клиники, например склады, прайсы и врачи. Видны один администратор, семь врачей на просмотренной странице, у ассистентов столбцов сотрудников нет. Открыто редактирование существующего администратора и закрыто через «Отмена». Видно ограничение несколькими филиалами. Состояния галочек и настройки не менялись. Наблюдения о действиях опираются на строки и подсказки интерфейса, серверные отказы и чистые права нового MacDent-аккаунта не проверялись. [Страница «Доступы»](https://macdent.kz/app/settings_new) · [Как выдают вход](https://macdent.kz/help/16) · [Как отключают вход](https://macdent.kz/help/17).
+
+| Группа | Администратор | Врач и ассистент |
+| --- | --- | --- |
+| Вход и люди | Вход, мобильное приложение, редактирование врачей и их доступов, управление базой врачей. В карточке администратора виден отдельный выбор филиалов. | Вход, мобильное приложение, выбор отдельных коллег внутри разрешения на их записи. Пустая вкладка ассистентов показывает тот же каталог, что вкладка врачей. |
+| Календарь и записи | Доступ к календарю, отменённые и удалённые записи, изменение и удаление записей, метки пациента, оплата будущих записей, создание вне графика, источники пациентов, просмотр и изменение календаря чужих филиалов отдельными галочками, редактирование расписания врачей. | Календарь, создание, редактирование, удаление, перенос, оплата будущей записи, запись вне графика, заметки в расписании, поле «Направил» и источники. Два отдельных права на работу с коллегами: создать пустую запись без услуг и оплат и открыть записи коллег с нарядом для работы с их услугами и платежами. |
+| Карточка пациента | База пациентов, изменение телефона, изменение ФИО, перепривязка куратора, бонусные платежи вручную. | База пациентов, редактирование карты, телефон отдельной строкой, изменение ФИО, ручные бонусы. Подсказка телефона сформулирована неоднозначно, поэтому полярность переключателя по ней не устанавливалась. |
+| Клиника | Врачебная часть по подсказке охватывает просмотр и правку истории болезни, зубной формулы и осмотра. Отдельны чужие планы лечения по услугам, процедурный кабинет и управление зуботехническими работами. | Врачебная часть, история болезни коллег, общие шаблоны, свои и чужие планы лечения с различием между целым планом и своими услугами в чужом плане, лабораторные работы, оплата лабораторных работ и управление ими. |
+| Оплаты и касса | Раздел оплат, вкладка оплаты записи, корректировка суммы, списание долга, перевод между пациентами, правка записи с типом оплаты, удаление услуг, расходники, инкассация, денежные операции с созданием, правкой, удалением и отдельным доступом за прошлые дни. | Платежи записи, платежи коллег, изменение суммы, работа с уже оплаченными записями, переводы пациентам, выручка пациента и расходники. Права на платежи коллег и на редактирование платежей имеют разные переключатели. |
+| Отчёты | Общий допуск, категории финансов, маркетинга, статистики, истории болезни, склада, устаревших, экспериментальных и дампа. Отдельные строки ежедневного, CRM и задач, ДДС, задолженности и сводного отчёта. | Ежедневный отчёт и собственный ежедневный отчёт отдельно. |
+| Коммуникации и задачи | CRM-заявки, смена ответственного, шаблоны быстрых ответов, галочки по воронкам, автоматические рассылки, удаление задач, панель ИИ-чатбота с диалогами и настройками. | Задачи, чужие задачи, удаление задачи, отзывы. |
+| Каталоги и склад | База материалов, операции со складом, удаление инвентаризации, финансовые сведения и доступ к отдельным складам. | Все каталоги либо отдельные прайсы, операции по отдельным складам, одобрение заявок на материалы. |
+
+**Разные наборы у врачей.** В семи видимых столбцах доступ к календарю и врачебной части включён у 7/7, записи других врачей с нарядом доступны 3/7, создание пустых записей за коллег 1/7, платежи 1/7 и платежи коллег 6/7, база пациентов 4/7, телефоны 3/7, история болезни других врачей 1/7, чужие задачи 1/7. Галочки показывают настройки демо и не доказывают, что, например, право на платежи коллег действует без общего права на платежи.
+
+**Вкладка «Настройки».** Поверх персональных галочек существуют общеклинические ограничения на работу задним числом для записей, истории болезни, планов лечения, складских и денежных операций. Отдельные группы задают календарь, кассовые смены, прейскурант и расчёт зарплаты. В настройках есть явно видимые исключения для директора на изменение инкассированных платежей и скидок. Справка описывает директорский доступ как полный, но права на авторство, подпись, выдачу и удаление клинического документа под отдельной сессией директора не проверялись. В матрицах нет отдельной строки печати ИДС, 058/у или выдачи. На публичном сайте MacDent печать готовой 058/у указана в блоке врачей и ассистентов, без указания точных прав. [Справка о директоре](https://macdent.kz/help/16) · [Описание 058/у](https://macdent.kz/).
+
+**Документы в MacDent.** В отдельной вкладке директору видны «Все документы», «Ожидает моей подписи», фильтры по врачу и типу документа, включая шаблоны ИДС по процедурам. Кнопка подписи при отсутствии выбранных документов отключена. Содержимое документов не открывалось. Эта проверка подтверждает реестр и наличие ИДС, но не доказывает, может ли администратор открыть, распечатать, выдать или подписать конкретный экземпляр. [Реестр MacDent](https://macdent.kz/app/documents_list).
+
+**Требования владельца и открытые границы.** Зафиксированы полное управление своей клиникой для директора и переключение расписаний врачей с «Главной», личная работа врача со своими приёмами, пациентами и клиническими документами, административный сценарий с обращениями, записями, аналитикой, отчётами и рассылками, отдельная работа ассистента по назначению. Общие настройки предполагаются у директора. По чужому календарю, клиническим правкам и удалению директором и работе администратора с готовыми документами требуется определить точную операцию и область. По существующему контракту директор видит медицинские данные клиники, а клинические изменения, подпись, экспорт и выдача используют отдельные проверки. Администратору с медицинским допуском на выдачу доступны сведения о выдаче, без автоматического допуска к содержимому или печати. [Правила доступа](../../current/access.md#индивидуальные-права-сотрудников-во-всей-crm).
+
+**Предложение после сверки.** Для врача сохранить назначенные приёмы, пациентов и документы как базовую область. Отдельные допуски ко врачу для записи, платежей и клинической истории следуют структуре MacDent. Возможность видеть только занятость была бы отдельным правилом PlatformaCRM. Для администратора оставить отдельные галочки обращений, создания и изменения записей, отчётов, рассылок и оплат. Печать конкретного готового экземпляра с клиникой, филиалом и аудитом можно моделировать отдельной операцией. Фактическое соответствие MacDent по печати и выдаче требует наблюдения под администратором. Для ассистента сохранить допуск к назначенному приёму, разрешённым задачам и черновикам. По отношению к предыдущей матрице главные пробелы — отдельные телефон и ФИО, категории отчётов, выбранные коллеги и независимое от прайса управление складом. Настройки доступа в этом проходе не менялись.
+
+**Проверки PlatformaCRM.** На 5173 в «Акварель Дент» подтверждены подпись «Директор» в шапке и «Врач» в карточке Софии. На отдельной SQLite через обычный вход подтверждены все четыре подписи в профиле, в том числе администратор из медицинского назначения. Ручное приглашение тестового ассистента показывает должность и в истории, и по ссылке для получателя. Под врачом прямая ссылка на настройки показывает отказ без таблицы сотрудников. Первая подготовка фикстуры HTTP остановилась на `DisallowedHost` из-за имени `testserver`. Повтор на отдельной БД с корректным локальным хостом завершился, тестовые процессы остановлены. При остановке Windows удержала файл одноразовой SQLite, повторную очистку заблокировала политика запуска команд. В файле только синтетические записи.
+
+`manage.py check`, `makemigrations --check --dry-run` и 24 теста SQLite, включая `apps.businesses.tests_direct_crm_access`, `apps.medical.tests_owner_medical_reads` и сценарий регистрации владельца, прошли. Терминология и уведомления 14/14, RU/KK/EN, TypeScript, приложение и виджет собраны. Бюджет оболочки до 400 КиБ соблюдён, сохранены предупреждения для четырёх крупных чанков. Рабочая база, CI и деплой не менялись. Дельта осталась локальной, поскольку затронутые файлы зависят от непубликуемой общей рабочей дельты, а исходящий диапазон из 28 коммитов не относится целиком к задаче. [Лог сборки приложения](../../../output/dental-staff-20261208/vite-build.log).
+
+### Данные выбранных коллег в стоматологии
+
+Предыдущий срез подтвердил четыре должности и индивидуальные галочки → в обычном доступе область выбирает команду или клинику целиком → добавляем три независимых допуска на чтение данных конкретного врача. Используем карточку сотрудника, приглашение, существующие проверки клиники, филиала, модулей и медицинского назначения. Отдельный экран просмотра нужен для работы с оплатами или медкартой без доступа к записям этого врача. Критичные проверки: сохранение и отзыв отдельно по каждому виду, чужая клиника и закрытый филиал, отключение врача или получателя, просмотр версии медкарты с аудитом, отсутствие доступа к записи и документам через другие галочки. Приёмка на изолированной базе и сборка. Основная база, CI и деплой вне этапа.
+
+Backend 27/27 на изолированной SQLite. Прогон `apps.medical.tests_colleague_data`, `apps.businesses.tests_direct_crm_access`, `apps.medical.tests_owner_medical_reads` проверяет независимость галочек, точное совпадение врача и варианта осмотра, отказ чужой клинике и закрытому филиалу, отзыв допуска, аудит чтения, запрет записи, а также принятие приглашения с повторной проверкой доступных врачей. Первый целевой прогон обнаружил конфликт поля названия филиала и попытку совместить в одном аудите карточку и версию осмотра. Исправленный прогон зелёный. Системная проверка, отсутствие расхождений миграций и миграция `businesses.0021` в изолированной базе подтверждены. TypeScript, локализации RU/KK/EN, проверки терминологии 14/14, Vite приложения и виджета и бюджет оболочки прошли. [Серверные тесты](../../../output/colleague-access/backend-final.log) · [Сборка приложения](../../../output/colleague-access/vite.log).
+
+В браузере директор выдал все три допуска к одному из двух врачей и повторно открыл карточку. Все три отметки сохранились только у выбранного врача. Сотрудник из меню открыл «Данные коллег», увидел приём и оплату в разрешённом филиале, прочитал сохранённый завершённый осмотр без клинических кнопок. Ссылка на второго врача показала только отказ. При первом прямом входе тестовый браузер однажды показывал ошибку соединения до запроса. Страница теперь использует штатный повтор чтения при сбое соединения. Перепроверены прямая ссылка на разрешённый осмотр и отказ по прямой ссылке на второго врача.
+
+Директор снял только «Оплаты». Под сотрудником сохранённая ссылка на оплаты показала отказ без строк, вкладка «Оплаты» исчезла, «Приёмы» и «Медкарты» остались. В черновике приглашения независимо включена галочка одного врача. Черновик закрыт без отправки, сохранение и перенос допуска при принятии проверены через API. После исправления прямой ссылки повторно прошли TypeScript, Vite и бюджет оболочки. Стенд использовал синтетические записи и штатно остановлен. На основном 5173 приёмка этой миграции не выполнялась. Исходная точка `aa18241c`. Общая рабочая копия и исходящий диапазон содержат сторонние изменения. Дельта осталась локальной. [Браузерный HTTP-журнал](../../../output/colleague-access/stand-accepted-django.log) · [Итоговая сборка приложения](../../../output/colleague-access/vite-final.log).

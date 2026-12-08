@@ -6,9 +6,11 @@ from django.test import TestCase
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.test import APIClient
 
+from apps.activities.models import ActivityEvent
 from apps.core.domain_errors import InvalidTransition, UnfinishedWork
+from apps.core.models import AuditLog
 from apps.scheduling.plan_services import change_plan
-from .models import Payment, PlanAllocation
+from .models import Payment, PlanAllocation, PlanTerms
 from .plan_balances import plan_money_projection
 from .plan_termination import preview_termination
 from .tests_plan_payments import PlanPaymentTests
@@ -173,12 +175,41 @@ class PlanTerminationTests(TestCase):
         BusinessMember.objects.create(business=self.business, user=manager, role="manager", business_role=role)
         RolePermission.objects.update_or_create(business_role=role, resource="payments", action="manage", defaults={"scope": "all"})
         plan = self.terms(self.plan())
+        receipt = self.receipt(plan, "50")
+        appointment = self.schedule(plan, plan.steps.first())
+        plan.refresh_from_db()
+        revision = plan.revision
+        balance = plan_money_projection(plan, self.owner)
+        appointment_status = appointment.status
+        terms_count = PlanTerms.objects.filter(plan=plan).count()
+        activity_count = ActivityEvent.objects.count()
+        audit_count = AuditLog.objects.filter(action__in=[AuditLog.Actions.CREATE, AuditLog.Actions.UPDATE]).count()
         api = APIClient()
         api.force_authenticate(manager)
-        for command in ("refuse-service", "terminate"):
-            payload = {"expected_revision": plan.revision, "step_id": plan.steps.first().pk, "consent": True, "reason": "Denied"}
-            for path in ("preview-correction", "commands"):
-                self.assertEqual(api.post(f"/api/visit-plans/{plan.pk}/{path}/{command}/?business={self.business.pk}", payload, format="json", HTTP_IDEMPOTENCY_KEY=str(uuid4())).status_code, 403)
+        with self.captureOnCommitCallbacks() as callbacks:
+            for command in ("refuse-service", "terminate"):
+                payload = {"expected_revision": revision, "step_id": plan.steps.first().pk,
+                           "consent": True, "reason": "Denied"}
+                payload["preview_hash"] = preview_termination(plan, self.owner, command, payload)["preview_hash"]
+                for path in ("preview-correction", "commands"):
+                    with self.subTest(command=command, path=path):
+                        response = api.post(f"/api/visit-plans/{plan.pk}/{path}/{command}/?business={self.business.pk}",
+                                            payload, format="json", HTTP_IDEMPOTENCY_KEY=str(uuid4()))
+                        self.assertEqual(response.status_code, 403)
+        plan.refresh_from_db()
+        receipt.refresh_from_db()
+        appointment.refresh_from_db()
+        self.assertEqual(plan.revision, revision)
+        self.assertIsNone(plan.terminated_at)
+        self.assertFalse(plan.steps.filter(removed_at__isnull=False).exists())
+        self.assertEqual(appointment.status, appointment_status)
+        self.assertEqual(plan_money_projection(plan, self.owner), balance)
+        self.assertEqual(receipt.refunded_amount, 0)
+        self.assertEqual(Payment.objects.filter(plan=plan).count(), 1)
+        self.assertEqual(PlanTerms.objects.filter(plan=plan).count(), terms_count)
+        self.assertEqual(ActivityEvent.objects.count(), activity_count)
+        self.assertEqual(AuditLog.objects.filter(action__in=[AuditLog.Actions.CREATE, AuditLog.Actions.UPDATE]).count(), audit_count)
+        self.assertEqual(callbacks, [])
 
     def test_terminated_payment_cannot_target_an_already_paid_visit(self):
         plan = self.terms(self.plan(3), amount="90000")

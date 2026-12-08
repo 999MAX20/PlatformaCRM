@@ -1,4 +1,5 @@
 from datetime import datetime, time, timedelta
+from unittest.mock import patch
 
 from django.test import TestCase
 from django.utils import timezone
@@ -74,6 +75,28 @@ class AutomaticBookingTests(TestCase):
         Appointment.objects.create(business=self.business, client=self.client, service=self.service, resource=self.resource,
                                    start_at=self.start, end_at=self.start + timedelta(minutes=30))
         self.assertEqual(self.book().status, "requires_staff")
+        self.assertEqual(Appointment.objects.count(), 1)
+
+    def test_appointment_change_goes_to_staff_before_new_booking_or_generation(self):
+        from apps.conversations.auto_pipeline import maybe_run_auto_pipeline
+
+        appointment = Appointment.objects.create(
+            business=self.business, client=self.client, service=self.service, resource=self.resource,
+            start_at=self.start, end_at=self.start + timedelta(minutes=30),
+        )
+        self.reply.text = "Перенесите запись на 10:00"
+        self.reply.save(update_fields=["text"])
+        with patch("apps.conversations.auto_pipeline.qualify_conversation") as qualify, \
+             patch("apps.conversations.auto_pipeline.maybe_create_appointment_from_reply") as book:
+            result = maybe_run_auto_pipeline(conversation=self.conversation, message=self.reply)
+        qualify.assert_not_called()
+        book.assert_not_called()
+        self.assertEqual(result.status, "needs_review")
+        self.conversation.refresh_from_db()
+        self.assertTrue(self.conversation.handoff_required)
+        self.assertFalse(self.conversation.bot_enabled)
+        appointment.refresh_from_db()
+        self.assertEqual(appointment.start_at, self.start)
         self.assertEqual(Appointment.objects.count(), 1)
 
     def test_reconfigured_or_undelivered_offer_cannot_book(self):

@@ -61,7 +61,7 @@ function selectFixture({ query = "", open = true, options = [], remote, value = 
   const { SearchableSelect } = load("components/ui/SearchableSelect.tsx", {
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react": { useEffect() {}, useId: () => "test-id", useMemo: fn => fn(), useRef: () => ({ current: { focus: () => focus++ } }),
-      useState: () => { const index = state++; return [index === 0 ? open : query, value => updates.push([index, value])]; } },
+      useState: initial => { const index = state++; return [index === 0 ? open : index === 1 ? query : initial, value => updates.push([index, value])]; } },
     "lucide-react": { Check: "svg", ChevronDown: "svg", Search: "svg", X: "svg" },
     "../../lib/cn": { cn: (...items) => items.filter(Boolean).join(" ") },
     "../../lib/i18n": { useI18n: () => ({ t: key => key }) },
@@ -91,11 +91,11 @@ test("server results are not locally re-filtered or truncated at 80; local consu
 test("Enter never submits the parent form when loading or empty; a valid result selects and restores focus", () => {
   for (const props of [{ options: [] }, { options, remote: { ...remote, loading: true } }]) {
     const fixture = selectFixture(props); let prevented = false;
-    fixture.nodes.find(node => node.type === "input").props.onKeyDown({ key: "Enter", preventDefault: () => { prevented = true; } });
+    fixture.nodes.find(node => node.type === "input").props.onKeyDown({ key: "Enter", nativeEvent: { isComposing: false }, preventDefault: () => { prevented = true; } });
     assert.equal(prevented, true); assert.equal(fixture.changes.length, 0);
   }
   const fixture = selectFixture({ options, remote });
-  fixture.nodes.find(node => node.type === "input").props.onKeyDown({ key: "Enter", preventDefault() {} });
+  fixture.nodes.find(node => node.type === "input").props.onKeyDown({ key: "Enter", nativeEvent: { isComposing: false }, preventDefault() {} });
   assert.equal(fixture.changes[0], "1"); assert.equal(fixture.focus(), 1);
 });
 

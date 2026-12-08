@@ -1,0 +1,105 @@
+import { useQuery } from "@tanstack/react-query";
+import { ClipboardList, History, PackagePlus, Plus } from "lucide-react";
+import { useState } from "react";
+import { stockApi, type StockMaterial } from "../../api/stock";
+import { ActionMenu } from "../../components/ui/ActionMenu";
+import { Button } from "../../components/ui/Button";
+import { Input } from "../../components/ui/Input";
+import { Modal } from "../../components/ui/Modal";
+import { Select } from "../../components/ui/Select";
+import { ErrorState, LoadingState } from "../../components/ui/StateViews";
+import { useDebouncedValue } from "../../hooks/useDebouncedValue";
+import { useI18n } from "../../lib/i18n";
+import type { Id } from "../../types";
+import { CursorButtons, MaterialEditor, MovementList, StockCountEditor, stockAmount } from "./StockForms";
+
+type Editor = { kind: "add" | "count" } | { kind: "history" | "receipt"; material: StockMaterial };
+
+export function InternalStockPage({ business, timezone }: { business: Id; timezone?: string }) {
+  const { t } = useI18n();
+  const [selected, setSelected] = useState<Id>();
+  const context = useQuery({ queryKey: ["stock", "context", business], queryFn: ({ signal }) => stockApi.context(business, signal) });
+  if (context.isPending) return <LoadingState />;
+  if (context.error) return <ErrorState error={context.error} onReadRetry={() => context.refetch()} retrying={context.isFetching} />;
+  if (!context.data) return null;
+  const { branches, categories, can_manage: canManage } = context.data;
+  const branch = branches.find(item => item.id === selected) || branches[0];
+  return <div className="space-y-5">
+    {branch ? <StockCatalog key={branch.id} business={business} timezone={timezone} branch={branch.id} branches={branches} categories={categories}
+      canManage={canManage} canAddReceiptDetails={context.data.can_add_receipt_details === true}
+      canAddReceiptCost={context.data.can_add_receipt_cost === true} canCountLots={context.data.can_count_lots === true}
+      setBranch={setSelected} /> : <section className="space-y-3"><h2 className="text-xl font-semibold">{t("management.stock.title")}</h2>
+      <p className="text-sm text-platforma-subtle">{t("stock.noBranch")}</p></section>}
+  </div>;
+}
+
+function StockCatalog({ business, timezone, branch, branches, categories, canManage, canAddReceiptDetails, canAddReceiptCost, canCountLots, setBranch }: {
+  business: Id; timezone?: string; branch: Id; branches: { id: Id; name: string }[]; categories: string[]; canManage: boolean;
+  canAddReceiptDetails: boolean; canAddReceiptCost: boolean; canCountLots: boolean; setBranch: (id: Id) => void;
+}) {
+  const { t, language } = useI18n();
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("");
+  const [cursors, setCursors] = useState([0]);
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const term = useDebouncedValue(search.trim(), 300);
+  const query = useQuery({ queryKey: ["stock", "catalog", business, branch, term, category, cursors.at(-1)],
+    queryFn: ({ signal }) => stockApi.list(business, branch, term, category, cursors.at(-1) ?? 0, signal) });
+  const rows = query.data?.items || [];
+  const close = () => setEditor(null);
+  const headers = ["management.name", "stock.category", "stock.unit", "management.stock.quantity", "management.actions"];
+  return <section className="min-w-0 space-y-5">
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <h2 className="text-xl font-semibold">{t("management.stock.title")}</h2>
+      {canManage && <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" disabled={!rows.length || query.isFetching} onClick={() => setEditor({ kind: "count" })}><ClipboardList size={17} aria-hidden />{t("stock.count")}</Button>
+        <Button onClick={() => setEditor({ kind: "add" })}><Plus size={17} aria-hidden />{t("stock.add")}</Button>
+      </div>}
+    </header>
+    <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(180px,1fr)_repeat(2,minmax(130px,auto))_auto]">
+      <Input label={t("stock.search")} maxLength={128} value={search} onChange={event => { setSearch(event.target.value); setCursors([0]); }} />
+      <Select label={t("branches.branch")} value={branch} options={branches.map(item => ({ value: item.id, label: item.name }))} onChange={event => setBranch(Number(event.target.value))} />
+      <Select label={t("stock.category")} value={category} options={[{ value: "", label: t("management.all") }, ...categories.map(value => ({ value, label: value }))]}
+        onChange={event => { setCategory(event.target.value); setCursors([0]); }} />
+      <Button variant="secondary" className="self-end" onClick={() => { setSearch(""); setCategory(""); setCursors([0]); }}>{t("management.reset")}</Button>
+    </div>
+    {query.isPending ? <LoadingState /> : query.error ? <ErrorState error={query.error} onReadRetry={() => query.refetch()} retrying={query.isFetching} /> : rows.length ? <>
+      <table className="management-table">
+        <caption className="sr-only">{t("management.stock.title")}</caption>
+        <thead><tr className="border-y border-platforma-border text-platforma-subtle">{headers.map(header => <th scope="col" key={header}>{t(header)}</th>)}</tr></thead>
+        <tbody>{rows.map(row => <tr key={row.id} className="border-b border-platforma-border">
+          <td data-label={t(headers[0])} className="break-words"><button type="button" onClick={() => setEditor({ kind: "history", material: row })}
+            className="platforma-focus-ring management-cell-text text-left font-semibold hover:underline" title={row.name}>{row.name}</button>
+            {(row.sku || row.barcode) && <p className="management-cell-text mt-1 text-xs text-platforma-subtle" title={[row.sku, row.barcode].filter(Boolean).join(" · ")}>{[row.sku, row.barcode].filter(Boolean).join(" · ")}</p>}</td>
+          <td data-label={t(headers[1])}><span className="management-cell-text" title={row.category || undefined}>{row.category || "—"}</span></td>
+          <td data-label={t(headers[2])}>{t(`stock.unit.${row.unit}`)}</td>
+          <td data-label={t(headers[3])} className="management-number">{stockAmount(row.quantity, language)}</td>
+          <td data-label={t(headers[4])}><ActionMenu label={`${t("management.actions")} · ${row.name}`} items={[
+            { key: "history", label: t("stock.history"), icon: History, onSelect: () => setEditor({ kind: "history", material: row }) },
+            ...(canManage ? [{ key: "receipt", label: t("stock.receipt"), icon: PackagePlus, onSelect: () => setEditor({ kind: "receipt", material: row }) }] : []),
+          ]} /></td>
+        </tr>)}</tbody>
+      </table>
+      <CursorButtons cursors={cursors} next={query.data?.next ?? null} previousPage={() => setCursors(current => current.slice(0, -1))} nextPage={cursor => setCursors(current => [...current, cursor])} />
+    </> : <div className="border-t border-platforma-border py-12 text-center text-sm text-platforma-subtle">{t(term || category ? "management.noResults" : "stock.empty")}</div>}
+    {editor?.kind === "add" && <MaterialEditor business={business} branch={branch} categories={categories} onClose={close} />}
+    {editor?.kind === "count" && <StockCountEditor business={business} branch={branch} rows={rows} kind="count"
+      canCountLots={canCountLots} onClose={close} />}
+    {editor?.kind === "receipt" && <StockCountEditor business={business} branch={branch} rows={[editor.material]} kind="receipt"
+      canAddReceiptDetails={canAddReceiptDetails} canAddReceiptCost={canAddReceiptCost} onClose={close} />}
+    {editor?.kind === "history" && <StockHistory business={business} branch={branch} timezone={timezone} material={editor.material} onClose={close} />}
+  </section>;
+}
+
+function StockHistory({ business, branch, timezone, material, onClose }: { business: Id; branch: Id; timezone?: string; material: StockMaterial; onClose: () => void }) {
+  const { t } = useI18n();
+  const [cursors, setCursors] = useState([0]);
+  const query = useQuery({ queryKey: ["stock", "history", business, branch, material.id, cursors.at(-1)],
+    queryFn: ({ signal }) => stockApi.history(business, branch, material.id, cursors.at(-1) || undefined, signal) });
+  return <Modal open title={`${t("stock.history")} · ${material.name}`} onClose={onClose}>
+    {query.isPending ? <LoadingState /> : query.error ? <ErrorState error={query.error} onReadRetry={() => query.refetch()} /> : <>
+      <MovementList items={query.data?.items || []} timezone={timezone} />
+      <CursorButtons cursors={cursors} next={query.data?.next ?? null} previousPage={() => setCursors(current => current.slice(0, -1))} nextPage={cursor => setCursors(current => [...current, cursor])} />
+    </>}
+  </Modal>;
+}

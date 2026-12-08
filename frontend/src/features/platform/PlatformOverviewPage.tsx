@@ -1,3 +1,4 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { PlatformLoadError } from "./PlatformData";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router";
@@ -15,6 +16,8 @@ export function PlatformOverviewPage() {
   const { t, language } = useI18n();
   const { hash } = useLocation();
   const overview = useQuery({ queryKey: ["platform-overview"], queryFn: platformApi.overview, refetchInterval: 30_000 });
+  const sectionFailure = useSectionQueryFailure(overview, "/platform");
+  if (sectionFailure) return sectionFailure;
   if (overview.isPending) return <LoadingState scope="page" />;
   if (!overview.data || (overview.isError && !retainSupportData(overview.error))) return <PlatformLoadError error={overview.error} message={t("platform.overview.error")} onRetry={() => overview.refetch()} />;
   const data = overview.data;

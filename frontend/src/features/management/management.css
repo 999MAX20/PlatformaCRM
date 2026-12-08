@@ -1,17 +1,60 @@
+html:has([data-management-route]) { scrollbar-gutter: stable; }
+html:has([data-management-route]),
+body:has([data-management-route]),
+#root:has([data-management-route]) { overflow-x: clip; }
+.management-layout { --management-row-height: 4.25rem; }
+.management-sidebar {
+  position: sticky;
+  top: calc(var(--app-header-height) + 1.5rem);
+  height: calc(100dvh - var(--app-header-height) - 4rem);
+  align-self: start;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
 .management-main { container-type: inline-size; }
-.management-table { width:100%; border-collapse:collapse; table-layout:auto; }
-.management-table th, .management-table td { padding:16px 12px; text-align:left; vertical-align:top; }
+.management-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; }
+.management-toolbar-search { flex: 1 1 10rem; min-width: min(100%, 10rem); }
+.management-toolbar-field { flex: 0 1 10.75rem; min-width: min(100%, 9rem); }
+.management-toolbar-branch, .management-toolbar-state { flex-basis: 12.5rem; }
+.management-week-navigation { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; }
+.management-choice-list { max-height: 10rem; overflow-y: auto; overscroll-behavior: contain; padding: 0.25rem; }
+.management-table { width:100%; border-collapse:collapse; table-layout:fixed; }
+.management-table th, .management-table td { padding:6px 12px; text-align:left; vertical-align:middle; }
+.management-table tbody tr, .management-schedule-table tbody tr { height: var(--management-row-height); }
+.management-table thead tr { height: 2.75rem; }
+.management-table th:first-child { width: 25%; }
+.management-catalog-table th:last-child { width: 10.75rem; }
+.management-catalog-table .management-entity-actions { flex-wrap: nowrap; }
 .management-table th { font-size:12px; font-weight:500; }
 .management-table td { font-size:13px; }
 .management-table .management-number { white-space:nowrap; font-variant-numeric:tabular-nums; }
 .management-table td::before { display:none; }
+.management-cell-text { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.management-schedule-table .management-schedule-cell { height: 3.5rem; min-height: 0; padding-block: 0.25rem; }
+.management-schedule-table .management-schedule-extra { display: none; }
+.management-schedule-summary { display: none; }
+.management-schedule-table .management-schedule-summary { display: block; }
+.management-schedule-dialog > header { height: auto; min-height: 4rem; padding-block: 0.75rem; }
+.management-schedule-dialog > header h2 { white-space: normal; overflow-wrap: anywhere; }
+@container (min-width: 58rem) {
+  .management-catalog-table th[data-column="management.duration"] { width: 8.5rem; }
+  .management-catalog-table th[data-column="management.price"],
+  .management-catalog-table th[data-column="management.state"] { width: 7rem; }
+}
+@container (max-width: 36rem) {
+  .management-toolbar-search, .management-toolbar-field { flex-basis: 100%; min-width: 0; }
+}
 @container (max-width: 700px) {
   .management-table, .management-table tbody { display:block; }
   .management-table thead { display:none; }
   .management-table tr { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px; padding:16px; margin-bottom:12px; border:1px solid var(--color-border-default); border-radius:10px; }
+  .management-table tbody tr { height: auto; }
   .management-table td { display:block; min-width:0; padding:0; overflow-wrap:anywhere; }
   .management-table td::before { display:block; content:attr(data-label); font-size:11px; opacity:.75; margin-bottom:4px; }
   .management-table td:first-child, .management-table td:last-child { grid-column:1 / -1; }
   .management-table td:first-child::before, .management-table td:last-child::before { display:none; }
   .management-table .management-number { white-space:normal; }
+  .management-table .management-cell-text { white-space:normal; overflow:visible; }
+  .management-catalog-table .management-entity-actions { flex-wrap: wrap; }
+  .management-table td.stock-quantity::before { display:block; }
 }

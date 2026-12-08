@@ -106,9 +106,17 @@ test("silent stalled stream is cancelled and reconnects without a sixty-second w
   assert.equal(connected, 1);
 });
 
-test("abort interrupts reconnect delay", async () => {
+test("abort interrupts reconnect delay", async ({ mock }) => {
+  mock.timers.enable({ apis: ["setTimeout"] });
   const controller = new AbortController();
-  const waiting = waitForReconnect(30_000, controller.signal);
+  let settled = false;
+  void waitForReconnect(30_000, controller.signal).then(() => { settled = true; });
+
+  mock.timers.tick(29_999);
+  await Promise.resolve();
+  assert.equal(settled, false, "Reconnect must wait for the backoff deadline");
+
   controller.abort();
-  await waiting;
+  await Promise.resolve();
+  assert.equal(settled, true, "Aborting must settle before the backoff deadline");
 });

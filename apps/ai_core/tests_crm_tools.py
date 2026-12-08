@@ -278,12 +278,10 @@ class CRMCommandTests(TestCase):
 
     def test_own_scope_hides_other_tasks_and_rechecks_target_after_reassignment(self):
         from apps.accounts.models import User
-        from apps.businesses.models import BusinessMember, BusinessRole, RolePermission
+        from apps.businesses.models import BusinessMember
         actor = User.objects.create_user(username="own-command", password="pass")
-        role = BusinessRole.objects.create(business=self.business, name="Own tasks")
-        for action in ("view", "update"):
-            RolePermission.objects.create(business_role=role, resource="tasks", action=action, scope="own", is_allowed=True)
-        BusinessMember.objects.create(business=self.business, user=actor, role="manager", business_role=role)
+        BusinessMember.objects.create(business=self.business, user=actor, role="manager",
+                                      crm_access={"tasks": {"view": "own", "update": "own"}})
         own = Task.objects.create(business=self.business, assignee=actor, title="Own")
         other = Task.objects.create(business=self.business, assignee=self.owner, title="Other")
         result = read_entities(business=self.business, user=actor, entity="tasks")
@@ -298,12 +296,10 @@ class CRMCommandTests(TestCase):
 
     def test_read_and_preview_do_not_disclose_staff_restricted_notes(self):
         from apps.accounts.models import User
-        from apps.businesses.models import BusinessMember, BusinessRole, RolePermission
+        from apps.businesses.models import BusinessMember
         actor = User.objects.create_user(username="notes-restricted", password="pass")
-        role = BusinessRole.objects.create(business=self.business, name="Client editor")
-        for action in ("view", "update"):
-            RolePermission.objects.create(business_role=role, resource="clients", action=action, scope="business", is_allowed=True)
-        BusinessMember.objects.create(business=self.business, user=actor, role="staff", business_role=role)
+        BusinessMember.objects.create(business=self.business, user=actor, role="staff",
+                                      crm_access={"clients": {"view": "business", "update": "business"}})
         self.person.notes = "Internal sensitive note"
         self.person.save()
         result = read_entities(business=self.business, user=actor, entity="clients")

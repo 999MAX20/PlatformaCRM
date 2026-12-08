@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from unittest.mock import patch
 
-from django.db import close_old_connections
+from django.db import close_old_connections, connections
 from django.test import TestCase, TransactionTestCase, skipUnlessDBFeature
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -197,7 +197,7 @@ class ServiceObservationConcurrencyTests(TransactionTestCase):
                 barrier.wait(timeout=10)
                 return len(observe_business_service(business.pk))
             finally:
-                close_old_connections()
+                connections.close_all()
         with ThreadPoolExecutor(max_workers=2) as pool:
             futures = [pool.submit(collect) for _ in range(2)]
             results = [future.result(timeout=30) for future in futures]

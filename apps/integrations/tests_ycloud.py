@@ -15,7 +15,7 @@ from apps.integrations.ycloud.models import YCloudConnection, YCloudEvent
 
 
 @override_settings(YCLOUD_ENABLED=True, YCLOUD_API_KEY="synthetic-key", YCLOUD_WEBHOOK_SECRET="synthetic-webhook-secret")
-class YCloudOnboardingTests(TestCase):
+class YCloudOnboardingFixtures(TestCase):
     def setUp(self):
         foundation.WhatsAppIntegrationFoundationTests.setUp(self)
         self.channel.status = "draft"
@@ -28,6 +28,8 @@ class YCloudOnboardingTests(TestCase):
         with patch.object(client, "create_link", return_value=self.link):
             return onboarding.start(self.channel, self.owner)
 
+
+class YCloudOnboardingTests(YCloudOnboardingFixtures):
     def test_disabled_client_never_opens_network(self):
         with override_settings(YCLOUD_ENABLED=False), patch.object(client.request, "build_opener") as opener:
             with self.assertRaises(client.YCloudError):
@@ -158,7 +160,7 @@ class YCloudCurrentAuthorityTests(TestCase):
 
 
 @override_settings(YCLOUD_ENABLED=True, YCLOUD_API_KEY="synthetic-key", YCLOUD_WEBHOOK_SECRET="synthetic-webhook-secret")
-class YCloudWebhookTests(YCloudOnboardingTests):
+class YCloudWebhookTests(YCloudOnboardingFixtures):
     def test_expired_coexistence_link_reuses_customer_for_same_number(self):
         from apps.integrations.ycloud.events import process
 
@@ -390,15 +392,18 @@ class YCloudWebhookTests(YCloudOnboardingTests):
         self.begin()
         self.assertEqual(YCloudConnection.objects.get().status, "pending")
 
-    def test_malformed_and_non_text_messages_have_no_crm_effect(self):
+    def test_malformed_and_unknown_message_types_have_no_crm_effect(self):
         self.bind()
         from apps.integrations.ycloud.events import process
         from apps.bots.models import BotMessage
-        for index, changes in enumerate([{"text": []}, {"type": "image"}, {"sendTime": "bad"}, {"from": ""}]):
-            event = self.accept({**self.incoming(**changes), "id": f"invalid-{index}"})
-            process(event.pk)
-            event.refresh_from_db()
-            self.assertEqual(event.status, "failed")
+        with patch.object(client, "download_media") as download:
+            for index, changes in enumerate([{"text": []}, {"type": "unknown_fixture_type"}, {"sendTime": "bad"}, {"from": ""}]):
+                with self.subTest(changes=changes):
+                    event = self.accept({**self.incoming(**changes), "id": f"invalid-{index}"})
+                    process(event.pk)
+                    event.refresh_from_db()
+                    self.assertEqual(event.status, "failed")
+            download.assert_not_called()
         self.assertFalse(BotMessage.objects.exists())
 
 

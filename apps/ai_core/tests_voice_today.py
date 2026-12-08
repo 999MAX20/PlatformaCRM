@@ -91,7 +91,8 @@ class TodayScheduleTests(TestCase):
         self.assertEqual(self.ids(answer), self.calendar_ids())
         self.assertEqual(len(answer["references"]), 16)
         self.assertIn(overnight.pk, self.ids(answer))
-        self.assertIn("2026-11-27 (Asia/Qyzylorda)", answer["response"])
+        self.assertIn("27.11.2026 (Asia/Qyzylorda)", answer["response"])
+        self.assertIn("23:00 26.11.2026–00:10 27.11.2026", answer["response"])
         self.assertIn("Отменена", answer["response"])
         self.assertIn("Всего: 16. Показано: 16.", answer["response"])
 
@@ -116,7 +117,7 @@ class TodayScheduleTests(TestCase):
         answer = self.answer()
         self.assertEqual(len(answer["references"]), 4)
         self.assertEqual(self.ids(answer), self.calendar_ids())
-        self.assertIn("2026-11-01 (America/New_York)", answer["response"])
+        self.assertIn("01.11.2026 (America/New_York)", answer["response"])
 
     def test_other_business_records_do_not_enter_result(self):
         own = self.appointment()
@@ -129,16 +130,16 @@ class TodayScheduleTests(TestCase):
 
     def limited_actor(self, *, scope="own", allowed=True, clients=False):
         from apps.accounts.models import User
-        from apps.businesses.models import BusinessMember, BusinessRole, RolePermission
+        from apps.businesses.models import BusinessMember
         actor = User.objects.create_user(username="schedule-reader", password="pass", role="staff")
-        role = BusinessRole.objects.create(business=self.business, name="Schedule reader")
+        grants = {}
         for resource, action, access, boundary in (
             ("ai_assistant", "suggest", True, "business"), ("ai_assistant", "view", True, "business"),
             ("appointments", "view", allowed, scope), ("clients", "view", clients, "business"),
         ):
-            RolePermission.objects.create(business_role=role, resource=resource, action=action,
-                scope=boundary if access else "none", is_allowed=access)
-        BusinessMember.objects.create(business=self.business, user=actor, role="specialist", business_role=role)
+            if access:
+                grants.setdefault(resource, {})[action] = boundary
+        BusinessMember.objects.create(business=self.business, user=actor, role="specialist", crm_access=grants)
         self.owner = actor
         self.thread = create_voice_conversation(business=self.business, user=actor)
         return actor
@@ -204,3 +205,60 @@ class TodayScheduleTests(TestCase):
         self.assertEqual(turn.status, "failed")
         self.assertNotIn("записей нет", turn.response)
         self.assertFalse(turn.tool_calls.exists())
+
+    def test_previous_month_report_is_saved_in_same_voice_turn_and_matches_workspace(self):
+        self.day = datetime(2026, 10, 1, tzinfo=ZoneInfo("Asia/Qyzylorda"))
+        overlap = self.appointment(-1, end_at=self.day + timedelta(minutes=10))
+        self.appointment(-1, end_at=self.day)
+        self.appointment(10, status="completed")
+        self.appointment(12, status="cancelled")
+        self.appointment(13, status="no_show")
+        self.appointment(31 * 24)
+        self.appointment(14, is_archived=True)
+        other = Branch.objects.create(business=self.business, name="South")
+        self.appointment(15, branch=other)
+        foreign_client = Client.objects.create(business=self.other_business, full_name="Foreign client")
+        foreign_service = Service.objects.create(business=self.other_business, name="Foreign service", duration_minutes=30)
+        self.appointment(business=self.other_business, client=foreign_client, service=foreign_service, branch=None, resource=None)
+        request = {"message": "Собери аналитику приёмов за прошлый месяц", "mode": "work",
+                   "idempotency_key": "october-report", "execution": "direct", "origin": "voice", "current_branch": self.branch.pk}
+        url = f"/api/ai/conversations/{self.thread.pk}/turns/"
+        self.api.force_authenticate(self.owner)
+        before = list(Appointment.objects.values())
+        with patch("django.utils.timezone.now", return_value=self.now), patch("apps.ai_core.services.generate_text") as provider:
+            result = self.api.post(url, request, format="json")
+            replay = self.api.post(url, request, format="json")
+        self.assertIn(result.status_code, (200, 201), result.data)
+        self.assertEqual(result.data["presentation"], "visit_report")
+        report = result.data["visit_report"]
+        self.assertEqual((report["from"], report["to"], report["timezone"]), ("2026-10-01", "2026-10-31", "Asia/Qyzylorda"))
+        self.assertEqual(report["branch"], {"id": self.branch.pk, "name": "North"})
+        self.assertEqual(report["total"], 4)
+        self.assertEqual(report["counts"], {"planned": 1, "completed": 1, "cancelled": 1, "no_show": 1})
+        self.assertEqual(report["visits"][0]["id"], overlap.pk)
+        self.assertEqual(result.data["id"], replay.data["id"])
+        self.assertEqual(self.thread.turns.count(), 1)
+        self.assertEqual(result.data["actions"], [])
+        provider.assert_not_called()
+        self.assertEqual(list(Appointment.objects.values()), before)
+        workspace = self.api.get("/api/appointments/workspace/", {"business": self.business.pk,
+            "branch": self.branch.pk, "start_from": "2026-10-01", "start_to": "2026-11-01"})
+        self.assertEqual(workspace.status_code, 200, workspace.data)
+        self.assertEqual(workspace.data["summary"], report["counts"])
+        self.assertEqual({row["id"] for row in workspace.data["results"]}, {row["id"] for row in report["visits"]})
+        self.branch.is_active = False
+        self.branch.save(update_fields=["is_active"])
+        history = self.api.get(f"/api/ai/conversations/{self.thread.pk}/")
+        self.assertTrue(history.data["turns"][0]["redacted"])
+        self.assertIsNone(history.data["turns"][0]["visit_report"])
+
+    def test_previous_month_empty_is_explicit_and_denied_scope_raises(self):
+        from apps.ai_core.voice_visit_report import previous_month_report
+        with bind_thread(self.thread), patch("django.utils.timezone.now", return_value=self.now):
+            result = previous_month_report(SimpleNamespace(conversation=self.thread, context_json={}), "kk")
+        self.assertEqual(result["context"]["provider_state"], "no_data")
+        self.assertEqual(result["context"]["visit_report"]["total"], 0)
+        self.assertEqual(result["references"], [])
+        self.limited_actor(allowed=False)
+        with bind_thread(self.thread), self.assertRaises(PermissionDenied):
+            previous_month_report(SimpleNamespace(conversation=self.thread, context_json={}), "ru")

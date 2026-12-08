@@ -1,3 +1,4 @@
+import { notificationPresentation } from "../../lib/notificationPresentation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { Link } from "react-router";
@@ -15,6 +16,8 @@ import { realtimeIntervals } from "../../lib/realtime";
 import type { Id, Notification } from "../../types";
 
 export function notificationText(notification: Notification, t: (key: string, params?: Record<string, string>) => string) {
+  const card = notificationPresentation(notification, t);
+  if (card.typed && notification.kind !== "announcement") return `${card.title}. ${card.body}`;
   return notification.message_key ? t(notification.message_key, notification.message_params) : notification.text;
 }
 

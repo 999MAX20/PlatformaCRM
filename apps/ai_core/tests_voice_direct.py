@@ -151,13 +151,12 @@ class VoiceDirectTests(TestCase):
 
     def test_no_approval_permission_blocks_task_confirmation(self):
         from apps.accounts.models import User
-        from apps.businesses.models import BusinessMember, BusinessRole, RolePermission
+        from apps.businesses.models import BusinessMember
         user = User.objects.create_user(username="voice-limited", email="voice-limited@example.test", password="pass", role="staff")
-        role = BusinessRole.objects.create(business=self.business, name="Voice limited")
-        for resource, action in (("ai_assistant", "suggest"), ("ai_pipeline", "suggest"), ("tasks", "view"), ("tasks", "create")):
-            RolePermission.objects.create(business_role=role, resource=resource, action=action, scope="business", is_allowed=True)
-        RolePermission.objects.create(business_role=role, resource="ai_pipeline", action="approve", scope="none", is_allowed=False)
-        BusinessMember.objects.create(business=self.business, user=user, role="specialist", business_role=role)
+        BusinessMember.objects.create(business=self.business, user=user, role="specialist", crm_access={
+            "ai_assistant": {"suggest": "business"}, "ai_pipeline": {"suggest": "business", "approve": "none"},
+            "tasks": {"view": "business", "create": "business", "assign": "business", "update": "own"},
+        })
         self.owner = user
         self.thread = create_voice_conversation(business=self.business, user=user)
         turn, job = self.start()

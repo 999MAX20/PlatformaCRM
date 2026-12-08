@@ -49,16 +49,30 @@ class ActivityEventSerializer(ClientProjectionMixin, HistoryWriteValidationMixin
         return data
 
 
-class ActivityTimelineSerializer(ActivityEventSerializer):
-    """Labels for already-authorized event reads; no account emails or raw metadata UI."""
+class AttributedActivityEventSerializer(ActivityEventSerializer):
     actor_name = serializers.SerializerMethodField()
+
+    class Meta(ActivityEventSerializer.Meta):
+        fields = [*ActivityEventSerializer.Meta.fields, "actor_name"]
+
+    def get_actor_name(self, event):
+        subject = self.context.get("activity_actor_subject")
+        if subject is not None and subject != (event.entity_type, event.entity_id):
+            return ""
+        if not event.actor or not (event.actor_id == event.business.owner_id or getattr(event, "actor_is_member", False)):
+            return ""
+        return event.actor.full_name or event.actor.get_full_name()
+
+
+class ActivityTimelineSerializer(AttributedActivityEventSerializer):
+    """Labels for already-authorized event reads; no account emails or raw metadata UI."""
     client_name = serializers.SerializerMethodField()
     entity_name = serializers.SerializerMethodField()
     entity_available = serializers.SerializerMethodField()
     reference_names = serializers.SerializerMethodField()
 
-    class Meta(ActivityEventSerializer.Meta):
-        fields = [*ActivityEventSerializer.Meta.fields, "actor_name", "client_name", "entity_name", "entity_available", "reference_names"]
+    class Meta(AttributedActivityEventSerializer.Meta):
+        fields = [*AttributedActivityEventSerializer.Meta.fields, "client_name", "entity_name", "entity_available", "reference_names"]
 
     def _objects(self):
         if not hasattr(self, "_timeline_objects"):
@@ -78,11 +92,6 @@ class ActivityTimelineSerializer(ActivityEventSerializer):
     def get_reference_names(self, event):
         self._objects()
         return self._reference_names.get(event.pk, {})
-
-    def get_actor_name(self, event):
-        if not event.actor or not (event.actor_id == event.business.owner_id or getattr(event, "actor_is_member", False)):
-            return ""
-        return event.actor.full_name or event.actor.get_full_name()
 
     def get_client_name(self, event):
         client = visible_client(event.client, actor=reader_actor(self.context), business=event.business, context=self.context)

@@ -25,10 +25,10 @@ test("outbound inbox requests carry idempotency keys", () => {
   assert.match(sendingModel, /createIdempotencyKey\(`inbox:retry:/);
 });
 
-test("delivery details normalize provider states and keep recovery out of the primary bubble", () => {
-  for (const status of ["queued", "sending", "delivered", "delayed", "retrying", "failed"]) {
-    assert.match(deliveryDetails, new RegExp(status));
-  }
+test("chat shows only sent and read receipts, separate from manual retry", () => {
+  assert.match(deliveryDetails, /message\.read_at.*return "read"/);
+  assert.match(deliveryDetails, /message\.status === "sent" \? "sent" : null/);
+  assert.doesNotMatch(deliveryDetails, /delivery_attempts|delivery_max_attempts|AcceptedHelp|deliveryAttempts/);
   assert.match(deliveryDetails, /canRetry/);
   assert.match(deliveryDetails, /data-testid="message-delivery-retry"/);
   assert.doesNotMatch(messageBubble, /retryMessage|retryDelivery|error_text/);

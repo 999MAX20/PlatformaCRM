@@ -1,7 +1,7 @@
 from django.db.models import Q
 from rest_framework.exceptions import ValidationError
 
-from apps.businesses.access import Actions, Resources, assert_can, can_view_sensitive_field
+from apps.businesses.access import Actions, Resources, assert_can, can_edit_client_notes
 from apps.businesses.capabilities import assert_resource_enabled
 from apps.clients.field_policy import validate_client_write_fields
 from apps.clients.identity import normalize_client_identity
@@ -69,7 +69,7 @@ def write_basic_entity(*, business, actor, entity_type, values, decision, refere
         raise ValidationError({"target_id": "A new record cannot have an existing target."})
     if entity_type == "clients":
         values = validate_client_write_fields(dict(values),
-            notes_allowed=can_view_sensitive_field(actor, business, Resources.CLIENTS, "notes"))
+            notes_allowed=can_edit_client_notes(actor, business))
     before_version = existing.updated_at.isoformat() if existing else None
     before_values = {key: getattr(existing, key) for key in values} if existing else {}
     if existing:

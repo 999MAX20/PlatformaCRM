@@ -1,6 +1,7 @@
 import { Navigate } from "react-router";
 import { lazy } from "react";
 const DocumentPortalPage = lazy(() => import("../features/medical/DocumentPortalPage").then(module => ({ default: module.DocumentPortalPage })));
+const PatientSmsSigningPage = lazy(() => import("../features/medical/PatientSmsSigningPage"));
 
 import { RouteErrorBoundary } from "../components/ui/RouteErrorBoundary";
 
@@ -11,6 +12,7 @@ import { PublicRoute, PageLoader } from "./routeGuards";
 import { GoogleCompletePage } from "./routeLoaders";
 import { InviteAcceptPage, SignupPage, DocumentsPage, ForgotPasswordPage, ResetPasswordPage, AccountRecoveryPage, MfaPage } from "./routeLoaders";
 export const publicRoutes = [
+{ path: "/medical-signing", element: <PageLoader><PatientSmsSigningPage /></PageLoader>, errorElement: <RouteErrorBoundary /> },
 { path: "/medical-documents/:businessSlug", element: <PageLoader><DocumentPortalPage /></PageLoader>, errorElement: <RouteErrorBoundary /> },
 { path: "/google/complete", errorElement: <RouteErrorBoundary />, element: <PageLoader><GoogleCompletePage /></PageLoader> },
 { path: "/documents", element: <PageLoader><DocumentsPage /></PageLoader> },

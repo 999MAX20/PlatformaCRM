@@ -13,8 +13,9 @@ from .reception_link import link_reception_appointment
 from .reception_transfer import transfer_reception_request
 from .reception_handover_selectors import list_reception_history, list_reception_recipients
 from .reception_requests import request_primary_follow_up
-from .reception_selectors import list_follow_up_options, list_primary_follow_ups, list_reception_candidates, list_reception_requests
-from .reception_serializers import (ReceptionBookSerializer, ReceptionCommandSerializer, ReceptionCreateSerializer,
+from .reception_selectors import (list_follow_up_options, list_primary_follow_ups, list_reception_candidates,
+    list_reception_requests, read_completed_follow_up_scope)
+from .reception_serializers import (CompletedReceptionScopeSerializer, ReceptionBookSerializer, ReceptionCommandSerializer, ReceptionCreateSerializer,
     ReceptionLinkSerializer, ReceptionOptionsSerializer, ReceptionPageSerializer, ReceptionPrimarySerializer, ReceptionQueueSerializer,
     ReceptionTransferSerializer, ReceptionRecipientsSerializer)
 
@@ -28,6 +29,7 @@ class ReceptionBookingRequestViewSet(viewsets.GenericViewSet):
     def get_serializer_class(self):
         return {"create": ReceptionCreateSerializer, "list": ReceptionQueueSerializer,
             "primary": ReceptionPrimarySerializer, "catalog": ReceptionOptionsSerializer, "book": ReceptionBookSerializer,
+            "completed_scope": CompletedReceptionScopeSerializer,
             "link": ReceptionLinkSerializer, "candidates": ReceptionPageSerializer,
             "transfer": ReceptionTransferSerializer, "recipients": ReceptionRecipientsSerializer,
             "history": ReceptionPageSerializer, "contact": ReceptionContactSerializer,
@@ -54,6 +56,10 @@ class ReceptionBookingRequestViewSet(viewsets.GenericViewSet):
     @action(detail=False, methods=["get"])
     def catalog(self, request):
         return self._read(request, list_follow_up_options)
+
+    @action(detail=False, methods=["get"], url_path="completed-scope")
+    def completed_scope(self, request):
+        return self._read(request, read_completed_follow_up_scope)
 
     @action(detail=True, methods=["get"])
     def candidates(self, request, pk=None):

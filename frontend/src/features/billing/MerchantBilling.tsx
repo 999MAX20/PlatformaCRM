@@ -1,3 +1,4 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { billingCommerceApi, type BillingBuyer } from "../../api/billingCommerce";
@@ -28,6 +29,8 @@ export function MerchantBilling({ business }: { business: string }) {
   } });
   const dirty = Boolean(offer || buyer.name || buyer.email || buyer.tax_id);
   const changeBuyer = (values: Partial<BillingBuyer>) => { setBuyer(current => ({ ...current, ...values })); requestId.current = crypto.randomUUID(); };
+  const sectionFailure = useSectionQueryFailure(query);
+  if (sectionFailure) return sectionFailure;
   if (query.isLoading) return <LoadingState initial />;
   if (query.isError || !query.data) return <ErrorState error={query.error} action={<Button onClick={() => void query.refetch()}>{t("common.refresh")}</Button>} />;
   const data = query.data; const pending = mutation.isPending || query.isFetching;

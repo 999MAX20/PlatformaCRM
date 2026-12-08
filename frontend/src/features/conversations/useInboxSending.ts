@@ -61,7 +61,7 @@ export function useInboxSending({
       if (currentConversationRef.current === Number(variables.conversationId))
         setSuggestedReply("");
       const notice = deliveryNotice(result.status);
-      setNotice(t(notice.key), notice.tone);
+      setNotice(notice ? t(notice.key) : null, notice?.tone);
       await invalidateInbox();
     },
     onError: (error) => notifyError(error, { focusTarget: composerRef }),
@@ -71,7 +71,7 @@ export function useInboxSending({
     onSuccess: async (result, variables) => {
       retryKeys.current.delete(Number(variables.messageId));
       const notice = deliveryNotice(result.status);
-      setNotice(t(notice.key), notice.tone);
+      setNotice(notice ? t(notice.key) : null, notice?.tone);
       await invalidateInbox();
     },
     onError: (error) => notifyError(error),
@@ -82,7 +82,8 @@ export function useInboxSending({
       !selected ||
       !text ||
       !canUpdate ||
-      selected.status !== "open" ||
+      selected.status === "archived" ||
+      selected.is_archived ||
       sendMutation.isPending
     )
       return;

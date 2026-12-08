@@ -1,18 +1,21 @@
 import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { NotificationCard } from "./NotificationCard";
-import { createNotificationLayout, NotificationLayoutContext } from "./notificationLayout";
+import { createNotificationLayout, notificationGroups, NotificationLayoutContext, type NotificationGroup } from "./notificationLayout";
 
-type Group = "connection" | "session" | "undo" | "notifications" | "messages";
-const HostContext = createContext<Record<Group, HTMLElement> | null>(null);
+const HostContext = createContext<Record<NotificationGroup, HTMLElement> | null>(null);
 const ConnectionNoticeContext = createContext({ unavailable: false, setUnavailable: (_value: boolean) => {} });
 
 export function useConnectionNoticeState() {
   return useContext(ConnectionNoticeContext);
 }
 
+export function useNotificationHost() {
+  return useContext(HostContext);
+}
+
 export function NotificationHost({ children }: { children: ReactNode }) {
-  const [unavailable, setUnavailable] = useState(() => !navigator.onLine);
+  const [unavailable, setUnavailable] = useState(false);
   const [host] = useState(() => {
     const root = document.createElement("div");
     root.className = "platforma-notification-viewport";
@@ -20,8 +23,8 @@ export function NotificationHost({ children }: { children: ReactNode }) {
     stack.className = "platforma-notification-host";
     stack.dataset.testid = "notification-host";
     root.append(stack);
-    const groups = {} as Record<Group, HTMLElement>;
-    for (const group of ["connection", "session", "undo", "notifications", "messages"] as const) {
+    const groups = {} as Record<NotificationGroup, HTMLElement>;
+    for (const group of notificationGroups) {
       const node = document.createElement("div");
       node.className = "platforma-notification-group";
       node.dataset.notificationGroup = group;
@@ -66,7 +69,7 @@ export function NotificationHost({ children }: { children: ReactNode }) {
   return <HostContext.Provider value={host.groups}><NotificationLayoutContext.Provider value={host.layout}><ConnectionNoticeContext.Provider value={{ unavailable, setUnavailable }}>{children}</ConnectionNoticeContext.Provider></NotificationLayoutContext.Provider></HostContext.Provider>;
 }
 
-export function NotificationPortal({ group, children }: { group: Group; children: ReactNode }) {
+export function NotificationPortal({ group, children }: { group: NotificationGroup; children: ReactNode }) {
   const host = useContext(HostContext);
   return host ? createPortal(children, host[group]) : <>{children}</>;
 }

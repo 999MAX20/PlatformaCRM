@@ -39,7 +39,7 @@ function CRMRecordControls({ bot }: { bot: Pick<Bot, "id" | "business"> }) {
   const status = useQuery({ queryKey: ["ai-assistant-status", bot.business, bot.id], queryFn: () => aiApi.assistantStatus(bot.business, bot.id) });
   if (status.isLoading) return <LoadingState />;
   if (status.error) return <ErrorState error={status.error} message={t("aiAgents.readiness.toolsError")}
-    action={<Button variant="secondary" onClick={() => void status.refetch()}>{t("common.retry")}</Button>} />;
+    onReadRetry={() => status.refetch({ cancelRefetch: false })} retrying={status.isFetching} />;
   const data = status.data;
   if (!data) return null;
   if (!data.ready) return <div className="space-y-3"><p role="status" className="text-sm text-platforma-subtle">{t("aiAgents.readiness.toolsUnavailable")}</p>

@@ -2,11 +2,19 @@ import { apiClient } from "./client";
 import type { PaginatedResponse } from "./client";
 import { createCrudApi } from "./crud";
 import type { Appointment, AppointmentMessageSetting, AvailableSlot, CrmCardPayload, Id, Note } from "../types";
+import type { BookingContacts } from "../types/crm";
+import type { BookingPreparationDraft } from "./bookingPreparation";
 
 export type AppointmentCreatePayload = Omit<
   Partial<Appointment>,
   "id" | "status" | "branch_name" | "branch_address" | "booked_price" | "booked_duration_minutes" | "is_archived" | "archive_reason" | "archived_at" | "archived_by" | "created_at" | "updated_at"
-> & { expected_price?: string | null; expected_duration_minutes?: number };
+> & { expected_price?: string | null; expected_duration_minutes?: number; calendar_booking?: { room: Id; end_at: string };
+  booking_contacts?: BookingContacts & { expected_updated_at?: string };
+  second_assignment?: { doctor: Id; room: Id };
+  require_patient_identity?: boolean;
+  booking_tags?: Id[];
+  booking_preparation?: BookingPreparationDraft;
+};
 
 export type AppointmentUpdatePayload = Omit<
   Partial<Appointment>,
@@ -15,6 +23,8 @@ export type AppointmentUpdatePayload = Omit<
 
 export type AppointmentReschedulePayload = {
   expected_updated_at?: string;
+  expected_end_at?: string;
+  use_service_duration?: boolean;
   branch?: Id;
   start_at: string;
   resource?: Id | null;
@@ -42,10 +52,10 @@ export type AppointmentListParams = {
 
 export const appointmentsApi = {
   ...createCrudApi<Appointment, AppointmentCreatePayload, AppointmentUpdatePayload>("/api/appointments/"),
-  calendarSummary: async (params: AppointmentListParams & { business: Id; start_from: string; start_to: string }) => {
+  calendarSummary: async (params: AppointmentListParams & { business: Id; start_from: string; start_to: string; include_statuses?: boolean }) => {
     const { data } = await apiClient.get<{
       start_from: string; start_to: string; timezone: string;
-      days: { date: string; appointments: number }[]; total: number;
+      days: { date: string; appointments: number; statuses?: Partial<Record<Appointment["status"] | "visit_in_progress", number>> }[]; total: number;
     }>("/api/appointments/calendar-summary/", { params });
     return data;
   },
@@ -62,7 +72,8 @@ export const appointmentsApi = {
     return data;
   },
   createRecord: async (payload: AppointmentCreatePayload, idempotencyKey: string) => {
-    const { data } = await apiClient.post<Appointment | { read_restricted: true }>("/api/appointments/create-record/", payload, {
+    const action = payload.booking_preparation ? "create-record-with-preparation" : "create-record";
+    const { data } = await apiClient.post<Appointment | { read_restricted: true }>(`/api/appointments/${action}/`, payload, {
       headers: { "Idempotency-Key": idempotencyKey },
     });
     return data;
@@ -98,20 +109,29 @@ export const appointmentsApi = {
   availableSlots: async (params: {
     branch_id?: Id | "";
     business_id: Id;
-    service_id: Id;
+    service_id?: Id | null;
     date: string;
     resource_id?: Id | "";
     exclude_appointment_id?: Id;
+    duration_mode?: "preserve" | "service";
   }) => {
     const { data } = await apiClient.get<AvailableSlot[]>("/api/appointments/available-slots/", { params });
     return data;
   },
+  dentalBookingCatalog: async (business: Id, signal?: AbortSignal) =>
+    (await apiClient.get<DentalBookingOption[]>("/api/appointments/dental-booking-catalog/", { params: { business }, signal })).data,
+  addDentalBookingOption: async (business: Id, kind: DentalBookingOption["kind"], label: string) =>
+    (await apiClient.post<DentalBookingOption>("/api/appointments/dental-booking-catalog/", { business, kind, label })).data,
 };
+
+export type DentalBookingOption = { id: Id; kind: "source" | "reason" | "referrer" | "status"; label: string };
 
 export const appointmentMessageSettingsApi = {
   ...createCrudApi<AppointmentMessageSetting>("/api/appointment-message-settings/"),
-  list: async (params?: { business?: Id }) => {
-    const { data } = await apiClient.get<AppointmentMessageSetting[]>("/api/appointment-message-settings/", { params });
+  listWithAccess: async (business: Id) => {
+    const { data } = await apiClient.get<{ results: AppointmentMessageSetting[]; can_edit: boolean }>(
+      "/api/appointment-message-settings/", { params: { business, include_access: 1 } },
+    );
     return data;
   },
 };

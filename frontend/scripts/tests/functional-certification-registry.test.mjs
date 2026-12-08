@@ -19,11 +19,15 @@ test("route inventory follows split modules and static metadata, ignoring commen
   try {
     const router = path.join(directory, "router.tsx");
     fs.writeFileSync(router, 'import { featureRoutes } from "./features"; const routes = [{path: "/app", children: featureRoutes}]; // path: "fake"');
-    fs.writeFileSync(path.join(directory, "features.tsx"), 'import { routeMetadata } from "./routeMetadata"; export const featureRoutes = [{path: routeMetadata.records.segment}, {path: "records/:id"}];');
+    fs.writeFileSync(path.join(directory, "features.tsx"), 'import { routeMetadata } from "./routeMetadata"; export const featureRoutes = [{path: routeMetadata.records.segment}, {path: "records/:id"}, {path: `${routeMetadata.records.segment}/:section?`}];');
     fs.writeFileSync(path.join(directory, "routeMetadata.ts"), 'export const routeMetadata = {records: {path: "/app/records", segment: "records"}} as const;');
-    assert.deepEqual(declaredRoutePaths(router), ["/app", "records", "records/:id"]);
-    fs.appendFileSync(path.join(directory, "features.tsx"), '\nconst unsupported = {path: computePath()};');
-    assert.throws(() => declaredRoutePaths(router), /Unresolved router path/);
+    assert.deepEqual(declaredRoutePaths(router), ["/app", "records", "records/:id", "records/:section?"]);
+    const featureFile = path.join(directory, "features.tsx");
+    const validSource = fs.readFileSync(featureFile, "utf8");
+    for (const expression of ["computePath()", "`${computePath()}/:id`"]) {
+      fs.writeFileSync(featureFile, `${validSource}\nconst unsupported = {path: ${expression}};`);
+      assert.throws(() => declaredRoutePaths(router), /Unresolved router path/);
+    }
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }

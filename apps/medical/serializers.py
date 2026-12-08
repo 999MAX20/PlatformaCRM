@@ -41,6 +41,8 @@ class PatientRegistrationSerializer(PatientScopeSerializer):
     full_name = serializers.CharField(max_length=255)
     phone = serializers.CharField(max_length=32, allow_blank=True, default="")
     email = serializers.EmailField(allow_blank=True, default="")
+    source_detail = serializers.CharField(max_length=255, allow_blank=True, required=False)
+    notes = serializers.CharField(max_length=2000, allow_blank=True, required=False)
     demographics = serializers.DictField()
     iin = serializers.CharField(allow_null=True, allow_blank=True, default=None, max_length=12)
     confirmed_separate_person = serializers.BooleanField(default=False)

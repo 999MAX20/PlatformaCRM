@@ -1,8 +1,8 @@
 import React from "react";
 import { captureFrontendError } from "../../lib/monitoring";
 import { translate, type Language } from "../../lib/i18n";
-import { Button } from "./Button";
-import { PageFallbackLayout } from "./FallbackSurfaces";
+import { StatusNotice } from "./StatusNotice";
+import { RecoveryNotice } from "./RecoveryNotice";
 
 type AppErrorBoundaryState = {
   hasError: boolean;
@@ -13,9 +13,15 @@ type AppErrorBoundaryProps = React.PropsWithChildren<{
 }>;
 
 function getLanguage(): Language {
-  const saved = window.localStorage.getItem("ai_smb_language");
-  return saved === "kk" || saved === "en" || saved === "ru" ? saved : "ru";
+  try {
+    const saved = window.localStorage.getItem("ai_smb_language");
+    return saved === "kk" || saved === "en" || saved === "ru" ? saved : "ru";
+  } catch {
+    return "ru";
+  }
 }
+
+const recoveryButtonClass = "platforma-focus-ring min-h-10 rounded-control border border-current px-4 py-2 text-sm font-semibold";
 
 export class AppErrorBoundary extends React.Component<AppErrorBoundaryProps, AppErrorBoundaryState> {
   state: AppErrorBoundaryState = {
@@ -38,25 +44,24 @@ export class AppErrorBoundary extends React.Component<AppErrorBoundaryProps, App
     const language = getLanguage();
 
     return (
-      <main className="min-h-screen bg-platforma-bg px-4 py-8 text-platforma-ink sm:px-8">
-        <div className="mx-auto flex min-h-[70vh] max-w-2xl items-center">
-          <PageFallbackLayout
-            testId="app-error-boundary"
+      <RecoveryNotice>
+          <StatusNotice
+            data-testid="app-error-boundary"
+            tone="danger"
             title={translate(language, "errorBoundary.title")}
-            message={translate(language, "errorBoundary.text")}
-            actions={(
+            description={translate(language, "errorBoundary.text")}
+            action={(
               <>
-                <Button type="button" onClick={() => window.location.reload()}>
+                <button className={recoveryButtonClass} type="button" onClick={() => window.location.reload()}>
                   {translate(language, "errorBoundary.reload")}
-                </Button>
-                <Button type="button" variant="ghost" onClick={() => window.location.assign("/app")}>
+                </button>
+                <button className={recoveryButtonClass} type="button" onClick={() => window.location.assign(window.location.pathname.startsWith("/platform") ? "/platform" : "/app")}>
                   {translate(language, "errorBoundary.home")}
-                </Button>
+                </button>
               </>
             )}
           />
-        </div>
-      </main>
+      </RecoveryNotice>
     );
   }
 }

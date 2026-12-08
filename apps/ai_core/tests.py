@@ -11,7 +11,7 @@ from apps.bots.models import Bot, BotConversation, BotMessage
 from apps.ai_core.services import run_ai_request
 from apps.businesses.access import Actions, Resources
 from apps.businesses.capabilities import apply_business_type_defaults
-from apps.businesses.models import Business, BusinessCapability, BusinessMember, BusinessRole, RolePermission
+from apps.businesses.models import Business, BusinessCapability, BusinessMember
 from apps.clients.models import Client
 from apps.crm.models import Deal, Pipeline, PipelineStage
 from apps.core.models import AuditLog
@@ -42,6 +42,8 @@ class AICoreFoundationTests(TestCase):
         BusinessMember.objects.create(business=self.other_business, user=self.other_owner, role=BusinessMember.Roles.OWNER)
 
     def approved_tool_request(self, log, *, user=None):
+        from apps.ai_core.tool_registry import tool_call_fingerprint
+
         approver = user or self.owner
         return ApprovalRequest.objects.create(
             business=log.business,
@@ -51,7 +53,7 @@ class AICoreFoundationTests(TestCase):
             action_type=ApprovalRequest.ActionTypes.AI_PIPELINE,
             ai_tool_call_log=log,
             status=ApprovalRequest.Statuses.APPROVED,
-            payload={"tool_call_id": log.id, "tool_name": log.tool_name},
+            payload={"tool_call_id": log.id, "tool_name": log.tool_name, "tool_fingerprint": tool_call_fingerprint(log)},
         )
 
     @override_settings(AI_PROVIDER="mock", OPENAI_API_KEY="", OPENROUTER_API_KEY="", KIMI_API_KEY="")
@@ -114,13 +116,13 @@ class AICoreFoundationTests(TestCase):
         self.assertEqual(response.data["results"][0]["title"], "Own")
 
     def test_ai_logs_are_tenant_filtered(self):
-        AIRequestLog.objects.create(
+        own = AIRequestLog.objects.create(
             business=self.business,
             user=self.owner,
             source="crm",
             prompt_type="own",
-            input_json={"api_key": "raw-log-key"},
-            output_text="Provider returned token=raw-output-token",
+            input_json={"api_key": "raw-log-key", "context": [{"title": "Private visit note"}]},
+            output_text="Plain private answer and token=raw-output-token",
         )
         AIRequestLog.objects.create(business=self.other_business, user=self.other_owner, source="crm", prompt_type="other")
         self.api.force_authenticate(self.owner)
@@ -132,6 +134,11 @@ class AICoreFoundationTests(TestCase):
         self.assertEqual(response.data["results"][0]["prompt_type"], "own")
         self.assertNotIn("raw-log-key", str(response.data))
         self.assertNotIn("raw-output-token", str(response.data))
+        self.assertEqual(set(response.data["results"][0]), {"id", "business", "source", "prompt_type", "tokens_used", "created_at"})
+        detail = self.api.get(f"/api/ai/request-logs/{own.pk}/")
+        self.assertEqual(detail.status_code, 200)
+        self.assertNotIn("Private visit note", str(detail.data))
+        self.assertNotIn("Plain private answer", str(detail.data))
 
     def test_agent_profiles_are_tenant_filtered_and_validate_bot_business(self):
         own_bot = Bot.objects.create(business=self.business, name="Own bot")
@@ -186,7 +193,8 @@ class AICoreFoundationTests(TestCase):
             password="pass",
             role=User.Roles.BUSINESS_MANAGER,
         )
-        BusinessMember.objects.create(business=self.business, user=manager, role=BusinessMember.Roles.MANAGER)
+        BusinessMember.objects.create(business=self.business, user=manager, role=BusinessMember.Roles.MANAGER,
+                                      crm_access={"ai_assistant": {"suggest": "business"}, "leads": {"view": "own"}})
         visible_client = Client.objects.create(business=self.business, full_name="Visible AI Client")
         hidden_client = Client.objects.create(business=self.business, full_name="Hidden AI Client")
         visible_lead = Lead.objects.create(
@@ -321,7 +329,8 @@ class AICoreFoundationTests(TestCase):
             password="pass",
             role=User.Roles.STAFF,
         )
-        BusinessMember.objects.create(business=self.business, user=marketer, role=BusinessMember.Roles.MARKETER)
+        BusinessMember.objects.create(business=self.business, user=marketer, role=BusinessMember.Roles.MARKETER,
+                                      crm_access={"ai_analyst": {"view": "business"}})
         connector = BusinessConnector.objects.create(
             business=self.business,
             provider=BusinessConnector.Providers.KASPI,
@@ -506,7 +515,8 @@ class AICoreFoundationTests(TestCase):
             password="pass",
             role=User.Roles.BUSINESS_MANAGER,
         )
-        BusinessMember.objects.create(business=self.business, user=manager, role=BusinessMember.Roles.MANAGER)
+        BusinessMember.objects.create(business=self.business, user=manager, role=BusinessMember.Roles.MANAGER,
+                                      crm_access={"ai_analyst": {"view": "business"}, "leads": {"view": "own"}})
         visible_client = Client.objects.create(business=self.business, full_name="Visible brief client")
         hidden_client = Client.objects.create(business=self.business, full_name="Hidden brief client")
         visible_lead = Lead.objects.create(
@@ -747,18 +757,11 @@ class AICoreFoundationTests(TestCase):
             password="pass",
             role=User.Roles.STAFF,
         )
-        ai_executor_role = BusinessRole.objects.create(business=self.business, name="AI executor without task create")
-        RolePermission.objects.create(
-            business_role=ai_executor_role,
-            resource=Resources.AI_PIPELINE,
-            action=Actions.EXECUTE,
-            scope=RolePermission.Scopes.BUSINESS,
-        )
         BusinessMember.objects.create(
             business=self.business,
             user=limited_user,
             role=BusinessMember.Roles.STAFF,
-            business_role=ai_executor_role,
+            crm_access={Resources.AI_PIPELINE: {Actions.EXECUTE: "business"}},
         )
         log = AIToolCallLog.objects.create(
             business=self.business,
@@ -796,21 +799,11 @@ class AICoreFoundationTests(TestCase):
             password="pass",
             role=User.Roles.STAFF,
         )
-        ai_executor_role = BusinessRole.objects.create(
-            business=self.business,
-            name="AI executor without deal create",
-        )
-        RolePermission.objects.create(
-            business_role=ai_executor_role,
-            resource=Resources.AI_PIPELINE,
-            action=Actions.EXECUTE,
-            scope=RolePermission.Scopes.BUSINESS,
-        )
         BusinessMember.objects.create(
             business=self.business,
             user=limited_user,
             role=BusinessMember.Roles.STAFF,
-            business_role=ai_executor_role,
+            crm_access={Resources.AI_PIPELINE: {Actions.EXECUTE: "business"}},
         )
         log = AIToolCallLog.objects.create(
             business=self.business,

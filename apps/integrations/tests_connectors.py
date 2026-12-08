@@ -351,7 +351,7 @@ class BusinessConnectorFoundationTests(TestCase):
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.data["provider"], BusinessConnector.Providers.WHATSAPP)
         self.assertEqual(response.data["status"], BusinessConnector.Statuses.PROVIDER_CONFIGURING)
-        self.assertEqual(response.data["auth_type"], BusinessConnector.AuthTypes.QR)
+        self.assertEqual(response.data["auth_type"], BusinessConnector.AuthTypes.CONNECTOR)
         config = response.data["config_json"]
         self.assertEqual(config["request_status"], BusinessConnector.Statuses.PROVIDER_CONFIGURING)
         self.assertEqual(config["provider_decision"]["provider_key"], "meta_cloud_placeholder")
@@ -368,7 +368,7 @@ class BusinessConnectorFoundationTests(TestCase):
                 "business": self.business.id,
                 "company_name": "Connector Clinic",
                 "phone_number": "+77015550101",
-                "preferred_method": "qr_pilot",
+                "preferred_method": "not_sure",
             },
             format="json",
         )
@@ -384,7 +384,7 @@ class BusinessConnectorFoundationTests(TestCase):
                 "business": self.business.id,
                 "company_name": "Connector Clinic",
                 "phone_number": "+77015550101",
-                "preferred_method": "qr_pilot",
+                "preferred_method": "not_sure",
                 "comment": "access_token=do-not-store-this",
             },
             format="json",

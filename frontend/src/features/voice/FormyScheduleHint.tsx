@@ -6,7 +6,6 @@ import { hasPermission } from "../../lib/permissions";
 import type { ScheduleException, WorkingHours } from "../../types";
 import { useAuth } from "../auth/AuthProvider";
 import { scheduleCell } from "../business/schedule";
-import { FormyAvatar } from "./FormyAvatar";
 import { outsideOpeningHours } from "./scheduleWarnings";
 
 export function FormyScheduleHint({ branch, config, hours = [], exceptions = [], dates, intervals, canEdit, disabled, onEdit }: {
@@ -22,11 +21,8 @@ export function FormyScheduleHint({ branch, config, hours = [], exceptions = [],
   if (!rows.length) return null;
   const display = (values: Interval[]) => values.map(item => `${item.start}–${item.end}`).join(", ");
   const canOpenSettings = canEdit && branch.can_manage && hasPermission(user, branch.business, "settings", "view");
-  return <section className="space-y-2 rounded-control border border-platforma-border p-3" aria-label={t("voice.formy")}>
-    <div className="flex items-start gap-3"><FormyAvatar portrait /><div className="min-w-0 space-y-1">
-      <p className="text-sm font-semibold">{t("voice.formy")}</p>
-      <p className="text-sm leading-6">{t("business.formyHoursWarning", { branch: branch.name })}</p>
-    </div></div>
+  return <section className="space-y-2 rounded-control border border-platforma-border p-3">
+    <p className="text-sm leading-6">{t("business.formyHoursWarning", { branch: branch.name })}</p>
     <ul className="space-y-2 text-sm" aria-live="polite">{rows.map(row => <li key={row.date}>
       <p>{row.date} · {t("business.formyOpening", { hours: display(row.opening.intervals) || t(row.opening.configured ? "workingHours.dayOff" : "branches.scheduleMissing") })}</p>
       <p>{t("business.formyOutside", { hours: display(row.outside) })}</p>

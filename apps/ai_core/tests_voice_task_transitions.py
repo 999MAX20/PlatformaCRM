@@ -2,7 +2,10 @@ from unittest.mock import patch
 
 from django.test import TestCase, override_settings
 from rest_framework.exceptions import PermissionDenied
+from rest_framework.test import APIClient
 
+from apps.activities.models import ActivityEvent
+from apps.activities.taxonomy import ActivityEvents
 from apps.ai_core import tests as foundation
 from apps.ai_core.conversation_access import create_voice_conversation
 from apps.ai_core.conversation_actions import confirm_turn
@@ -10,6 +13,7 @@ from apps.ai_core.conversation_state import start_turn
 from apps.ai_core.services import process_ai_job
 from apps.ai_core.tests_conversation_execution import action_route, create_step, output
 from apps.ai_core.tool_registry import tool_call_fingerprint
+from apps.notifications.models import Notification
 from apps.tasks.models import Task
 
 
@@ -90,6 +94,42 @@ class VoiceTaskTransitionTests(TestCase):
                 validate_voice_proposal({"origin": "voice"}, "crm_transition",
                     {"entity": "tasks", "action": action})
 
+    def test_assignee_starts_selected_task_only_after_confirmation(self):
+        api = APIClient()
+        initiator = self.owner
+        self.limited_actor()
+        self.task.created_by = initiator
+        self.task.save(update_fields=["created_by"])
+        api.force_authenticate(self.owner)
+        url = f"/api/ai/conversations/{self.thread.pk}/turns/"
+        request = {"message": "Возьми эту задачу в работу", "execution": "direct", "origin": "voice",
+                   "current_entity": {"entity": "tasks", "id": self.task.pk}}
+        with patch("apps.ai_core.conversation_preparation.route_turn") as route:
+            denied = api.post(url, {**request, "idempotency_key": "unassigned"}, format="json")
+            self.assertEqual(denied.status_code, 200, denied.data)
+            self.assertEqual(denied.data["status"], "completed")
+            self.task.assignee = self.owner
+            self.task.save(update_fields=["assignee", "updated_at"])
+            proposed = api.post(url, {**request, "idempotency_key": "assigned"}, format="json")
+            self.assertEqual(proposed.status_code, 200, proposed.data)
+            self.assertEqual(proposed.data["status"], "awaiting_confirmation", proposed.data)
+            route.assert_not_called()
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.status, "open")
+        self.assertFalse(Notification.objects.filter(recipient=initiator, event_code="task-started").exists())
+        self.assertEqual(self.confirm(self.thread.turns.get(pk=proposed.data["id"])).status, "completed")
+        self.confirm(self.thread.turns.get(pk=proposed.data["id"]))
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.status, "in_progress")
+        self.assertEqual(ActivityEvent.objects.filter(business=self.business,
+            event_type=ActivityEvents.TASK_STARTED, entity_id=str(self.task.pk)).count(), 1)
+        started = Notification.objects.get(business=self.business, recipient=initiator, event_code="task-started")
+        self.assertEqual(started.action_url, f"/app/tasks?task={self.task.pk}")
+        completed = self.prepare()
+        self.assertEqual(self.confirm(completed).status, "completed")
+        self.assertEqual(Notification.objects.filter(business=self.business, recipient=initiator,
+            event_code="task-done", action_url=started.action_url).count(), 1)
+
     def test_foreign_task_does_not_prepare_or_write(self):
         self.task = Task.objects.create(business=self.other_business, title="Foreign task")
         turn = self.prepare()
@@ -132,15 +172,13 @@ class VoiceTaskTransitionTests(TestCase):
 
     def limited_actor(self, *, update=True, approve=True):
         from apps.accounts.models import User
-        from apps.businesses.models import BusinessMember, BusinessRole, RolePermission
+        from apps.businesses.models import BusinessMember
         user = User.objects.create_user(username="formy-limited", password="pass", role="staff")
-        role = BusinessRole.objects.create(business=self.business, name="Formy task reviewer")
-        for resource, action, allowed in (("ai_assistant", "suggest", True),
-                ("ai_pipeline", "suggest", True), ("ai_pipeline", "approve", approve),
-                ("ai_pipeline", "execute", True), ("tasks", "view", True), ("tasks", "update", update)):
-            RolePermission.objects.create(business_role=role, resource=resource, action=action,
-                scope="business" if allowed else "none", is_allowed=allowed)
-        BusinessMember.objects.create(business=self.business, user=user, role="specialist", business_role=role)
+        BusinessMember.objects.create(business=self.business, user=user, role="specialist", crm_access={
+            "ai_assistant": {"suggest": "business"},
+            "ai_pipeline": {"suggest": "business", "approve": "business" if approve else "none", "execute": "business"},
+            "tasks": {"view": "business", "update": "business" if update else "none"},
+        })
         self.owner = user
         self.thread = create_voice_conversation(business=self.business, user=user)
 

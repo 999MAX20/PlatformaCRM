@@ -1,7 +1,5 @@
-import { useSettingsTeam } from "./useSettingsTeam";
 import { useTemplateAccess } from "../medical/templates/useTemplateAccess";
 import { useCredentialAccess } from "../medical/credentials/useCredentialAccess";
-import { useSettingsMessages } from "./useSettingsMessages";
 import { useSettingsQuickReplies } from "./useSettingsQuickReplies";
 import { useSettingsCustomFields } from "./useSettingsCustomFields";
 import { useSettingsSecurity } from "./useSettingsSecurity";
@@ -20,7 +18,6 @@ import { useAuth } from "../auth/AuthProvider";
 import { useSettingsSectionNavigation } from "./hooks/useSettingsSectionNavigation";
 import {
   settingsGroupOrder,
-  settingsSectionGroupFallback,
   settingsSections,
 } from "./settingsConfig";
 
@@ -30,7 +27,7 @@ export function useSettingsModel() {
   const [credentialDraftState, setCredentialDraftState] = useState({ dirty: false, pending: false });
   const [templateDraftState, setTemplateDraftState] = useState({ dirty: false, pending: false });
   const [profileDraftState, setProfileDraftState] = useState({ dirty: false, pending: false });
-  const [medicalDraftState, setMedicalDraftState] = useState({ dirty: false, pending: false });
+  const [employeeDraftState, setEmployeeDraftState] = useState({ dirty: false, pending: false });
   const { t, language } = useI18n();
 
   const confirmAction = useActionConfirm();
@@ -45,9 +42,12 @@ export function useSettingsModel() {
 
   const canViewTeam = hasPermission(user, business?.id, "team", "view");
 
+  const canGrantEmployeeAccess = Boolean(business && user && !user.is_platform_user && String(business.owner) === String(user.id));
+
   const canManageTeam = hasPermission(user, business?.id, "team", "manage");
 
   const canViewAudit = hasPermission(user, business?.id, "audit_logs", "view");
+
 
   const canManageSettings = hasPermission(
     user,
@@ -76,19 +76,15 @@ export function useSettingsModel() {
   const allowedSettingsSections = useMemo(
     () =>
       settingsSections.filter((section) => {
+        if (section.hidden) return false;
         if (section.id === "medical-templates") return templateAccess.allowed;
         if (section.id === "medical-credentials") return credentialAccess.allowed;
         if (
           section.id === "business-profile" ||
-          section.id === "appointment-messages" ||
           section.id === "custom-fields"
         )
           return canManageSettings;
         if (section.id === "team-access") return canViewTeam;
-        if (section.id === "roles") return canManageTeam;
-        if (section.id === "medical-access") return !!business && !!user && !user.is_platform_user
-          && String(business.owner) === String(user.id)
-          && (business.business_type === "dentistry" || user.capabilities?.[String(business.id)]?.modules?.medical_records === true);
         if (section.id === "security-center") return canViewAudit;
         if (section.id === "quick-replies") return canManageConversations;
         if (section.id === "billing" || section.id === "usage")
@@ -122,66 +118,6 @@ export function useSettingsModel() {
     setActiveSettingsSection,
   } = useSettingsSectionNavigation(allowedSettingsSections, !templateAccess.checking && !credentialAccess.checking);
 
-  const {
-    teamMembers,
-    teamRoles,
-    invitations,
-    inviteForm,
-    setInviteForm,
-    selectedMemberId,
-    setSelectedMemberId,
-    selectedRoleId,
-    setSelectedRoleId,
-    roleEditorSource,
-    setRoleEditorSource,
-    copiedInviteId,
-    setCopiedInviteId,
-    copyInviteError,
-    setCopyInviteError,
-    lastCreatedInvite,
-    setLastCreatedInvite,
-    departments,
-    departmentName,
-    setDepartmentName,
-    updateMemberMutation,
-    inviteMutation,
-    revokeInvitationMutation,
-    resendInvitationMutation,
-    departmentMutation,
-    members,
-    roles,
-    canonicalRoleKeys,
-    visibleRoles,
-    selectedMember,
-    selectedMemberRole,
-    selectedRole,
-    translatedTeamRoleOptions,
-    editableTeamRoleOptions,
-    inviteUrl,
-    inviteMessage,
-    inviteShareUrl,
-    copyInvitation,
-  } = useSettingsTeam({
-    business,
-    canViewTeam,
-    canManageTeam,
-    activeSettingsSection,
-    queryClient,
-    t,
-  });
-  const {
-    appointmentMessageDrafts,
-    setAppointmentMessageDrafts,
-    appointmentMessageSettings,
-    appointmentMessageMutation,
-    appointmentMessages,
-    appointmentMessageValue,
-  } = useSettingsMessages({
-    business,
-    canManageSettings,
-    activeSettingsSection,
-    queryClient,
-  });
   const {
     quickReplyForm,
     setQuickReplyForm,
@@ -217,7 +153,7 @@ export function useSettingsModel() {
   });
   const { entitlements } = useSettingsBilling({
     business,
-    canViewBilling,
+    canViewBilling: canViewBilling && allowedSettingsSectionIds.has("usage"),
     activeSettingsSection,
   });
   const mutation = useMutation({
@@ -230,12 +166,13 @@ export function useSettingsModel() {
   });
 
   const translatedSettingsSections = allowedSettingsSections
-    .filter((section) => section.id !== "roles")
     .map((section) => ({
       ...section,
-      label: t(section.id === "integrations" ? "nav.integrations" : `settings.section.${section.id}`),
+      label: t(section.id === "integrations" ? "nav.integrations"
+        : section.id === "team-access" ? "settings.redesign.employees"
+        : `settings.section.${section.id}`),
       group:
-        section.group || settingsSectionGroupFallback[section.id] || "business",
+        section.group || "business",
     }));
 
   const translatedSettingsGroups = settingsGroupOrder
@@ -256,43 +193,26 @@ export function useSettingsModel() {
     setSecurityFilters,
     profileDraftState,
     setProfileDraftState,
+    employeeDraftState,
+    setEmployeeDraftState,
     activeSettingsSection,
     allowedSettingsSectionIds,
-    medicalDraftState,
-    setMedicalDraftState,
     allowedSettingsSections,
-    appointmentMessageDrafts,
-    appointmentMessageMutation,
-    appointmentMessageSettings,
-    appointmentMessageValue,
-    appointmentMessages,
     auditLogs,
     business,
     canManageTeam,
     confirmDelete,
-    copiedInviteId,
-    copyInvitation,
-    copyInviteError,
     customFields,
-    departmentMutation,
-    departmentName,
-    departments,
-    editableTeamRoleOptions,
     editingQuickReplyId,
     entitlements,
-    invitations,
-    inviteForm,
-    inviteMutation,
-    inviteShareUrl,
     isLoading: isLoading || templateAccess.checking || credentialAccess.checking,
     templateDraftState,
     credentialDraftState,
     setCredentialDraftState,
     setTemplateDraftState,
-    lastCreatedInvite,
     locale,
+    canGrantEmployeeAccess,
     loginHistory,
-    members,
     mutation,
     quickReplies,
     quickReplyChannelOptions,
@@ -301,36 +221,17 @@ export function useSettingsModel() {
     quickReplyMutation,
     removeCustomFieldMutation,
     removeQuickReplyMutation,
-    revokeInvitationMutation,
-    resendInvitationMutation,
-    roles,
-    selectedMember,
-    selectedMemberRole,
-    selectedRole,
-    roleEditorSource,
-    setRoleEditorSource,
     setActiveSettingsSection,
-    setAppointmentMessageDrafts,
-    setCopyInviteError,
-    setDepartmentName,
     setEditingQuickReplyId,
-    setInviteForm,
-    setLastCreatedInvite,
     setQuickReplyEditForm,
     setQuickReplyForm,
-    setSelectedMemberId,
-    setSelectedRoleId,
     startEditingQuickReply,
     supportGrants,
     t,
-    teamMembers,
-    teamRoles,
     translatedSettingsGroups,
     translatedSettingsSections,
     updateCustomFieldMutation,
-    updateMemberMutation,
     updateQuickReplyMutation,
-    visibleRoles,
   };
 }
 export type SettingsModel = ReturnType<typeof useSettingsModel>;

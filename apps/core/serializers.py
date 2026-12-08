@@ -47,18 +47,30 @@ class CustomFieldDefinitionSerializer(serializers.ModelSerializer):
         return create_custom_field_definition(**validated_data)
 
     def validate_permissions_json(self, value):
-        if not isinstance(value, dict):
-            raise serializers.ValidationError("permissions_json must be an object.")
-        normalized = {}
-        for key in ("view_roles", "edit_roles"):
-            roles = value.get(key) or []
-            if not isinstance(roles, list):
-                raise serializers.ValidationError(f"{key} must be a list.")
-            from apps.businesses.models import BusinessMember
-            if any(not isinstance(role, str) or role not in BusinessMember.Roles.values for role in roles):
-                raise serializers.ValidationError(f"{key} contains an unknown membership role.")
-            normalized[key] = list(dict.fromkeys(roles))
-        return normalized
+        keys = {"view_member_ids", "edit_member_ids"}
+        if not isinstance(value, dict) or value.keys() - keys:
+            raise serializers.ValidationError("Use individual members for field permissions.")
+        for key, ids in value.items():
+            if ids is not None and (not isinstance(ids, list) or any(type(pk) is not int or pk < 1 for pk in ids)):
+                raise serializers.ValidationError(f"{key} must be null or a list of member IDs.")
+        return value
+
+    def _apply_member_access(self, attrs):
+        permissions = attrs.get("permissions_json")
+        if permissions is not None:
+            business = attrs.get("business") or self.instance.business
+            state = dict(getattr(self.instance, "permissions_json", {}) or {})
+            for key, ids in permissions.items():
+                from apps.businesses.models import BusinessMember
+                if ids and BusinessMember.objects.filter(business=business, pk__in=set(ids)).count() != len(set(ids)):
+                    raise serializers.ValidationError({"permissions_json": "All members must belong to the same business."})
+                action = key.removesuffix("_member_ids")
+                if state.get(key) != ids:
+                    state.pop(f"{action}_invitation_ids", None)
+                state.pop(f"{action}_roles", None)
+                state[key] = sorted(set(ids)) if ids is not None else None
+            attrs["permissions_json"] = state
+        return attrs
 
     def validate_options_json(self, value):
         if not isinstance(value, dict) or not isinstance(value.get("options", []), list):
@@ -77,6 +89,7 @@ class CustomFieldDefinitionSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
+        attrs = self._apply_member_access(attrs)
         validate_definition_key(
             business=attrs.get("business", getattr(self.instance, "business", None)),
             entity_type=attrs.get("entity_type", getattr(self.instance, "entity_type", None)),

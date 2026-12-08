@@ -1,3 +1,4 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { useCustomColumns, customFilterParams } from "../../components/crm/CustomFieldColumns";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
@@ -251,6 +252,8 @@ export function ResourcesPage({ mode = "physical" }: { mode?: "staff" | "physica
     setCreateOpen(true);
   }
 
+  const sectionFailure = useSectionQueryFailure(resourcesQuery);
+  if (sectionFailure) return sectionFailure;
   if (!business) return <ErrorState message={t("resources.noBusiness")} />;
   if (resourcesQuery.isLoading || teamMembersQuery.isLoading) return <LoadingState scope="page" />;
 

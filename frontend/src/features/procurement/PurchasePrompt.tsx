@@ -1,16 +1,18 @@
-import {useEffect,useRef,useState} from "react";
+import {lazy,Suspense,useEffect,useRef,useState} from "react";
 import {medicalPurchasePromptApi as api,type PurchasePromptScope} from "../../api/medicalPurchasePrompt";
 import {getApiErrorMessage} from "../../api/client";
 import {Modal} from "../../components/ui/Modal";
 import {Button} from "../../components/ui/Button";
-import {ErrorState} from "../../components/ui/StateViews";
+import {ErrorState,LoadingState} from "../../components/ui/StateViews";
 import {useI18n} from "../../lib/i18n";
 import {useActiveBusiness} from "../../hooks/useBusiness";
 import {useAuth} from "../auth/AuthProvider";
 import {useUnsavedEntryWarning} from "../auth/useUnsavedEntryWarning";
 import {medicalRoleDenied} from "../medical/roles/useMedicalRolePage";
 import type {RoleDraftState} from "../medical/roles/MedicalRoleCommand";
-import {PurchaseForm} from "./PurchaseEntry";
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
+
+const PurchaseForm = lazy(() => import("./PurchaseEntry").then(module => ({ default: module.PurchaseForm })));
 
 const eventName="platforma:completed-encounter-left";
 export function offerPurchaseAfterCompletion(scope:PurchasePromptScope){
@@ -18,6 +20,7 @@ export function offerPurchaseAfterCompletion(scope:PurchasePromptScope){
 }
 
 export function PurchasePrompt(){
+ const confirm = useCrmConfirm();
  const {t}=useI18n();const {business}=useActiveBusiness();const {user}=useAuth();
  const [offer,setOffer]=useState<{businessId:number;token:string;branch:{id:number;name:string}}|null>(null);
  const [form,setForm]=useState(false);const [busy,setBusy]=useState(false);const [error,setError]=useState<unknown>(null);
@@ -40,11 +43,12 @@ export function PurchasePrompt(){
   catch(cause){if(medicalRoleDenied(cause)){setOffer(null);setForm(false);}else setError(cause);}
   finally{setBusy(false);}
  }
- function close(){if(busy||guard.current.pending)return;if(!form){void decide("no");return;}
-  if(!guard.current.dirty||window.confirm(t("medical.clinical.discard"))){setOffer(null);setForm(false);}}
+ async function close(){if(busy||guard.current.pending)return;if(!form){void decide("no");return;}
+  if(guard.current.dirty && !(await confirm(t("medical.clinical.discard"))))return;
+  if(!guard.current.pending){setOffer(null);setForm(false);}}
  return <Modal open={!!offer} onClose={close} closeOnBackdrop={false} size={form?"lg":"sm"}
   title={t(form?"procurement.create":"procurement.prompt.title")} className="[&>header]:h-auto [&>header]:min-h-16 [&>header]:py-3 [&>header>h2]:whitespace-normal">
-  {offer&&form?<PurchaseForm businessId={offer.businessId} context={{branches:[offer.branch]}} control={{guard,onDraft:setDraft,onSaved:()=>{setOffer(null);setForm(false);},onDenied:()=>{setOffer(null);setForm(false);}}}/>:offer?<div className="space-y-4">
+  {offer&&form?<Suspense fallback={<LoadingState />}><PurchaseForm businessId={offer.businessId} context={{branches:[offer.branch]}} control={{guard,onDraft:setDraft,onSaved:()=>{setOffer(null);setForm(false);},onDenied:()=>{setOffer(null);setForm(false);}}}/></Suspense>:offer?<div className="space-y-4">
    <p>{t("procurement.prompt.body")}</p>{error?<ErrorState message={getApiErrorMessage(error)}/>:null}
    <div className="flex flex-wrap gap-2"><Button size="lg" disabled={busy} onClick={()=>void decide("yes")}>{t("procurement.prompt.yes")}</Button><Button size="lg" variant="secondary" disabled={busy} onClick={()=>void decide("no")}>{t("procurement.prompt.no")}</Button></div>
   </div>:null}

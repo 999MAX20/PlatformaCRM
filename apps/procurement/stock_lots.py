@@ -1,0 +1,69 @@
+"""Select usable received lots while the stock material row is locked."""
+from decimal import Decimal
+
+from django.db.models import F, Sum, Value
+from django.db.models.functions import Coalesce
+from rest_framework.exceptions import ValidationError
+
+from .stock_models import StockLotAllocation, StockMovement, StockReceiptDetails
+
+
+ZERO = Decimal("0.000")
+
+
+def remaining_lots(material, branch):
+    return StockReceiptDetails.objects.filter(
+        movement__material=material, movement__branch=branch,
+        movement__kind=StockMovement.Kinds.RECEIPT, movement__lot_tracking=True,
+    ).annotate(remaining=F("movement__quantity") - F("movement__previous") - Coalesce(
+        Sum("allocations__quantity"), Value(ZERO),
+    )).filter(remaining__gt=0)
+
+
+def plan_lot_allocations(movement, day, selected=()):
+    lots = list(remaining_lots(movement.material, movement.branch)
+                .order_by(F("expires_on").asc(nulls_last=True), "movement_id"))
+    if lots and StockMovement.objects.filter(material=movement.material, branch=movement.branch,
+            pk__gt=min(lot.movement_id for lot in lots), lot_tracking=False, quantity__lt=F("previous")).exists():
+        raise ValidationError({"lines": "stock_lot_balance_review"})
+    untracked = movement.previous - sum((lot.remaining for lot in lots), ZERO)
+    if untracked < ZERO:
+        raise ValidationError({"lines": "stock_lot_balance_review"})
+    required = movement.previous - movement.quantity
+    if movement.kind == StockMovement.Kinds.COUNT:
+        return count_allocations(movement, lots, selected, required, untracked)
+    allocations = []
+    for lot in lots:
+        if required == ZERO:
+            break
+        if lot.expires_on is not None and lot.expires_on < day:
+            continue
+        quantity = min(required, lot.remaining)
+        allocations.append(StockLotAllocation(movement=movement, receipt=lot, quantity=quantity,
+                                              unit_cost=lot.unit_cost, currency=lot.currency))
+        required -= quantity
+    if required > untracked:
+        raise ValidationError({"lines": "stock_expired_insufficient"})
+    if required:
+        allocations.append(StockLotAllocation(movement=movement, quantity=required))
+    return allocations
+
+
+def count_allocations(movement, lots, selected, required, untracked):
+    indexed = {lot.movement_id: lot for lot in lots}
+    used = set()
+    allocations = []
+    for row in selected:
+        identifier = row["receipt_id"]
+        lot, quantity = indexed.get(identifier), row["quantity"]
+        if lot is None or identifier in used or quantity > lot.remaining:
+            raise ValidationError({"lines": "stock_invalid_lot_count"})
+        used.add(identifier)
+        allocations.append(StockLotAllocation(movement=movement, receipt=lot, quantity=quantity,
+                                              unit_cost=lot.unit_cost, currency=lot.currency))
+        required -= quantity
+    if required < ZERO:
+        raise ValidationError({"lines": "stock_invalid_lot_count"})
+    if required > untracked:
+        raise ValidationError({"lines": "stock_count_requires_lot"})
+    return allocations

@@ -19,13 +19,14 @@ def reception_member(business, owner, branch, suffix):
     user = get_user_model().objects.create_user(username=f"synthetic-reception-{suffix}",
         email=f"synthetic-reception-{suffix}@example.test")
     role = BusinessRole.objects.create(business=business, name=f"Synthetic reception {suffix}")
-    member = BusinessMember.objects.create(business=business, user=user, role="operator", business_role=role)
+    member = BusinessMember.objects.create(business=business, user=user, role="operator", business_role=role,
+        crm_access={"clients": {"view": "business"}})
     assignment = MedicalRoleAssignment.objects.create(member=member, business_role=role,
         kind="reception", granted_by=owner)
     assignment.branches.add(branch)
     BranchAccess.objects.create(member=member, all_branches=True)
-    for resource, action in (("medical_patients", "view"), ("medical_patients", "update"), ("clients", "view")):
-        RolePermission.objects.create(business_role=role, resource=resource, action=action,
+    for action in ("view", "update"):
+        RolePermission.objects.create(business_role=role, resource="medical_patients", action=action,
             scope="business", is_allowed=True)
     return user, member, assignment
 
@@ -81,8 +82,8 @@ class ReceptionClaimTests(TestCase):
         with self.assertRaises(PermissionDenied):
             self.claim()
         BranchAccess.objects.filter(member=self.reception_member).update(all_branches=True)
-        RolePermission.objects.filter(business_role=self.reception_member.business_role,
-            resource="clients", action="view").update(scope="own")
+        self.reception_member.crm_access["clients"]["view"] = "own"
+        self.reception_member.save(update_fields=["crm_access"])
         with self.assertRaises(PermissionDenied):
             self.claim()
 

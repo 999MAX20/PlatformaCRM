@@ -96,11 +96,15 @@ test("AI tone is reserved for model-driven actions", () => {
 });
 
 test("literal danger buttons are limited to irreversible or emergency actions", () => {
-  const allowedDangerIntent = /delete|merge|revoke|cancelSubscription|stopAgent/i;
+  const allowedDangerIntent = /delete|merge|revoke|cancelSubscription|stopAgent|outreach\.workspace\.cancelCampaign/i;
   for (const { target, source } of walkSources(path.join(frontendDir, "src"))) {
     for (const match of source.matchAll(/<Button\b[\s\S]*?<\/Button>/g)) {
       if (!/variant="danger"/.test(match[0])) continue;
-      assert.match(match[0], allowedDangerIntent, target);
+      // These Google actions revoke OAuth grants and erase credentials, unlike a reversible connector pause.
+      const googleRevocation = /Google(?:Calendar|Sheets)Card\.tsx$/.test(target)
+        && /mutationFn:\s*\(\) => googleIntegrationsApi\.disconnect\(/.test(source)
+        && /onClick=\{\(\) => disconnect\.mutate\(\)\}/.test(match[0]);
+      if (!googleRevocation) assert.match(match[0], allowedDangerIntent, target);
       assert.doesNotMatch(match[0], /archive|discard|deactiv|noShow|markLost|tasks\.cancel/i, target);
     }
   }
@@ -111,13 +115,20 @@ test("representative reversible caution actions use warning", () => {
     ["src/features/services/ServicesPage.tsx", /tone: "warning"/],
     ["src/features/resources/ResourcesPage.tsx", /tone: "warning"/],
     ["src/features/tasks/components/TaskInspector.tsx", /dialog === "cancel" \? "warning"/],
-    ["src/features/calendar/AppointmentWorkspacePage.tsx", /\? "warning"/],
-    ["src/features/conversations/components/ConversationThreadHeader.tsx", /selected\.bot_enabled \? "warning"/],
+    ["src/features/calendar/AppointmentWorkspacePage.tsx", /tone: "warning"/],
     ["src/features/integrations/components/ConnectorCard.tsx", /variant="warning"[\s\S]{0,200}disconnect/],
   ];
   for (const [relativePath, pattern] of expectations) {
     assert.match(read(relativePath), pattern, relativePath);
   }
+  const inboxHeaderPath = "src/features/conversations/components/ConversationThreadHeader.tsx";
+  const inboxHeader = read(inboxHeaderPath);
+  assert.match(inboxHeader, /const botPaused = selected\.bot_enabled === false/, inboxHeaderPath);
+  assert.match(
+    inboxHeader,
+    /data-conversation-action-id="toggle-bot"[^>]+variant=\{botPaused \? "warning" : "secondary"\}/,
+    inboxHeaderPath,
+  );
   assert.match(read("src/features/settings/sections/BillingSection.tsx"), /<MerchantBilling/);
   const billing = read("src/features/billing/MerchantBilling.tsx");
   assert.doesNotMatch(billing, /pauseSubscription|cancelSubscription|variant="danger"/);

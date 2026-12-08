@@ -21,13 +21,13 @@ export function NotificationSoundControl() {
           <p className="mt-1 text-xs text-platforma-subtle">{t("account.soundThisBrowser")}</p>
         </div>
         <div className="flex items-center gap-3">
-          <Button size="sm" variant="secondary" onClick={async () => {
+          <Button type="button" size="sm" variant="secondary" onClick={async () => {
             setError(false);
-            try { if (!await unlockNotificationSound() || !playNotificationSound()) setError(true); }
+            try { if (!await unlockNotificationSound() || !await playNotificationSound()) setError(true); }
             catch { setError(true); }
-          }}><Volume2 size={16} />{t("account.previewSound")}</Button>
+          }}><Volume2 size={16} aria-hidden="true" />{t("account.previewSound")}</Button>
           <button type="button" role="switch" aria-label={t("account.notificationSound")} aria-checked={enabled}
-            className="platforma-focus-ring flex w-12 shrink-0 items-center justify-center rounded-control"
+            className="platforma-focus-ring flex min-h-11 w-12 shrink-0 items-center justify-center rounded-control"
             onClick={async () => {
               if (!user) return;
               setError(false);
@@ -40,7 +40,7 @@ export function NotificationSoundControl() {
           </button>
         </div>
       </div>
-      {error ? <div className="mt-3"><ErrorState message={t("account.soundUnavailable")} /></div> : null}
+      {error ? <div className="mt-3"><ErrorState inFlow message={t("account.soundUnavailable")} /></div> : null}
     </div>
   );
 }

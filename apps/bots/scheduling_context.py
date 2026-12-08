@@ -1,4 +1,4 @@
-from datetime import time, timedelta
+from datetime import date, time, timedelta
 import re
 from apps.scheduling.availability import business_zone
 
@@ -9,22 +9,59 @@ from apps.scheduling.services import get_available_slots
 from apps.services.models import Service
 
 
+MONTHS_RU = {name: number for number, name in enumerate(
+    "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split(), 1,
+)}
+DATE_TEXT = re.compile(rf"\b([0-3]?\d)\s+({'|'.join(MONTHS_RU)})(?:\s+(\d{{4}})(?![:.\d]))?\b")
+DATE_ISO = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+RELATIVE_OFFSETS = {
+    "сегодня": 0, "завтра": 1, "послезавтра": 2,
+    "today": 0, "tomorrow": 1, "day after tomorrow": 2,
+    "бүгін": 0, "бүгінге": 0, "ертең": 1, "ертеңге": 1, "бүрсігүні": 2,
+}
+DATE_RELATIVE = re.compile(rf"\b(?:{'|'.join(sorted(RELATIVE_OFFSETS, key=len, reverse=True))})\b")
+TIME_TEXT = re.compile(
+    r"\b(?:(?P<after_prefix>после|after)\s+)?(?P<hour>[01]?\d|2[0-3]):(?P<minute>[0-5]\d)\b"
+    r"(?P<after_suffix>(?:\s*[-–]\s*(?:д[ае]н|т[ае]н|н[ае]н))?\s+кейін\b)?"
+)
+
+
 def booking_search_window(messages, *, today, days):
     """Resolve supported local-time preferences from recent inbound turns."""
-    latest = messages[0].casefold() if messages else ""
-    offsets = [2] if "послезавтра" in latest else [1] if "завтра" in latest else [0] if "сегодня" in latest else range(days)
-    weekdays_only = any(re.search(r"\b(?:по\s+будням|в\s+будни|в\s+будни[йе]\s+(?:день|дни)|weekdays)\b", text.casefold()) for text in messages)
-    cutoff = next((match for text in messages if (match := re.search(
-        r"\b(после|after)\s+([01]?\d|2[0-3])[:.]([0-5]\d)\b", text.casefold()))), None)
-    after = time(int(cutoff[2]), int(cutoff[3])) if cutoff else None
-    dates = [today + timedelta(days=offset) for offset in offsets]
-    return [day for day in dates if not weekdays_only or day.weekday() < 5], after
+    normalized = [" ".join(text.casefold().split()) for text in messages]
+    chosen = next((text for text in normalized if DATE_ISO.search(text) or DATE_TEXT.search(text) or DATE_RELATIVE.search(text)), "")
+    explicit = DATE_ISO.findall(chosen)
+    natural = list(DATE_TEXT.finditer(chosen))
+    relative = DATE_RELATIVE.findall(chosen)
+    try:
+        if len(explicit) + len(natural) + len(relative) > 1:
+            dates = []
+        elif explicit:
+            dates = [date.fromisoformat(explicit[0])]
+        elif natural:
+            day, month_name, year = natural[0].groups()
+            month = MONTHS_RU[month_name]
+            dates = [date(int(year) if year else today.year + (month < today.month), month, int(day))]
+        elif relative:
+            dates = [today + timedelta(days=RELATIVE_OFFSETS[relative[0]])]
+        else:
+            dates = [today + timedelta(days=offset) for offset in range(days)]
+    except (ValueError, OverflowError):
+        dates = []
+    weekdays_only = any(re.search(r"\b(?:по\s+будням|в\s+будни|в\s+будни[йе]\s+(?:день|дни)|weekdays)\b", text) for text in normalized)
+    preference = next((match for text in normalized if (match := TIME_TEXT.search(text))), None)
+    requested = time(int(preference["hour"]), int(preference["minute"])) if preference else None
+    is_after = preference and (preference["after_prefix"] or preference["after_suffix"])
+    after = requested if is_after else None
+    exact = requested if not is_after else None
+    return [day for day in dates if today <= day < date.max and (not weekdays_only or day.weekday() < 5)], after, exact
 
 
-def eligible_booking_starts(slots, *, after, zone, limit):
+def eligible_booking_starts(slots, *, after, exact, zone, limit):
     now = timezone.now()
-    return [slot for slot in slots if slot > now and (
-        after is None or timezone.localtime(slot, zone).time() > after)][:limit]
+    return [slot for slot in slots if slot > now
+            and (after is None or timezone.localtime(slot, zone).time() > after)
+            and (exact is None or timezone.localtime(slot, zone).time() == exact)][:limit]
 
 
 def build_bot_scheduling_context(conversation, *, qualification=None, days=5, slots_per_resource=3, message_context=None, booking_only=False):
@@ -40,7 +77,7 @@ def build_bot_scheduling_context(conversation, *, qualification=None, days=5, sl
         list(conversation.messages.filter(direction="inbound").order_by("-created_at", "-id").values_list("text", flat=True)[:8])
     )
     message_text = (messages[0] if messages else "").lower()
-    services = list(Service.objects.filter(business=business, is_active=True).order_by("name")[:20])
+    services = list(Service.objects.filter(business=business, is_active=True, is_archived=False).order_by("name", "pk")[:20])
     resources = list(Resource.objects.filter(business=business, is_active=True, resource_type=Resource.ResourceTypes.STAFF).order_by("name")[:20])
 
     matched_service = _match_service(services, message_text, qualification=qualification)
@@ -79,7 +116,7 @@ def build_bot_scheduling_context(conversation, *, qualification=None, days=5, sl
         context["required_questions"].append("Передать запрос администратору: активный специалист не найден.")
         return context
 
-    dates, after = booking_search_window(messages, today=today, days=days)
+    dates, after, exact = booking_search_window(messages, today=today, days=days)
     context["searched_dates"] = [day.isoformat() for day in dates]
     for slot_date in dates:
         for resource in slot_resources:
@@ -87,7 +124,7 @@ def build_bot_scheduling_context(conversation, *, qualification=None, days=5, sl
                 slots = get_available_slots(business, matched_service, slot_date, resource=resource)
             except ValueError:
                 continue
-            for slot in eligible_booking_starts(slots, after=after, zone=zone, limit=slots_per_resource):
+            for slot in eligible_booking_starts(slots, after=after, exact=exact, zone=zone, limit=slots_per_resource):
                 context["next_available_slots"].append(
                     {
                         "service_id": matched_service.id,

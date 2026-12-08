@@ -49,17 +49,21 @@ export type EffectivePermission = {
 
 export type BusinessMembershipSummary = {
   business: Id;
-  role: "owner" | "admin" | "manager" | "operator" | "specialist" | "marketer" | "accountant" | "support" | "staff" | "doctor";
+  role: "employee" | "owner" | "admin" | "manager" | "operator" | "specialist" | "marketer" | "accountant" | "support" | "staff" | "doctor";
   business_role: Id | null;
   business_role_name: string;
   business_role_system_key?: BusinessMembershipSummary["role"] | "";
   is_active: boolean;
+  staff_position?: StaffPosition | "";
 };
 
 export type BusinessCapabilitySummary = {
   business: Id;
   business_type: Business["business_type"];
   workflow_mode: "appointment_first" | "standard_crm" | string;
+  profile?: { key: string; version: number; assigned_at: string } | null;
+  medical_workspace?: { patient_data: boolean; record_registry: boolean; form_057: boolean; local_appointment_overview?: boolean; owner_read_only?: boolean };
+  colleague_data?: boolean;
   modules: Record<
     | "inbox"
     | "leads"
@@ -112,8 +116,18 @@ export type TeamDepartment = {
   updated_at: string;
 };
 
+export type BranchAccessSelection = { all_branches: boolean; branch_ids: Id[] };
+
+export type StaffPosition = "administrator" | "doctor" | "assistant";
+export type ColleagueSection = "appointments" | "payments" | "medical_records";
+export type ColleagueGrant = { member_id: Id } & Record<ColleagueSection, boolean>;
+
 export type TeamMember = {
-  branch_access?: { all_branches: boolean; branch_ids: Id[] };
+  colleague_access?: ColleagueGrant[];
+  staff_position?: StaffPosition | "";
+  suggested_staff_position?: StaffPosition | "";
+  access_cells?: Pick<RolePermission, "resource" | "action" | "scope">[];
+  branch_access?: BranchAccessSelection;
   id: Id;
   business: Id;
   user: User;
@@ -127,6 +141,11 @@ export type TeamMember = {
 };
 
 export type BusinessInvitation = {
+  colleague_access?: ColleagueGrant[];
+  staff_position?: StaffPosition | "";
+  granted_access?: Pick<RolePermission, "resource" | "action" | "scope">[];
+  source_role_id?: Id | null;
+  branch_access?: BranchAccessSelection | null;
   id: Id;
   business: Id;
   business_name?: string;

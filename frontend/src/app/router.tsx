@@ -15,12 +15,14 @@ const NotificationsPage = lazy(() => import("../features/notifications/Notificat
 const ParticipationNotificationPage = lazy(() => import("../features/medical/ParticipationNotificationPage").then(module => ({ default: module.ParticipationNotificationPage })));
 const AssistantAppointmentsPage = lazy(() => import("../features/medical/AssistantAppointmentsPage").then(module => ({ default: module.AssistantAppointmentsPage })));
 const ReceptionQueuePage = lazy(() => import("../features/medical/ReceptionQueuePage").then(module => ({ default: module.ReceptionQueuePage })));
+const HeadDocumentReviewPage = lazy(() => import("../features/medical/documents/HeadDocumentReviewPage"));
 
 const merchantChildren: Array<(typeof merchantFeatureRoutes)[number] & { permissionAction?: string }> = [
   { path: "notifications", element: <PageLoader><NotificationsPage /></PageLoader> },
   { path: "medical/participations", element: <PageLoader><ParticipationNotificationPage /></PageLoader> },
   { path: "medical/assistants", element: <PageLoader><AssistantAppointmentsPage /></PageLoader> },
   { path: "medical/reception", element: <PageLoader><ReceptionQueuePage /></PageLoader> },
+  { path: "medical/document-review", element: <PageLoader><HeadDocumentReviewPage /></PageLoader> },
   ...merchantFeatureRoutes];
 
 const router = createBrowserRouter([
@@ -36,16 +38,17 @@ const router = createBrowserRouter([
         </LayoutLoader>
       </MerchantRoute>
     ),
-    children: merchantChildren.map(
-      ({ resource, permissionAction, element, ...route }) => ({
+    children: [...merchantChildren.map(
+      ({ resource, permissionAction, action: _permissionMetadata, element, ...route }) => ({
         ...route,
+        errorElement: <RouteErrorBoundary />,
         element: (
           <PermissionRoute resource={resource} action={permissionAction}>
             {element}
           </PermissionRoute>
         ),
       }),
-    ),
+    ), { path: "*", element: <NotFoundPage /> }],
   },
 {
     path: "/dashboard/*",
@@ -65,6 +68,7 @@ const router = createBrowserRouter([
     children: [
       {
         index: true,
+        errorElement: <RouteErrorBoundary />,
         element: (
           <PermissionRoute
             resource={route.resource}

@@ -40,6 +40,9 @@ def browser_environment(environment):
     for name in ("E2E_PASSWORD", "E2E_BUSINESS_SLUG", "E2E_BUSINESS_NAME", "E2E_BILLING_COMMERCE"):
         if name in environment:
             safe[name] = environment[name]
+    if environment.get("E2E_LOGOUT_FIXTURE") == "1":
+        # The sign-out matrix repeatedly signs back in from the same loopback address.
+        safe["AUTH_LOGIN_RATE"] = "1000/min"
     key_path = database.parent / "browser-connector-key"
     try:
         with key_path.open("x", encoding="ascii") as stream:

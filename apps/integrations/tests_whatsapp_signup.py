@@ -138,7 +138,7 @@ class WhatsAppSignupTests(TestCase):
         from apps.integrations.models import WhatsAppCoexistenceSync
         data = self.payload()
         data["state"] = build_embedded_signup_state(business=self.business, user=self.user, redirect_uri=self.redirect,
-            bot_channel=self.channel, onboarding_mode="coexistence", expected_phone="+77010000000")
+            bot_channel=self.channel, onboarding_mode="coexistence", expected_phone="+77010000000", contacts_confirmed=True)
         data["phone_number_id"], data["registration_pin"] = "", ""
         original = self.respond
         self.graph.side_effect = lambda edge, token, **kw: (
@@ -146,7 +146,9 @@ class WhatsAppSignupTests(TestCase):
         channel, connector = complete_embedded_signup(**data)
         self.assertEqual(channel.config_json["onboarding_mode"], "coexistence")
         self.assertFalse(connector.credentials.filter(key="registration_pin").exists())
-        self.assertEqual(WhatsAppCoexistenceSync.objects.get().phone_number_id, "123")
+        sync = WhatsAppCoexistenceSync.objects.get()
+        self.assertEqual(sync.phone_number_id, "123")
+        self.assertTrue(sync.contacts_confirmed)
         self.assertFalse(any(edge.endswith("/register") for edge, _ in self.calls))
         with self.assertRaises(ValueError):
             complete_embedded_signup(**data)

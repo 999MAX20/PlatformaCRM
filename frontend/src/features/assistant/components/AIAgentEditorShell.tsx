@@ -12,7 +12,7 @@ import { AgentSectionNavigation } from "./AgentSectionNavigation";
 
 export function AIAgentEditorShell({
   bot, activeSection, canManage, dirty, hasUserEdits, profileExists,
-  saveDisabled, isSaving, saveState, onSectionChange,
+  saveDisabled, isSaving, saveState, saveError, onSectionChange,
   onReset, onSave, showFooter, children, afterFooter,
   navigation, preview, previewOpen, onOpenPreview,
 }: {
@@ -25,6 +25,7 @@ export function AIAgentEditorShell({
   saveDisabled?: boolean;
   isSaving: boolean;
   saveState: "idle" | "saved";
+  saveError?: ReactNode;
   onSectionChange: (section: AgentSection) => void;
   onReset: () => void;
   onSave: () => void;
@@ -83,6 +84,7 @@ export function AIAgentEditorShell({
             {canManage && showFooter && <footer ref={footerRef}
               style={footerTooTall ? { position: "relative", bottom: "auto" } : undefined}
               className={cn("bottom-[calc(4.375rem_+_max(0.25rem,env(safe-area-inset-bottom)))] z-10 flex flex-wrap items-center justify-between gap-3 border-t border-platforma-border bg-surface py-4 lg:sticky lg:bottom-0", dirty ? "sticky" : "relative bottom-auto")} data-testid="agent-save-bar">
+              {saveError ? <div className="min-w-0 basis-full">{saveError}</div> : null}
               <p className="text-sm text-platforma-subtle" aria-live="polite">
                 {hasUserEdits ? t("aiAgents.unsavedIndicator") : dirty ? t(profileExists ? "aiAgents.profileInactive" : "aiAgents.profileNotSaved") : saveState === "saved" ? t("aiAgents.savedIndicator") : t("aiAgents.configurationSaved")}
               </p>

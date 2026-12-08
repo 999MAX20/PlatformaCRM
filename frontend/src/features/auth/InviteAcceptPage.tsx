@@ -50,6 +50,8 @@ function InvitationForm({ token }: { token: string }) {
   const usable = Boolean(preview.data && !expired && preview.data.status !== "revoked" && !preview.isError);
   const fieldErrors = getApiFieldErrors(entry.mutation.error);
   const invalidLink = [400, 404].includes(normalizeAppError(preview.error).status || 0);
+  const dental = preview.data?.business_type === "dentistry";
+  const askForInvitation = t(dental ? "invite.askDirector" : "invite.askOwner");
 
   return <main className="serenity-login serenity-login--signal-field serenity-login--invitation">
     <div className="serenity-login__ambient" aria-hidden="true"><span /><span /><span /><span /><span /></div>
@@ -60,14 +62,17 @@ function InvitationForm({ token }: { token: string }) {
       </header>
       <p className="text-sm text-platforma-subtle">{t("invite.eyebrow")}</p>
       <h1 className="mt-2 break-words text-2xl font-semibold text-platforma-ink">{preview.data?.business_name || "PlatformaCRM"}</h1>
-      {!token && <StatusNotice className="mt-5" tone="warning" title={t("invite.missing")} description={t("invite.askOwner")} />}
-      {preview.isError && invalidLink && <StatusNotice className="mt-5" tone="warning" title={t("invite.invalid")} description={t("invite.askOwner")} />}
+      {!token && <StatusNotice className="mt-5" tone="warning" title={t("invite.missing")} description={askForInvitation} />}
+      {preview.isError && invalidLink && <StatusNotice className="mt-5" tone="warning" title={t("invite.invalid")} description={askForInvitation} />}
       {preview.isError && !invalidLink && <div className="mt-5"><ErrorState error={preview.error} message={t("invite.loadFailed")} action={<Button isLoading={preview.isFetching} onClick={() => void preview.refetch()}>{t("common.retry")}</Button>} /></div>}
-      {(expired || preview.data?.status === "revoked") && <StatusNotice className="mt-5" tone="warning" title={t(expired ? "invite.expired" : "invite.revoked")} description={t("invite.askOwner")} />}
+      {(expired || preview.data?.status === "revoked") && <StatusNotice className="mt-5" tone="warning" title={t(expired ? "invite.expired" : "invite.revoked")} description={askForInvitation} />}
       {usable && <>
         <dl className="my-5 space-y-3 border-y border-platforma-border py-4 text-sm">
           <div><dt className="text-platforma-subtle">{t("invite.email")}</dt><dd className="mt-1 break-all font-semibold">{preview.data?.email}</dd></div>
-          <div><dt className="text-platforma-subtle">{t("invite.assignedRole")}</dt><dd className="mt-1 font-semibold">{preview.data?.role_name || t(`settings.role.${preview.data?.role}`)}</dd></div>
+          {dental && preview.data?.staff_position && <div>
+            <dt className="text-platforma-subtle">{t("settings.table.position")}</dt>
+            <dd className="mt-1 font-semibold">{t(`settings.table.position.${preview.data.staff_position}`)}</dd>
+          </div>}
         </dl>
         {!entry.hasAccepted && <p className="mb-4 text-xs text-platforma-subtle">{t("invite.expires", { date: new Date(preview.data!.expires_at).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" }) })}</p>}
         {entry.mfa ? <MfaPage embedded onComplete={entry.completeMfa} /> : <>

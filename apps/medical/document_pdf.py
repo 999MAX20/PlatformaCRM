@@ -94,15 +94,15 @@ def _logo(source):
     return result
 
 
-def render_draft_pdf(data: DraftPrintData) -> bytes:
-    return _render_pdf(data, draft=True)
+def render_draft_pdf(data: DraftPrintData, *, body_layout=None) -> bytes:
+    return _render_pdf(data, draft=True, body_layout=body_layout)
 
 
 def render_signing_pdf(data: DraftPrintData) -> bytes:
     return _render_pdf(data, draft=False)
 
 
-def _render_pdf(data: DraftPrintData, *, draft: bool) -> bytes:
+def _render_pdf(data: DraftPrintData, *, draft: bool, body_layout=None) -> bytes:
     """Render captured data without fetching URLs, evaluating templates or reading the DB."""
     try:
         _validate(data)
@@ -123,7 +123,10 @@ def _render_pdf(data: DraftPrintData, *, draft: bool) -> bytes:
         story.append(Paragraph(_literal(data.title), title_style))
         story.extend(Paragraph(_literal(line), detail_style) for line in data.identity_lines if line.strip())
         story.append(Spacer(1, 4 * mm))
-        story.append(Paragraph(_literal(data.text), body_style))
+        if body_layout is None:
+            story.append(Paragraph(_literal(data.text), body_style))
+        else:
+            story.extend(body_layout())
 
         def page_frame(canvas, doc):
             if doc.page > MAX_PAGES:

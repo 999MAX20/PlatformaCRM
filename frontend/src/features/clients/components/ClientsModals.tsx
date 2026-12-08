@@ -1,3 +1,4 @@
+import { usePatientRoute } from "../../medical/PatientWorkspaceScope";
 import type { UseMutationResult } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { DraftGuard } from "../../../components/actions/DraftGuard";
@@ -13,7 +14,7 @@ import { Button } from "../../../components/ui/Button";
 import { Input } from "../../../components/ui/Input";
 import { Modal } from "../../../components/ui/Modal";
 import { Select } from "../../../components/ui/Select";
-import { StatusNotice } from "../../../components/ui/StatusNotice";
+import { ClientMergePreviewDialog } from "./ClientMergePreviewDialog";
 import type { SegmentDraft, Translate } from "../types";
 
 export function ClientsModals({
@@ -23,6 +24,7 @@ export function ClientsModals({
   mergePreview,
   mergeMutation,
   mergeDryRunMutation,
+  canMerge,
   tagOpen,
   tagDraft,
   selectedClient,
@@ -48,6 +50,7 @@ export function ClientsModals({
   createOpen: boolean;
   editing?: Client;
   mergePreview: ClientMergeDryRun | null;
+  canMerge: boolean;
   mergeMutation: UseMutationResult<
     ClientMergeResult,
     Error,
@@ -96,6 +99,7 @@ export function ClientsModals({
     }
     action();
   }
+  const patientPath = usePatientRoute();
   return (
     <>
       {dirty || pending ? <DraftGuard dirty={dirty} pending={pending} /> : null}
@@ -108,79 +112,23 @@ export function ClientsModals({
           submitError={saveError}
           businessId={businessId}
           initial={editing}
+          compactCreate={!editing && patientPath("/app/clients") === "/app/patients"}
+          onCancel={() => void attempt(onCloseCreate)}
           onStateChange={protectDrafts ? setFormState : undefined}
           onSubmit={onCreateSubmit}
           onOpenClient={id => void attempt(() => onOpenClient(id))}
-          onMergeDuplicate={(duplicateId) => {
-            if (!editing) return Promise.resolve();
-            return mergeDryRunMutation.mutateAsync({
-              targetId: editing.id,
-              duplicateId,
-            });
-          }}
+          onMergeDuplicate={canMerge && editing ? duplicateId => void attempt(() =>
+            mergeDryRunMutation.mutate({ targetId: editing.id, duplicateId })) : undefined}
         />
       </Modal>
 
-      <Modal
-        title={t("clients.mergePreviewTitle")}
-        open={Boolean(mergePreview)}
-        onClose={onCloseMergePreview}
-      >
-        {mergePreview ? (
-          <div className="space-y-4">
-            <StatusNotice
-              tone="warning"
-              title={t("clients.mergePreviewWarning")}
-              description={`${t("clients.mergePreviewPolicy")}: ${mergePreview.policy}`}
-            />
-            <div className="rounded-card border border-platforma-border bg-surface-card p-4">
-              <p className="font-bold text-platforma-text">
-                {mergePreview.duplicate.full_name || t("common.client")}
-              </p>
-              <p className="mt-1 text-sm text-platforma-muted">
-                {mergePreview.duplicate.phone ||
-                  mergePreview.duplicate.email ||
-                  t("clients.noContact")}
-              </p>
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {Object.entries(mergePreview.transferred).map(([key, value]) => (
-                <div
-                  key={key}
-                  className="flex items-center justify-between gap-3 rounded-control bg-surface-muted px-3 py-2 text-sm"
-                >
-                  <span className="font-semibold text-platforma-muted">
-                    {key.replace(/_/g, " ")}
-                  </span>
-                  <span className="font-bold text-platforma-text">{value}</span>
-                </div>
-              ))}
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={onCloseMergePreview}
-              >
-                {t("common.cancel")}
-              </Button>
-              <Button
-                type="button"
-                variant="danger"
-                isLoading={mergeMutation.isPending}
-                onClick={() =>
-                  mergeMutation.mutate({
-                    targetId: mergePreview.target_client_id,
-                    duplicateId: mergePreview.duplicate.id,
-                  })
-                }
-              >
-                {t("clients.mergeConfirm")}
-              </Button>
-            </div>
-          </div>
-        ) : null}
-      </Modal>
+      <ClientMergePreviewDialog
+        preview={canMerge ? mergePreview : null}
+        targetName={editing?.full_name ?? ""}
+        pending={mergeMutation.isPending}
+        onCancel={onCloseMergePreview}
+        onConfirm={preview => mergeMutation.mutate({ targetId: preview.target_client_id, duplicateId: preview.duplicate.id })}
+      />
 
       <Modal title={t("clients.addTag")} open={tagOpen} onClose={() => void attempt(onCloseTag)}>
         <form

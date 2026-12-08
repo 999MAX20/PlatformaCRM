@@ -23,6 +23,8 @@ export function openDocumentPrintWindow(title: string, loading: string) {
         const pdf = await task.promise;
         if (pdf.numPages > 100) throw new Error("Document page limit exceeded");
         const style = page.createElement("style");
+        const nonce = document.querySelector<HTMLMetaElement>('meta[property="csp-nonce"]')?.nonce;
+        if (nonce) style.nonce = nonce;
         style.textContent = "@page{size:A4;margin:0}body{margin:0;background:#fff}img{display:block;width:210mm;height:297mm;break-after:page}img:last-child{break-after:auto}button{margin:12px;padding:12px;font:16px sans-serif}@media screen{img{max-width:100%;height:auto}}@media print{button,[role=status]{display:none}}";
         page.head.append(style);
         const print = page.createElement("button");

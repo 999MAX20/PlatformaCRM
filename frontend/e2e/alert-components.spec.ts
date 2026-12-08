@@ -202,7 +202,7 @@ for (const language of ["ru", "kk", "en"]) {
     for (const category of ["authentication", "permission", "conflict", "rate_limit", "offline", "provider", "not_found", "validation", "internal", "temporary"]) {
       await page.getByTestId("error-category").selectOption(category);
       const tone = category === "not_found" ? "info" : ["validation", "internal", "temporary"].includes(category) ? "danger" : "warning";
-      await expect(page.getByTestId("error-inline").locator("[data-notice-tone]")).toHaveAttribute("data-notice-tone", tone);
+      await expect(page.getByTestId("error-inline")).toHaveAttribute("data-notice-tone", tone);
       for (const source of ["error-direct", "error-feedback", "error-override"]) {
         await page.getByTestId(source).click();
         const toast = page.getByTestId("action-feedback");
@@ -387,3 +387,32 @@ test("reduced motion removes animations and forced colors preserves controls", a
   await page.keyboard.press("Enter");
   await expect(card).toHaveCount(0);
 });
+for (const language of ["ru", "kk", "en"]) {
+  for (const width of [320, 1440]) {
+    test(`technical failure keeps retry inside card without diagnostics ${language} ${width}`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.addInitScript(lang => localStorage.setItem("ai_smb_language", lang), language);
+      await page.route("**/ready/", route => route.fulfill({ json: { status: "ok" } }));
+      await page.goto("/e2e/fixtures/alert-components.html");
+      await page.getByTestId("retry-failure").click();
+      const card = page.getByTestId("action-feedback");
+      const retry = card.getByTestId("action-feedback-action");
+      await expect(retry).toBeVisible();
+      await expect(card.locator("details, code")).toHaveCount(0);
+      await expect(card).not.toContainText("alert-fixture");
+      await expect(page.locator(".platforma-notification-details")).toHaveCount(0);
+      await expect.poll(() => card.evaluate(node => {
+        const button = node.querySelector('[data-testid="action-feedback-action"]')!.getBoundingClientRect();
+        const rect = node.getBoundingClientRect();
+        const preview = node.closest('.platforma-notification-preview')!.getBoundingClientRect();
+        return button.bottom <= rect.bottom && button.bottom <= preview.bottom && rect.left >= 0 && rect.right <= innerWidth;
+      })).toBe(true);
+      await retry.focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByTestId("counts")).toHaveText("1,0,0");
+      await expect(retry).toBeEnabled();
+      await card.screenshot({ path: info.outputPath(`clean-error-${language}-${width}.png`), animations: "disabled" });
+    });
+  }
+}

@@ -46,13 +46,19 @@ MEDICAL_IDENTITY_VERIFICATION_POLICIES = env("MEDICAL_IDENTITY_VERIFICATION_POLI
 MEDICAL_REPRESENTATIVE_POLICIES = env("MEDICAL_REPRESENTATIVE_POLICIES", default="")
 MEDICAL_TOOTH_SURFACE_POLICIES = env("MEDICAL_TOOTH_SURFACE_POLICIES", default="")
 DENTAL_MEDICAL_RELEASE_ENABLED = env.bool("DENTAL_MEDICAL_RELEASE_ENABLED", default=False)
+DENTAL_FINANCIAL_EVENTS_ENABLED = env.bool("DENTAL_FINANCIAL_EVENTS_ENABLED", default=False)
 DEBUG = env("DEBUG")
 ENVIRONMENT = env("ENVIRONMENT", default="development")
 IS_PRODUCTION_LIKE_ENVIRONMENT = ENVIRONMENT in {"production", "staging"}
 MEDICAL_SYNTHETIC_SIGNING_ENABLED = env.bool("MEDICAL_SYNTHETIC_SIGNING_ENABLED", default=False)
+MEDICAL_SYNTHETIC_SIGNING_BUSINESS_ID = env.int("MEDICAL_SYNTHETIC_SIGNING_BUSINESS_ID", default=0)
+MEDICAL_PATIENT_SMS_PILOT_ENABLED = env.bool("MEDICAL_PATIENT_SMS_PILOT_ENABLED", default=False)
+MEDICAL_SMSC_API_KEY = env("MEDICAL_SMSC_API_KEY", default="")
+MEDICAL_SMSC_SENDER = env("MEDICAL_SMSC_SENDER", default="")
 MEDICAL_SYNTHETIC_ISSUANCE_ENABLED = env.bool("MEDICAL_SYNTHETIC_ISSUANCE_ENABLED", default=False)
 MEDICAL_AI_POLICY = env.json("MEDICAL_AI_POLICY", default={})
 MEDICAL_SPEECH_POLICY = env.json("MEDICAL_SPEECH_POLICY", default={})
+MEDICAL_SPEECHKIT_API_KEY = env("MEDICAL_SPEECHKIT_API_KEY", default="")
 ALLOW_DEMO_MERCHANT_FLOWS = env.bool("ALLOW_DEMO_MERCHANT_FLOWS", default=ENVIRONMENT != "production")
 _CONNECTOR_CREDENTIAL_KEYS_FROM_ENV = env("CONNECTOR_CREDENTIAL_KEYS", default="")
 if _CONNECTOR_CREDENTIAL_KEYS_FROM_ENV or IS_PRODUCTION_LIKE_ENVIRONMENT:
@@ -187,6 +193,15 @@ WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
 DATABASES = {"default": env.db_url_config(build_database_url())}
+DEV_FULL_ACCESS_BUSINESS = (
+    env("DEV_FULL_ACCESS_BUSINESS", default="").strip()
+    if DEBUG and ENVIRONMENT == "local"
+    and (DATABASES["default"]["ENGINE"] == "django.db.backends.sqlite3"
+         or DATABASES["default"]["HOST"] in {"127.0.0.1", "::1", "localhost"})
+    else ""
+)
+DEV_FULL_ACCESS_MEMBER_ID = env.int("DEV_FULL_ACCESS_MEMBER_ID", default=0) if DEV_FULL_ACCESS_BUSINESS else 0
+DEV_APPOINTMENT_OVERVIEW_MEMBER_ID = env.int("DEV_APPOINTMENT_OVERVIEW_MEMBER_ID", default=0)
 DATABASES["default"]["CONN_MAX_AGE"] = env("DB_CONN_MAX_AGE")
 
 AUTH_USER_MODEL = "accounts.User"
@@ -277,6 +292,8 @@ if USE_S3:
         },
     }
 
+AI_USAGE_LIMITS_ENABLED = env.bool("AI_USAGE_LIMITS_ENABLED", default=True)
+
 REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "apps.core.exceptions.api_exception_handler",
     "DEFAULT_AUTHENTICATION_CLASSES": (
@@ -305,7 +322,7 @@ REST_FRAMEWORK = {
         "public_form": env("PUBLIC_FORM_RATE", default="60/min"),
         "public_widget": env("PUBLIC_WIDGET_RATE", default="120/min"),
         "integration_webhook": env("INTEGRATION_WEBHOOK_RATE", default="300/min"),
-        "ai_assistant": env("AI_ASSISTANT_RATE", default="30/min"),
+        "ai_assistant": env("AI_ASSISTANT_RATE", default="30/min") if AI_USAGE_LIMITS_ENABLED else None,
         "medical_patient_lookup": env("MEDICAL_PATIENT_LOOKUP_RATE", default="60/min"),
     },
 }
@@ -350,6 +367,7 @@ if CACHES["default"]["BACKEND"] == "django.core.cache.backends.redis.RedisCache"
 if IS_PRODUCTION_LIKE_ENVIRONMENT and CACHES["default"]["BACKEND"] != "django.core.cache.backends.redis.RedisCache":
     raise ImproperlyConfigured("Staging and production require a shared Redis DJANGO_CACHE_URL.")
 NOTIFICATION_EVENTS_ENABLED = env.bool("NOTIFICATION_EVENTS_ENABLED", default=False)
+INBOX_EVENTS_ENABLED = env.bool("INBOX_EVENTS_ENABLED", default=IS_PRODUCTION_LIKE_ENVIRONMENT or NOTIFICATION_EVENTS_ENABLED)
 NOTIFICATION_EVENTS_REDIS_URL = env("NOTIFICATION_EVENTS_REDIS_URL", default=CELERY_BROKER_URL)
 NOTIFICATION_EVENTS_NAMESPACE = env("NOTIFICATION_EVENTS_NAMESPACE", default="platforma:notifications:v1")
 CELERY_TASK_DEFAULT_QUEUE = env("CELERY_TASK_DEFAULT_QUEUE")
@@ -425,6 +443,7 @@ WHATSAPP_ENABLED = env.bool("WHATSAPP_ENABLED", default=False)
 WHATSAPP_GRAPH_API_VERSION = env("WHATSAPP_GRAPH_API_VERSION", default="v25.0")
 WHATSAPP_GRAPH_BASE_URL = env("WHATSAPP_GRAPH_BASE_URL", default="https://graph.facebook.com")
 WHATSAPP_META_TEST_RECIPIENT_ALIASES = env.json("WHATSAPP_META_TEST_RECIPIENT_ALIASES", default={})
+OUTREACH_SERVICE_WHATSAPP_TEMPLATES = env.json("OUTREACH_SERVICE_WHATSAPP_TEMPLATES", default={})
 WHATSAPP_VERIFY_TOKEN = env("WHATSAPP_VERIFY_TOKEN", default="")
 WHATSAPP_APP_SECRET = env("WHATSAPP_APP_SECRET", default="")
 META_APP_ID = env("META_APP_ID", default="")
@@ -453,6 +472,8 @@ YCLOUD_ENABLED = env.bool("YCLOUD_ENABLED", default=False)
 GOOGLE_CALENDAR_ENABLED = env.bool("GOOGLE_CALENDAR_ENABLED", default=False)
 YCLOUD_API_KEY = env("YCLOUD_API_KEY", default="")
 YCLOUD_WEBHOOK_SECRET = env("YCLOUD_WEBHOOK_SECRET", default="")
+YCLOUD_VISIT_CONFIRMATION_TEMPLATES = env.json("YCLOUD_VISIT_CONFIRMATION_TEMPLATES", default={})
+YCLOUD_MEDIA_VISION_MODEL = env("YCLOUD_MEDIA_VISION_MODEL", default="")
 
 GOOGLE_RETENTION_ENABLED = env.bool("GOOGLE_RETENTION_ENABLED", default=False)
 
@@ -460,10 +481,10 @@ CELERY_BEAT_SCHEDULE = {
     "medical-reception-escalation": {"task": "medical.escalate_reception", "schedule": 30.0},
     "google-retention": {"task": "integrations.cleanup_google_data", "schedule": 300.0,
                          "options": {"queue": "integrations"}},
-YCLOUD_VISIT_CONFIRMATION_TEMPLATES = env.json("YCLOUD_VISIT_CONFIRMATION_TEMPLATES", default={})
     "google-calendars": {"task": "integrations.process_google_calendars", "schedule": 60.0,
                          "options": {"queue": "integrations"}},
     "ycloud-events": {"task": "integrations.process_ycloud_events", "schedule": 30.0},
+    "ycloud-media": {"task": "integrations.process_ycloud_media", "schedule": 15.0},
     "expired-auth-tokens": {
         "task": "accounts.flush_expired_tokens",
         "schedule": 86400.0,
@@ -503,6 +524,10 @@ CELERY_BEAT_SCHEDULE.update(
             "task": "ai.process_due_jobs",
             "schedule": AI_JOB_INTERVAL_SECONDS,
         },
+        "formy-inbox-summaries": {
+            "task": "ai.deliver_formy_inbox_summaries",
+            "schedule": 60.0,
+        },
         "export-runtime": {
             "task": "exports.process_due_jobs",
             "schedule": 60,
@@ -536,6 +561,11 @@ if KASPI_REPRICING_SCHEDULE_ENABLED:
     }
 MOYSKLAD_ENABLED = env.bool("MOYSKLAD_ENABLED", default=False)
 MOYSKLAD_API_BASE_URL = env("MOYSKLAD_API_BASE_URL", default="https://api.moysklad.ru/api/remap/1.2")
+if MOYSKLAD_ENABLED:
+    CELERY_BEAT_SCHEDULE["moysklad-pull"] = {
+        "task": "integrations.schedule_moysklad_runs", "schedule": 30.0,
+        "options": {"queue": "integrations"},
+    }
 WILDBERRIES_ENABLED = env.bool("WILDBERRIES_ENABLED", default=False)
 WILDBERRIES_STATISTICS_API_BASE_URL = env("WILDBERRIES_STATISTICS_API_BASE_URL", default="https://statistics-api.wildberries.ru")
 OZON_ENABLED = env.bool("OZON_ENABLED", default=False)
@@ -549,10 +579,18 @@ OPENROUTER_API_KEY = env("OPENROUTER_API_KEY", default="")
 OPENROUTER_BASE_URL = env("OPENROUTER_BASE_URL", default="https://openrouter.ai/api/v1")
 OPENROUTER_SITE_URL = env("OPENROUTER_SITE_URL", default="")
 OPENROUTER_APP_NAME = env("OPENROUTER_APP_NAME", default="PlatformaCRM")
+OPENROUTER_MONTHLY_CAP_USD = env("OPENROUTER_MONTHLY_CAP_USD", default="")
+OPENROUTER_REQUIRE_ZDR = env.bool("OPENROUTER_REQUIRE_ZDR", default=False)
 VOICE_INPUT_ENABLED = env.bool("VOICE_INPUT_ENABLED", default=True)
 VOICE_TRANSCRIPTION_PROVIDER = env("VOICE_TRANSCRIPTION_PROVIDER", default="openrouter")
 VOICE_TRANSCRIPTION_MODEL = env("VOICE_TRANSCRIPTION_MODEL", default="elevenlabs/scribe-v2")
 VOICE_HTTP_TIMEOUT_SECONDS = env.int("VOICE_HTTP_TIMEOUT_SECONDS", default=60)
+SPEECHKIT_API_KEY = env("SPEECHKIT_API_KEY", default="")
+SPEECHKIT_PRIVACY_CONFIRMED = env.bool("SPEECHKIT_PRIVACY_CONFIRMED", default=False)
+FORMY_SPEECHKIT_TTS_API_KEY = env("FORMY_SPEECHKIT_TTS_API_KEY", default="")
+FORMY_SPEECHKIT_TTS_ENABLED = env.bool("FORMY_SPEECHKIT_TTS_ENABLED", default=False)
+FORMY_SPEECHKIT_TTS_PILOT_ENABLED = env.bool("FORMY_SPEECHKIT_TTS_PILOT_ENABLED", default=False)
+FORMY_SPEECHKIT_TTS_BUSINESS_ID = env.int("FORMY_SPEECHKIT_TTS_BUSINESS_ID", default=0)
 ELEVENLABS_API_KEY = env("ELEVENLABS_API_KEY", default="")
 ELEVENLABS_SCRIBE_ENABLED = env.bool("ELEVENLABS_SCRIBE_ENABLED", default=False)
 ELEVENLABS_SCRIBE_PRIVACY_CONFIRMED = env.bool("ELEVENLABS_SCRIBE_PRIVACY_CONFIRMED", default=False)

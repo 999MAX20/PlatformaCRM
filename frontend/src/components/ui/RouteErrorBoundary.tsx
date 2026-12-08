@@ -1,11 +1,11 @@
 import { useEffect } from "react";
-import { isRouteErrorResponse, useNavigate, useRouteError } from "react-router";
+import { isRouteErrorResponse, useRouteError } from "react-router";
 
 import { normalizeAppError, type AppError } from "../../api/appError";
 import { useI18n } from "../../lib/i18n";
 import { captureFrontendError } from "../../lib/monitoring";
 import { Button } from "./Button";
-import { PageFallback } from "./FallbackSurfaces";
+import { PageFallbackLayout } from "./FallbackSurfaces";
 
 function getRouteAppError(error: unknown): AppError {
   if (isRouteErrorResponse(error)) {
@@ -44,41 +44,30 @@ type RouteErrorViewProps = {
   error: unknown;
   onBack: () => void;
   onHome: () => void;
+  onRetry?: () => void;
 };
 
-export function RouteErrorView({ error, onBack, onHome }: RouteErrorViewProps) {
+export function RouteErrorView({ error, onBack, onHome, onRetry = () => window.location.reload() }: RouteErrorViewProps) {
   const { t } = useI18n();
   const appError = getRouteAppError(error);
 
-  return (
-    <div className="min-h-screen bg-platforma-bg px-4 py-8 text-platforma-ink sm:px-8">
-      <div className="mx-auto max-w-3xl">
-        <PageFallback
-          error={appError}
-          title={t("routeError.title")}
-          secondaryAction={(
-            <>
-              <Button type="button" variant="secondary" onClick={onBack}>
-                {t("routeError.back")}
-              </Button>
-              <Button type="button" onClick={onHome}>
-                {t("routeError.home")}
-              </Button>
-            </>
-          )}
-        />
-      </div>
-    </div>
-  );
+  const scene = appError.category === "permission" ? "403" : appError.category === "not_found" ? "404" : "503";
+  const title = scene === "403" ? "routeError.sectionForbidden" : scene === "404" ? "notFound.title" : "routeError.sectionFailed";
+  return <PageFallbackLayout scene={scene} testId="route-error" title={t(title)} message={t(appError.messageKey)}
+    actions={<>
+      {scene === "503" ? <Button type="button" size="lg" onClick={onRetry}>{t("common.retry")}</Button> : null}
+      <Button type="button" size="lg" variant="secondary" onClick={onBack}>{t("routeError.back")}</Button>
+      <Button type="button" size="lg" variant={scene === "503" ? "secondary" : "primary"} onClick={onHome}>{t("routeError.home")}</Button>
+    </>} />;
 }
 
 export function RouteErrorBoundary() {
   const error = useRouteError();
-  const navigate = useNavigate();
 
   useEffect(() => {
     captureFrontendError(error, { boundary: "route" });
   }, [error]);
 
-  return <RouteErrorView error={error} onBack={() => navigate(-1)} onHome={() => navigate("/app")} />;
+  return <RouteErrorView error={error} onBack={() => window.history.back()}
+    onHome={() => window.location.assign(window.location.pathname.startsWith("/platform") ? "/platform" : "/app")} />;
 }

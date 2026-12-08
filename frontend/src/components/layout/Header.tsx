@@ -1,5 +1,6 @@
 import { NotificationBell } from "./NotificationBell";
 import { VoiceAssistantTrigger } from "../../features/voice/VoiceAssistantTrigger";
+import { FormyLearningTrigger } from "../../features/voice/FormyLearningTrigger";
 
 import { InboxNotificationEffects } from "./InboxNotificationEffects";
 import { getRouteTitle } from "../../app/routeMetadata";
@@ -68,7 +69,7 @@ export function Header({
             <Menu aria-hidden="true" size={22} strokeWidth={2.2} />
           </Button>
           <div className="hidden min-w-0 items-center gap-4 lg:flex">
-            <span className="max-w-[220px] truncate text-[21px] font-semibold leading-7 text-platforma-text">{currentPageTitle}</span>
+              <span className="line-clamp-2 w-full break-words text-[21px] font-semibold leading-5 text-platforma-text" title={currentPageTitle}>{currentPageTitle}</span>
           </div>
           <div className={pageHeader ? "min-w-0 flex-1 lg:hidden" : "lg:hidden"}>
             <GlobalSearch />
@@ -80,6 +81,7 @@ export function Header({
         </div>
 
         <div className="flex min-w-0 items-center justify-end gap-1.5 sm:gap-2">
+          {pageHeader?.inlineControl}
           {pageHeader ? (
             <div className="hidden min-w-0 items-center justify-end gap-2 lg:flex">
               {pageHeader.filters ? (
@@ -108,7 +110,6 @@ export function Header({
                     titleId={filterDrawerTitleId}
                     size="custom"
                     testId="header-filter-drawer"
-                    backdropClassName="bg-platforma-ink/[0.28] backdrop-blur-[1px]"
                     className="max-w-[min(420px,calc(100vw-1rem))] rounded-none border-y-0 border-r-0 shadow-premium"
                   >
                     <div className="flex h-14 items-center justify-between gap-3 border-b border-platforma-border px-5">
@@ -186,8 +187,9 @@ export function Header({
             </div>
           ) : null}
           <NotificationBell user={user} business={business} showNotifications={showNotifications} setShowNotifications={setShowNotifications} setSelectedNotification={setSelectedNotification} />
-          <VoiceAssistantTrigger />
-          <HeaderAccountLink user={user} membership={activeMembership} />
+          <VoiceAssistantTrigger floating />
+          <FormyLearningTrigger />
+          <HeaderAccountLink user={user} membership={activeMembership} dental={business?.business_type === "dentistry"} />
           {selectedNotification && business ? <NotificationInspector key={`${business.id}:${user?.id}:${selectedNotification}`} id={selectedNotification} business={business.id} onClose={() => setSelectedNotification(null)} /> : null}
 
         </div>

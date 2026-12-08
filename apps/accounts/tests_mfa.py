@@ -314,6 +314,7 @@ class PrivilegedMfaTests(TestCase):
         self.owner.refresh_from_db()
         self.assertTrue(self.owner.check_password(new_password))
 
+    @override_settings(DENTAL_MEDICAL_RELEASE_ENABLED=True)
     def test_owner_signup_issues_session_without_enrollment(self):
         response = self.client.post(
             "/api/auth/signup/owner/",

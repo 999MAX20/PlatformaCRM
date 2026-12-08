@@ -68,6 +68,16 @@ const platformRoute = (entry) => ({
 
 export const routeActionRegistry = [
   publicRoute({
+    id: "GOOGLE-COMPLETE", route: "/google/complete", aliases: [], routerPaths: ["/google/complete"],
+    page: "GoogleCompletePage", guard: "None", primaryActions: ["complete_google_signup"], controls: ["form", "recovery"],
+    automatedTests: ["e2e/google-oauth.spec.ts"],
+  }),
+  publicRoute({
+    id: "MEDICAL-DOCUMENT-PORTAL", route: "/medical-documents/:businessSlug", aliases: [],
+    routerPaths: ["/medical-documents/:businessSlug"], page: "DocumentPortalPage", guard: "None",
+    primaryActions: ["retrieve_issued_document"], controls: ["form", "download"], automatedTests: ["e2e/medical-issuance.spec.ts"],
+  }),
+  publicRoute({
     id: "ACCOUNT-RECOVERY", route: "/recover-account", aliases: [], routerPaths: ["/recover-account"],
     page: "AccountRecoveryPage", guard: "None", primaryActions: ["complete_account_recovery"],
     apiEndpoints: ["GET/POST /api/auth/account-recovery/"], controls: ["form", "recovery"],
@@ -368,6 +378,43 @@ export const routeActionRegistry = [
     automatedTests: ["e2e/entity-workspaces.spec.ts", "e2e/crm-workspace-overlay.spec.ts"],
   }),
   merchantRoute({
+    id: "DENTAL-PATIENTS", route: "/app/patients", aliases: [], routerPaths: ["patients"],
+    page: "ClientsPage", capabilities: ["clients:view"], primaryActions: ["open_client"], controls: ["search", "table"],
+    automatedTests: ["e2e/medical-registration.spec.ts"],
+  }),
+  merchantRoute({
+    id: "DENTAL-PATIENT", route: "/app/patients/:id/:section?", aliases: [],
+    routerPaths: ["patients/:id/:section?"], page: "ClientWorkspacePage",
+    capabilities: ["clients:view"], primaryActions: ["open_client"], controls: ["navigation", "tabs"],
+    automatedTests: ["e2e/medical-form-058.spec.ts"],
+  }),
+  merchantRoute({
+    id: "DENTAL-DOCUMENTS", route: "/app/documents/:section?", aliases: [],
+    routerPaths: ["documents/:section?"], page: "DentalDocumentsPage",
+    capabilities: ["clients:view"], primaryActions: ["view_clinic_documents"], controls: ["navigation", "table"],
+    automatedTests: ["e2e/medical-form-057.spec.ts", "e2e/medical-form-058.spec.ts"],
+  }),
+  merchantRoute({
+    id: "DENTAL-PARTICIPATIONS", route: "/app/medical/participations", aliases: [],
+    routerPaths: ["medical/participations"], page: "ParticipationNotificationPage",
+    primaryActions: ["view_medical_queue"], controls: ["list"], automatedTests: ["e2e/medical-participation.spec.ts"],
+  }),
+  merchantRoute({
+    id: "DENTAL-ASSISTANTS", route: "/app/medical/assistants", aliases: [],
+    routerPaths: ["medical/assistants"], page: "AssistantAppointmentsPage",
+    primaryActions: ["view_medical_queue"], controls: ["list"], automatedTests: [],
+  }),
+  merchantRoute({
+    id: "DENTAL-RECEPTION", route: "/app/medical/reception", aliases: [],
+    routerPaths: ["medical/reception"], page: "ReceptionQueuePage",
+    primaryActions: ["view_medical_queue"], controls: ["list"], automatedTests: ["e2e/medical-reception.spec.ts"],
+  }),
+  merchantRoute({
+    id: "OPS-PAYMENTS", route: "/app/payments", aliases: [], routerPaths: ["payments"],
+    page: "PaymentsPage", capabilities: ["payments:view"], primaryActions: ["view_payment_journal"], controls: ["search", "table"],
+    automatedTests: ["e2e/client-payments-page.spec.ts"],
+  }),
+  merchantRoute({
     id: "EXEC-TASKS-LIST",
     route: "/app/tasks",
     aliases: ["/tasks"],
@@ -506,6 +553,16 @@ export const routeActionRegistry = [
     automatedTests: ["e2e/daily-workspaces.spec.ts", "e2e/smoke.spec.ts"],
   }),
   merchantRoute({
+    id: "OPS-GOOGLE-CALLBACK", route: "/app/integrations/google/callback", aliases: [],
+    routerPaths: ["integrations/google/callback"], page: "GoogleCallback",
+    capabilities: ["integrations:manage"], primaryActions: ["complete_google_connection"], automatedTests: [],
+  }),
+  merchantRoute({
+    id: "OPS-OUTREACH", route: "/app/outreach", aliases: [], routerPaths: ["outreach"],
+    page: "AppointmentMessagesPage", capabilities: ["clinic_messages:update"],
+    primaryActions: ["view_appointment_message_settings"], automatedTests: [],
+  }),
+  merchantRoute({
     id: "OPS-PRICING",
     route: "/app/pricing",
     aliases: [],
@@ -543,6 +600,20 @@ export const routeActionRegistry = [
     controls: ["list", "forms", "tabs"],
     apiEndpoints: ["GET/POST /api/bots/", "GET /api/ai/agents/"],
     entities: ["AIAgent", "AutomationRule"],
+  }),
+  merchantRoute({
+    id: "AI-AGENT-TEMPLATE-CATALOG",
+    route: "/app/ai-agents/templates",
+    aliases: ["/app/ai-agents/:id/templates"],
+    routerPaths: ["ai-agents/templates", "ai-agents/:id/templates"],
+    page: "AgentTemplateCatalogPage",
+    guard: "AIAgentsAccessRoute",
+    capabilities: ["ai_automation:view"],
+    pageReadyMarker: '[data-testid="agent-template-catalog"]',
+    primaryActions: ["copy_agent_template"],
+    secondaryActions: ["open_agent_template_category"],
+    controls: ["navigation", "button", "status"],
+    automatedTests: ["e2e/ai-agent-settings-certification.spec.ts"],
   }),
   merchantRoute({
     id: "AI-AGENT-DETAIL",
@@ -641,6 +712,23 @@ export const routeActionRegistry = [
     automatedTests: ["e2e/smoke.spec.ts"],
   }),
   merchantRoute({
+    id: "SETUP-BRANCH-SHIFTS",
+    route: "/app/business/shifts",
+    aliases: [],
+    routerPaths: ["business/shifts"],
+    page: "BusinessSchedulePage",
+    guard: "BusinessSettingsAccessRoute",
+    capabilities: ["clinic_schedule:update"],
+    primaryActions: ["configure_branch_shift"],
+    secondaryActions: ["filter", "retry"],
+    controls: ["branch selector", "date navigation", "schedule", "dialogs"],
+    apiEndpoints: ["GET /api/branches/", "GET /api/branches/:id/configuration/", "GET /api/resources/",
+      "POST /api/branches/:id/schedule/", "POST /api/branches/:id/schedule-weekdays/"],
+    entities: ["Branch", "Resource", "ScheduleDay"],
+    fixtures: ["dental business with two branches and assigned specialists", "manager without schedule access"],
+    automatedTests: [],
+  }),
+  merchantRoute({
     id: "MGMT-ANALYTICS",
     route: "/app/analytics",
     aliases: ["/analytics"],
@@ -733,8 +821,8 @@ export const routeActionRegistry = [
   publicRoute({
     id: "NOT-FOUND",
     route: "*",
-    aliases: [],
-    routerPaths: ["*"],
+    aliases: ["/app/*"],
+    routerPaths: ["*", "*"],
     page: "NotFoundPage",
     roles: ["anonymous", ...merchantRoles, "platform_admin"],
     primaryActions: ["return_home"],

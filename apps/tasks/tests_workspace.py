@@ -113,7 +113,10 @@ class TaskWorkspaceTests(TestCase):
     def member(self, role, name=None):
         name = name or role
         user = User.objects.create_user(username=name, email=f"{name}@example.test")
-        member = BusinessMember.objects.create(business=self.business, user=user, role=role)
+        member = BusinessMember.objects.create(business=self.business, user=user, role=role, crm_access={
+            "tasks": {"view": "own", "create": "own", "update": "own", "assign": "business"},
+            "leads": {"view": "none"},
+        })
         return user, member
 
     def test_operator_and_specialist_create_only_for_self(self):
@@ -128,10 +131,8 @@ class TaskWorkspaceTests(TestCase):
 
     def test_custom_create_permission_does_not_require_update_permission(self):
         user, member = self.member("operator", "creator-only")
-        role = BusinessRole.objects.create(business=self.business, name="Create only")
-        RolePermission.objects.create(business_role=role, resource="tasks", action="update", is_allowed=False, scope="none")
-        member.business_role = role
-        member.save()
+        member.crm_access["tasks"]["update"] = "none"
+        member.save(update_fields=["crm_access"])
         self.api.force_authenticate(user)
         response = self.api.post("/api/tasks/", {"business": self.business.pk, "title": "Create only"}, format="json")
         self.assertEqual(response.status_code, 201, response.data)

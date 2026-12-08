@@ -35,3 +35,6 @@ After the settled-layout checks above, manager reproduced real GIS bootstrap exp
 ### Final fixed-slot deployment
 
 Manager deployed frontend 002d8f2b / tree 11c15d12 via static-only switch; backend cba360ca remained running. Reopened both live forms after switch and visually inspected complete static medium/pill button and centered spacing. Login DOM: iframe 44px, heading-to-iframe and iframe-to-divider each16px, yielding visible22px gaps; no horizontal overflow. Final signup screenshot captured AND inspected: output/google-button-design-20261119/live-signup-fixed-slot.png. Manager reports exact-artifact real GIS first-load/reload four desktop/mobile tests (eight navigations) with card y/height changes zero and12 enhanced bootstrap checks PASS; deployed first-paint recheck is manager-owned. Actual OAuth round-trip limitation above remains unchanged.
+
+## Local-only continuation, owner instruction 2026-11-19
+Scope changed to local development only: no CI, push or server deployment. Environment gap: start existing canonical dev.ps1 runtime without migrations or product edits. Preserve current WIP; verify local source/profile, backend health and frontend HTTP. Manager notified of publication stop.

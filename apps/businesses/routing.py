@@ -10,7 +10,7 @@ from apps.activities.services import create_activity_event
 from apps.activities.taxonomy import ActivityEvents
 from apps.bots.models import BotConversation
 from apps.businesses.assignment_notifications import create_assignment_notifications
-from apps.businesses.assignment_policy import ELIGIBLE_ROLES, member_is_available
+from apps.businesses.assignment_policy import member_is_available
 from apps.businesses.models import BusinessMember, RoutingPolicy, SLAAttention, Team
 from apps.core.models import AuditLog
 from apps.leads.models import Lead
@@ -41,27 +41,24 @@ RESOURCE_CONFIG = {
         "action_url": lambda item: f"/app/tasks?task={item.id}",
     },
 }
-DEFAULT_ROUTING_ROLES = {
-    RoutingPolicy.Resources.LEADS: {
-        BusinessMember.Roles.MANAGER,
-        BusinessMember.Roles.OPERATOR,
-        BusinessMember.Roles.SPECIALIST,
-        BusinessMember.Roles.STAFF,
-    },
-    RoutingPolicy.Resources.CONVERSATIONS: {
-        BusinessMember.Roles.MANAGER,
-        BusinessMember.Roles.OPERATOR,
-        BusinessMember.Roles.SUPPORT,
-        BusinessMember.Roles.STAFF,
-    },
-    RoutingPolicy.Resources.TASKS: {
-        BusinessMember.Roles.MANAGER,
-        BusinessMember.Roles.OPERATOR,
-        BusinessMember.Roles.SPECIALIST,
-        BusinessMember.Roles.STAFF,
-        BusinessMember.Roles.DOCTOR,
-    },
-}
+def routing_grant_filter(policy):
+    scope = f"crm_access__{policy.resource}__"
+    granted = Q(**{f"{scope}assign": "business"})
+    if policy.eligible_member_ids is None:
+        return granted & Q(**{f"{scope}auto_assign": "business"})
+    return Q(pk__in=policy.eligible_member_ids) & (granted | Q(user_id=policy.business.owner_id))
+
+
+def apply_invitation_routing(invitation, member):
+    ids = invitation.crm_access.get("_routing", {})
+    if not ids:
+        return
+    policies = RoutingPolicy.objects.select_for_update().filter(business=member.business, pk__in=ids).order_by("pk")
+    for policy in policies:
+        if policy.eligible_member_ids is None or not policy.eligible_roles:
+            continue
+        policy.eligible_member_ids = sorted(set(policy.eligible_member_ids) | {member.pk})
+        policy.save(update_fields=["eligible_member_ids", "updated_at"])
 
 
 def resolve_routing_policy(*, business, resource, team=None):
@@ -83,14 +80,11 @@ def resolve_routing_policy(*, business, resource, team=None):
 
 def eligible_routing_members(*, policy, now=None):
     now = now or timezone.now()
-    roles = set(policy.eligible_roles or DEFAULT_ROUTING_ROLES[policy.resource])
-    roles &= ELIGIBLE_ROLES[policy.resource]
     queryset = BusinessMember.objects.filter(
         business=policy.business,
         is_active=True,
         user__is_active=True,
-        role__in=roles,
-    ).filter(
+    ).filter(routing_grant_filter(policy)).filter(
         Q(availability_status=BusinessMember.AvailabilityStatuses.AVAILABLE)
         | Q(unavailable_until__lte=now)
     )
@@ -131,7 +125,6 @@ def route_work_item(item, *, resource, team=None, source="routing"):
                 user_id=policy.business.owner_id,
                 is_active=True,
                 user__is_active=True,
-                role__in=ELIGIBLE_ROLES[policy.resource],
             ).select_related("user").first()
             if owner_member and member_is_available(owner_member):
                 members = [owner_member]
@@ -254,9 +247,7 @@ def apply_fallback_reassignments(*, limit=100):
 
 
 def _fallback_is_eligible(member, *, policy, now):
-    roles = set(policy.eligible_roles or DEFAULT_ROUTING_ROLES[policy.resource])
-    roles &= ELIGIBLE_ROLES[policy.resource]
-    if member.business_id != policy.business_id or member.role not in roles:
+    if member.business_id != policy.business_id or not BusinessMember.objects.filter(pk=member.pk).filter(routing_grant_filter(policy)).exists():
         return False
     if not member_is_available(member, now=now) or not member.user.is_active:
         return False
@@ -453,22 +444,12 @@ def _notify_sla_attention(attention, *, item, policy, now):
 
 
 def _manager_recipients(policy):
-    roles = {
-        BusinessMember.Roles.OWNER,
-        BusinessMember.Roles.ADMIN,
-        BusinessMember.Roles.MANAGER,
-    }
-    queryset = BusinessMember.objects.filter(
-        business=policy.business,
-        role__in=roles,
-        is_active=True,
-        user__is_active=True,
-    )
+    owner = Q(user_id=policy.business.owner_id)
+    managers = Q(crm_access__notifications__receive_handoff="business")
+    queryset = BusinessMember.objects.filter(business=policy.business, is_active=True, user__is_active=True).filter(owner | managers)
     if policy.team_id:
-        queryset = queryset.filter(
-            Q(team_memberships__team=policy.team, team_memberships__is_lead=True)
-            | Q(role__in=[BusinessMember.Roles.OWNER, BusinessMember.Roles.ADMIN])
-        )
+        queryset = queryset.filter(owner | Q(crm_access__notifications__receive_management="business")
+            | Q(team_memberships__team=policy.team, team_memberships__is_lead=True))
     return queryset.select_related("user").distinct()
 
 

@@ -8,6 +8,8 @@ if (!baseURL) {
 
 export default defineConfig({
   testDir: "./e2e",
+  // Both import specs need the disposable fixture created by verify_import_workspace.py.
+  testIgnore: ["**/import-workspace.spec.cjs", "**/import-file-picker.spec.cjs"],
   timeout: 180_000,
   workers: 1,
   expect: {

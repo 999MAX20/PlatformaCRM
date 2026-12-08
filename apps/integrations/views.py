@@ -12,10 +12,12 @@ from django.conf import settings
 from django.db.models import Count
 from django.db import transaction
 from django.http import HttpResponse
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from apps.core.security_config import has_strong_shared_secret
 
 from apps.businesses.access import Actions, Resources, assert_can, can
+from apps.businesses.models import RolePermission
 from apps.bots.models import BotChannel
 from apps.clients.models import Client
 from apps.clients.serializers import ClientSerializer
@@ -25,6 +27,7 @@ from apps.core.models import AuditLog
 from apps.core.permissions import accessible_businesses, platform_admin_has_global_access
 from apps.core.viewsets import TenantModelViewSet
 from apps.integrations.connectors import update_connector_health
+from apps.integrations.moysklad.inventory import inventory_connection, inventory_rows, inventory_state
 from apps.integrations.channel_boundary import assert_generic_credential_write_allowed, lock_channel_business
 from apps.integrations.models import (
     ApiToken,
@@ -114,7 +117,12 @@ class BusinessConnectorViewSet(TenantModelViewSet):
     access_resource = Resources.INTEGRATIONS
 
     def get_queryset(self):
-        return super().get_queryset().order_by("provider", "name", "id")
+        queryset = super().get_queryset()
+        business = self.request.query_params.get("business")
+        if business is not None:
+            ids = self.parse_query_id_list("business")
+            queryset = queryset.filter(business_id__in=ids)
+        return queryset.order_by("provider", "name", "id")
 
     def _assert_manage_business_or_not_found(self, business, obj=None):
         if not can(self.request.user, business, Resources.INTEGRATIONS, Actions.MANAGE, obj=obj).allowed:
@@ -180,7 +188,8 @@ class BusinessConnectorViewSet(TenantModelViewSet):
             raise ValidationError({"bot_channel": "Select a WhatsApp channel from the current business."})
         redirect_uri = serializer.validated_data.get("redirect_uri") or request.build_absolute_uri("/app/integrations")
         return Response(start_whatsapp_embedded_signup(business=business, user=request.user, redirect_uri=redirect_uri, bot_channel=bot_channel,
-            onboarding_mode=serializer.validated_data["onboarding_mode"], expected_phone=serializer.validated_data.get("expected_phone", "")))
+            onboarding_mode=serializer.validated_data["onboarding_mode"], expected_phone=serializer.validated_data.get("expected_phone", ""),
+            contacts_confirmed=serializer.validated_data["contacts_confirmed"]))
 
     @action(detail=False, methods=["post"], url_path="whatsapp-embedded-signup/complete")
     def whatsapp_embedded_signup_complete(self, request):
@@ -273,6 +282,23 @@ class BusinessConnectorViewSet(TenantModelViewSet):
     @action(detail=True, methods=["get"], url_path="moysklad-status")
     def moysklad_status(self, request, pk=None):
         return provider_status_action(self, request, BusinessConnector.Providers.MOYSKLAD)
+
+    @action(detail=False, methods=["get"], url_path="moysklad-inventory")
+    def moysklad_inventory(self, request):
+        business_ids = self.parse_query_id_list("business")
+        if len(business_ids) != 1:
+            raise ValidationError({"business": "Select one business."})
+        business = get_object_or_404(accessible_businesses(request.user), pk=business_ids[0])
+        if can(request.user, business, Resources.INTEGRATIONS, Actions.VIEW).scope != RolePermission.Scopes.BUSINESS:
+            raise PermissionDenied()
+        connector = inventory_connection(business)
+        connection = inventory_state(connector)
+        if connector is None:
+            return Response({"connection": None, "count": 0, "next": None, "previous": None, "results": []})
+        rows = inventory_rows(connector, request.query_params.get("search", "").strip()[:128])
+        response = self.get_paginated_response(self.paginate_queryset(rows))
+        response.data["connection"] = connection
+        return response
 
     @action(detail=True, methods=["get"], url_path="wildberries-status")
     def wildberries_status(self, request, pk=None):

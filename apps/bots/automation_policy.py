@@ -21,6 +21,11 @@ def authorize_configuration(bot, settings, tools, actor):
     validate_agent_branches(bot.business, settings, actor)
     value = dict(settings)
     value.pop("_automatic_actor_id", None)
+    value.pop("_appointment_change_actor_id", None)
+    if value.get("auto_reschedule") or value.get("auto_cancel"):
+        assert_can(actor, bot.business, Resources.AI_AUTOMATION, Actions.MANAGE)
+        assert_can(actor, bot.business, Resources.APPOINTMENTS, Actions.UPDATE)
+        value["_appointment_change_actor_id"] = actor.pk
     pipeline = value.get("auto_crm_pipeline") or {}
     if pipeline.get("creation_policy") == "automatic":
         assert_can(actor, bot.business, Resources.AI_AUTOMATION, Actions.MANAGE)
@@ -55,6 +60,11 @@ def automatic_creation_actor(conversation, actions, *, expected_fingerprint=None
     conversation.bot.refresh_from_db()
     channel = conversation.bot.channels.filter(channel=conversation.channel).first()
     config = resolve_auto_pipeline_config(conversation=conversation, channel=channel)
+    return verify_automatic_creation_consent(conversation, config, actions)
+
+
+def verify_automatic_creation_consent(conversation, config, actions):
+    """Read-only permission checks shared by execution and simulation."""
     # Consent belongs to the agent even when an old channel supplies runtime settings.
     own = (conversation.bot.settings_json or {}).get("auto_crm_pipeline") or {}
     if own.get("creation_policy") != "automatic" or not config.enabled or config.mode == "off":

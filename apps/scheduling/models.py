@@ -85,6 +85,13 @@ class ScheduleException(TimeStampedModel):
 
 
 class Appointment(TimeStampedModel):
+    class BookingColors(models.TextChoices):
+        DEFAULT = "", "By status"
+        BLUE = "blue", "Blue"
+        GREEN = "green", "Green"
+        ORANGE = "orange", "Orange"
+        PURPLE = "purple", "Purple"
+
     class Statuses(models.TextChoices):
         CREATED = "created", "Created"
         CONFIRMED = "confirmed", "Confirmed"
@@ -111,8 +118,22 @@ class Appointment(TimeStampedModel):
     lead = models.ForeignKey(Lead, on_delete=models.SET_NULL, null=True, blank=True, related_name="appointments")
     responsible_user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="coordinated_appointments")
     source_conversation = models.ForeignKey("bots.BotConversation", on_delete=models.SET_NULL, null=True, blank=True, related_name="originated_appointments")
-    service = models.ForeignKey(Service, on_delete=models.PROTECT, related_name="appointments")
+    service = models.ForeignKey(Service, on_delete=models.PROTECT, related_name="appointments", null=True, blank=True)
+    booking_reason = models.CharField(max_length=255, blank=True, default="")
+    booking_source = models.CharField(max_length=255, blank=True, default="")
+    booking_first_visit = models.BooleanField(default=False)
+    booking_referrer = models.CharField(max_length=255, blank=True, default="")
+    booking_curator = models.ForeignKey("businesses.BusinessMember", on_delete=models.SET_NULL, null=True,
+                                       blank=True, related_name="curated_bookings")
+    booking_inviter = models.ForeignKey(Client, on_delete=models.SET_NULL, null=True, blank=True,
+                                       related_name="referred_bookings")
+    booking_color = models.CharField(max_length=8, choices=BookingColors.choices, blank=True, default="")
     resource = models.ForeignKey(Resource, on_delete=models.SET_NULL, null=True, blank=True, related_name="appointments")
+    second_resource = models.ForeignKey(Resource, on_delete=models.PROTECT, null=True, blank=True, related_name="secondary_appointments")
+    second_room = models.ForeignKey(Resource, on_delete=models.PROTECT, null=True, blank=True, related_name="secondary_room_appointments")
+    booking_assistant = models.ForeignKey("businesses.BusinessMember", on_delete=models.PROTECT, null=True, blank=True,
+                                          related_name="booked_assistant_appointments")
+    booking_reminder = models.JSONField(default=dict, blank=True)
     start_at = models.DateTimeField()
     end_at = models.DateTimeField()
     status = models.CharField(max_length=32, choices=Statuses.choices, default=Statuses.CREATED)
@@ -141,6 +162,40 @@ class Appointment(TimeStampedModel):
 
     def __str__(self):
         return f"{self.client} at {self.start_at}"
+
+
+class DentalBookingOption(TimeStampedModel):
+    class Kinds(models.TextChoices):
+        SOURCE = "source", "Source"
+        REASON = "reason", "Reason"
+        REFERRER = "referrer", "Referrer"
+        PATIENT_STATUS = "status", "Patient status"
+
+    business = models.ForeignKey(Business, on_delete=models.CASCADE)
+    kind = models.CharField(max_length=8, choices=Kinds.choices)
+    label = models.CharField(max_length=255)
+    normalized_label = models.CharField(max_length=765, editable=False)
+
+    class Meta:
+        ordering = ["label", "id"]
+        constraints = [models.UniqueConstraint(fields=["business", "kind", "normalized_label"],
+                                                name="dental_booking_option_unique")]
+
+
+class AppointmentBookingPreparation(models.Model):
+    class Kind(models.TextChoices):
+        PAYMENT = "payment"
+        MATERIALS = "materials"
+        TEMPLATE = "template"
+
+    token = models.UUIDField(primary_key=True, editable=False)
+    appointment = models.ForeignKey(Appointment, on_delete=models.CASCADE)
+    prepared_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    payload = models.JSONField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["appointment", "kind"], name="booking_preparation_appointment_kind")]
 
 
 class AppointmentResource(models.Model):
@@ -206,6 +261,7 @@ class AppointmentMessageSetting(TimeStampedModel):
     scenario = models.CharField(max_length=32, choices=Scenarios.choices)
     label = models.CharField(max_length=120)
     is_enabled = models.BooleanField(default=True)
+    is_custom = models.BooleanField(default=False)
     offset_minutes = models.IntegerField()
     channel_policy = models.CharField(max_length=32, choices=ChannelPolicies.choices, default=ChannelPolicies.AUTO)
     template_text = models.TextField()
@@ -213,8 +269,84 @@ class AppointmentMessageSetting(TimeStampedModel):
     class Meta:
         ordering = ["scenario"]
         constraints = [
-            models.UniqueConstraint(fields=["business", "scenario"], name="unique_appointment_message_scenario"),
+            models.UniqueConstraint(fields=["business", "scenario"], condition=models.Q(is_custom=False), name="unique_appointment_message_scenario"),
+            models.CheckConstraint(condition=models.Q(is_custom=False) | models.Q(is_enabled=False), name="custom_appointment_message_is_draft"),
         ]
 
     def __str__(self):
         return f"{self.business}: {self.scenario}"
+
+
+class WaitlistEntry(TimeStampedModel):
+    business = models.ForeignKey(Business, on_delete=models.PROTECT)
+    branch = models.ForeignKey("branches.Branch", on_delete=models.PROTECT)
+    client = models.ForeignKey(Client, on_delete=models.PROTECT)
+    service = models.ForeignKey(Service, on_delete=models.PROTECT)
+    resource = models.ForeignKey(Resource, on_delete=models.PROTECT, null=True, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    from_date = models.DateField()
+    to_date = models.DateField()
+    from_time = models.TimeField(null=True, blank=True)
+    to_time = models.TimeField(null=True, blank=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    appointment = models.ForeignKey(Appointment, on_delete=models.PROTECT, null=True, blank=True,
+                                    related_name="waitlist_entries")
+
+    class Meta:
+        indexes = [models.Index(fields=["business", "branch", "service", "closed_at"], name="waitlist_match_idx")]
+        constraints = [
+            models.UniqueConstraint(fields=["business", "branch", "client", "service"], condition=models.Q(closed_at__isnull=True),
+                                    name="waitlist_active_patient_service"),
+            models.CheckConstraint(condition=models.Q(to_date__gte=models.F("from_date")), name="waitlist_date_order"),
+            models.CheckConstraint(condition=(models.Q(from_time__isnull=True, to_time__isnull=True) |
+                models.Q(from_time__isnull=False, to_time__isnull=False, from_time__lt=models.F("to_time"))), name="waitlist_time_order"),
+            models.CheckConstraint(condition=models.Q(appointment__isnull=True) | models.Q(closed_at__isnull=False),
+                                   name="waitlist_booking_closes_entry"),
+        ]
+
+
+class WaitlistOffer(TimeStampedModel):
+    class States(models.TextChoices):
+        OFFERED = "offered", "Awaiting response"
+        ACCEPTED = "accepted", "Consent recorded"
+        CLOSED = "closed", "Closed"
+        BOOKED = "booked", "Booked"
+
+    class Channels(models.TextChoices):
+        PHONE = "phone", "Phone"
+        MESSAGE = "message", "Message"
+        IN_PERSON = "in_person", "In person"
+
+    entry = models.ForeignKey(WaitlistEntry, on_delete=models.PROTECT, related_name="offers")
+    cancelled_visit = models.ForeignKey(Appointment, on_delete=models.PROTECT, related_name="waitlist_offers")
+    source_appointment = models.ForeignKey(Appointment, on_delete=models.PROTECT, null=True, blank=True,
+                                           related_name="waitlist_move_offers")
+    source_updated_at = models.DateTimeField(null=True, blank=True)
+    source_start_at = models.DateTimeField(null=True, blank=True)
+    room = models.ForeignKey(Resource, on_delete=models.PROTECT, null=True, blank=True)
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    price = models.DecimalField(max_digits=10, decimal_places=2, null=True)
+    state = models.CharField(max_length=12, choices=States.choices, default=States.OFFERED)
+    offered_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="made_waitlist_offers")
+    consent_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+                                   related_name="recorded_waitlist_consents")
+    consent_at = models.DateTimeField(null=True, blank=True)
+    consent_channel = models.CharField(max_length=12, choices=Channels.choices, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["entry", "cancelled_visit"], name="waitlist_offer_once"),
+            models.UniqueConstraint(fields=["cancelled_visit"], condition=models.Q(state__in=["offered", "accepted"]),
+                                    name="waitlist_one_active_slot"),
+            models.UniqueConstraint(fields=["entry"], condition=models.Q(state__in=["offered", "accepted"]),
+                                    name="waitlist_one_active_entry"),
+            models.CheckConstraint(condition=models.Q(ends_at__gt=models.F("starts_at")), name="waitlist_offer_interval"),
+            models.CheckConstraint(condition=(
+                models.Q(source_appointment__isnull=True, source_updated_at__isnull=True, source_start_at__isnull=True) |
+                models.Q(source_appointment__isnull=False, source_updated_at__isnull=False, source_start_at__gt=models.F("starts_at"),
+                         source_start_at__isnull=False)), name="waitlist_move_snapshot"),
+            models.CheckConstraint(condition=(~models.Q(state__in=["accepted", "booked"]) |
+                models.Q(consent_at__isnull=False, consent_by__isnull=False, consent_channel__in=["phone", "message", "in_person"])),
+                name="waitlist_requires_consent"),
+        ]

@@ -17,28 +17,30 @@ from .management_serializers import (ManagementBranchInput, ManagementLifecycleI
 class ManagementViewSet(ViewSet):
     permission_classes = [IsTenantMember]
 
-    def business(self, identifier, action):
+    def business(self, identifier, action, resource=Resources.SETTINGS):
         if not str(identifier).isdecimal() or int(identifier) < 1:
             raise ValidationError({"business": "Select a business."})
         business = get_object_or_404(accessible_businesses(self.request.user), pk=identifier)
         assert_resource_enabled(business, Resources.SETTINGS)
-        assert_can(self.request.user, business, Resources.SETTINGS, action)
+        assert_can(self.request.user, business, resource, action)
         return business
 
     def list(self, request):
-        business = self.business(request.query_params.get("business"), Actions.VIEW)
-        return Response(management_catalog(business=business, request=request))
+        services_only = request.query_params.get("section") == "services"
+        resource = Resources.CLINIC_SERVICES if services_only else Resources.SETTINGS
+        business = self.business(request.query_params.get("business"), Actions.VIEW, resource)
+        return Response(management_catalog(business=business, request=request, services_only=services_only))
 
-    def save(self, request, serializer_class, command):
+    def save(self, request, serializer_class, command, resource=Resources.SETTINGS):
         serializer = serializer_class(data=request.data)
         serializer.is_valid(raise_exception=True)
-        business = self.business(serializer.validated_data["business"], Actions.UPDATE)
+        business = self.business(serializer.validated_data["business"], Actions.UPDATE, resource)
         item = command(business=business, request=request, values=serializer.validated_data)
         return Response({"id": item.pk}, status=200 if serializer.validated_data.get("id") else 201)
 
     @action(detail=False, methods=["post"])
     def services(self, request):
-        return self.save(request, ManagementServiceInput, commands.save_service)
+        return self.save(request, ManagementServiceInput, commands.save_service, Resources.CLINIC_SERVICES)
 
     @action(detail=False, methods=["post"])
     def staff(self, request):
@@ -57,6 +59,7 @@ class ManagementViewSet(ViewSet):
         serializer = ManagementLifecycleInput(data=request.data)
         serializer.is_valid(raise_exception=True)
         values = serializer.validated_data
-        business = self.business(values["business"], Actions.UPDATE)
+        resource = Resources.CLINIC_SERVICES if values["kind"] == "services" else Resources.SETTINGS
+        business = self.business(values["business"], Actions.UPDATE, resource)
         change_state(business=business, request=request, kind=values["kind"], identifier=values["id"], operation=values["operation"])
         return Response({"id": values["id"], "operation": values["operation"]})

@@ -14,8 +14,8 @@ for (const [locale, copy] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
   test(`client replacement confirms exact links and preserves history (${locale})`, async ({ page }, info) => {
     const session = await crmSession(page);
     const conversation = (await session.list<InboxConversation>("inbox/conversations"))[0];
-    const originalName = `Anna Original ${locale}`;
-    const replacementName = `Maria Replacement ${locale}`;
+    const originalName = `Anna Original ${locale} ${info.project.name}`;
+    const replacementName = `Maria Replacement ${locale} ${info.project.name}`;
     const original = await session.create<{ id: number }>("clients", { full_name: originalName });
     const replacement = await session.create<{ id: number }>("clients", { full_name: replacementName });
     const initialLink = await session.action(`inbox/conversations/${conversation.id}/link-client`, { client_id: original.id });
@@ -56,6 +56,7 @@ for (const [locale, copy] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
       await page.route(`**/api/inbox/conversations/${conversation.id}/link-client/`, route => route.fulfill({ status: 503, json: { detail: "Temporarily unavailable" } }), { times: 1 });
       await confirmation.getByRole("button", { name: copy["conversations.clientReplacement.confirm"], exact: true }).click();
       await expect(confirmation.getByRole("alert")).toBeVisible();
+      await page.screenshot({ path: info.outputPath(`confirmation-retry-${locale}.png`) });
       expect((await session.read(`inbox/conversations/${conversation.id}`)).client).toBe(original.id);
     }
     const confirmButton = confirmation.getByRole("button", { name: copy["conversations.clientReplacement.confirm"], exact: true });

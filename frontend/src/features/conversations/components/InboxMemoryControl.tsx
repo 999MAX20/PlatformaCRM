@@ -18,7 +18,7 @@ export function InboxMemoryControl({ conversation, items }: { conversation: Inbo
   } });
   const canReset = hasPermission(user, conversation.business, "conversations", "update") && hasPermission(user, conversation.business, "ai_assistant", "suggest");
   const menuItems: ActionMenuItem[] = [...items];
-  if (conversation.ai_safety) menuItems.push({ key: "ai-usage", label: t("customerSafety.usage", { used: conversation.ai_safety.calls_used, limit: conversation.ai_safety.calls_limit }), icon: Sparkles, disabled: true, onSelect: () => {} });
+  if (typeof conversation.ai_safety?.calls_limit === "number") menuItems.push({ key: "ai-usage", label: t("customerSafety.usage", { used: conversation.ai_safety.calls_used, limit: conversation.ai_safety.calls_limit }), icon: Sparkles, disabled: true, onSelect: () => {} });
   if (canReset) menuItems.push({ key: "reset-memory", label: t("agentChat.reset"), icon: RotateCcw, disabled: reset.isPending, onSelect: async () => {
     const result = await confirm({ title: t("agentChat.reset"), description: t("agentChat.resetText"), confirmLabel: t("agentChat.reset"), tone: "neutral" });
     if (result.confirmed) reset.mutate();

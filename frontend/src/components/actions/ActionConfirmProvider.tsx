@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Overlay";
@@ -7,6 +7,7 @@ import { useI18n } from "../../lib/i18n";
 import { buttonVariantForActionTone, type ActionTone } from "../ui/actionTone";
 
 type ActionConfirmOptions = {
+  signal?: AbortSignal;
   title: string;
   description?: string;
   confirmLabel?: string;
@@ -27,6 +28,7 @@ type ActionConfirmResult = {
 
 type PendingConfirm = ActionConfirmOptions & {
   resolve: (result: ActionConfirmResult) => void;
+  cleanup: () => void;
 };
 
 const ActionConfirmContext = createContext<((options: ActionConfirmOptions) => Promise<ActionConfirmResult>) | null>(null);
@@ -35,21 +37,40 @@ export function ActionConfirmProvider({ children }: { children: React.ReactNode 
   const { t } = useI18n();
   const [pending, setPending] = useState<PendingConfirm | null>(null);
   const [reason, setReason] = useState("");
+  const current = useRef<PendingConfirm | null>(null);
+  useEffect(() => () => {
+    current.current?.cleanup();
+    current.current?.resolve({ confirmed: false });
+    current.current = null;
+  }, []);
 
   const confirm = useCallback((options: ActionConfirmOptions) => {
+    if (current.current || options.signal?.aborted) return Promise.resolve({ confirmed: false });
     setReason("");
     return new Promise<ActionConfirmResult>((resolve) => {
-      setPending({ ...options, resolve });
+      const cancel = () => {
+        if (current.current !== request) return;
+        request.cleanup();
+        current.current = null;
+        setPending(null);
+        resolve({ confirmed: false });
+      };
+      const request: PendingConfirm = { ...options, resolve, cleanup: () => options.signal?.removeEventListener("abort", cancel) };
+      current.current = request;
+      options.signal?.addEventListener("abort", cancel, { once: true });
+      setPending(request);
     });
   }, []);
 
   const close = useCallback(
     (result: ActionConfirmResult) => {
-      pending?.resolve(result);
+      current.current?.cleanup();
+      current.current?.resolve(result);
+      current.current = null;
       setPending(null);
       setReason("");
     },
-    [pending],
+    [],
   );
 
   const value = useMemo(() => confirm, [confirm]);
@@ -61,7 +82,8 @@ export function ActionConfirmProvider({ children }: { children: React.ReactNode 
     <ActionConfirmContext.Provider value={value}>
       {children}
       {pending ? (
-        <Dialog title={pending.title} open={Boolean(pending)} onClose={() => close({ confirmed: false })} size="sm" bodyClassName="space-y-4">
+        <Dialog testId="action-confirm" title={pending.title} open={Boolean(pending)} onClose={() => close({ confirmed: false })} size="sm" bodyClassName="space-y-4"
+          className="[&>header]:h-auto [&>header]:min-h-16 [&>header]:py-3 [&>header>h2]:whitespace-normal">
           {pending.description ? <p className="text-sm leading-6 text-platforma-subtle">{pending.description}</p> : null}
           {pending.reason ? (
             <Textarea
@@ -74,10 +96,11 @@ export function ActionConfirmProvider({ children }: { children: React.ReactNode 
           ) : null}
           {isReasonInvalid ? <p className="text-xs font-semibold text-platforma-danger">{t("actions.reasonRequired", { count: minLength })}</p> : null}
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <Button type="button" variant="secondary" onClick={() => close({ confirmed: false })}>
+            <Button data-testid="action-confirm-cancel" type="button" variant="secondary" onClick={() => close({ confirmed: false })}>
               {pending.cancelLabel || t("common.cancel")}
             </Button>
             <Button
+              data-testid="action-confirm-accept"
               type="button"
               variant={buttonVariantForActionTone(pending.tone || "brand")}
               disabled={isReasonInvalid}

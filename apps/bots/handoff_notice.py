@@ -7,13 +7,20 @@ from apps.bots.models import BotMessage
 NOTICE_SOURCE = "customer_handoff_notice_inbound_id"
 
 
+def handoff_notice_text(conversation):
+    from apps.bots.safety_content import safety_text
+    from apps.bots.safety_policy import safety_policy
+
+    if (conversation.ai_safety_state or {}).get("reason") == "medical_urgent":
+        return safety_text(conversation, "medical_urgent_reply")
+    return safety_policy(conversation.bot)["handoff_reply"] or safety_text(conversation, "handoff")
+
+
 @transaction.atomic
 def send_customer_handoff_notice(*, conversation, message, fingerprint, idempotency_key):
     from apps.ai_core.inbox_runtime import is_current_inbound
     from apps.bots.inbox_service import send_outbound_message
     from apps.bots.runtime_configuration import agent_runtime_fingerprint
-    from apps.bots.safety_content import safety_text
-    from apps.bots.safety_policy import safety_policy
     from apps.bots.safety_state import _locked
     from apps.conversations.auto_pipeline import resolve_auto_pipeline_config
 
@@ -26,7 +33,7 @@ def send_customer_handoff_notice(*, conversation, message, fingerprint, idempote
         return None
     current.metadata_json = {**(current.metadata_json or {}), NOTICE_SOURCE: message.pk}
     current.save(update_fields=["metadata_json", "updated_at"])
-    reply = safety_policy(current.bot)["handoff_reply"] or safety_text(current, "handoff")
+    reply = handoff_notice_text(current)
     return send_outbound_message(current, reply, user=None,
         sender_type=BotMessage.SenderTypes.SYSTEM, idempotency_key=idempotency_key,
         runtime_fingerprint=fingerprint, handoff_notice=True)

@@ -109,6 +109,8 @@ def explain_history(*, business, user, start, end, question, conversation_memory
         " Current_statuses are today's states of records from that period, not their historical state at period end."
         " Manual finance covers recorded journal operations only; it is not independently verified accounting completeness."
         " Net receipts are receipts minus refunds, never profit, revenue accrual, balance or debt. Profit and debt are unavailable."
+        " Accrual coverage with state partial is confirmed rendered visit charges minus posted reversals, only for the stated period."
+        " Present that amount as partial posted charges. If coverage is absent or unknown, the accrued amount is unknown."
         " Never infer cash from clients, deal amounts, services or events. Respect unavailable/stale states and currency."
         " Explain only supplied deterministic totals and differences. Do not invent causes or forecasts."
         " Cite CRM-summary for this report. HISTORY-* values are internal report sections, not citation IDs."

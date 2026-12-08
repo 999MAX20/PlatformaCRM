@@ -76,9 +76,7 @@ Use `integrations/` for connector architecture, provider rollout, marketplace/AP
 
 Use `frontend/` for UI architecture, design system, authenticated app UX and product UI reform.
 
-- `frontend/design-system.md`
 - `frontend/product-ui-reform.md`
-- `frontend/ui-ux-implementation-standard.md`
 - `frontend/ui-ux-polish-phase-10.md` — archive redirect; historical delivery.
 
 ### Production

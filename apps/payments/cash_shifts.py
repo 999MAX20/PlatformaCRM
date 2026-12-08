@@ -1,0 +1,185 @@
+"""Reconcile existing confirmed cash payments into one physical drawer shift."""
+from decimal import Decimal
+
+from django.conf import settings
+from django.db import transaction
+from django.db.models import F, Q, Sum
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework.exceptions import PermissionDenied, ValidationError
+
+from apps.branches.access import accessible_branches, assert_branch_access
+from apps.businesses.access import Actions, Resources, can, can_view_sensitive_field
+from apps.businesses.models import Business, RolePermission
+from apps.core.audit import write_actor_audit_log
+from apps.core.domain_errors import InvalidTransition
+from apps.core.idempotency import CRMCommandResult
+from apps.core.models import AuditLog
+
+from .cash_models import CashRegister, CashShift, CashShiftPayment
+from .models import Payment
+from .selectors import payment_business, payment_queryset
+
+
+ZERO = Decimal("0.00")
+
+
+def cash_business(actor, business_id, action=Actions.VIEW):
+    business = payment_business(actor, business_id, action)
+    if (not settings.DENTAL_FINANCIAL_EVENTS_ENABLED or business.business_type != Business.BusinessTypes.DENTISTRY or business.currency != "KZT"
+            or any(can(actor, business, resource, permission).scope != RolePermission.Scopes.BUSINESS
+                   for resource, permission in ((Resources.PAYMENTS, action),
+                                                (Resources.PAYMENTS, Actions.VIEW), (Resources.CLIENTS, Actions.VIEW)))
+            or not can_view_sensitive_field(actor, business, Resources.PAYMENTS, "amount")):
+        raise PermissionDenied("Business financial access is required.")
+    return business
+
+
+def registers_for(actor, business):
+    return CashRegister.objects.filter(branch__in=accessible_branches(actor, business)).select_related("branch")
+
+
+def shifts_for(actor, business):
+    return CashShift.objects.filter(register__in=registers_for(actor, business)).select_related("register__branch")
+
+
+def _audit(actor, business, instance, action):
+    write_actor_audit_log(actor=actor, business=business, action=AuditLog.Actions.UPDATE, instance=instance,
+                          metadata={"kind": action})
+
+
+def register_data(register):
+    return {"id": register.pk, "name": register.name, "branch": register.branch_id,
+            "branch_name": register.branch.name}
+
+
+def _movement_amounts(shift):
+    sums = shift.payment_links.aggregate(
+        receipts=Sum("payment__amount", filter=Q(payment__kind=Payment.Kinds.RECEIPT), default=ZERO),
+        refunds=Sum("payment__amount", filter=Q(payment__kind=Payment.Kinds.REFUND), default=ZERO),
+    )
+    return sums["receipts"], sums["refunds"]
+
+
+def shift_data(shift):
+    if hasattr(shift, "receipts"):
+        receipts, refunds = shift.receipts, shift.refunds
+    else:
+        receipts, refunds = _movement_amounts(shift)
+    expected = shift.expected_amount if shift.expected_amount is not None else shift.opening_amount + receipts - refunds
+    return {
+        "id": shift.pk, "state": shift.state, "revision": shift.revision, "register": register_data(shift.register),
+        "opened_at": shift.opened_at, "closed_at": shift.closed_at,
+        "opening_amount": str(shift.opening_amount), "receipts": str(receipts), "refunds": str(refunds),
+        "expected_amount": str(expected), "counted_amount": None if shift.counted_amount is None else str(shift.counted_amount),
+        "difference": None if shift.counted_amount is None else str(shift.counted_amount - expected),
+        "reason": shift.discrepancy_reason, "currency": "KZT",
+    }
+
+
+def recent_shifts(actor, business):
+    return shifts_for(actor, business).annotate(
+        receipts=Sum("payment_links__payment__amount", default=ZERO,
+                     filter=Q(payment_links__payment__kind=Payment.Kinds.RECEIPT)),
+        refunds=Sum("payment_links__payment__amount", default=ZERO,
+                    filter=Q(payment_links__payment__kind=Payment.Kinds.REFUND)),
+    ).order_by(F("closed_at").desc(nulls_first=True), "-opened_at", "-pk")[:50]
+
+
+def _result(shift, status=200):
+    return CRMCommandResult(data=shift_data(shift), status_code=status, resource=shift)
+
+
+@transaction.atomic
+def create_register(*, actor, business, branch_id, name):
+    branch = get_object_or_404(accessible_branches(actor, business, active_only=True), pk=branch_id)
+    locked = type(branch).objects.select_for_update().get(pk=branch.pk)
+    if CashRegister.objects.filter(branch=locked, name__iexact=name).exists():
+        raise InvalidTransition("A cash register with this name already exists at the branch.")
+    register = CashRegister.objects.create(branch=locked, name=name)
+    _audit(actor, business, register, "cash_register_created")
+    return CRMCommandResult(data=register_data(register), status_code=201, resource=register)
+
+
+@transaction.atomic
+def open_shift(*, actor, business, register_id, opening_amount):
+    register = get_object_or_404(registers_for(actor, business).select_for_update(of=("self",)), pk=register_id)
+    assert_branch_access(actor, business, register.branch, active=True)
+    if CashShift.objects.filter(register=register, closed_at__isnull=True).exists():
+        raise InvalidTransition("The cash register already has an open shift.")
+    shift = CashShift.objects.create(register=register, opening_amount=opening_amount, opened_by=actor)
+    _audit(actor, business, shift, "cash_shift_opened")
+    return _result(shift, 201)
+
+
+def _locked_shift(actor, business, shift_id, revision, state):
+    shift = get_object_or_404(shifts_for(actor, business).select_for_update(of=("self",)), pk=shift_id)
+    assert_branch_access(actor, business, shift.register.branch, active=True)
+    if shift.revision != revision or shift.state != state:
+        raise InvalidTransition("The cash shift has changed. Reload it before continuing.")
+    return shift
+
+
+def candidate_payments(actor, business, shift):
+    # The payment form records a local time to the minute.
+    opening_minute = shift.opened_at.replace(second=0, microsecond=0)
+    return payment_queryset(actor, business).filter(
+        source="manual", method=Payment.Methods.CASH, currency="KZT",
+        occurred_at__gte=opening_minute, occurred_at__lte=timezone.now(),
+        created_at__gte=shift.opened_at, cash_shift_link__isnull=True,
+        appointment__business=business, appointment__branch=shift.register.branch,
+    ).order_by("-occurred_at", "-pk")
+
+
+@transaction.atomic
+def link_payment(*, actor, business, shift_id, payment_id, revision):
+    Business.objects.select_for_update().get(pk=business.pk)
+    shift = _locked_shift(actor, business, shift_id, revision, CashShift.States.OPEN)
+    payment = get_object_or_404(payment_queryset(actor, business).select_for_update(of=("self",)), pk=payment_id)
+    if not candidate_payments(actor, business, shift).filter(pk=payment.pk).exists():
+        raise ValidationError({"payment": "This payment is unavailable for this cash shift."})
+    CashShiftPayment.objects.create(shift=shift, payment=payment, linked_by=actor)
+    shift.revision += 1
+    shift.save(update_fields=["revision"])
+    _audit(actor, business, shift, "cash_shift_payment_linked")
+    return _result(shift)
+
+
+@transaction.atomic
+def count_shift(*, actor, business, shift_id, revision, counted_amount, reason):
+    Business.objects.select_for_update().get(pk=business.pk)
+    shift = _locked_shift(actor, business, shift_id, revision, CashShift.States.OPEN)
+    receipts, refunds = _movement_amounts(shift)
+    expected = shift.opening_amount + receipts - refunds
+    if candidate_payments(actor, business, shift).exists():
+        raise InvalidTransition("Assign pending branch cash payments before closing the shift.")
+    if expected != counted_amount and not reason:
+        raise ValidationError({"reason": "A reason is required when cash differs from the expected amount."})
+    now = timezone.now()
+    shift.counted_by = actor
+    shift.counted_at = now
+    shift.counted_amount = counted_amount
+    shift.expected_amount = expected
+    shift.discrepancy_reason = reason
+    shift.revision += 1
+    if expected == counted_amount:
+        shift.state = CashShift.States.CLOSED
+        shift.closed_at = now
+        shift.closed_by = actor
+    else:
+        shift.state = CashShift.States.REVIEW
+    shift.save()
+    _audit(actor, business, shift, "cash_shift_counted")
+    return _result(shift)
+
+
+@transaction.atomic
+def confirm_discrepancy(*, actor, business, shift_id, revision):
+    shift = _locked_shift(actor, business, shift_id, revision, CashShift.States.REVIEW)
+    shift.state = CashShift.States.CLOSED
+    shift.closed_by = actor
+    shift.closed_at = timezone.now()
+    shift.revision += 1
+    shift.save(update_fields=["state", "closed_by", "closed_at", "revision"])
+    _audit(actor, business, shift, "cash_shift_discrepancy_confirmed")
+    return _result(shift)

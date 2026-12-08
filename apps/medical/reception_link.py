@@ -59,7 +59,7 @@ def link_reception_appointment(*, actor, business_id, request_id, expected_revis
         write_actor_audit_log(actor=actor, business=business, action=AuditLog.Actions.UPDATE, instance=item,
             metadata={"kind": "medical_follow_up_linked", "revision": item.revision, "state": item.state})
         from .reception_notifications import notify_reception
-        notify_reception(item, "changed")
+        notify_reception(item, "changed", event_code="reception-linked")
         return CRMCommandResult(data={}, resource=appointment)
 
     result = run_idempotent_crm_command(business=business, actor=actor, action="medical.reception.link",

@@ -4,7 +4,7 @@ from unittest import skipUnless
 from unittest.mock import patch
 
 import pyotp
-from django.db import DatabaseError, close_old_connections, connection, transaction
+from django.db import DatabaseError, close_old_connections, connection, connections, transaction
 from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 from rest_framework.test import APIClient, APIRequestFactory
@@ -273,7 +273,7 @@ class OwnershipConcurrencyTests(OwnershipFixture, TransactionTestCase):
                 started.set()
                 return client.post(f"{self.url}{transfer_id}/", {"action": "execute"}, format="json", HTTP_X_ZANI_MFA_STEP_UP=self.token).status_code
             finally:
-                close_old_connections()
+                connections.close_all()
         with ThreadPoolExecutor(max_workers=1) as pool:
             with transaction.atomic():
                 role = BusinessRole.objects.select_for_update().get(pk=self.employee_role.pk)
@@ -295,7 +295,7 @@ class OwnershipConcurrencyTests(OwnershipFixture, TransactionTestCase):
                 barrier.wait(timeout=10)
                 return client.post(f"{self.url}{transfer_id}/", {"action": "execute"}, format="json", HTTP_X_ZANI_MFA_STEP_UP=self.token).status_code
             finally:
-                close_old_connections()
+                connections.close_all()
         with ThreadPoolExecutor(max_workers=2) as pool:
             outcomes = list(pool.map(lambda _: execute(), range(2)))
         self.assertEqual(sorted(outcomes), [200, 409])
@@ -311,7 +311,7 @@ class OwnershipConcurrencyTests(OwnershipFixture, TransactionTestCase):
                 started.set()
                 ensure_owner_memberships_for_user(User.objects.get(pk=self.owner.pk))
             finally:
-                close_old_connections()
+                connections.close_all()
         with ThreadPoolExecutor(max_workers=1) as pool:
             with transaction.atomic():
                 Business.objects.select_for_update().get(pk=self.business.pk)

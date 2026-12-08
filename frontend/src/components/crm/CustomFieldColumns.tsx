@@ -48,7 +48,7 @@ export function useCustomColumns(business: Id, kind: CustomFieldEntityType, ids:
       }}>{direction < 0 ? <ArrowUp size={14} /> : <ArrowDown size={14} />}</Button>)}
     </div>)}</div> : null;
   const error = query.error ? <ErrorState error={query.error} action={<Button onClick={() => void query.refetch()}>{t("importWorkspace.reload")}</Button>} /> : null;
-  const toolbar = <div className="space-y-2">
+  const toolbar = <div className="space-y-2 empty:hidden">
     {error}
     {columnControls && <details className="rounded-control border border-platforma-border px-3 py-2 text-sm"><summary className="cursor-pointer">{t("importWorkspace.columns")}</summary><div className="mt-2">{columnControls}</div></details>}
     <CustomFieldFilter definitions={data?.definitions || []} />

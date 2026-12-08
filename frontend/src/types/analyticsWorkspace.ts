@@ -1,6 +1,25 @@
 import type { FinancialReport, Id } from "./index";
 
 export type AnalyticsPeriod = { start: string; end: string };
+
+export type AccrualRow = {
+  id: number;
+  kind: "charge" | "booked_charge" | "plan_charge" | "plan_charge_reversal";
+  effective_date: string;
+  service_ended_at: string;
+  occurred_at: string;
+  business_timezone: string;
+  branch: string | null;
+  visit_id: number | null;
+  reverses_fact_id: number | null;
+  amount: string;
+  currency: string;
+};
+
+export type AccrualRegister =
+  | { state: "too_many"; limit: number }
+  | { state: "unknown"; total: null; revision: string; rows: [] }
+  | { state: "partial"; total: string; revision: string; rows: AccrualRow[] };
 export type WorkspaceReport = "records_overview" | "records_sources" | "records_team" | "workspace_overview" | "workspace_sources" | "workspace_services" | "workspace_team" | "workspace_finance";
 export type AnalyticsExportJob = {
   id: Id; status: "pending" | "running" | "succeeded" | "failed";
@@ -18,7 +37,8 @@ export type AnalyticsWorkspace = {
   availability: Record<"leads" | "deals" | "appointments" | "tasks" | "conversations", boolean>;
   leads: { total: number | null; converted: number | null; conversion_rate: number | null };
   deals: { won: number | null; lost: number | null; open_now: number | null };
-  appointments: { completed: number | null; completion_rate: number | null; total: number | null; by_status: Record<string, number> | null; no_show_rate: number | null };
+  appointments: { completed: number | null; repeat_clients?: number | null; completion_rate: number | null; total: number | null;
+    by_status: Record<string, number> | null; no_show_rate: number | null };
   record_sources: { source: string; total: number; completed: number; cancelled: number; no_show: number }[];
   sources: { source: string; leads: number; converted: number | null; conversion_rate: number | null }[];
   services: { service_id: Id; service__name: string; total: number; completed: number; no_show: number }[];

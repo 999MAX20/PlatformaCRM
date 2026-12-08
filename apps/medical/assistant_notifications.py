@@ -34,12 +34,12 @@ def _notify_assistant_invitation(item):
         return None
     recipient = item.assignment.member.user
     if not filter_notification_recipients(business=item.business, users=[recipient],
-            category=Notification.Categories.SYSTEM, priority=Notification.Priorities.NORMAL):
+            category=Notification.Categories.PARTICIPATION, priority=Notification.Priorities.NORMAL):
         return None
     notice = Notification.objects.create(business=item.business, recipient=recipient,
-        channel=Notification.Channels.SYSTEM, category=Notification.Categories.SYSTEM,
+        channel=Notification.Channels.SYSTEM, category=Notification.Categories.PARTICIPATION,
         kind=Notification.Kinds.WORK, priority=Notification.Priorities.NORMAL,
-        text="", send_at=timezone.now(), status=Notification.Statuses.SENT,
+        text="", send_at=timezone.now(), status=Notification.Statuses.SENT, event_code="assistant-invited",
         action_url=ROUTE, publication_key=uuid4())
     item.invitation_notification = notice
     item.save(update_fields=["invitation_notification"])
@@ -70,7 +70,7 @@ class AssistantNotificationSource:
             branch__business=business, branch_id__in=branches.values("pk"),
             invitation_notification__business=business, invitation_notification__recipient=actor,
             invitation_notification__channel="system", invitation_notification__kind="work",
-            invitation_notification__category="system", invitation_notification__author__isnull=True,
+            invitation_notification__category__in=("system", "participation"), invitation_notification__author__isnull=True,
             invitation_notification__client__isnull=True, invitation_notification__appointment__isnull=True,
             invitation_notification__action_url=ROUTE)
         return claimed, set(items.values_list("invitation_notification_id", flat=True))

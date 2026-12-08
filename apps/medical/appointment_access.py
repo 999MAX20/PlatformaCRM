@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from django.db.models import F
+from django.db.models import F, Q
 from rest_framework.exceptions import PermissionDenied
 
 from apps.scheduling.models import Appointment, Resource
@@ -16,10 +16,15 @@ class AppointmentMedicalBasis:
     assignment_id: int
 
 
+def appointment_service_scope(business_id):
+    return Q(service__business_id=business_id) | (Q(service__isnull=True) & ~Q(booking_reason=""))
+
+
 def _assigned_appointments(*, business, user_id):
     return Appointment.objects.select_related("branch", "client").filter(
+        appointment_service_scope(business.pk),
         business_id=business.pk,
-        client__business_id=business.pk, service__business_id=business.pk,
+        client__business_id=business.pk,
         branch__business_id=business.pk, resource__business_id=business.pk,
         resource__resource_type=Resource.ResourceTypes.STAFF,
         resource__linked_user_id=user_id, is_archived=False,

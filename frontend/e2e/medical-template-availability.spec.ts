@@ -1,3 +1,4 @@
+import { withCrmConfirmation } from "./crm-confirm";
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { ru } from "../src/lib/i18n/ru";
@@ -78,8 +79,8 @@ for (const [language, t] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
     const pause = dialog.getByRole("button", { name: t["medical.templates.pause"], exact: true });
     await expect(pause).toBeDisabled();
     await reason.fill("Synthetic pause reason");
-    page.once("dialog", message => message.dismiss());
-    await page.keyboard.press("Escape");
+
+    await withCrmConfirmation(page, "dismiss", () => page.keyboard.press("Escape"));
     await expect(reason).toHaveValue("Synthetic pause reason");
     let fail = true;
     let releaseSave: (() => void) | undefined;
@@ -132,8 +133,8 @@ for (const [language, t] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
       await expect(dialog).toContainText(t["medical.clinical.conflict"]);
       await expect(reason).toHaveValue("Synthetic stale input");
       await dialog.screenshot({ path: info.outputPath("availability-conflict.png") });
-      page.once("dialog", message => message.accept());
-      await dialog.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).click();
+
+      await withCrmConfirmation(page, "accept", () => dialog.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).click());
       await expect(dialog).toHaveCount(0);
       for (let revision = 3; revision < 24; revision++) await command(`${template.id}/availability/`, {
         business_id: 1, expected_revision: revision, is_active: revision % 2 === 1, reason: `Synthetic history ${revision}` });

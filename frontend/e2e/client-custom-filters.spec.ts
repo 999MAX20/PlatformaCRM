@@ -31,7 +31,7 @@ for (const [locale, copy] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
       const pending = page.waitForResponse(r => {
         const url = new URL(r.url());
         return url.pathname === "/api/clients/" && url.searchParams.get("custom_field") === String(field) && url.searchParams.get("custom_operator") === operator && r.status() === 200;
-      });
+      }, { timeout: 15_000 });
       await panel.getByRole("button", { name: copy["crmFilters.apply"], exact: true }).click();
       const response = await pending;
       const result = await response.json();
@@ -40,6 +40,7 @@ for (const [locale, copy] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
       expect(new URL(response.url()).searchParams.get("page")).toBe("1");
       await expect(panel).toHaveCount(0);
       await expect(page).toHaveURL(new RegExp(`custom_field=${field}`));
+      expect(new URL(page.url()).searchParams.has("custom_value")).toBe(false);
       expect(new URL(page.url()).searchParams.get("source")).toBe("manual");
       expect(new URL(page.url()).searchParams.has("page")).toBe(false);
     };
@@ -48,13 +49,13 @@ for (const [locale, copy] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
       await choose(copy["importWorkspace.customFilter"], field.label);
       const operator = field.kind === "number" ? "gte" : field.kind === "date" ? "lte" : "equals";
       await choose(copy["importWorkspace.operator"], copy[`importWorkspace.${operator}`]);
-      await panel.getByLabel(copy["importWorkspace.value"], { exact: true }).fill(field.value);
+      const displayedValue = field.kind === "date" ? field.value.split("-").reverse().join(".") : field.value;
+      await panel.getByLabel(copy["importWorkspace.value"], { exact: true }).fill(displayedValue);
       await panel.screenshot({ path: info.outputPath(`${locale}-${field.kind}-filter.png`) });
       await apply(field.id, operator, 1);
-      await expect(page.getByRole("button", { name: new RegExp(`${stamp} Match`) })).toBeVisible();
-      await page.reload();
+      await expect(page.getByTestId("clients-workspace-ready").getByText(`${stamp} Match`, { exact: true }).filter({ visible: true })).toBeVisible();
       await trigger.click();
-      await expect(panel.getByLabel(copy["importWorkspace.value"], { exact: true })).toHaveValue(field.value);
+      await expect(panel.getByLabel(copy["importWorkspace.value"], { exact: true })).toHaveValue(displayedValue);
       await page.keyboard.press("Escape");
       await expect(panel).toHaveCount(0);
       await expect(trigger).toBeFocused();
@@ -65,7 +66,7 @@ for (const [locale, copy] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
     await expect(panel.getByRole("alert")).toBeVisible();
     await choose(copy["importWorkspace.operator"], copy["importWorkspace.is_empty"]);
     await apply(fields[0].id, "is_empty", 1);
-    await expect(page.getByRole("button", { name: new RegExp(`${stamp} Empty`) })).toBeVisible();
+    await expect(page.getByTestId("clients-workspace-ready").getByText(`${stamp} Empty`, { exact: true }).filter({ visible: true })).toBeVisible();
     await trigger.click();
     await choose(copy["importWorkspace.operator"], copy["importWorkspace.equals"]);
     await panel.getByLabel(copy["importWorkspace.value"], { exact: true }).fill("No match");
@@ -75,7 +76,7 @@ for (const [locale, copy] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
     await choose(copy["importWorkspace.customFilter"], copy["importWorkspace.choose"]);
     await panel.getByRole("button", { name: copy["crmFilters.apply"], exact: true }).click();
     await expect(page).not.toHaveURL(/custom_field=/);
-    await expect(page.getByRole("button", { name: new RegExp(`${stamp} Match`) })).toBeVisible();
+    await expect(page.getByTestId("clients-workspace-ready").getByText(`${stamp} Match`, { exact: true }).filter({ visible: true })).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(/custom_field=/);
     await page.goForward();
@@ -96,11 +97,11 @@ test("client custom filter request error retains URL and retries", async ({ page
   await page.goto(url);
   const retry = page.getByRole("button", { name: ru["common.retry"], exact: true });
   await expect(retry).toBeVisible({ timeout: 30_000 });
-  expect(new URL(page.url()).searchParams.get("custom_value")).toBe("Alpha");
+  expect(new URL(page.url()).searchParams.has("custom_value")).toBe(false);
   await page.screenshot({ path: info.outputPath("request-error.png") });
   await page.unroute("**/api/clients/?**");
   await retry.click();
-  await expect(page.getByRole("button", { name: new RegExp(stamp) })).toBeVisible();
+  await expect(page.getByTestId("clients-workspace-ready").getByText(stamp, { exact: true }).filter({ visible: true })).toBeVisible();
   expect(new URL(page.url()).searchParams.get("source")).toBe("manual");
   const trigger = page.getByTestId("clients-unified-toolbar").getByRole("button", { name: /^Фильтры/ });
   await trigger.focus();

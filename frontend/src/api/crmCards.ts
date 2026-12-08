@@ -9,9 +9,9 @@ const endpoints: Record<CrmEntityType, string> = {
 };
 
 export const crmCardsApi = {
-  get: async ({ type, id, business }: { type: CrmEntityType; id: Id; business?: Id }) => {
+  get: async ({ type, id, business }: { type: CrmEntityType; id: Id; business?: Id }, signal?: AbortSignal) => {
     const { data } = await apiClient.get<CrmCardPayload>(`${endpoints[type]}${id}/crm-card/`, {
-      params: { business, ...(type === "client" ? { include_archived: true } : {}) },
+      params: { business, ...(type === "client" ? { include_archived: true } : {}) }, signal,
     });
     return data;
   },

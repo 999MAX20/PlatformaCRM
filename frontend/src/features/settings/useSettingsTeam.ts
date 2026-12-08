@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { teamApi } from "../../api/team";
+import { teamApi, type AccessCell } from "../../api/team";
 
 import { useActiveBusiness } from "../../hooks/useBusiness";
 import { useI18n } from "../../lib/i18n";
@@ -23,19 +23,19 @@ export function useSettingsTeam({ business, canViewTeam, canManageTeam, activeSe
 const teamMembers = useQuery({
     queryKey: ["team-members", business?.id],
     queryFn: () => teamApi.allMembers(business?.id),
-    enabled: (activeSettingsSection === "team-access" || activeSettingsSection === "roles") && Boolean(business && canViewTeam),
+    enabled: activeSettingsSection === "roles" && Boolean(business && canViewTeam),
   });
 
 const teamRoles = useQuery({
     queryKey: ["team-roles", business?.id],
     queryFn: () => teamApi.allRoles(business?.id),
-    enabled: (activeSettingsSection === "team-access" || activeSettingsSection === "roles") && Boolean(business && canViewTeam),
+    enabled: activeSettingsSection === "roles" && Boolean(business && canViewTeam),
   });
 
 const invitations = useQuery({
     queryKey: ["team-invitations", business?.id],
     queryFn: () => teamApi.allInvitations(business?.id),
-    enabled: (activeSettingsSection === "team-access" || activeSettingsSection === "roles") && Boolean(business && canManageTeam),
+    enabled: activeSettingsSection === "roles" && Boolean(business && canManageTeam),
   });
 
 const [inviteForm, setInviteForm] = useState({
@@ -52,7 +52,7 @@ const [selectedMemberId, setSelectedMemberId] = useState<number | null>(null);
 
 const [selectedRoleId, setSelectedRoleId] = useState<number | null>(null);
 
-const [roleEditorSource, setRoleEditorSource] = useState<"member" | "invite" | null>(null);
+const [roleEditorSource, setRoleEditorSource] = useState<"member" | "invite" | "template" | null>(null);
 
 const [copiedInviteId, setCopiedInviteId] = useState<number | null>(null);
 
@@ -64,7 +64,7 @@ const [lastCreatedInvite, setLastCreatedInvite] =
 const departments = useQuery({
     queryKey: ["team-departments", business?.id],
     queryFn: () => teamApi.allDepartments(business?.id),
-    enabled: (activeSettingsSection === "team-access" || activeSettingsSection === "roles") && Boolean(business && canViewTeam),
+    enabled: activeSettingsSection === "roles" && Boolean(business && canViewTeam),
   });
 
 const [departmentName, setDepartmentName] = useState("");
@@ -78,7 +78,7 @@ const updateMemberMutation = useMutation({
   });
 
 const inviteMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: ({ templateId, cells, branchAccess }: { templateId?: number; cells?: AccessCell[]; branchAccess?: BusinessInvitation["branch_access"] }) => {
       if (!business) throw new Error("Business is required.");
       return teamApi.createInvitation({
         business: business.id,
@@ -87,10 +87,14 @@ const inviteMutation = useMutation({
         telegram: inviteForm.telegram,
         full_name: inviteForm.full_name,
         role: inviteForm.role,
+        business_role: templateId,
+        access_cells: cells || [],
+        branch_access: branchAccess,
         delivery_channel: inviteForm.delivery_channel,
       });
     },
-    onSuccess: (invitation) => {
+    onSuccess: (invitation, { cells }) => {
+      if (cells?.length) void queryClient.invalidateQueries({ queryKey: ["team-roles"] });
       setLastCreatedInvite(invitation);
       setInviteForm({
         email: "",
@@ -140,7 +144,10 @@ const roles = teamRoles.data || [];
 const canonicalRoleKeys = new Set(teamRoleOptions.map((option) => option.value));
 
 const visibleRoles = roles.filter(
-    (role) => !role.is_system || canonicalRoleKeys.has(role.preset_key as BusinessMembershipSummary["role"]),
+    (role) => roleEditorSource === "template"
+      ? role.preset_key === "invitation-template"
+      : !["employee-access", "invitation-template"].includes(role.preset_key)
+        && (!role.is_system || canonicalRoleKeys.has(role.preset_key as BusinessMembershipSummary["role"])),
   );
 
 const selectedMember =
@@ -152,12 +159,12 @@ const selectedMemberRole = canonicalBusinessRole(
   ) as BusinessMembershipSummary["role"];
 
 const selectedRole =
-    roles.find((role) => Number(role.id) === selectedRoleId) ||
-    roles.find(
+    visibleRoles.find((role) => Number(role.id) === selectedRoleId) ||
+    visibleRoles.find(
       (role) => Number(role.id) === Number(selectedMember?.business_role),
     ) ||
-    roles.find((role) => role.preset_key === selectedMemberRole) ||
-    roles.find((role) => role.preset_key === "specialist") ||
+    visibleRoles.find((role) => role.preset_key === selectedMemberRole) ||
+    visibleRoles.find((role) => role.preset_key === "specialist") ||
     visibleRoles[0];
 
 const translatedTeamRoleOptions = teamRoleOptions.map((option) => ({
@@ -221,3 +228,9 @@ async function copyInvitation(invitation: {
   }
 return { teamMembers, teamRoles, invitations, inviteForm, setInviteForm, selectedMemberId, setSelectedMemberId, selectedRoleId, setSelectedRoleId, roleEditorSource, setRoleEditorSource, copiedInviteId, setCopiedInviteId, copyInviteError, setCopyInviteError, lastCreatedInvite, setLastCreatedInvite, departments, departmentName, setDepartmentName, updateMemberMutation, inviteMutation, resendInvitationMutation, revokeInvitationMutation, departmentMutation, members, roles, canonicalRoleKeys, visibleRoles, selectedMember, selectedMemberRole, selectedRole, translatedTeamRoleOptions, editableTeamRoleOptions, inviteUrl, inviteMessage, inviteShareUrl, copyInvitation };
 }
+
+// Retained for unmerged legacy UI source. The live settings workspace does not mount this hook.
+export type LegacyTeamSettingsModel = import("./useSettingsModel").SettingsModel & ReturnType<typeof useSettingsTeam> & {
+  canCustomizeDentalAccess: boolean;
+  canManageSettingsRoles: boolean;
+};

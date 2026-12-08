@@ -3,7 +3,6 @@ import { DocumentIssuanceEntry } from "./DocumentIssuanceEntry";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { branchesApi } from "../../api/branches";
-import { Button } from "../../components/ui/Button";
 import { Select } from "../../components/ui/Select";
 import { ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { useI18n } from "../../lib/i18n";
@@ -25,7 +24,7 @@ export function DentalClientClinical({ businessId, clientId, userId, navigationR
   const selected = branch || (available.length === 1 ? String(available[0].id) : "");
   const valid = available.some(item => String(item.id) === selected);
   if (query.isPending) return <LoadingState />;
-  if (query.error) return <ErrorState error={query.error} action={<Button onClick={() => void query.refetch()}>{t("common.retry")}</Button>} />;
+  if (query.error) return <ErrorState error={query.error} onReadRetry={() => query.refetch({ cancelRefetch: false })} retrying={query.isFetching} />;
   return <div className="space-y-4">
     <Select label={t("medical.branch")} value={selected} options={[
       { value: "", label: t("medical.selectBranch") }, ...available.map(item => ({ value: item.id, label: item.name })),

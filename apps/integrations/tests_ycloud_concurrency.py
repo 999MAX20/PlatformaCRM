@@ -15,7 +15,7 @@ from apps.bots.models import BotMessage, BotConversation
 
 @unittest.skipUnless(connection.vendor == "postgresql", "Requires isolated PostgreSQL")
 @override_settings(YCLOUD_ENABLED=True, YCLOUD_API_KEY="synthetic-key", YCLOUD_WEBHOOK_SECRET="synthetic-secret")
-class YCloudConcurrencyTests(TransactionTestCase):
+class YCloudConcurrencyFixtures(TransactionTestCase):
     def setUp(self):
         foundation.WhatsAppIntegrationFoundationTests.setUp(self)
         self.channel.config_json = {"provider_mode": "ycloud", "setup_revision": "revision"}
@@ -37,6 +37,8 @@ class YCloudConcurrencyTests(TransactionTestCase):
             futures = [pool.submit(run) for _ in range(2)]
             return [future.result(timeout=30) for future in futures]
 
+
+class YCloudConcurrencyTests(YCloudConcurrencyFixtures):
     def test_confirmation_lock_rechecks_current_binding(self):
         with patch.object(client, "connected_number", return_value={"id": "phone-1", "phoneNumber": "+77010000000"}) as lookup:
             self.concurrent(lambda: onboarding.confirm(YCloudConnection.objects.get(pk=self.binding.pk), {"id": "waba-1", "paymentMethodAttached": True}))

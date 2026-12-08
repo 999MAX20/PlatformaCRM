@@ -4,6 +4,7 @@ from rest_framework.exceptions import PermissionDenied
 
 from apps.ai_core.agent_runtime import bind_thread
 from apps.ai_core.crm_tools import ENTITIES, serialize_record, target_for_command
+from apps.ai_core.voice_confirm_callback import REVIEW_PAIR
 
 
 VOICE_CONTRACT = '''This request comes from the voice panel. Return a plan only; never claim execution.
@@ -32,6 +33,7 @@ Task detail edits use tasks/update. Change only explicitly requested fields:
 title, description, priority, due_at, reminder_at. Ask for ambiguous dates or targets.
 Use the business timezone and supplied local_now for task dates. Clear a nullable
 date only when explicitly requested. Non-description edits require review.
+In user-facing questions use HH:MM DD.MM.YYYY, or DD.MM.YYYY for a date without a time.
 Deletion, archive/restore, bulk actions, no-show, money, access changes are not
 supported here: explain the boundary and ask for an allowed request. Do not
 reinterpret an unsupported request as cancellation. Preserve the user's intent.
@@ -50,12 +52,35 @@ even when prefixed with a greeting. Never use chat to bypass CRM grounding.
 '''
 
 VOICE_TASK_UPDATE_FIELDS = {"title", "description", "priority", "due_at", "reminder_at"}
+APPOINTMENT_CONFIRMATION_PHRASES = {
+    "подтверди этот прием", "подтвердите этот прием", "подтверди эту запись", "подтвердите эту запись",
+    "осы қабылдауды растаңыз", "осы жазбаны растаңыз", "confirm this appointment", "confirm this visit",
+}
+TASK_START_PHRASES = {
+    "возьми эту задачу в работу", "взять эту задачу в работу", "прими эту задачу в работу",
+    "осы тапсырманы жұмысқа алыңыз", "start this task", "start working on this task",
+}
+LEAD_START_PHRASES = {
+    "возьми этот лид в работу", "возьми эту заявку в работу",
+    "осы өтінімді жұмысқа алыңыз", "start working on this lead", "take this lead into work",
+}
+
+
+def selected_voice_transition(message):
+    text = " ".join(message.casefold().replace("ё", "е").strip(" ?!.,").split())
+    if text in APPOINTMENT_CONFIRMATION_PHRASES:
+        return "appointments", "confirm"
+    if text in TASK_START_PHRASES:
+        return "tasks", "start"
+    if text in LEAD_START_PHRASES:
+        return "leads", "start"
+    return None
 
 
 def requires_voice_creation_review(tool, payload):
     if tool == "crm_create" and payload.get("entity") in {"clients", "tasks"}:
         return True
-    if tool == "crm_transition" and payload.get("entity") == "tasks":
+    if tool == "crm_transition" and payload.get("entity") in {"tasks", "leads"}:
         return True
     if tool == "crm_update" and payload.get("entity") == "tasks":
         return set(payload.get("values", {})) != {"description"}
@@ -104,13 +129,18 @@ def voice_branch(thread, user, branch_id):
     return branch
 
 
-def voice_reference(thread, user, context):
+def voice_reference(thread, user, context, *, local_lead=False):
     if context.get("current_branch"):
         voice_branch(thread, user, context["current_branch"])
     reference = context.get("current_entity")
     if not reference:
         return None
     entity, pk = reference.get("entity"), reference.get("id")
+    if entity == "leads" and thread.kind == "voice":
+        if local_lead:
+            with bind_thread(thread):
+                target_for_command(thread.business, user, entity, pk, local_voice_lead=True)
+        return None
     if entity not in {"clients", "tasks", "appointments"} or type(pk) is not int:
         raise PermissionDenied("voice_context_unavailable")
     with bind_thread(thread):
@@ -135,13 +165,19 @@ def validate_voice_plan(context, plan, message=""):
     match = re.search(unsupported, message, re.IGNORECASE)
     if steps and match and not _explicit_text_content(steps, message[:match.start()]):
         raise PermissionDenied("voice_action_unavailable")
-    if len(steps) > 1 and not (len(steps) == 2
+    review_pair = context.get(REVIEW_PAIR) and [(step.get("entity"), step.get("operation")) for step in steps] == [
+        ("appointments", "transition"), ("tasks", "create"),
+    ]
+    if len(steps) > 1 and not review_pair and not (len(steps) == 2
             and steps[0].get("entity") == "clients" and steps[0].get("operation") == "create"
             and steps[1].get("entity") == "appointments" and steps[1].get("operation") == "create"
             and steps[1].get("after") == 0):
         raise PermissionDenied("voice_one_operation")
     for step in steps:
         entity, operation = step.get("entity"), step.get("operation")
+        if (entity == "leads" and operation == "transition" and selected_voice_transition(message) == ("leads", "start")
+                and context.get("current_entity") == {"entity": "leads", "id": step.get("target_id")}):
+            continue
         if entity not in {"clients", "tasks", "appointments"} or operation not in {"create", "update", "transition"}:
             raise PermissionDenied("voice_action_unavailable")
         if operation == "transition" and entity not in {"appointments", "tasks"}:
@@ -167,7 +203,7 @@ def _explicit_text_content(steps, prefix):
     return bool(re.search(pattern, prefix, re.IGNORECASE))
 
 
-def validate_voice_proposal(context, tool, payload):
+def validate_voice_proposal(context, tool, payload, *, message=""):
     if context.get("origin") != "voice":
         return
     entity = payload.get("entity")
@@ -175,6 +211,10 @@ def validate_voice_proposal(context, tool, payload):
         from apps.ai_core.voice_schedule_commands import _shape
         _shape(payload.get("values"))
         return
+    paired_confirmation = context.get(REVIEW_PAIR) and (entity, payload.get("action")) == ("appointments", "confirm")
+    if tool == "crm_transition" and (paired_confirmation or selected_voice_transition(message) == (entity, payload.get("action"))):
+        if context.get("current_entity") == {"entity": entity, "id": payload.get("entity_id")}:
+            return
     allowed = entity in {"clients", "tasks", "appointments"} and (
         tool == "crm_create"
         or tool == "crm_update" and (

@@ -1,3 +1,4 @@
+import { withCrmConfirmation } from "./crm-confirm";
 import { openClinicalWorkspace } from "./clinical-card-navigation";
 import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
@@ -84,11 +85,11 @@ test("assistant workspace: accept prepare and lose revoked access", async ({ pag
   expect(await text.inputValue()).not.toContain("{{patient.full_name}}");
   await expect(workspace.getByRole("button", { name: ru["medical.documents.confirmReview"], exact: true })).toHaveCount(0);
   await text.fill(`Synthetic assistant draft ${entry.appointment_id}`);
-  page.once("dialog", dialog => dialog.dismiss());
-  await inbox.getByRole("button", { name: ru["medical.assistants.back"], exact: true }).click();
+
+  await withCrmConfirmation(page, "dismiss", () => inbox.getByRole("button", { name: ru["medical.assistants.back"], exact: true }).click());
   await expect(text).toHaveValue(`Synthetic assistant draft ${entry.appointment_id}`);
-  page.once("dialog", dialog => dialog.dismiss());
-  await page.getByTestId("desktop-sidebar").getByRole("link", { name: ru["nav.dashboard"], exact: true }).click();
+
+  await withCrmConfirmation(page, "dismiss", () => page.getByTestId("desktop-sidebar").getByRole("link", { name: ru["nav.dashboard"], exact: true }).click());
   await expect(page).toHaveURL(/\/app\/medical\/assistants/);
   await expect(text).toHaveValue(`Synthetic assistant draft ${entry.appointment_id}`);
   await page.screenshot({ path: info.outputPath("assistant-editor-desktop.png") });
@@ -213,8 +214,8 @@ test("appointment assistant management: invite and revoke inline", async ({ page
   await panel.scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath("assistant-management-mobile.png") });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  page.once("dialog", dialog => dialog.accept());
-  await panel.getByRole("button", { name: ru["medical.assistants.revokeNamed"].replace("{name}", assistant.name), exact: true }).click();
+
+  await withCrmConfirmation(page, "accept", () => panel.getByRole("button", { name: ru["medical.assistants.revokeNamed"].replace("{name}", assistant.name), exact: true }).click());
   await expect(panel.getByText(ru["medical.assistants.state.revoked"], { exact: true })).toBeVisible();
 });
 
@@ -436,8 +437,8 @@ for (const [language, t] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
     await expect(editor.getByText(t["medical.documents.unknownFields"].replace("{count}", "1"), { exact: true })).toBeVisible();
     await editor.screenshot({ path: info.outputPath("document-preview-filled.png") });
     await text.fill(`Synthetic document original ${id}`);
-    page.once("dialog", dialog => dialog.dismiss());
-    await page.keyboard.press("Escape");
+
+    await withCrmConfirmation(page, "dismiss", () => page.keyboard.press("Escape"));
     await expect(text).toHaveValue(`Synthetic document original ${id}`);
     await editor.screenshot({ path: info.outputPath("document-editor.png") });
     expect((await new AxeBuilder({ page }).include('[data-testid="medical-document-editor"]').withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
@@ -478,8 +479,8 @@ for (const [language, t] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
     await expect(returnReason).toBeVisible();
     await expect(detail.getByRole("button", { name: t["medical.documents.edit"], exact: true })).toHaveCount(0);
     await returnReason.fill(`Synthetic review return ${id}`);
-    page.once("dialog", dialog => dialog.dismiss());
-    await documents.getByRole("button", { name: t["medical.documents.back"], exact: true }).click();
+
+    await withCrmConfirmation(page, "dismiss", () => documents.getByRole("button", { name: t["medical.documents.back"], exact: true }).click());
     await expect(returnReason).toHaveValue(`Synthetic review return ${id}`);
     let failReview = true;
     const reviewKeys: string[] = [];
@@ -565,8 +566,8 @@ for (const [language, t] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
     await expect(text).toHaveValue("Synthetic stale draft retained");
     await expect(editor.getByRole("button", { name: t["medical.clinical.save"], exact: true })).toBeDisabled();
     await editor.screenshot({ path: info.outputPath("document-conflict.png") });
-    page.once("dialog", dialog => dialog.accept());
-    await editor.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).click();
+
+    await withCrmConfirmation(page, "accept", () => editor.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).click());
     await expect(editor).not.toBeVisible();
     await page.unroute("**/api/medical/documents/*/draft/");
     await documents.getByRole("button", { name: new RegExp(title) }).click();

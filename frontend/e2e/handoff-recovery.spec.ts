@@ -82,7 +82,9 @@ print(json.dumps(resume_answered_handoffs_task.run()))
     const menu = page.getByRole("button", { name: copy["conversations.dialogActions"], exact: true });
     await menu.focus();
     await menu.press("Enter");
+    await expect(page.getByRole("menu")).toBeVisible();
     await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
     await expect(menu).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBeTruthy();
     await page.screenshot({ path: info.outputPath(`manual-resume-${language}.png`), fullPage: true });

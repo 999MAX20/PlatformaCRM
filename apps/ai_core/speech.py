@@ -57,7 +57,7 @@ def _speech_request(content, language):
 def _transcript(result, endpoint):
     if not isinstance(result, dict):
         raise AIProviderError(code="invalid_response", retryable=False)
-    if endpoint in {"/audio/transcriptions", "/v1/speech-to-text"}:
+    if endpoint in {"/audio/transcriptions", "/v1/speech-to-text", "speechkit"}:
         text = result.get("text")
     else:
         choices = result.get("choices")
@@ -109,12 +109,23 @@ def transcribe_audio(content, language="auto", *, keyterms=()):
     try:
         if not speech_ready():
             raise AIProviderError(code="not_configured", retryable=False)
+        if settings.VOICE_TRANSCRIPTION_PROVIDER == "speechkit":
+            from apps.ai_core.providers import speechkit
+
+            diagnostic["speech_stage"] = "request"
+            result = speechkit.recognize(content, language)
+            diagnostic["speech_stage"] = "transcript"
+            text = _transcript(result, "speechkit")
+            completed = True
+            diagnostic["speech_stage"] = "completed"
+            return {"text": normalize_spoken_phone(text), "duration_seconds": duration}
         if settings.VOICE_TRANSCRIPTION_PROVIDER == "elevenlabs":
             call = elevenlabs_speech.build_request(content, language, keyterms=keyterms)
             endpoint = "/v1/speech-to-text"
             open_call = elevenlabs_speech.open_request
         else:
             provider = OpenRouterProvider()
+            provider.assert_spend_limit()
             endpoint, payload = _speech_request(content, language)
             call = request.Request(provider.base_url.rstrip("/") + endpoint,
                 data=json.dumps(payload).encode(), headers=provider._headers(), method="POST")

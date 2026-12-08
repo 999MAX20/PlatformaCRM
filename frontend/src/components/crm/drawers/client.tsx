@@ -182,10 +182,10 @@ export function ClientDrawerContent({ data, entity, actions }: { data: CrmCardPa
         </div>
       ) : null}
 
-      <div className={`${drawerSurfaceClass} text-sm leading-6 text-platforma-text`}>
+      {hasPermission(user, client.business, "clients", "view_notes") && <div className={`${drawerSurfaceClass} text-sm leading-6 text-platforma-text`}>
         <p className="mb-2 text-xs font-semibold uppercase tracking-[0.14em] text-platforma-faint">{t("clients.notes")}</p>
         {client.notes || t("crmCard.noNotesText")}
-      </div>
+      </div>}
       <EntityCustomFieldsPanel data={data} entity={entity} />
       <EntityAttachmentsPanel data={data} entity={entity} />
     </div>

@@ -293,6 +293,7 @@ class AuthSecurityBaselineTests(TestCase):
         self.assertEqual(User.objects.filter(email=self.user.email).count(), 1)
         self.assertTrue(SocialIdentity.objects.filter(user=self.user, provider=SocialIdentity.Providers.APPLE).exists())
 
+    @override_settings(DENTAL_MEDICAL_RELEASE_ENABLED=True)
     def test_owner_signup_creates_user_business_and_membership(self):
         response = self.api.post(
             "/api/auth/signup/owner/",
@@ -303,7 +304,7 @@ class AuthSecurityBaselineTests(TestCase):
                 "full_name": "New Owner",
                 "phone": "+77015550101",
                 "business_name": "Fresh Salon",
-                "business_type": "beauty",
+                "business_type": "dentistry",
                 "city": "Almaty",
             },
             format="json",
@@ -319,6 +320,7 @@ class AuthSecurityBaselineTests(TestCase):
         self.assertEqual(business.name, "Fresh Salon")
         self.assertTrue(BusinessMember.objects.filter(business=business, user=user, role=BusinessMember.Roles.OWNER, is_active=True).exists())
 
+    @override_settings(DENTAL_MEDICAL_RELEASE_ENABLED=True)
     def test_owner_signup_applies_django_password_policy(self):
         response = self.api.post(
             "/api/auth/signup/owner/",
@@ -327,7 +329,7 @@ class AuthSecurityBaselineTests(TestCase):
                 "email": "weak-owner@example.com",
                 "password": "password",
                 "business_name": "Weak Password Business",
-                "business_type": "other",
+                "business_type": "dentistry",
             },
             format="json",
         )

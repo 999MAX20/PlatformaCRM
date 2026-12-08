@@ -15,9 +15,10 @@ from .audit import write_patient_audit
 from .encounter_content import CLINICAL_FIELDS
 from .encounter_services import primary_draft_context
 from .identity_crypto import medical_request_digest
-from .models import MedicalEncounterRevision
+from .models import FDI_TOOTH_NUMBERS, MedicalEncounterRevision
 
 logger=logging.getLogger(__name__)
+TOOTH_OBSERVATION_FIELD = "tooth_observation"
 
 
 class MedicalAssistanceUnavailable(DomainAPIException):
@@ -53,21 +54,29 @@ class MedicalFormattingPrompt(str):
 
 
 @transaction.atomic
-def _access(actor,scope,field,expected_revision):
+def _access(actor,scope,field,expected_revision,*,tooth=None):
     if type(expected_revision) is not int or expected_revision<1:
         raise ValidationError({"expected_revision":"Provide the current encounter revision."})
+    if field == TOOTH_OBSERVATION_FIELD:
+        if type(tooth) is not int or tooth not in FDI_TOOTH_NUMBERS:
+            raise ValidationError({"tooth":"Select a valid FDI tooth number."})
+    elif tooth is not None:
+        raise ValidationError({"tooth":"Tooth selection only applies to odontogram dictation."})
     if field=="order_text":
         from .order_assistance import order_assistance_context
         return order_assistance_context(actor=actor,scope=scope,expected_revision=expected_revision)
-    if field not in CLINICAL_FIELDS or any(key in scope for key in ("appointment_id","order_id","expected_order_revision","expected_patient_revision")):
+    if (field not in CLINICAL_FIELDS and field != TOOTH_OBSERVATION_FIELD) or any(key in scope for key in ("appointment_id","order_id","expected_order_revision","expected_patient_revision")):
         raise ValidationError({"field":"Select a current clinical field."})
     business,patient,encounter,correction=primary_draft_context(actor=actor,**scope)
     if encounter.state!="draft" or encounter.revision!=expected_revision:
         raise InvalidTransition("The encounter changed; reload before requesting assistance.")
     version=MedicalEncounterRevision.objects.get(encounter=encounter,revision=expected_revision)
     write_patient_audit(actor=actor,business=business,patient=patient,action="read",encounter_version=version,correction_access=correction)
-    return {"actor":actor.pk,"business":business.pk,"patient":patient.pk,"encounter":encounter.pk,
+    binding = {"actor":actor.pk,"business":business.pk,"patient":patient.pk,"encounter":encounter.pk,
         "revision":expected_revision,"field":field}
+    if tooth is not None:
+        binding["tooth"] = tooth
+    return binding
 
 
 def _validate_input(text):
@@ -109,14 +118,14 @@ def suggest_format(*,actor,business_id,patient_id,encounter_id,field,expected_re
         "field":field,"revision":expected_revision,"elapsed_ms":round((time.monotonic()-started)*1000)}
 
 
-def accept_format(*,actor,business_id,patient_id,encounter_id,field,expected_revision,text,suggestion,receipt,participation_id=None,appointment_id=None,order_id=None,expected_order_revision=None,expected_patient_revision=None):
+def accept_format(*,actor,business_id,patient_id,encounter_id,field,expected_revision,text,suggestion,receipt,participation_id=None,appointment_id=None,order_id=None,expected_order_revision=None,expected_patient_revision=None,tooth=None):
     if not isinstance(text,str) or len(text)>8000:
         raise ValidationError({"text":"Invalid current field."})
     if not isinstance(suggestion,str) or len(suggestion)>12000 or not isinstance(receipt,str) or len(receipt)>4000:
         raise ValidationError({"suggestion":"Invalid suggestion."})
     scope=dict(business_id=business_id,patient_id=patient_id,encounter_id=encounter_id,participation_id=participation_id)
     scope.update({key:value for key,value in dict(appointment_id=appointment_id,order_id=order_id,expected_order_revision=expected_order_revision,expected_patient_revision=expected_patient_revision).items() if value is not None})
-    binding=_access(actor,scope,field,expected_revision)
+    binding=_access(actor,scope,field,expected_revision,tooth=tooth)
     try:
         signed=signing.loads(receipt,salt="medical-assistance",max_age=300)
     except signing.BadSignature:

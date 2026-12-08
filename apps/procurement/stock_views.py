@@ -1,0 +1,182 @@
+from decimal import Decimal
+
+from rest_framework import serializers, viewsets
+from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+
+from apps.businesses.access import Actions
+
+from . import stock
+from .stock_models import StockMaterial, StockMovement
+from .views import StrictSerializer
+
+
+class BusinessScope(StrictSerializer):
+    business = serializers.IntegerField(min_value=1)
+
+
+class BranchScope(BusinessScope):
+    branch = serializers.IntegerField(min_value=1)
+
+
+class CatalogScope(BranchScope):
+    search = serializers.CharField(max_length=128, allow_blank=True, default="")
+    category = serializers.CharField(max_length=80, allow_blank=True, default="")
+    after = serializers.IntegerField(min_value=0, default=0)
+
+
+class HistoryScope(BranchScope):
+    before = serializers.IntegerField(min_value=1, required=False)
+
+
+class LotsScope(BranchScope):
+    after = serializers.IntegerField(min_value=0, default=0)
+
+
+class MaterialInput(BranchScope):
+    name = serializers.CharField(max_length=180)
+    category = serializers.CharField(max_length=80, allow_blank=True, default="")
+    sku = serializers.CharField(max_length=80, allow_blank=True, default="")
+    barcode = serializers.CharField(max_length=80, allow_blank=True, default="")
+    unit = serializers.ChoiceField(choices=StockMaterial.Units.choices)
+    initial = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=Decimal(0), required=False)
+
+
+class MovementLine(StrictSerializer):
+    material = serializers.IntegerField(min_value=1)
+    quantity = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=Decimal(0))
+    revision = serializers.IntegerField(min_value=0)
+
+
+class ReceiptDetailsInput(StrictSerializer):
+    lot_code = serializers.CharField(max_length=80, required=False)
+    expires_on = serializers.DateField(required=False)
+    unit_cost = serializers.DecimalField(max_digits=14, decimal_places=4, min_value=Decimal(0), required=False)
+
+
+class LotRemovalInput(StrictSerializer):
+    receipt_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
+    quantity = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=Decimal("0.001"))
+
+
+class InventoryMovementLine(MovementLine):
+    receipt_details = ReceiptDetailsInput(required=False)
+    lot_removals = LotRemovalInput(many=True, required=False, min_length=1, max_length=50)
+
+
+class MovementInput(BranchScope):
+    kind = serializers.ChoiceField(choices=[StockMovement.Kinds.COUNT, StockMovement.Kinds.RECEIPT])
+    reason = serializers.CharField(max_length=250, allow_blank=True, default="")
+    lines = InventoryMovementLine(many=True, min_length=1, max_length=50)
+
+
+class VisitHistoryScope(BusinessScope):
+    before = serializers.IntegerField(min_value=1, required=False)
+
+
+class VisitCatalogScope(BusinessScope):
+    search = serializers.CharField(max_length=128, allow_blank=True, default="")
+    after = serializers.IntegerField(min_value=0, default=0)
+
+
+class VisitMovementInput(BusinessScope):
+    lines = MovementLine(many=True, min_length=1, max_length=50)
+    preparation_token = serializers.UUIDField(required=False)
+
+
+def validated(serializer, data):
+    form = serializer(data=data)
+    form.is_valid(raise_exception=True)
+    return dict(form.validated_data)
+
+
+class StockViewSet(viewsets.GenericViewSet):
+    permission_classes = [IsAuthenticated]
+    lookup_value_regex = r"\d+"
+
+    def scoped(self, data):
+        actor = self.request.user
+        business = stock.stock_business(actor, data["business"])
+        return actor, business, stock.branch_for(actor, business, data["branch"])
+
+    def command(self, business, action_name, data, operation):
+        result = stock.idempotent_stock_command(actor=self.request.user, business=business, action=action_name,
+            key=self.request.headers.get("Idempotency-Key"), payload=data, operation=operation)
+        return Response(result.data, status=result.status_code)
+
+    @action(detail=False, methods=["get"])
+    def context(self, request):
+        business_id = validated(BusinessScope, request.query_params)["business"]
+        business = stock.stock_business(request.user, business_id)
+        return Response(stock.inventory_context(request.user, business))
+
+    def list(self, request):
+        data = validated(CatalogScope, request.query_params)
+        actor, business, branch = self.scoped(data)
+        stock.assert_catalog(actor, business, Actions.VIEW)
+        return Response(stock.page(stock.material_rows(business, branch, search=data["search"],
+            category=data["category"], after=data["after"]), stock.material_item))
+
+    def create(self, request):
+        data = validated(MaterialInput, request.data)
+        actor, business, branch = self.scoped(data)
+        stock.assert_catalog(actor, business, Actions.UPDATE)
+        fields = {field: data[field] for field in ("name", "category", "sku", "barcode", "unit")}
+        return self.command(business, "create", data,
+            lambda: stock.add_material(actor=actor, business=business, branch=branch, fields=fields, initial=data.get("initial")))
+
+    @action(detail=True, methods=["get"], url_path="history", url_name="history")
+    def history(self, request, pk=None):
+        data = validated(HistoryScope, request.query_params)
+        actor, business, branch = self.scoped(data)
+        stock.assert_catalog(actor, business, Actions.VIEW)
+        return Response(stock.material_history(actor, business, branch, pk, data.get("before")),
+                        headers={"Cache-Control": "private, no-store"})
+
+    @action(detail=True, methods=["get"])
+    def lots(self, request, pk=None):
+        data = validated(LotsScope, request.query_params)
+        actor, business, branch = self.scoped(data)
+        stock.assert_catalog(actor, business, Actions.UPDATE)
+        return Response(stock.count_lots(business, branch, pk, data["after"]),
+                        headers={"Cache-Control": "private, no-store"})
+
+    @action(detail=False, methods=["post"])
+    def movements(self, request):
+        data = validated(MovementInput, request.data)
+        actor, business, branch = self.scoped(data)
+        stock.assert_catalog(actor, business, Actions.UPDATE)
+        stock.assert_receipt_details(actor, business, data["kind"], data["lines"])
+        return self.command(business, data["kind"], data, lambda: stock.post_movements(actor=actor,
+            business=business, branch=branch, kind=data["kind"], lines=data["lines"], reason=data["reason"]))
+
+    @action(detail=False, methods=["get", "post"], url_path=r"visit/(?P<appointment_id>\d+)")
+    def visit(self, request, appointment_id=None):
+        data = validated(VisitHistoryScope if request.method == "GET" else VisitMovementInput,
+                         request.query_params if request.method == "GET" else request.data)
+        actor = request.user
+        business = stock.stock_business(actor, data["business"])
+        appointment = stock.appointment_for(actor, business, appointment_id)
+        allowed = stock.can_consume(actor, business, appointment)
+        if request.method == "GET":
+            return Response(stock.visit_history(actor, business, appointment, data.get("before")) | {"can_consume": allowed},
+                            headers={"Cache-Control": "private, no-store"})
+        if not allowed:
+            raise PermissionDenied()
+        return self.command(business, "consume", data | {"appointment": appointment.pk, "branch": appointment.branch_id},
+            lambda: stock.post_movements(actor=actor, business=business, branch=appointment.branch,
+                kind=StockMovement.Kinds.CONSUMPTION, lines=data["lines"], appointment_id=appointment.pk,
+                preparation_token=data.get("preparation_token")))
+
+    @action(detail=False, methods=["get"], url_path=r"visit/(?P<appointment_id>\d+)/catalog")
+    def visit_catalog(self, request, appointment_id=None):
+        data = validated(VisitCatalogScope, request.query_params)
+        actor = request.user
+        business = stock.stock_business(actor, data["business"])
+        appointment = stock.appointment_for(actor, business, appointment_id)
+        if not stock.can_consume(actor, business, appointment):
+            raise PermissionDenied()
+        rows = stock.available_material_rows(business, appointment.branch, search=data["search"], after=data["after"])
+        return Response(stock.page(rows, stock.material_item))

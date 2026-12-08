@@ -1,6 +1,7 @@
+import { getApiErrorMessage } from "../../../api/client";
 import type { InboxClientLinkPreview } from "../../../api/inbox";
 import { Button } from "../../../components/ui/Button";
-import { ErrorState } from "../../../components/ui/StateViews";
+import { StatusNotice } from "../../../components/ui/StatusNotice";
 import { useI18n } from "../../../lib/i18n";
 
 type Props = {
@@ -30,7 +31,7 @@ export function ClientLinkConfirmation({ preview, refreshed, pending, error, onC
       </ul>
     </> : null}
     <p className="text-sm text-platforma-muted">{t("conversations.clientReplacement.preserved")}</p>
-    {error ? <ErrorState error={error} /> : null}
+    {error ? <StatusNotice tone="danger" title={getApiErrorMessage(error)} /> : null}
     <div className="flex flex-wrap justify-end gap-2">
       <Button variant="secondary" disabled={pending} onClick={onCancel} autoFocus>{t("common.cancel")}</Button>
       <Button isLoading={pending} onClick={onConfirm}>{t("conversations.clientReplacement.confirm")}</Button>

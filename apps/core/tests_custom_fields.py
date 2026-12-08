@@ -32,6 +32,7 @@ class CustomFieldsFoundationTests(TestCase):
             ("datetime", {}, "2026-10-08T12:30:00+05:00", "2026-02-30T12:30:00+05:00"),
             ("date", {}, "2026-10-08", "2026-02-30"),
             ("email", {}, "customer@example.test", "invalid"),
+            ("phone", {}, "+7 (700) 123-45-67", "abc"),
             ("url", {}, "https://example.test/profile", "invalid"),
             ("money", {}, "12.50", True),
         ]

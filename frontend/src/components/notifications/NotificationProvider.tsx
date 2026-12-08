@@ -5,9 +5,7 @@ import type { AppError } from "../../api/appError";
 import { Button } from "../ui/Button";
 import { useI18n } from "../../lib/i18n";
 import { appErrorNoticeTone, StatusNotice, type StatusNoticeTone } from "../ui/StatusNotice";
-import { RecoveryDetails } from "../ui/RecoveryDetails";
 import { useRecoveryDelay } from "../actions/useRecoveryDelay";
-import { canShowSupportDetails } from "../actions/actionFeedbackPolicy";
 import { notificationContent, notificationDedupeKey } from "./notificationPolicy";
 import { NotificationPortal, restoreNoticeFocus } from "./NotificationHost";
 import { NotificationCard } from "./NotificationCard";
@@ -94,10 +92,7 @@ export function ActionFeedbackToast({ item, onDismiss, dismissAfterAction = true
           <X aria-hidden="true" size={16} />
         </button>
       )}
-      details={(item.actionLabel && item.onAction) || (item.appError && canShowSupportDetails(item.appError)) ? (
-        <div className="space-y-3">
-        {item.appError ? <RecoveryDetails error={item.appError} /> : null}
-        {item.actionLabel && item.onAction ? (
+      action={item.actionLabel && item.onAction ? (
         <div className="flex justify-center">
           <Button
             data-testid="action-feedback-action"
@@ -125,8 +120,6 @@ export function ActionFeedbackToast({ item, onDismiss, dismissAfterAction = true
           >
             {delay > 0 ? t("fallback.retryAfter", { seconds: delay }) : item.actionLabel}
           </Button>
-        </div>
-        ) : null}
         </div>
       ) : null}
     />

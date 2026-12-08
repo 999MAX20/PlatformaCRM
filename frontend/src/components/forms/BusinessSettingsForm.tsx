@@ -19,6 +19,9 @@ function createSchema(t: (key: string) => string) {
     name: z.string().trim().min(2, t("validation.businessName")),
     business_type: z.enum(["dentistry", "beauty", "sauna", "autoservice", "education", "medical", "other"]), city: z.string().optional(), address: z.string().optional(),
     phone: z.string().optional(), whatsapp: z.string().optional(), telegram: z.string().optional(), instagram: z.string().optional(),
+    contact_email: z.string().trim().email(t("settings.redesign.invalidEmail")).or(z.literal("")),
+    website: z.string().trim().max(200),
+    brand_logo_url: z.string().trim().max(200),
     timezone: z.string().min(1, t("settings.redesign.required")),
     currency: z.string().min(1, t("settings.redesign.required")),
     legal_name: z.string().optional(), tax_id: z.string().optional(),
@@ -27,7 +30,7 @@ function createSchema(t: (key: string) => string) {
   });
 }
 type Values = z.infer<ReturnType<typeof createSchema>>;
-export function BusinessSettingsForm({ initial, onSubmit, readOnly = false, protectDraft = false, onDraftStateChange }: { initial?: Business | null; onSubmit: (payload: Partial<Business>) => Promise<unknown>; readOnly?: boolean; protectDraft?: boolean; onDraftStateChange?: (state: { dirty: boolean; pending: boolean }) => void }) {
+export function BusinessSettingsForm({ initial, onSubmit, readOnly = false, protectDraft = false, onDraftStateChange, onCancel }: { initial?: Business | null; onSubmit: (payload: Partial<Business>) => Promise<unknown>; readOnly?: boolean; protectDraft?: boolean; onDraftStateChange?: (state: { dirty: boolean; pending: boolean }) => void; onCancel?: () => void }) {
   const { t } = useI18n();
   const [saveError, setSaveError] = useState<unknown>(null);
   const [saved, setSaved] = useState(false);
@@ -39,6 +42,7 @@ export function BusinessSettingsForm({ initial, onSubmit, readOnly = false, prot
       name: initial?.name || "", business_type: initial?.business_type || "other",
       city: initial?.city || "", address: initial?.address || "", phone: initial?.phone || "",
       whatsapp: initial?.whatsapp || "", telegram: initial?.telegram || "", instagram: initial?.instagram || "",
+      contact_email: initial?.contact_email || "", website: initial?.website || "", brand_logo_url: initial?.brand_logo_url || "",
       timezone: initial?.timezone || "Asia/Almaty", currency: initial?.currency || "KZT",
       legal_name: initial?.legal_name || "", tax_id: initial?.tax_id || "", invoice_email: initial?.invoice_email || "",
       ai_booking_responsible_user: initial?.ai_booking_responsible_user ? String(initial.ai_booking_responsible_user) : "",
@@ -102,6 +106,9 @@ export function BusinessSettingsForm({ initial, onSubmit, readOnly = false, prot
           <Input label={t("businessForm.city")} {...field("city")} />
           <Input label={t("businessForm.address")} {...field("address")} />
           <Input label={t("businessForm.phone")} type="tel" {...field("phone")} />
+          <Input label={t("settings.company.contactEmail")} type="email" {...field("contact_email")} />
+          <Input label={t("settings.company.website")} type="url" {...field("website")} />
+          <Input label={t("settings.company.logoUrl")} type="url" {...field("brand_logo_url")} />
           <Input label="WhatsApp" {...field("whatsapp")} />
           <Input label="Telegram" {...field("telegram")} />
           <Input label="Instagram" {...field("instagram")} />
@@ -117,7 +124,8 @@ export function BusinessSettingsForm({ initial, onSubmit, readOnly = false, prot
       </div>
     </fieldset>
     {!readOnly && <SettingsSaveBar feedback={saveError || saved ? <SettingsFeedback error={saveError} saved={saved} /> : form.formState.isDirty ? <p className="text-sm text-platforma-subtle">{t("settings.redesign.unsaved")}</p> : null}>
-      <Button type="button" variant="secondary" disabled={form.formState.isSubmitting || !form.formState.isDirty} onClick={() => { form.reset(); setSaveError(null); setSaved(false); }}>{t("common.cancel")}</Button>
+      <Button type="button" variant="secondary" disabled={form.formState.isSubmitting || (!onCancel && !form.formState.isDirty)}
+        onClick={() => { form.reset(); setSaveError(null); setSaved(false); onDraftStateChange?.({ dirty: false, pending: false }); onCancel?.(); }}>{t("common.cancel")}</Button>
       <Button type="submit" disabled={!form.formState.isDirty} isLoading={form.formState.isSubmitting}>{t("businessForm.save")}</Button>
     </SettingsSaveBar>}
   </form>;

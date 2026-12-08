@@ -1,3 +1,4 @@
+import { withCrmConfirmation } from "./crm-confirm";
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { ru } from "../src/lib/i18n/ru";
@@ -94,8 +95,8 @@ test("credentials: stale confirmation retains input and denial clears it", async
   await expect(field).toHaveValue("Synthetic stale licence");
   await expect(field).toBeDisabled();
   await dialog.screenshot({ path: info.outputPath("conflict-retained.png") });
-  page.once("dialog", prompt => void prompt.accept());
-  await dialog.getByRole("button", { name: ru["medical.clinical.reload"], exact: true }).click();
+
+  await withCrmConfirmation(page, "accept", () => dialog.getByRole("button", { name: ru["medical.clinical.reload"], exact: true }).click());
   await expect(dialog).not.toBeVisible();
   await page.unroute("**/api/medical/credentials/");
   await workspace.getByRole("button", { name: ru["medical.credentials.edit"], exact: true }).click();
@@ -129,7 +130,7 @@ test("credentials: empty read recovery, keyboard guards, pending save and histor
   await edit.press("Enter");
   const field = dialog.getByRole("textbox", { name: en["medical.credentials.license"], exact: true });
   await field.fill("Synthetic keyboard licence");
-  page.once("dialog", prompt => void prompt.dismiss()); await dialog.press("Escape");
+   await withCrmConfirmation(page, "dismiss", () => dialog.press("Escape"));
   await expect(field).toHaveValue("Synthetic keyboard licence");
   let release: (() => void) | undefined;
   const held = new Promise<void>(resolve => { release = resolve; });

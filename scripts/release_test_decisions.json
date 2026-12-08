@@ -1,0 +1,65 @@
+{
+  "merge_inherited": [
+    {
+      "previous_class": "apps.ai_core.tests_history.HistoricalAnalystTests",
+      "retained_class": "apps.analytics.tests_manual_finance.SelectedFinancialSourceTests",
+      "basis": "The historical subclass inherited the finance tests, setup, payments, report helper and access context unchanged.",
+      "methods": [
+        "test_business_api_persists_source_and_rejects_foreign_connector",
+        "test_currency_mismatch_does_not_mix_money",
+        "test_empty_manual_journal_is_zero_recorded_operations",
+        "test_external_selection_never_falls_back_to_manual",
+        "test_foreign_actor_sees_no_source_or_amounts",
+        "test_manual_selection_sums_recorded_cash_without_profit_or_debt",
+        "test_period_uses_business_timezone"
+      ]
+    },
+    {
+      "previous_class": "apps.integrations.tests_ycloud.YCloudWebhookTests",
+      "retained_class": "apps.integrations.tests_ycloud.YCloudOnboardingTests",
+      "basis": "Both classes use the same YCloud settings, setup and begin helper. Only webhook-specific scenarios belong in the webhook class.",
+      "methods": [
+        "test_confirm_requires_payment_and_reuses_channel",
+        "test_disabled_client_never_opens_network",
+        "test_failed_start_leaves_original_setup",
+        "test_link_is_not_persisted_and_start_is_not_duplicated",
+        "test_other_business_cannot_start",
+        "test_provider_link_host_is_validated",
+        "test_retry_binding_requeues_only_failed_account_events",
+        "test_setup_api_is_tenant_scoped",
+        "test_stale_configuration_cannot_be_reactivated"
+      ]
+    },
+    {
+      "previous_class": "apps.integrations.tests_ycloud_coexistence_concurrency.CoexistenceConcurrencyTests",
+      "retained_class": "apps.integrations.tests_ycloud_concurrency.YCloudConcurrencyTests",
+      "basis": "Both classes used identical PostgreSQL gating, binding setup and concurrency helper. The coexistence-specific races still run in their original class.",
+      "methods": [
+        "test_confirmation_lock_rechecks_current_binding",
+        "test_event_processing_duplicate_workers_have_one_inbox_effect",
+        "test_two_delivery_workers_cannot_repeat_http_attempt"
+      ]
+    }
+  ],
+  "retain_inherited": {
+    "apps.bots.tests_customer_actions.CustomerActionsBookingTests": "The subclass sets customer_actions mode, different approval policy and tools, and refreshes the offered slot with that runtime fingerprint."
+  },
+  "replacements": [
+    {
+      "previous": "apps.integrations.tests_ycloud.YCloudWebhookTests.test_malformed_and_non_text_messages_have_no_crm_effect",
+      "retained": "apps.integrations.tests_ycloud.YCloudWebhookTests.test_malformed_and_unknown_message_types_have_no_crm_effect",
+      "basis": "Unknown message types and malformed input must still fail without CRM effects or a media download. Incoming image handling is covered separately by the media suite."
+    },
+    {
+      "previous": "frontend/scripts/tests/login-page-policy.test.mjs::login viewport policy prevents page-level scrolling",
+      "retained": "frontend/playwright.auth-entry.config.ts::{desktop,mobile}::auth-entry-feedback.spec.ts::login {ru,kk,en}: password toggle and failure keep the form usable",
+      "basis": "Check the actual submit control and overflow after a localized response grows the form. Remove the fixed CSS height and overflow implementation assertions."
+    },
+    {
+      "previous": "frontend/scripts/tests/login-page-policy.test.mjs::login signal field uses lightweight motion without grid, orbit or pointer scripting",
+      "retained": "frontend/scripts/tests/login-page-policy.test.mjs::login background does not start pointer-driven animation",
+      "additional": "frontend/playwright.auth-entry.config.ts::{desktop,mobile}::auth-entry-feedback.spec.ts::login {ru,kk,en}: password toggle and failure keep the form usable",
+      "basis": "Keep the pointer-scripting guard and verify reduced motion in the browser. Span count, keyframe naming, sizes and duration are implementation details."
+    }
+  ]
+}

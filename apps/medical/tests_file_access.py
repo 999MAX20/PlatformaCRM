@@ -19,6 +19,8 @@ class MedicalFileAccessTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         fixtures.AccessBasisCombinationTests.setUpTestData.__func__(cls)
+        cls.head_member.crm_access = {"clients": {"view": "business"}}
+        cls.head_member.save(update_fields=["crm_access"])
         for action in ("view", "create", "export"):
             RolePermission.objects.create(business_role=cls.role, resource="medical_files", action=action,
                                           scope="business", is_allowed=True)
@@ -59,9 +61,10 @@ class MedicalFileAccessTests(TestCase):
         with self.assertRaises(PermissionDenied):
             self.context("head", actor=self.doctor)
 
-    def test_owner_and_wrong_role_do_not_inherit_file_access(self):
+    def test_owner_read_does_not_extend_to_upload_and_wrong_role_is_denied(self):
+        self.assertCountEqual(self.context(actor=self.owner).files(), self.files)
         with self.assertRaises(PermissionDenied):
-            self.context(actor=self.owner)
+            self.context(actor=self.owner, action="create")
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(kind="reception")
         with self.assertRaises(PermissionDenied):
             self.context()

@@ -37,12 +37,12 @@ export function GoogleCompletePage() {
     full_name: z.string().trim().min(2, t("validation.name")).max(255),
     phone: z.string().trim().min(5, t("validation.phone")).max(32),
     business_name: z.string().trim().min(2, t("validation.businessName")).max(255),
-    business_type: z.string().min(1),
+    business_type: z.literal("dentistry"),
     city: z.string().trim().max(128),
     accepted_documents: z.array(z.string()).refine(values => legalDocuments.every(doc => values.includes(doc.id)), t("documents.required")),
   });
   const { register, handleSubmit, setValue, watch, formState: { errors, isSubmitting } } = useForm<z.infer<typeof schema>>({
-    resolver: zodResolver(schema), defaultValues: { business_type: "other", city: "", accepted_documents: [] },
+    resolver: zodResolver(schema), defaultValues: { business_type: "dentistry", city: "", accepted_documents: [] },
   });
 
   useEffect(() => {
@@ -120,7 +120,7 @@ export function GoogleCompletePage() {
             <Input label={t("signup.yourName")} autoComplete="name" error={errors.full_name?.message} {...register("full_name")} />
             <Input label={t("signup.phone")} type="tel" autoComplete="tel" error={errors.phone?.message} {...register("phone")} />
             <Input label={t("signup.businessName")} autoComplete="organization" error={errors.business_name?.message} {...register("business_name")} />
-            <Select label={t("signup.businessType")} options={["beauty", "medical", "dentistry", "education", "autoservice", "sauna", "other"].map(value => ({ value, label: t(`businessType.${value}`) }))} value={watch("business_type")} {...register("business_type")} />
+            <Select label={t("signup.businessType")} options={[{ value: "dentistry", label: t("businessType.dentistry") }]} value={watch("business_type")} {...register("business_type")} />
             <Input label={t("googleAuth.city")} autoComplete="address-level2" error={errors.city?.message} {...register("city")} />
             <fieldset className="space-y-3">
               <legend className="mb-3 text-sm font-semibold">{t("documents.title")}</legend>

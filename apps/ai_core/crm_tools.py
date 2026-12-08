@@ -14,6 +14,7 @@ from django.db.models import Q
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.activities.services import write_activity_event
+from apps.ai_core.agent_runtime import voice_runtime
 from apps.ai_core.workflows import assert_employee_tool, assert_workflow_enabled
 from apps.businesses.access import Actions, Resources, assert_can, can, can_view_sensitive_field, scope_queryset
 from apps.businesses.capabilities import assert_resource_enabled
@@ -115,10 +116,15 @@ def read_entities(*, business, user, entity, query="", entity_id=None, offset=0,
         "results": [serialize_record(spec, row, user) for row in rows]}
 
 
-def target_for_command(business, user, entity, entity_id, *, lock=False):
+def target_for_command(business, user, entity, entity_id, *, lock=False, local_voice_lead=False):
     if type(entity_id) is not int or entity_id <= 0:
         raise ValidationError({"entity_id": "Select a CRM record."})
-    queryset = scoped_entities(business, user, entity, include_archived=True)
+    if local_voice_lead and entity == "leads" and voice_runtime():
+        assert_resource_enabled(business, Resources.LEADS)
+        assert_can(user, business, Resources.LEADS, Actions.VIEW)
+        queryset = scope_queryset(Lead.objects.filter(business=business), user, business, Resources.LEADS, Actions.VIEW)
+    else:
+        queryset = scoped_entities(business, user, entity, include_archived=True)
     if lock:
         # OWN/TEAM selectors may use DISTINCT; lock the base row instead, then
         # recheck object scope under the lock (PostgreSQL rejects FOR UPDATE DISTINCT).
@@ -139,6 +145,10 @@ def permission_for_tool(tool):
     return Actions.CREATE if tool == "crm_create" else Actions.DELETE if tool in {"crm_archive", "crm_restore"} else Actions.UPDATE
 
 
+def _local_lead_start(tool, payload):
+    return voice_runtime() and tool == "crm_transition" and payload.get("entity") == "leads" and payload.get("action") == "start"
+
+
 def assert_command_allowed(*, business, user, tool, payload, lock=False, replay=False):
     assert_employee_tool(business, tool)
     if tool == "crm_schedule":
@@ -151,8 +161,11 @@ def assert_command_allowed(*, business, user, tool, payload, lock=False, replay=
     entity = payload.get("entity")
     spec = entity_spec(entity)
     # Source availability and VIEW are necessary even for a mutation preview.
-    scoped_entities(business, user, entity)
-    target = None if tool == "crm_create" else target_for_command(business, user, entity, payload.get("entity_id"), lock=lock)
+    local_lead = _local_lead_start(tool, payload)
+    if not local_lead:
+        scoped_entities(business, user, entity)
+    target = None if tool == "crm_create" else target_for_command(business, user, entity, payload.get("entity_id"),
+                                                                  lock=lock, local_voice_lead=local_lead)
     assert_can(user, business, entity, permission_for_tool(tool), obj=target)
     if target and target.is_archived and tool != "crm_restore" and not replay:
         raise ValidationError("Restore this record before changing it.")
@@ -217,7 +230,7 @@ def prepare_command(*, business, user, tool, payload):
         if set(payload) != {"entity", "values"}:
             raise ValidationError("Unsupported scheduling arguments.")
         client, _, visits = validate_schedule(business=business, user=user, values=payload["values"])
-        schedule_preview = {"client_name": client.full_name,
+        schedule_preview = {"client_name": client.full_name, "client_id": client.pk,
             "visits": [{"service_name": visit["service"].name, "resource_name": visit["resource"].name,
                 "start_at": visit["start_at"], "branch_name": visit["branch"].name if visit["branch"] else ""} for visit in visits]}
     if tool in {"crm_create", "crm_update"}:
@@ -230,7 +243,7 @@ def prepare_command(*, business, user, tool, payload):
         prepared["preview"] = schedule_preview
     if target:
         prepared["expected_version"] = target_fingerprint(target)
-        record = serialize_record(spec, target, user)
+        record = {"status": target.status} if _local_lead_start(tool, payload) else serialize_record(spec, target, user)
         preview_fields = set(payload.get("values", {}))
         if payload["entity"] == "tasks" and tool in {"crm_update", "crm_transition"}:
             preview_fields.add("title")
@@ -255,6 +268,9 @@ def execute_command(log, user):
         from apps.ai_core.voice_schedule_commands import execute_schedule
         return execute_schedule(log, user)
     payload = log.input_json
+    from apps.ai_core.voice_callback import CALLBACK_SOURCE, assert_callback_source
+    if CALLBACK_SOURCE in payload:
+        assert_callback_source(log, user)
     if target and payload.get("expected_version") != target_fingerprint(target):
         raise ValidationError("CRM record changed. Prepare and confirm a new proposal.")
     request = request_context(user)
@@ -274,5 +290,5 @@ def execute_command(log, user):
         from apps.ai_core.crm_transitions import execute_transition
         target = execute_transition(target, payload, user, request)
     write_audit_log(request, AuditLog.Actions.UPDATE, target, metadata={"kind": "ai_crm_command", "tool_call_id": log.pk, "tool": log.tool_name})
-    return {"entity": payload["entity"], "entity_id": target.pk,
-        "record": serialize_record(spec, target, user)}
+    record = {"id": target.pk, "status": target.status} if _local_lead_start(log.tool_name, payload) else serialize_record(spec, target, user)
+    return {"entity": payload["entity"], "entity_id": target.pk, "record": record}

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Check, CircleCheck, CircleX, UserX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { appointmentsApi } from "../../../api/appointments";
 import { resourcesApi } from "../../../api/resources";
 import { useAuth } from "../../../features/auth/AuthProvider";
@@ -19,8 +20,11 @@ import { Textarea } from "../../ui/Textarea";
 type StatusAction = "confirm" | "complete" | "cancel" | "no_show";
 const labels = { confirm: "appointment.actionConfirm", complete: "appointment.actionComplete", cancel: "appointment.actionCancel", no_show: "appointment.actionNoShow" };
 
-export function AppointmentCardActions({ data, timeZone, disabled, onPendingChange }: {
-  data: CrmCardPayload; timeZone: string; disabled: boolean; onPendingChange: (value: boolean) => void;
+export function AppointmentCardActions({ data, timeZone, disabled, onPendingChange, secondaryPrimary = false, allowAdministrativeCompletion = true, showScheduleAction = false, scheduleActionTarget }: {
+  data: CrmCardPayload; timeZone: string; disabled: boolean; onPendingChange: (value: boolean) => void; secondaryPrimary?: boolean;
+  allowAdministrativeCompletion?: boolean;
+  showScheduleAction?: boolean;
+  scheduleActionTarget?: HTMLElement | null;
 }) {
   const appointment = data.appointment!;
   const { user } = useAuth();
@@ -37,7 +41,8 @@ export function AppointmentCardActions({ data, timeZone, disabled, onPendingChan
   const busy = useRef(false);
   const closing = useRef(false);
   const resources = useQuery({ queryKey: ["resources", "appointment-card", appointment.business, user?.id], queryFn: resourcesApi.options, enabled: reschedule });
-  const allowed = (id: string) => !appointment.is_archived && data.available_action_details?.some(action => action.id === id && action.allowed) === true;
+  const allowed = (id: string) => !appointment.is_archived && (id !== "complete" || allowAdministrativeCompletion) &&
+    data.available_action_details?.some(action => action.id === id && action.allowed) === true;
   const mutation = useMutation({
     mutationFn: ({ action, reason, version }: { action: StatusAction; reason?: string; version: string }) => {
       if (action === "confirm") return appointmentsApi.confirm(appointment.id, version);
@@ -73,7 +78,8 @@ export function AppointmentCardActions({ data, timeZone, disabled, onPendingChan
   }
   const primary = allowed("confirm") ? "confirm" : allowed("complete") ? "complete" : null;
   const menu: ActionMenuItem[] = [];
-  if (allowed("reschedule")) menu.push({ key: "reschedule", label: t("appointments.reschedule"), icon: CalendarClock, onSelect: () => setReschedule(true) });
+  const canReschedule = allowed("reschedule");
+  if (canReschedule && !showScheduleAction && !scheduleActionTarget) menu.push({ key: "reschedule", label: t("appointments.reschedule"), icon: CalendarClock, onSelect: () => setReschedule(true) });
   if (primary !== "complete" && allowed("complete")) menu.push({ key: "complete", label: t(labels.complete), icon: CircleCheck, onSelect: () => act("complete") });
   if (allowed("no_show")) menu.push({ key: "no_show", label: t(labels.no_show), icon: UserX, tone: "warning", onSelect: () => act("no_show") });
   if (allowed("cancel")) menu.push({ key: "cancel", label: t(labels.cancel), icon: CircleX, tone: "warning", onSelect: () => act("cancel") });
@@ -81,9 +87,13 @@ export function AppointmentCardActions({ data, timeZone, disabled, onPendingChan
     try { const current = await appointmentsApi.get(appointment.id); await refreshAppointmentQueries(cache, current); setVersion(current.updated_at); mutation.reset(); }
     catch { /* Retain the original error and draft until refresh succeeds. */ }
   }}>{t("common.refresh")}</Button>} /> : null;
+  const scheduleAction = canReschedule && <Button variant="secondary" size="sm" disabled={disabled || mutation.isPending} onClick={() => setReschedule(true)}>
+    <CalendarClock size={17} aria-hidden />{t("medical.page.changeVisitSchedule")}
+  </Button>;
   return <div className="space-y-3">
     <div className="flex flex-wrap gap-2">
-      {primary && <Button disabled={disabled} isLoading={mutation.isPending} onClick={() => act(primary)}><Check size={17} />{t(labels[primary])}</Button>}
+      {primary && <Button variant={secondaryPrimary ? "secondary" : "primary"} disabled={disabled} isLoading={mutation.isPending} onClick={() => act(primary)}><Check size={17} />{t(labels[primary])}</Button>}
+      {scheduleActionTarget ? createPortal(scheduleAction, scheduleActionTarget) : showScheduleAction && scheduleAction}
       {!!menu.length && <ActionMenu label={t("clients.card.actions")} items={menu} disabled={disabled || mutation.isPending} overlay="modal" />}
     </div>
     {!reasonAction && error}
@@ -96,7 +106,7 @@ export function AppointmentCardActions({ data, timeZone, disabled, onPendingChan
       </div>
     </Modal>
     <Modal open={reschedule} title={t("appointments.rescheduleTitle")} onClose={() => void closeNested("reschedule")}>
-      {resources.isPending ? <LoadingState /> : resources.error ? <ErrorState error={resources.error} action={<Button onClick={() => void resources.refetch()}>{t("common.retry")}</Button>} /> : <AppointmentRescheduleForm appointment={appointment} businessId={appointment.business} resources={resources.data || []} timeZone={timeZone} isSubmitting={reschedulePending} onDirtyChange={setRescheduleDirty} onCancel={() => void closeNested("reschedule")} onSubmit={async payload => {
+      {resources.isPending ? <LoadingState /> : resources.error ? <ErrorState error={resources.error} onReadRetry={() => resources.refetch({ cancelRefetch: false })} retrying={resources.isFetching} /> : <AppointmentRescheduleForm appointment={appointment} businessId={appointment.business} resources={resources.data || []} timeZone={timeZone} isSubmitting={reschedulePending} onDirtyChange={setRescheduleDirty} onCancel={() => void closeNested("reschedule")} onSubmit={async payload => {
         if (busy.current) return;
         busy.current = true; setReschedulePending(true);
         try { const updated = await appointmentsApi.reschedule({ id: appointment.id, payload }); await refreshAppointmentQueries(cache, updated); setReschedule(false); setRescheduleDirty(false); notify({ message: t("appointments.rescheduledNotice"), tone: "success" }); }

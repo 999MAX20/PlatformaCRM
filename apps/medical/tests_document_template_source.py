@@ -1,5 +1,6 @@
 import json
 from unittest.mock import patch
+from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
@@ -28,7 +29,10 @@ class DocumentTemplateSourceTests(TestCase):
     def setUpTestData(cls):
         fixtures.DocumentServiceTests.setUpTestData.__func__(cls)
         cls.head = get_user_model().objects.create_user(username="source-head", email="source-head@example.test")
-        member = BusinessMember.objects.create(business=cls.business, user=cls.head)
+        member = BusinessMember.objects.create(
+            business=cls.business, user=cls.head,
+            crm_access={"clients": {"view": "business"}, "appointments": {"view": "own", "update": "own"}},
+        )
         role = BusinessRole.objects.create(business=cls.business, name="Source reviewer")
         MedicalRoleAssignment.objects.create(member=member, business_role=role, kind="head", granted_by=cls.owner)
         for action in ("view", "create", "update", "approve"):
@@ -65,6 +69,27 @@ class DocumentTemplateSourceTests(TestCase):
             approved_by=self.head.pk, approved_at=review.decided_at.isoformat()))
         self.assertNotIn("Doctor edited", version.snapshot_encrypted)
         self.assertTrue(self.save()[1])
+        self.assertEqual(MedicalDocumentRevision.objects.count(), 1)
+
+    def test_prepared_template_is_consumed_only_by_a_successful_draft_and_replays(self):
+        from apps.scheduling.booking_preparation import PreparationChanged
+        from apps.scheduling.models import AppointmentBookingPreparation
+
+        self.approve()
+        token = uuid4()
+        AppointmentBookingPreparation.objects.create(appointment=self.appointment, kind="template",
+            token=token, prepared_by=self.head, payload={"version_id": self.template.pk})
+        with self.assertRaises(InvalidTransition):
+            self.save(preparation_token=token, expected_encounter_revision=999)
+        self.assertTrue(AppointmentBookingPreparation.objects.filter(pk=token).exists())
+        version, replayed = self.save(preparation_token=token)
+        self.assertFalse(replayed)
+        self.assertFalse(AppointmentBookingPreparation.objects.filter(pk=token).exists())
+        again, replayed = self.save(preparation_token=token)
+        self.assertTrue(replayed)
+        self.assertEqual(again.pk, version.pk)
+        with self.assertRaises(PreparationChanged):
+            self.save(preparation_token=token, idempotency_key="new-document-after-preparation")
         self.assertEqual(MedicalDocumentRevision.objects.count(), 1)
 
     def test_risk_snapshot_does_not_follow_later_encounter_changes(self):

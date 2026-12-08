@@ -12,6 +12,9 @@ from . import tests_document_rule_snapshots as fixtures
 from .audit import MedicalAuditUnavailable
 from .document_head_review import confirm_document_by_head, current_review_submission, read_document_head_review
 from .document_review_services import transition_document_review, read_document_review
+from .encounter_completion import complete_primary_encounter
+from .encounter_content import COMPLETION_CLINICAL_FIELDS
+from .encounter_services import save_primary_encounter_draft
 from .models import MedicalDocumentHeadConfirmation, MedicalRoleAssignment
 from .tests_document_rules import default_rule
 from .tests_patient_services import key
@@ -81,6 +84,25 @@ class DocumentHeadReviewTests(TestCase):
         self.confirm(expected_state_revision=3)
         with self.assertRaises(InvalidTransition):
             self.confirm(expected_state_revision=3, idempotency_key="duplicate")
+
+    def test_closed_encounter_keeps_confirmation_visible_without_reopening_review(self):
+        self.prepare()
+        confirmation, _ = self.confirm()
+        self.change(target="reviewed", expected_state_revision=2, idempotency_key="doctor")
+        encounter = self.version.document.encounter
+        scope = dict(actor=self.doctor, business_id=self.business.pk, patient_id=self.patient.pk, encounter_id=encounter.pk)
+        saved, _ = save_primary_encounter_draft(**scope, expected_revision=encounter.revision,
+            content={field: "Synthetic completed care" for field in COMPLETION_CLINICAL_FIELDS}, idempotency_key="close-exam-draft")
+        self.appointment.refresh_from_db()
+        complete_primary_encounter(**scope, expected_revision=saved.revision, expected_appointment_updated_at=self.appointment.updated_at,
+            reason="Synthetic completed visit", idempotency_key="close-exam")
+
+        result = read_document_head_review(actor=self.head, business_id=self.business.pk, patient_id=self.patient.pk,
+            version_id=self.version.pk, head_branch_id=self.first.pk)
+        self.assertFalse(result["can_confirm"])
+        self.assertEqual(result["confirmation"]["id"], confirmation.pk)
+        with self.assertRaises(InvalidTransition):
+            self.confirm(expected_state_revision=3, idempotency_key="closed-review")
 
     def test_saved_rules_required_and_current_matrix_cannot_grant_review(self):
         self.prepare(reviewers=["primary_clinician"])

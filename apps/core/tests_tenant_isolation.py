@@ -52,8 +52,14 @@ class TenantObjectBoundaryTests(TestCase):
         self.business_b = Business.objects.create(owner=self.owner_b, name="Boundary B", slug="boundary-b")
         BusinessMember.objects.create(business=self.business_a, user=self.owner_a, role=BusinessMember.Roles.OWNER)
         BusinessMember.objects.create(business=self.business_b, user=self.owner_b, role=BusinessMember.Roles.OWNER)
-        BusinessMember.objects.create(business=self.business_a, user=self.manager_a, role=BusinessMember.Roles.MANAGER)
-        BusinessMember.objects.create(business=self.business_a, user=self.operator_a, role=BusinessMember.Roles.OPERATOR)
+        BusinessMember.objects.create(
+            business=self.business_a, user=self.manager_a,
+            crm_access={"appointments": {"view": "business"}, "settings": {"view": "business"}},
+        )
+        BusinessMember.objects.create(
+            business=self.business_a, user=self.operator_a,
+            crm_access={"appointments": {"view": "business"}},
+        )
 
         self.objects_a = self._create_crm_graph(self.business_a, "A", self.owner_a)
         self.objects_b = self._create_crm_graph(self.business_b, "B", self.owner_b)

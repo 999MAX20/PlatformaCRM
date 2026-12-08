@@ -1,3 +1,4 @@
+import { useCrmConfirm } from "../../../components/actions/useCrmConfirm";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { medicalCredentialsApi as api, type CredentialAccess, type CredentialProfile } from "../../../api/medicalCredentials";
 import { getApiErrorMessage } from "../../../api/client";
@@ -13,6 +14,7 @@ import { CredentialMembers, CredentialHistory } from "./CredentialLists";
 export function CredentialWorkspace({ businessId, active, onDraft }: {
   businessId: number; active: boolean; onDraft: (state: RoleDraftState) => void;
 }) {
+  const confirmCrm = useCrmConfirm();
   const { t, language } = useI18n();
   const [access, setAccess] = useState<CredentialAccess | null>(null);
   const [member, setMember] = useState<number | null>(null);
@@ -40,8 +42,8 @@ export function CredentialWorkspace({ businessId, active, onDraft }: {
     return () => controller.abort();
   }, [active, businessId, member, versionId, attempt, denied]);
   function reload() { setVersionId(undefined); setAttempt(value => value + 1); }
-  function close() {
-    if (guard.current.pending || (guard.current.dirty && !window.confirm(t("medical.clinical.discard")))) return;
+  async function close() {
+    if (guard.current.pending || (guard.current.dirty && !(await confirmCrm(t("medical.clinical.discard"))))) return;
     guard.current = { dirty: false, pending: false }; onDraft(guard.current); setEditing(false);
   }
   const version = profile?.version;

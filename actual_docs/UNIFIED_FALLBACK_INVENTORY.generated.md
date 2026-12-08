@@ -4,11 +4,11 @@
 
 ## Coverage Summary
 
-- Routes: **59** (derived from the functional certification registry).
-- Distinct frontend API operations: **780** (257 queries, 523 mutations).
-- Background tasks: **19**.
+- Routes: **72** (derived from the functional certification registry).
+- Distinct frontend API operations: **1025** (384 queries, 641 mutations).
+- Background tasks: **25**.
 - Async/provider status values: **88** across 15 models.
-- Stable backend/API error codes: **33**.
+- Stable backend/API error codes: **40**.
 - Defect precedents applied: `ZD-001`, `ZD-002`, `ZD-003`, `ZD-004`, `ZR-002`, `ZR-004`, `ZR-005`, `ZR-006`, `ZR-007`.
 
 The registry is conservative: only GET operations are automatically retryable. A mutation marked `conditional_idempotency_key` is still not retried automatically until its caller proves and supplies a stable key.
@@ -33,6 +33,12 @@ The registry is conservative: only GET operations are automatically retryable. A
 | Code | Category | Localized copy family | Backend retryable | Retry policy |
 | --- | --- | --- | --- | --- |
 | validation_error | validation | fallback.validation.validation_error | false | never_blindly |
+| pending_invitation_exists | validation | fallback.validation.pending_invitation_exists | false | never_blindly |
+| google_flow_invalid | validation | fallback.validation.google_flow_invalid | false | never_blindly |
+| google_flow_required | validation | fallback.validation.google_flow_required | false | never_blindly |
+| google_link_conflict | conflict | fallback.conflict.google_link_conflict | false | never_blindly |
+| google_link_proof_required | permission | fallback.permission.google_link_proof_required | false | never_blindly |
+| password_reset_link_invalid | validation | fallback.validation.password_reset_link_invalid | false | never_blindly |
 | request_failed | validation | fallback.validation.request_failed | false | never_blindly |
 | method_not_allowed | validation | fallback.validation.method_not_allowed | false | never_blindly |
 | authentication_required | authentication | fallback.authentication.authentication_required | false | never_blindly |
@@ -52,6 +58,7 @@ The registry is conservative: only GET operations are automatically retryable. A
 | module_disabled | permission | fallback.permission.module_disabled | false | never_blindly |
 | not_found | not_found | fallback.not_found.not_found | false | never_blindly |
 | invalid_transition | conflict | fallback.conflict.invalid_transition | false | never_blindly |
+| client_edit_conflict | conflict | fallback.conflict.client_edit_conflict | false | never_blindly |
 | unfinished_work | conflict | fallback.conflict.unfinished_work | false | never_blindly |
 | future_appointments_conflict | conflict | fallback.conflict.future_appointments_conflict | false | never_blindly |
 | last_active_branch | conflict | fallback.conflict.last_active_branch | false | never_blindly |
@@ -72,6 +79,8 @@ Detection records which fallback signals currently exist in the owning page sour
 
 | ID | Route | Permission owner | Current evidence | Intended recovery location | Source |
 | --- | --- | --- | --- | --- | --- |
+| GOOGLE-COMPLETE | /google/complete | None | loading:detected; empty:not_detected; denied:guarded; failure:detected; recovery:detected | authentication_flow | frontend/src/features/auth/GoogleCompletePage.tsx |
+| MEDICAL-DOCUMENT-PORTAL | /medical-documents/:businessSlug | None | loading:detected; empty:not_detected; denied:guarded; failure:detected; recovery:detected | authentication_flow | frontend/src/features/medical/DocumentPortalPage.tsx |
 | ACCOUNT-RECOVERY | /recover-account | None | loading:detected; empty:not_detected; denied:guarded; failure:detected; recovery:detected | authentication_flow | frontend/src/features/auth/AccountRecoveryPage.tsx |
 | EXEC-RECORDS | /app/appointments | appointments:view | loading:not_detected; empty:not_detected; denied:guarded; failure:not_detected; recovery:not_detected | owning_page_or_action | route_registry_only |
 | IMPORT-WORKSPACE | /app/integrations/import | integrations:manage | loading:detected; empty:detected; denied:guarded; failure:detected; recovery:detected | owning_page_or_action | frontend/src/features/importWorkspace/ImportWorkspacePage.tsx |
@@ -84,8 +93,8 @@ Detection records which fallback signals currently exist in the owning page sour
 | PLATFORM-SUPPORT | /platform/support | platform_access | loading:detected; empty:detected; denied:guarded; failure:detected; recovery:detected | platform_owned_surface | frontend/src/features/support/SupportListPage.tsx |
 | PLATFORM-SUPPORT-DETAIL | /platform/support/:id | platform_access | loading:detected; empty:detected; denied:guarded; failure:detected; recovery:detected | platform_owned_surface | frontend/src/features/support/SupportDetailPage.tsx |
 | PLATFORM-SUPPORT-INCIDENT | /platform/merchants/:id/incidents/:component/:episode | platform_access | loading:detected; empty:detected; denied:guarded; failure:detected; recovery:detected | platform_owned_surface | frontend/src/features/support/SupportIncidentPage.tsx |
-| PUBLIC-DOCUMENTS | /documents | None | loading:not_detected; empty:not_detected; denied:guarded; failure:not_detected; recovery:not_detected | authentication_flow | frontend/src/features/documents/DocumentsPage.tsx |
-| PUBLIC-DOCUMENT | /documents/:documentId | None | loading:not_detected; empty:not_detected; denied:guarded; failure:not_detected; recovery:not_detected | authentication_flow | frontend/src/features/documents/DocumentsPage.tsx |
+| PUBLIC-DOCUMENTS | /documents | None | loading:not_detected; empty:not_detected; denied:guarded; failure:not_detected; recovery:not_detected | authentication_flow | route_registry_only |
+| PUBLIC-DOCUMENT | /documents/:documentId | None | loading:not_detected; empty:not_detected; denied:guarded; failure:not_detected; recovery:not_detected | authentication_flow | route_registry_only |
 | AUTH-LOGIN | /login | PublicRoute | loading:detected; empty:not_detected; denied:not_applicable; failure:detected; recovery:detected | authentication_flow | frontend/src/features/auth/LoginPage.tsx |
 | AUTH-SIGNUP | /signup | PublicRoute | loading:detected; empty:not_detected; denied:not_applicable; failure:detected; recovery:detected | authentication_flow | frontend/src/features/auth/SignupPage.tsx |
 | AUTH-MFA | /mfa | PublicRoute | loading:detected; empty:not_detected; denied:not_applicable; failure:detected; recovery:detected | authentication_flow | frontend/src/features/auth/MfaPage.tsx |
@@ -100,8 +109,15 @@ Detection records which fallback signals currently exist in the owning page sour
 | CRM-LEAD-WORKSPACE | /app/leads/:id | leads:view | loading:detected; empty:detected; denied:guarded; failure:detected; recovery:detected | owning_page_or_action | frontend/src/features/leads/LeadWorkspacePage.tsx |
 | CRM-DEALS-BOARD | /app/deals | deals:view | loading:detected; empty:not_detected; denied:guarded; failure:detected; recovery:detected | owning_page_or_action | frontend/src/features/deals/DealsPage.tsx |
 | CRM-DEAL-WORKSPACE | /app/deals/:id | deals:view | loading:detected; empty:detected; denied:guarded; failure:detected; recovery:detected | owning_page_or_action | frontend/src/features/deals/DealWorkspacePage.tsx |
-| CRM-CLIENTS-LIST | /app/clients | clients:view | loading:detected; empty:not_detected; denied:guarded; failure:detected; recovery:detected | owning_page_or_action | frontend/src/features/clients/ClientsPage.tsx |
+| CRM-CLIENTS-LIST | /app/clients | clients:view | loading:detected; empty:detected; denied:guarded; failure:detected; recovery:detected | owning_page_or_action | frontend/src/features/clients/ClientsPage.tsx |
 | CRM-CLIENT-WORKSPACE | /app/clients/:id | clients:view | loading:detected; empty:detected; denied:guarded; failure:detected; recovery:detected | owning_page_or_action | frontend/src/features/clients/ClientWorkspacePage.tsx |
+| DENTAL-PATIENTS | /app/patients | clients:view | loading:detected; empty:detected; denied:guarded; failure:detected; recovery:detected | owning_page_or_action | frontend/src/features/clients/ClientsPage.tsx |
+| DENTAL-PATIENT | /app/patients/:id/:section? | clients:view | loading:detected; empty:detected; denied:guarded; failure:detected; recovery:detected | owning_page_or_action | frontend/src/features/clients/ClientWorkspacePage.tsx |
+| DENTAL-DOCUMENTS | /app/documents/:section? | clients:view | loading:detected; empty:not_detected; denied:guarded; failure:not_detected; recovery:not_detected | owning_page_or_action | frontend/src/features/medical/documents/DentalDocumentsPage.tsx |
+| DENTAL-PARTICIPATIONS | /app/medical/participations | MerchantRoute | loading:detected; empty:not_detected; denied:guarded; failure:detected; recovery:detected | owning_page_or_action | frontend/src/features/medical/ParticipationNotificationPage.tsx |
+| DENTAL-ASSISTANTS | /app/medical/assistants | MerchantRoute | loading:detected; empty:not_detected; denied:guarded; failure:detected; recovery:detected | owning_page_or_action | frontend/src/features/medical/AssistantAppointmentsPage.tsx |
+| DENTAL-RECEPTION | /app/medical/reception | MerchantRoute | loading:detected; empty:not_detected; denied:guarded; failure:detected; recovery:detected | owning_page_or_action | frontend/src/features/medical/ReceptionQueuePage.tsx |
+| OPS-PAYMENTS | /app/payments | payments:view | loading:detected; empty:detected; denied:guarded; failure:detected; recovery:detected | owning_page_or_action | frontend/src/features/payments/PaymentsPage.tsx |
 | EXEC-TASKS-LIST | /app/tasks | tasks:view | loading:detected; empty:detected; denied:guarded; failure:detected; recovery:detected | owning_page_or_action | frontend/src/features/tasks/TasksPage.tsx |
 | EXEC-TASK-WORKSPACE | /app/tasks/:id | tasks:view | loading:detected; empty:not_detected; denied:guarded; failure:detected; recovery:detected | owning_page_or_action | frontend/src/features/tasks/TaskWorkspacePage.tsx |
 | EXEC-CALENDAR | /app/calendar | appointments:view | loading:detected; empty:not_detected; denied:guarded; failure:detected; recovery:detected | owning_page_or_action | frontend/src/features/calendar/CalendarPage.tsx |
@@ -112,9 +128,12 @@ Detection records which fallback signals currently exist in the owning page sour
 | OPS-BOTS | /app/bots | integrations:view | loading:detected; empty:detected; denied:guarded; failure:detected; recovery:not_detected | owning_page_or_action | frontend/src/features/bots/BotsPage.tsx |
 | OPS-BOT-DETAIL | /app/bots/:id | integrations:view | loading:detected; empty:not_detected; denied:guarded; failure:detected; recovery:not_detected | owning_page_or_action | frontend/src/features/bots/BotDetailPage.tsx |
 | OPS-INTEGRATIONS | /app/integrations | integrations:view | loading:detected; empty:detected; denied:guarded; failure:detected; recovery:not_detected | owning_page_or_action | frontend/src/features/integrations/IntegrationsPage.tsx |
+| OPS-GOOGLE-CALLBACK | /app/integrations/google/callback | integrations:manage | loading:detected; empty:not_detected; denied:guarded; failure:detected; recovery:not_detected | owning_page_or_action | frontend/src/features/integrations/GoogleCallback.tsx |
+| OPS-OUTREACH | /app/outreach | clinic_messages:update | loading:detected; empty:not_detected; denied:guarded; failure:not_detected; recovery:not_detected | owning_page_or_action | frontend/src/features/outreach/AppointmentMessagesPage.tsx |
 | OPS-PRICING | /app/pricing | integrations:view | loading:not_detected; empty:not_detected; denied:guarded; failure:detected; recovery:not_detected | owning_page_or_action | frontend/src/features/pricing/PricingPage.tsx |
 | AI-ASSISTANT | /app/ai-assistant | ai_assistant:view | loading:detected; empty:not_detected; denied:guarded; failure:detected; recovery:detected | owning_page_or_action | frontend/src/features/assistant/AIAgentsPage.tsx |
 | AI-AGENTS | /app/ai-agents | ai_automation:view | loading:detected; empty:not_detected; denied:guarded; failure:detected; recovery:detected | owning_page_or_action | frontend/src/features/assistant/AIAgentsPage.tsx |
+| AI-AGENT-TEMPLATE-CATALOG | /app/ai-agents/templates | ai_automation:view | loading:not_detected; empty:not_detected; denied:guarded; failure:not_detected; recovery:not_detected | owning_page_or_action | frontend/src/features/assistant/AgentTemplateCatalogPage.tsx |
 | AI-AGENT-DETAIL | /app/ai-agents/:id | ai_automation:view | loading:detected; empty:not_detected; denied:guarded; failure:detected; recovery:detected | owning_page_or_action | frontend/src/features/assistant/AIAgentsPage.tsx |
 | OPS-AUTOMATIONS | /app/automations | automations:view | loading:detected; empty:detected; denied:guarded; failure:detected; recovery:detected | owning_page_or_action | frontend/src/features/automations/AutomationsPage.tsx |
 | SETUP-SERVICES | /app/business/services | settings:view | loading:detected; empty:not_detected; denied:guarded; failure:detected; recovery:detected | owning_page_or_action | frontend/src/features/services/ServicesPage.tsx |
@@ -123,6 +142,7 @@ Detection records which fallback signals currently exist in the owning page sour
 | SETUP-BRANCHES | /app/business/branches | settings:view | loading:detected; empty:not_detected; denied:guarded; failure:detected; recovery:detected | owning_page_or_action | frontend/src/features/business/BranchesPage.tsx |
 | SETUP-RESOURCES | /app/business/resources | settings:view | loading:detected; empty:not_detected; denied:guarded; failure:detected; recovery:detected | owning_page_or_action | frontend/src/features/resources/ResourcesPage.tsx |
 | SETUP-WORKING-HOURS | /app/business/working-hours | settings:view | loading:detected; empty:not_detected; denied:guarded; failure:detected; recovery:detected | owning_page_or_action | frontend/src/features/settings/WorkingHoursPage.tsx |
+| SETUP-BRANCH-SHIFTS | /app/business/shifts | clinic_schedule:update | loading:detected; empty:not_detected; denied:guarded; failure:detected; recovery:detected | owning_page_or_action | frontend/src/features/business/BusinessSchedulePage.tsx |
 | MGMT-ANALYTICS | /app/analytics | analytics:view | loading:detected; empty:detected; denied:guarded; failure:detected; recovery:detected | owning_page_or_action | frontend/src/features/analytics/AnalyticsPage.tsx |
 | SETUP-SETTINGS | /app/settings | settings:update | loading:not_detected; empty:not_detected; denied:guarded; failure:not_detected; recovery:not_detected | owning_page_or_action | route_registry_only |
 | PLATFORM-OVERVIEW | /platform | platform_access | loading:detected; empty:not_detected; denied:guarded; failure:detected; recovery:detected | platform_owned_surface | frontend/src/features/platform/PlatformOverviewPage.tsx |
@@ -160,15 +180,15 @@ Detection records which fallback signals currently exist in the owning page sour
 | POST | /api/ai/approval-requests/:param/approve/ | mutation | ai_assistant:view | none_proven | no automatic retry | ai_action_or_job_details | frontend/src/api/ai.ts:239 |
 | POST | /api/ai/assistant/chat/ | mutation | ai_assistant:view | none_proven | no automatic retry | ai_action_or_job_details | frontend/src/api/ai.ts:194 |
 | GET | /api/ai/assistant/status/ | query | ai_assistant:view | safe_read | safe read only | ai_action_or_job_details | frontend/src/api/ai.ts:178 |
-| GET | /api/ai/conversations/ | query | ai_assistant or ai_analyst by mode + conversation_owner + current entity_scope | safe_read | safe read only | agent_conversation_or_voice_history | frontend/src/api/aiConversations.ts:20<br>frontend/src/api/aiConversations.ts:23 |
-| POST | /api/ai/conversations/ | mutation | ai_assistant or ai_analyst by mode + conversation_owner + current entity_scope | none_proven | no automatic retry | agent_conversation_or_voice_history | frontend/src/api/aiConversations.ts:26 |
-| GET | /api/ai/conversations/:param/ | query | ai_assistant or ai_analyst by mode + conversation_owner + current entity_scope | safe_read | safe read only | agent_conversation_or_voice_history | frontend/src/api/aiConversations.ts:29 |
-| PATCH | /api/ai/conversations/:param/ | mutation | ai_assistant or ai_analyst by mode + conversation_owner + current entity_scope | none_proven | no automatic retry | agent_conversation_or_voice_history | frontend/src/api/aiConversations.ts:47 |
-| POST | /api/ai/conversations/:param/reset-memory/ | mutation | ai_assistant or ai_analyst by mode + conversation_owner + current entity_scope | none_proven | no automatic retry | agent_conversation_or_voice_history | frontend/src/api/aiConversations.ts:44 |
-| POST | /api/ai/conversations/:param/turns/ | mutation | ai_assistant or ai_analyst by mode + conversation_owner + current entity_scope | none_proven | no automatic retry | agent_conversation_or_voice_history | frontend/src/api/aiConversations.ts:32 |
-| POST | /api/ai/conversations/:param/turns/:param/cancel/ | mutation | ai_assistant or ai_analyst by mode + conversation_owner + current entity_scope | none_proven | no automatic retry | agent_conversation_or_voice_history | frontend/src/api/aiConversations.ts:35 |
-| POST | /api/ai/conversations/:param/turns/:param/confirm/ | mutation | ai_assistant or ai_analyst by mode + conversation_owner + current entity_scope | none_proven | no automatic retry | agent_conversation_or_voice_history | frontend/src/api/aiConversations.ts:41 |
-| POST | /api/ai/conversations/:param/turns/:param/retry/ | mutation | ai_assistant or ai_analyst by mode + conversation_owner + current entity_scope | none_proven | no automatic retry | agent_conversation_or_voice_history | frontend/src/api/aiConversations.ts:38 |
+| GET | /api/ai/conversations/ | query | ai_assistant or ai_analyst by mode + conversation_owner + current entity_scope | safe_read | safe read only | agent_conversation_or_voice_history | frontend/src/api/aiConversations.ts:27<br>frontend/src/api/aiConversations.ts:30 |
+| POST | /api/ai/conversations/ | mutation | ai_assistant or ai_analyst by mode + conversation_owner + current entity_scope | none_proven | no automatic retry | agent_conversation_or_voice_history | frontend/src/api/aiConversations.ts:33 |
+| GET | /api/ai/conversations/:param/ | query | ai_assistant or ai_analyst by mode + conversation_owner + current entity_scope | safe_read | safe read only | agent_conversation_or_voice_history | frontend/src/api/aiConversations.ts:36 |
+| PATCH | /api/ai/conversations/:param/ | mutation | ai_assistant or ai_analyst by mode + conversation_owner + current entity_scope | none_proven | no automatic retry | agent_conversation_or_voice_history | frontend/src/api/aiConversations.ts:54 |
+| POST | /api/ai/conversations/:param/reset-memory/ | mutation | ai_assistant or ai_analyst by mode + conversation_owner + current entity_scope | none_proven | no automatic retry | agent_conversation_or_voice_history | frontend/src/api/aiConversations.ts:51 |
+| POST | /api/ai/conversations/:param/turns/ | mutation | ai_assistant or ai_analyst by mode + conversation_owner + current entity_scope | none_proven | no automatic retry | agent_conversation_or_voice_history | frontend/src/api/aiConversations.ts:39 |
+| POST | /api/ai/conversations/:param/turns/:param/cancel/ | mutation | ai_assistant or ai_analyst by mode + conversation_owner + current entity_scope | none_proven | no automatic retry | agent_conversation_or_voice_history | frontend/src/api/aiConversations.ts:42 |
+| POST | /api/ai/conversations/:param/turns/:param/confirm/ | mutation | ai_assistant or ai_analyst by mode + conversation_owner + current entity_scope | none_proven | no automatic retry | agent_conversation_or_voice_history | frontend/src/api/aiConversations.ts:48 |
+| POST | /api/ai/conversations/:param/turns/:param/retry/ | mutation | ai_assistant or ai_analyst by mode + conversation_owner + current entity_scope | none_proven | no automatic retry | agent_conversation_or_voice_history | frontend/src/api/aiConversations.ts:45 |
 | POST | /api/ai/crm/plan/ | mutation | ai_assistant:view / ai_pipeline:suggest / ai_analyst:view by operation + entity_scope | none_proven | no automatic retry | ai_assistant_or_history_report | frontend/src/api/aiCRM.ts:19 |
 | GET | /api/ai/crm/read/ | query | ai_assistant:view / ai_pipeline:suggest / ai_analyst:view by operation + entity_scope | safe_read | safe read only | ai_assistant_or_history_report | frontend/src/api/aiCRM.ts:17 |
 | GET | /api/ai/jobs/:param/ | query | ai_assistant:view | safe_read | safe read only | ai_action_or_job_details | frontend/src/api/ai.ts:147 |
@@ -181,8 +201,9 @@ Detection records which fallback signals currently exist in the owning page sour
 | POST | /api/ai/knowledge-items/:param/connection/ | mutation | ai_assistant:view | none_proven | no automatic retry | ai_action_or_job_details | frontend/src/api/ai.ts:9 |
 | POST | /api/ai/knowledge-items/:param/restore/ | mutation | ai_assistant:view | none_proven | no automatic retry | ai_action_or_job_details | frontend/src/api/ai.ts:262#restore |
 | GET | /api/ai/owner-brief/daily/ | query | ai_assistant:view | safe_read | safe read only | ai_action_or_job_details | frontend/src/api/ai.ts:215 |
-| GET | /api/ai/speech/ | query | ai_assistant:suggest + business_membership | safe_read | safe read only | voice_capture | frontend/src/api/speech.ts:8 |
-| POST | /api/ai/speech/ | mutation | ai_assistant:suggest + business_membership | none_proven | no automatic retry | voice_capture | frontend/src/api/speech.ts:14 |
+| GET | /api/ai/speech/ | query | ai_assistant:suggest + business_membership | safe_read | safe read only | voice_capture | frontend/src/api/speech.ts:11 |
+| POST | /api/ai/speech/ | mutation | ai_assistant:suggest + business_membership | none_proven | no automatic retry | voice_capture | frontend/src/api/speech.ts:19 |
+| POST | /api/ai/speech/session/ | mutation | ai_assistant:suggest + business_membership | none_proven | no automatic retry | voice_capture | frontend/src/api/speech.ts:8 |
 | POST | /api/ai/tools/:param/execute/ | mutation | ai_assistant:view | none_proven | no automatic retry | ai_action_or_job_details | frontend/src/api/ai.ts:247 |
 | POST | /api/ai/tools/suggest/ | mutation | ai_assistant:view | none_proven | no automatic retry | ai_action_or_job_details | frontend/src/api/ai.ts:221 |
 | GET | /api/analytics-events/ | query | analytics:view | safe_read | safe read only | owning_page | frontend/src/api/analytics.ts:19#list |
@@ -236,35 +257,41 @@ Detection records which fallback signals currently exist in the owning page sour
 | POST | /api/auth/change-email/confirm/ | mutation | authenticated_user | none_proven | no automatic retry | account_security | frontend/src/api/auth.ts:166 |
 | POST | /api/auth/change-email/request/ | mutation | authenticated_user | none_proven | no automatic retry | account_security | frontend/src/api/auth.ts:161 |
 | POST | /api/auth/change-password/ | mutation | authenticated_user | none_proven | no automatic retry | account_security | frontend/src/api/auth.ts:116 |
-| GET | /api/auth/csrf/ | query | anonymous_or_authenticated | safe_read | safe read only | authentication_flow | frontend/src/api/token.ts:13 |
+| GET | /api/auth/csrf/ | query | anonymous_or_authenticated + medical issuance permission for staff; scoped valid share session for recipient files | safe_read | safe read only | authentication_flow + medical_document_grant_or_recipient_portal | frontend/src/api/medicalIssuance.ts:34<br>frontend/src/api/token.ts:63 |
 | GET | /api/auth/employee-access-confirmations/ | query | platform_admin + MFA + support_case for repair | safe_read | safe read only | platform_employee_access | frontend/src/api/employeeAccess.ts:27 |
 | POST | /api/auth/employee-access-confirmations/:param/ | mutation | platform_admin + MFA + support_case for repair | none_proven | no automatic retry | platform_employee_access | frontend/src/api/employeeAccess.ts:28 |
+| GET | /api/auth/google/flow/ | query | anonymous_or_authenticated | safe_read | safe read only | authentication_flow | frontend/src/api/token.ts:259 |
+| POST | /api/auth/google/link/ | mutation | anonymous_or_authenticated | none_proven | no automatic retry | authentication_flow | frontend/src/api/token.ts:289 |
+| POST | /api/auth/google/signup/ | mutation | anonymous_or_authenticated | none_proven | no automatic retry | authentication_flow | frontend/src/api/token.ts:276 |
+| POST | /api/auth/google/start/ | mutation | anonymous_or_authenticated | none_proven | no automatic retry | authentication_flow | frontend/src/api/token.ts:251 |
+| POST | /api/auth/google/verify/ | mutation | anonymous_or_authenticated | none_proven | no automatic retry | authentication_flow | frontend/src/api/token.ts:265 |
 | GET | /api/auth/login-history/ | query | authenticated_user | safe_read | safe read only | account_security | frontend/src/api/auth.ts:132 |
-| POST | /api/auth/logout/ | mutation | anonymous_or_authenticated | none_proven | no automatic retry | authentication_flow | frontend/src/api/token.ts:234 |
+| POST | /api/auth/logout/ | mutation | anonymous_or_authenticated | none_proven | no automatic retry | authentication_flow | frontend/src/api/token.ts:356 |
 | GET | /api/auth/me/ | query | authenticated_user | safe_read | safe read only | account_security | frontend/src/api/auth.ts:105 |
 | PATCH | /api/auth/me/ | mutation | authenticated_user | none_proven | no automatic retry | account_security | frontend/src/api/auth.ts:110 |
 | DELETE | /api/auth/me/avatar/ | mutation | authenticated_user | none_proven | no automatic retry | account_security | frontend/src/api/auth.ts:240 |
 | GET | /api/auth/me/avatar/ | query | authenticated_user | safe_read | safe read only | account_security | frontend/src/api/auth.ts:231 |
 | POST | /api/auth/me/avatar/ | mutation | authenticated_user | none_proven | no automatic retry | account_security | frontend/src/api/auth.ts:237 |
 | POST | /api/auth/mfa/disable/ | mutation | authenticated_user | none_proven | no automatic retry | account_security | frontend/src/api/auth.ts:202 |
-| POST | /api/auth/mfa/enrollment/confirm/ | mutation | anonymous_or_authenticated | none_proven | no automatic retry | authentication_flow | frontend/src/api/token.ts:272 |
-| POST | /api/auth/mfa/enrollment/start/ | mutation | anonymous_or_authenticated | none_proven | no automatic retry | authentication_flow | frontend/src/api/token.ts:256 |
+| POST | /api/auth/mfa/enrollment/confirm/ | mutation | anonymous_or_authenticated | none_proven | no automatic retry | authentication_flow | frontend/src/api/token.ts:395 |
+| POST | /api/auth/mfa/enrollment/start/ | mutation | anonymous_or_authenticated | none_proven | no automatic retry | authentication_flow | frontend/src/api/token.ts:379 |
 | POST | /api/auth/mfa/recovery-codes/ | mutation | authenticated_user | none_proven | no automatic retry | account_security | frontend/src/api/auth.ts:196 |
 | POST | /api/auth/mfa/sessions/revoke/ | mutation | authenticated_user | none_proven | no automatic retry | account_security | frontend/src/api/auth.ts:214 |
 | GET | /api/auth/mfa/status/ | query | authenticated_user | safe_read | safe read only | account_security | frontend/src/api/auth.ts:183 |
 | POST | /api/auth/mfa/step-up/ | mutation | authenticated_user | none_proven | no automatic retry | account_security | frontend/src/api/auth.ts:188 |
-| POST | /api/auth/mfa/verify/ | mutation | anonymous_or_authenticated | none_proven | no automatic retry | authentication_flow | frontend/src/api/token.ts:287 |
+| POST | /api/auth/mfa/verify/ | mutation | anonymous_or_authenticated | none_proven | no automatic retry | authentication_flow | frontend/src/api/token.ts:410 |
 | GET | /api/auth/ownership-transfers/ | query | platform_admin + MFA + verified_transfer_scope | safe_read | safe read only | platform_ownership_transfer | frontend/src/api/ownership.ts:28 |
 | POST | /api/auth/ownership-transfers/:param/decision/ | mutation | platform_admin + MFA + verified_transfer_scope | none_proven | no automatic retry | platform_ownership_transfer | frontend/src/api/ownership.ts:30 |
-| POST | /api/auth/password-reset/confirm/ | mutation | anonymous_or_authenticated | none_proven | no automatic retry | authentication_flow | frontend/src/api/token.ts:184 |
-| POST | /api/auth/password-reset/request/ | mutation | anonymous_or_authenticated | none_proven | no automatic retry | authentication_flow | frontend/src/api/token.ts:178 |
+| POST | /api/auth/password-reset/confirm/ | mutation | anonymous_or_authenticated | none_proven | no automatic retry | authentication_flow | frontend/src/api/token.ts:304 |
+| POST | /api/auth/password-reset/request/ | mutation | anonymous_or_authenticated | none_proven | no automatic retry | authentication_flow | frontend/src/api/token.ts:298 |
 | GET | /api/auth/recovery-confirmations/ | query | platform_admin + MFA for preparation; intended_account/token for confirmation | safe_read | safe read only | account_recovery | frontend/src/api/recovery.ts:28 |
 | POST | /api/auth/recovery-confirmations/:param/ | mutation | platform_admin + MFA for preparation; intended_account/token for confirmation | none_proven | no automatic retry | account_recovery | frontend/src/api/recovery.ts:29 |
 | GET | /api/auth/sessions/ | query | authenticated_user | safe_read | safe read only | account_security | frontend/src/api/auth.ts:147<br>frontend/src/api/auth.ts:151 |
 | POST | /api/auth/sessions/:param/revoke/ | mutation | authenticated_user | none_proven | no automatic retry | account_security | frontend/src/api/auth.ts:157 |
-| POST | /api/auth/signup/owner/ | mutation | anonymous_or_authenticated | none_proven | no automatic retry | authentication_flow | frontend/src/api/token.ts:169 |
-| POST | /api/auth/social/ | mutation | anonymous_or_authenticated | none_proven | no automatic retry | authentication_flow | frontend/src/api/token.ts:157 |
-| POST | /api/auth/token/ | mutation | anonymous_or_authenticated | none_proven | no automatic retry | authentication_flow | frontend/src/api/token.ts:147 |
+| POST | /api/auth/signup/owner/ | mutation | anonymous_or_authenticated | none_proven | no automatic retry | authentication_flow | frontend/src/api/token.ts:222 |
+| POST | /api/auth/social/ | mutation | anonymous_or_authenticated | none_proven | no automatic retry | authentication_flow | frontend/src/api/token.ts:210 |
+| POST | /api/auth/token/ | mutation | anonymous_or_authenticated | none_proven | no automatic retry | authentication_flow | frontend/src/api/token.ts:200 |
+| POST | /api/auth/token/refresh/ | mutation | anonymous_or_authenticated | none_proven | no automatic retry | authentication_flow | frontend/src/api/token.ts:38 |
 | GET | /api/automation-rules/ | query | automations:view | safe_read | safe read only | automation_run_details | frontend/src/api/automations.ts:27#list<br>frontend/src/api/automations.ts:29 |
 | POST | /api/automation-rules/ | mutation | automations:view | none_proven | no automatic retry | automation_run_details | frontend/src/api/automations.ts:27#create |
 | DELETE | /api/automation-rules/:param/ | mutation | automations:view | none_proven | no automatic retry | automation_run_details | frontend/src/api/automations.ts:27#remove |
@@ -299,109 +326,111 @@ Detection records which fallback signals currently exist in the owning page sour
 | GET | /api/billing/entitlements/ | query | owner_or_administrator | safe_read | safe read only | settings_billing | frontend/src/api/billing.ts:18 |
 | GET | /api/billing/plans/ | query | owner_or_administrator | safe_read | safe read only | settings_billing | frontend/src/api/billing.ts:6 |
 | GET | /api/billing/usage-summary/ | query | owner_or_administrator | safe_read | safe read only | settings_billing | frontend/src/api/billing.ts:14 |
-| GET | /api/bot-channels/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:24#list |
-| POST | /api/bot-channels/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:24#create |
-| DELETE | /api/bot-channels/:param/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:24#remove |
-| GET | /api/bot-channels/:param/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:24#retrieve |
-| PATCH | /api/bot-channels/:param/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:24#update |
-| POST | /api/bot-channels/:param/archive/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:24#archive |
-| POST | /api/bot-channels/:param/instagram-config/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:241 |
-| GET | /api/bot-channels/:param/instagram-status/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:271 |
-| POST | /api/bot-channels/:param/instagram-test-connection/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:258 |
-| POST | /api/bot-channels/:param/restore/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:24#restore |
-| POST | /api/bot-channels/:param/set-telegram-webhook/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:95 |
-| POST | /api/bot-channels/:param/sync-telegram-updates/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:132 |
-| POST | /api/bot-channels/:param/telegram-config/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:83 |
-| GET | /api/bot-channels/:param/telegram-status/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:102 |
-| POST | /api/bot-channels/:param/telegram-test-connection/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:122 |
-| POST | /api/bot-channels/:param/whatsapp-config/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:175 |
-| GET | /api/bot-channels/:param/whatsapp-status/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:206 |
-| POST | /api/bot-channels/:param/whatsapp-test-connection/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:193 |
-| GET | /api/bot-conversations/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:29#list |
-| POST | /api/bot-conversations/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:29#create |
-| DELETE | /api/bot-conversations/:param/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:29#remove |
-| GET | /api/bot-conversations/:param/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:29#retrieve |
-| PATCH | /api/bot-conversations/:param/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:29#update |
-| POST | /api/bot-conversations/:param/archive/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:29#archive |
-| POST | /api/bot-conversations/:param/restore/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:29#restore |
-| POST | /api/bot-conversations/:param/suggest-reply/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:61 |
-| GET | /api/bot-messages/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:30#list |
-| POST | /api/bot-messages/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:30#create |
-| DELETE | /api/bot-messages/:param/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:30#remove |
-| GET | /api/bot-messages/:param/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:30#retrieve |
-| PATCH | /api/bot-messages/:param/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:30#update |
-| POST | /api/bot-messages/:param/archive/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:30#archive |
-| POST | /api/bot-messages/:param/restore/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:30#restore |
-| GET | /api/bots/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:5#list |
-| POST | /api/bots/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:5#create |
-| DELETE | /api/bots/:param/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:5#remove |
-| GET | /api/bots/:param/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:5#retrieve |
-| PATCH | /api/bots/:param/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:5#update |
-| POST | /api/bots/:param/activate/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:16 |
-| POST | /api/bots/:param/archive/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:5#archive |
-| POST | /api/bots/:param/channels/ensure/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:26 |
-| PUT | /api/bots/:param/configuration/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:10 |
-| POST | /api/bots/:param/pause/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:20 |
-| POST | /api/bots/:param/preview/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:57 |
-| POST | /api/bots/:param/restore/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:5#restore |
-| GET | /api/branches/ | query | settings:view/update + branch_access by operation | safe_read | safe read only | branch_or_specialist_settings | frontend/src/api/branches.ts:17#list |
-| POST | /api/branches/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:17#create |
-| DELETE | /api/branches/:param/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:17#remove |
-| GET | /api/branches/:param/ | query | settings:view/update + branch_access by operation | safe_read | safe read only | branch_or_specialist_settings | frontend/src/api/branches.ts:17#retrieve |
-| PATCH | /api/branches/:param/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:17#update |
-| POST | /api/branches/:param/archive/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:17#archive |
-| POST | /api/branches/:param/assignments/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:22 |
-| GET | /api/branches/:param/catalog/ | query | settings:view/update + branch_access by operation | safe_read | safe read only | branch_or_specialist_settings | frontend/src/api/branches.ts:19 |
-| GET | /api/branches/:param/configuration/ | query | settings:view/update + branch_access by operation | safe_read | safe read only | branch_or_specialist_settings | frontend/src/api/branches.ts:18 |
-| POST | /api/branches/:param/offers/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:21 |
-| POST | /api/branches/:param/resource-requirements/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:20 |
-| POST | /api/branches/:param/restore/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:17#restore |
-| POST | /api/branches/:param/schedule-weekdays/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:24 |
-| POST | /api/branches/:param/schedule/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:23 |
-| POST | /api/branches/:param/state/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:26 |
-| POST | /api/branches/:param/travel/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:25 |
-| POST | /api/branches/member-access/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:27 |
-| GET | /api/business-connectors/ | query | integrations:view | safe_read | safe read only | integration_details | frontend/src/api/connectors.ts:161#list |
-| POST | /api/business-connectors/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:161#create |
-| DELETE | /api/business-connectors/:param/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:161#remove |
-| GET | /api/business-connectors/:param/ | query | integrations:view | safe_read | safe read only | integration_details | frontend/src/api/connectors.ts:161#retrieve |
-| PATCH | /api/business-connectors/:param/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:161#update |
-| POST | /api/business-connectors/:param/archive/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:161#archive |
-| POST | /api/business-connectors/:param/connect/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:167 |
-| POST | /api/business-connectors/:param/disconnect/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:171 |
-| POST | /api/business-connectors/:param/events/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:179 |
-| POST | /api/business-connectors/:param/health-check/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:175 |
-| GET | /api/business-connectors/:param/kaspi-status/ | query | integrations:view | safe_read | safe read only | integration_details | frontend/src/api/connectors.ts:198 |
-| POST | /api/business-connectors/:param/kaspi-sync-orders/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:213 |
-| POST | /api/business-connectors/:param/kaspi-test-connection/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:202 |
-| POST | /api/business-connectors/:param/mock-sync/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:183 |
-| GET | /api/business-connectors/:param/moysklad-status/ | query | integrations:view | safe_read | safe read only | integration_details | frontend/src/api/connectors.ts:232 |
-| POST | /api/business-connectors/:param/moysklad-sync/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:247 |
-| POST | /api/business-connectors/:param/moysklad-test-connection/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:236 |
-| GET | /api/business-connectors/:param/ozon-status/ | query | integrations:view | safe_read | safe read only | integration_details | frontend/src/api/connectors.ts:302 |
-| POST | /api/business-connectors/:param/ozon-sync/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:318 |
-| POST | /api/business-connectors/:param/ozon-test-connection/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:306 |
-| POST | /api/business-connectors/:param/restore/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:161#restore |
-| GET | /api/business-connectors/:param/wildberries-status/ | query | integrations:view | safe_read | safe read only | integration_details | frontend/src/api/connectors.ts:266 |
-| POST | /api/business-connectors/:param/wildberries-sync/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:281 |
-| POST | /api/business-connectors/:param/wildberries-test-connection/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:270 |
-| GET | /api/business-connectors/capabilities/ | query | integrations:view | safe_read | safe read only | integration_details | frontend/src/api/connectors.ts:163 |
-| POST | /api/business-connectors/instagram-oauth/complete/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:352 |
-| POST | /api/business-connectors/instagram-oauth/start/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:344 |
-| POST | /api/business-connectors/kaspi-config/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:187 |
-| POST | /api/business-connectors/moysklad-config/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:223 |
-| POST | /api/business-connectors/ozon-config/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:291 |
-| POST | /api/business-connectors/whatsapp-embedded-signup/complete/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:340 |
-| POST | /api/business-connectors/whatsapp-embedded-signup/start/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:332 |
-| POST | /api/business-connectors/whatsapp-request/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:328 |
-| POST | /api/business-connectors/wildberries-config/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:257 |
-| GET | /api/business-events/ | query | integrations:view | safe_read | safe read only | integration_details | frontend/src/api/connectors.ts:358#list |
-| POST | /api/business-events/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:358#create |
-| DELETE | /api/business-events/:param/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:358#remove |
-| GET | /api/business-events/:param/ | query | integrations:view | safe_read | safe read only | integration_details | frontend/src/api/connectors.ts:358#retrieve |
-| PATCH | /api/business-events/:param/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:358#update |
-| POST | /api/business-events/:param/archive/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:358#archive |
-| POST | /api/business-events/:param/restore/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:358#restore |
+| GET | /api/bot-channels/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:25#list |
+| POST | /api/bot-channels/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:25#create |
+| DELETE | /api/bot-channels/:param/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:25#remove |
+| GET | /api/bot-channels/:param/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:25#retrieve |
+| PATCH | /api/bot-channels/:param/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:25#update |
+| POST | /api/bot-channels/:param/archive/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:25#archive |
+| POST | /api/bot-channels/:param/instagram-config/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:257 |
+| GET | /api/bot-channels/:param/instagram-status/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:287 |
+| POST | /api/bot-channels/:param/instagram-test-connection/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:274 |
+| POST | /api/bot-channels/:param/restore/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:25#restore |
+| POST | /api/bot-channels/:param/set-telegram-webhook/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:110 |
+| POST | /api/bot-channels/:param/sync-telegram-updates/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:147 |
+| POST | /api/bot-channels/:param/telegram-config/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:98 |
+| GET | /api/bot-channels/:param/telegram-status/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:117 |
+| POST | /api/bot-channels/:param/telegram-test-connection/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:137 |
+| POST | /api/bot-channels/:param/whatsapp-config/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:191 |
+| GET | /api/bot-channels/:param/whatsapp-status/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:222 |
+| POST | /api/bot-channels/:param/whatsapp-test-connection/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:209 |
+| GET | /api/bot-conversations/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:30#list |
+| POST | /api/bot-conversations/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:30#create |
+| DELETE | /api/bot-conversations/:param/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:30#remove |
+| GET | /api/bot-conversations/:param/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:30#retrieve |
+| PATCH | /api/bot-conversations/:param/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:30#update |
+| POST | /api/bot-conversations/:param/archive/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:30#archive |
+| POST | /api/bot-conversations/:param/restore/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:30#restore |
+| POST | /api/bot-conversations/:param/suggest-reply/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:66 |
+| GET | /api/bot-messages/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:31#list |
+| POST | /api/bot-messages/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:31#create |
+| DELETE | /api/bot-messages/:param/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:31#remove |
+| GET | /api/bot-messages/:param/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:31#retrieve |
+| PATCH | /api/bot-messages/:param/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:31#update |
+| POST | /api/bot-messages/:param/archive/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:31#archive |
+| POST | /api/bot-messages/:param/restore/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:31#restore |
+| GET | /api/bots/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:6#list |
+| POST | /api/bots/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:6#create |
+| DELETE | /api/bots/:param/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:6#remove |
+| GET | /api/bots/:param/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:6#retrieve |
+| PATCH | /api/bots/:param/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:6#update |
+| POST | /api/bots/:param/activate/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:17 |
+| POST | /api/bots/:param/archive/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:6#archive |
+| POST | /api/bots/:param/channels/ensure/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:27 |
+| PUT | /api/bots/:param/configuration/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:11 |
+| GET | /api/bots/:param/management-sources/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:58 |
+| POST | /api/bots/:param/pause/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:21 |
+| POST | /api/bots/:param/preview/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:62 |
+| POST | /api/bots/:param/restore/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:6#restore |
+| GET | /api/branches/ | query | settings:view/update + branch_access by operation | safe_read | safe read only | branch_or_specialist_settings | frontend/src/api/branches.ts:18#list |
+| POST | /api/branches/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:18#create |
+| DELETE | /api/branches/:param/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:18#remove |
+| GET | /api/branches/:param/ | query | settings:view/update + branch_access by operation | safe_read | safe read only | branch_or_specialist_settings | frontend/src/api/branches.ts:18#retrieve |
+| PATCH | /api/branches/:param/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:18#update |
+| POST | /api/branches/:param/archive/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:18#archive |
+| POST | /api/branches/:param/assignments/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:23 |
+| GET | /api/branches/:param/catalog/ | query | settings:view/update + branch_access by operation | safe_read | safe read only | branch_or_specialist_settings | frontend/src/api/branches.ts:20 |
+| GET | /api/branches/:param/configuration/ | query | settings:view/update + branch_access by operation | safe_read | safe read only | branch_or_specialist_settings | frontend/src/api/branches.ts:19 |
+| POST | /api/branches/:param/offers/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:22 |
+| POST | /api/branches/:param/resource-requirements/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:21 |
+| POST | /api/branches/:param/restore/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:18#restore |
+| POST | /api/branches/:param/schedule-weekdays/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:25 |
+| POST | /api/branches/:param/schedule/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:24 |
+| POST | /api/branches/:param/state/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:27 |
+| POST | /api/branches/:param/travel/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:26 |
+| GET | /api/branches/member-access/ | query | settings:view/update + branch_access by operation | safe_read | safe read only | branch_or_specialist_settings | frontend/src/api/branches.ts:29 |
+| POST | /api/branches/member-access/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:28 |
+| GET | /api/business-connectors/ | query | integrations:view | safe_read | safe read only | integration_details | frontend/src/api/connectors.ts:162#list |
+| POST | /api/business-connectors/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:162#create |
+| DELETE | /api/business-connectors/:param/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:162#remove |
+| GET | /api/business-connectors/:param/ | query | integrations:view | safe_read | safe read only | integration_details | frontend/src/api/connectors.ts:162#retrieve |
+| PATCH | /api/business-connectors/:param/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:162#update |
+| POST | /api/business-connectors/:param/archive/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:162#archive |
+| POST | /api/business-connectors/:param/connect/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:168 |
+| POST | /api/business-connectors/:param/disconnect/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:172 |
+| POST | /api/business-connectors/:param/events/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:180 |
+| POST | /api/business-connectors/:param/health-check/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:176 |
+| GET | /api/business-connectors/:param/kaspi-status/ | query | integrations:view | safe_read | safe read only | integration_details | frontend/src/api/connectors.ts:199 |
+| POST | /api/business-connectors/:param/kaspi-sync-orders/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:214 |
+| POST | /api/business-connectors/:param/kaspi-test-connection/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:203 |
+| POST | /api/business-connectors/:param/mock-sync/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:184 |
+| GET | /api/business-connectors/:param/moysklad-status/ | query | integrations:view | safe_read | safe read only | integration_details | frontend/src/api/connectors.ts:233 |
+| POST | /api/business-connectors/:param/moysklad-sync/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:248 |
+| POST | /api/business-connectors/:param/moysklad-test-connection/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:237 |
+| GET | /api/business-connectors/:param/ozon-status/ | query | integrations:view | safe_read | safe read only | integration_details | frontend/src/api/connectors.ts:303 |
+| POST | /api/business-connectors/:param/ozon-sync/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:319 |
+| POST | /api/business-connectors/:param/ozon-test-connection/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:307 |
+| POST | /api/business-connectors/:param/restore/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:162#restore |
+| GET | /api/business-connectors/:param/wildberries-status/ | query | integrations:view | safe_read | safe read only | integration_details | frontend/src/api/connectors.ts:267 |
+| POST | /api/business-connectors/:param/wildberries-sync/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:282 |
+| POST | /api/business-connectors/:param/wildberries-test-connection/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:271 |
+| GET | /api/business-connectors/capabilities/ | query | integrations:view | safe_read | safe read only | integration_details | frontend/src/api/connectors.ts:164 |
+| POST | /api/business-connectors/instagram-oauth/complete/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:357 |
+| POST | /api/business-connectors/instagram-oauth/start/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:349 |
+| POST | /api/business-connectors/kaspi-config/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:188 |
+| POST | /api/business-connectors/moysklad-config/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:224 |
+| POST | /api/business-connectors/ozon-config/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:292 |
+| POST | /api/business-connectors/whatsapp-embedded-signup/complete/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:345 |
+| POST | /api/business-connectors/whatsapp-embedded-signup/start/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:335 |
+| POST | /api/business-connectors/whatsapp-request/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:329 |
+| POST | /api/business-connectors/wildberries-config/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:258 |
+| GET | /api/business-events/ | query | integrations:view | safe_read | safe read only | integration_details | frontend/src/api/connectors.ts:363#list |
+| POST | /api/business-events/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:363#create |
+| DELETE | /api/business-events/:param/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:363#remove |
+| GET | /api/business-events/:param/ | query | integrations:view | safe_read | safe read only | integration_details | frontend/src/api/connectors.ts:363#retrieve |
+| PATCH | /api/business-events/:param/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:363#update |
+| POST | /api/business-events/:param/archive/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:363#archive |
+| POST | /api/business-events/:param/restore/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:363#restore |
 | GET | /api/businesses/ | query | business_member | safe_read | safe read only | settings_business | frontend/src/api/businesses.ts:5#list |
 | POST | /api/businesses/ | mutation | business_member | none_proven | no automatic retry | settings_business | frontend/src/api/businesses.ts:5#create |
 | DELETE | /api/businesses/:param/ | mutation | business_member | none_proven | no automatic retry | settings_business | frontend/src/api/businesses.ts:5#remove |
@@ -410,35 +439,35 @@ Detection records which fallback signals currently exist in the owning page sour
 | POST | /api/businesses/:param/archive/ | mutation | business_member | none_proven | no automatic retry | settings_business | frontend/src/api/businesses.ts:5#archive |
 | GET | /api/businesses/:param/booking-responsible-options/ | query | business_member | safe_read | safe read only | settings_business | frontend/src/api/businesses.ts:8 |
 | POST | /api/businesses/:param/restore/ | mutation | business_member | none_proven | no automatic retry | settings_business | frontend/src/api/businesses.ts:5#restore |
-| GET | /api/client-payments/ | query | payments:view/create/manage by operation + clients:view + linked_entity_scope | safe_read | safe read only | manual_payment_ledger | frontend/src/api/payments.ts:23 |
-| POST | /api/client-payments/ | mutation | payments:view/create/manage by operation + clients:view + linked_entity_scope | business_submission_id_and_request_hash | no automatic retry | manual_payment_ledger | frontend/src/api/payments.ts:27 |
-| GET | /api/client-payments/link-options/ | query | payments:view/create/manage by operation + clients:view + linked_entity_scope | safe_read | safe read only | manual_payment_ledger | frontend/src/api/payments.ts:31 |
-| GET | /api/clients/ | query | clients:view | safe_read | safe read only | client_list_or_workspace | frontend/src/api/clients.ts:79#list<br>frontend/src/api/clients.ts:88 |
-| POST | /api/clients/ | mutation | clients:view | none_proven | no automatic retry | client_list_or_workspace | frontend/src/api/clients.ts:79#create |
-| DELETE | /api/clients/:param/ | mutation | clients:view | none_proven | no automatic retry | client_list_or_workspace | frontend/src/api/clients.ts:79#remove |
-| GET | /api/clients/:param/ | query | clients:view | safe_read | safe read only | client_list_or_workspace | frontend/src/api/clients.ts:79#retrieve |
-| PATCH | /api/clients/:param/ | mutation | clients:view | none_proven | no automatic retry | client_list_or_workspace | frontend/src/api/clients.ts:79#update |
-| POST | /api/clients/:param/archive/ | mutation | clients:view | none_proven | no automatic retry | client_list_or_workspace | frontend/src/api/clients.ts:79#archive |
+| GET | /api/client-payments/ | query | payments:view/create/manage by operation + clients:view + linked_entity_scope | safe_read | safe read only | manual_payment_ledger | frontend/src/api/payments.ts:27<br>frontend/src/api/payments.ts:35 |
+| POST | /api/client-payments/ | mutation | payments:view/create/manage by operation + clients:view + linked_entity_scope | business_submission_id_and_request_hash | no automatic retry | manual_payment_ledger | frontend/src/api/payments.ts:39 |
+| GET | /api/client-payments/link-options/ | query | payments:view/create/manage by operation + clients:view + linked_entity_scope | safe_read | safe read only | manual_payment_ledger | frontend/src/api/payments.ts:43 |
+| GET | /api/clients/ | query | clients:view | safe_read | safe read only | client_list_or_workspace | frontend/src/api/clients.ts:82#list<br>frontend/src/api/clients.ts:91 |
+| POST | /api/clients/ | mutation | clients:view | none_proven | no automatic retry | client_list_or_workspace | frontend/src/api/clients.ts:82#create |
+| DELETE | /api/clients/:param/ | mutation | clients:view | none_proven | no automatic retry | client_list_or_workspace | frontend/src/api/clients.ts:82#remove |
+| GET | /api/clients/:param/ | query | clients:view | safe_read | safe read only | client_list_or_workspace | frontend/src/api/clients.ts:82#retrieve |
+| PATCH | /api/clients/:param/ | mutation | clients:view | none_proven | no automatic retry | client_list_or_workspace | frontend/src/api/clients.ts:82#update |
+| POST | /api/clients/:param/archive/ | mutation | clients:view | none_proven | no automatic retry | client_list_or_workspace | frontend/src/api/clients.ts:82#archive |
 | GET | /api/clients/:param/crm-card/ | query | entity_view_permission | safe_read | safe read only | crm_entity_drawer | frontend/src/api/crmCards.ts:13 |
-| POST | /api/clients/:param/merge-dry-run/ | mutation | clients:view | none_proven | no automatic retry | client_list_or_workspace | frontend/src/api/clients.ts:126 |
-| POST | /api/clients/:param/merge/ | mutation | clients:view | none_proven | no automatic retry | client_list_or_workspace | frontend/src/api/clients.ts:122 |
-| POST | /api/clients/:param/restore/ | mutation | clients:view | none_proven | no automatic retry | client_list_or_workspace | frontend/src/api/clients.ts:79#restore |
-| POST | /api/clients/check-duplicates/ | mutation | clients:view | none_proven | no automatic retry | client_list_or_workspace | frontend/src/api/clients.ts:118 |
-| GET | /api/connector-credentials/ | query | integrations:view | safe_read | safe read only | integration_details | frontend/src/api/connectors.ts:357#list |
-| POST | /api/connector-credentials/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:357#create |
-| DELETE | /api/connector-credentials/:param/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:357#remove |
-| GET | /api/connector-credentials/:param/ | query | integrations:view | safe_read | safe read only | integration_details | frontend/src/api/connectors.ts:357#retrieve |
-| PATCH | /api/connector-credentials/:param/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:357#update |
-| POST | /api/connector-credentials/:param/archive/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:357#archive |
-| POST | /api/connector-credentials/:param/restore/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:357#restore |
-| GET | /api/connector-sync-runs/ | query | integrations:view | safe_read | safe read only | integration_details | frontend/src/api/connectors.ts:360#list |
-| POST | /api/connector-sync-runs/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:360#create |
-| DELETE | /api/connector-sync-runs/:param/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:360#remove |
-| GET | /api/connector-sync-runs/:param/ | query | integrations:view | safe_read | safe read only | integration_details | frontend/src/api/connectors.ts:360#retrieve |
-| PATCH | /api/connector-sync-runs/:param/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:360#update |
-| POST | /api/connector-sync-runs/:param/archive/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:360#archive |
-| POST | /api/connector-sync-runs/:param/restore/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:360#restore |
-| POST | /api/connector-sync-runs/:param/retry/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:362 |
+| POST | /api/clients/:param/merge-dry-run/ | mutation | clients:view | none_proven | no automatic retry | client_list_or_workspace | frontend/src/api/clients.ts:129 |
+| POST | /api/clients/:param/merge/ | mutation | clients:view | none_proven | no automatic retry | client_list_or_workspace | frontend/src/api/clients.ts:125 |
+| POST | /api/clients/:param/restore/ | mutation | clients:view | none_proven | no automatic retry | client_list_or_workspace | frontend/src/api/clients.ts:82#restore |
+| POST | /api/clients/check-duplicates/ | mutation | clients:view | none_proven | no automatic retry | client_list_or_workspace | frontend/src/api/clients.ts:121 |
+| GET | /api/connector-credentials/ | query | integrations:view | safe_read | safe read only | integration_details | frontend/src/api/connectors.ts:362#list |
+| POST | /api/connector-credentials/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:362#create |
+| DELETE | /api/connector-credentials/:param/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:362#remove |
+| GET | /api/connector-credentials/:param/ | query | integrations:view | safe_read | safe read only | integration_details | frontend/src/api/connectors.ts:362#retrieve |
+| PATCH | /api/connector-credentials/:param/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:362#update |
+| POST | /api/connector-credentials/:param/archive/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:362#archive |
+| POST | /api/connector-credentials/:param/restore/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:362#restore |
+| GET | /api/connector-sync-runs/ | query | integrations:view | safe_read | safe read only | integration_details | frontend/src/api/connectors.ts:365#list |
+| POST | /api/connector-sync-runs/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:365#create |
+| DELETE | /api/connector-sync-runs/:param/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:365#remove |
+| GET | /api/connector-sync-runs/:param/ | query | integrations:view | safe_read | safe read only | integration_details | frontend/src/api/connectors.ts:365#retrieve |
+| PATCH | /api/connector-sync-runs/:param/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:365#update |
+| POST | /api/connector-sync-runs/:param/archive/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:365#archive |
+| POST | /api/connector-sync-runs/:param/restore/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:365#restore |
+| POST | /api/connector-sync-runs/:param/retry/ | mutation | integrations:view | none_proven | no automatic retry | integration_details | frontend/src/api/connectors.ts:367 |
 | GET | /api/custom-field-values/ | query | settings:view | safe_read | safe read only | settings_custom_fields | frontend/src/api/customFields.ts:21#list |
 | POST | /api/custom-field-values/ | mutation | settings:view | none_proven | no automatic retry | settings_custom_fields | frontend/src/api/customFields.ts:21#create |
 | DELETE | /api/custom-field-values/:param/ | mutation | settings:view | none_proven | no automatic retry | settings_custom_fields | frontend/src/api/customFields.ts:21#remove |
@@ -489,45 +518,68 @@ Detection records which fallback signals currently exist in the owning page sour
 | GET | /api/import-workspaces/ | query | integrations:manage + entity_import_and_write_permissions | safe_read | safe read only | import_workspace | frontend/src/api/importWorkspace.ts:49 |
 | POST | /api/import-workspaces/ | mutation | integrations:manage + entity_import_and_write_permissions | none_proven | no automatic retry | import_workspace | frontend/src/api/importWorkspace.ts:51 |
 | GET | /api/import-workspaces/:param/ | query | integrations:manage + entity_import_and_write_permissions | safe_read | safe read only | import_workspace | frontend/src/api/importWorkspace.ts:50 |
-| POST | /api/import-workspaces/:param/:param/ | mutation | integrations:manage + entity_import_and_write_permissions | none_proven | no automatic retry | import_workspace | frontend/src/api/importWorkspace.ts:41 |
 | POST | /api/import-workspaces/:param/activate/ | mutation | integrations:manage + entity_import_and_write_permissions | none_proven | no automatic retry | import_workspace | frontend/src/api/importWorkspace.ts:48 |
 | GET | /api/import-workspaces/:param/activation/ | query | integrations:manage + entity_import_and_write_permissions | safe_read | safe read only | import_workspace | frontend/src/api/importWorkspace.ts:47 |
+| POST | /api/import-workspaces/:param/apply_profile/ | mutation | integrations:manage + entity_import_and_write_permissions | none_proven | no automatic retry | import_workspace | frontend/src/api/importWorkspace.ts:41 |
+| POST | /api/import-workspaces/:param/cancel/ | mutation | integrations:manage + entity_import_and_write_permissions | none_proven | no automatic retry | import_workspace | frontend/src/api/importWorkspace.ts:41 |
 | GET | /api/import-workspaces/:param/candidates/ | query | integrations:manage + entity_import_and_write_permissions | safe_read | safe read only | import_workspace | frontend/src/api/importWorkspace.ts:72 |
+| POST | /api/import-workspaces/:param/configure/ | mutation | integrations:manage + entity_import_and_write_permissions | none_proven | no automatic retry | import_workspace | frontend/src/api/importWorkspace.ts:41 |
+| POST | /api/import-workspaces/:param/confirm/ | mutation | integrations:manage + entity_import_and_write_permissions | none_proven | no automatic retry | import_workspace | frontend/src/api/importWorkspace.ts:41 |
+| POST | /api/import-workspaces/:param/correct/ | mutation | integrations:manage + entity_import_and_write_permissions | none_proven | no automatic retry | import_workspace | frontend/src/api/importWorkspace.ts:41 |
+| POST | /api/import-workspaces/:param/duplicate_source/ | mutation | integrations:manage + entity_import_and_write_permissions | none_proven | no automatic retry | import_workspace | frontend/src/api/importWorkspace.ts:41 |
+| POST | /api/import-workspaces/:param/preview/ | mutation | integrations:manage + entity_import_and_write_permissions | none_proven | no automatic retry | import_workspace | frontend/src/api/importWorkspace.ts:41 |
 | GET | /api/import-workspaces/:param/profiles/ | query | integrations:manage + entity_import_and_write_permissions | safe_read | safe read only | import_workspace | frontend/src/api/importWorkspace.ts:44 |
 | GET | /api/import-workspaces/:param/references/ | query | integrations:manage + entity_import_and_write_permissions | safe_read | safe read only | import_workspace | frontend/src/api/importWorkspace.ts:73 |
+| POST | /api/import-workspaces/:param/remove_source/ | mutation | integrations:manage + entity_import_and_write_permissions | none_proven | no automatic retry | import_workspace | frontend/src/api/importWorkspace.ts:41 |
 | GET | /api/import-workspaces/:param/rows/ | query | integrations:manage + entity_import_and_write_permissions | safe_read | safe read only | import_workspace | frontend/src/api/importWorkspace.ts:71 |
+| POST | /api/import-workspaces/:param/save_profile/ | mutation | integrations:manage + entity_import_and_write_permissions | none_proven | no automatic retry | import_workspace | frontend/src/api/importWorkspace.ts:41 |
+| POST | /api/import-workspaces/:param/save_source/ | mutation | integrations:manage + entity_import_and_write_permissions | none_proven | no automatic retry | import_workspace | frontend/src/api/importWorkspace.ts:41 |
 | POST | /api/import-workspaces/:param/upload/ | mutation | integrations:manage + entity_import_and_write_permissions | none_proven | no automatic retry | import_workspace | frontend/src/api/importWorkspace.ts:55 |
-| GET | /api/inbox/conversations/ | query | conversations:view | safe_read | safe read only | conversation_delivery_details | frontend/src/api/inbox.ts:195 |
-| GET | /api/inbox/conversations/:param/ | query | conversations:view | safe_read | safe read only | conversation_delivery_details | frontend/src/api/inbox.ts:201 |
-| POST | /api/inbox/conversations/:param/ai-state/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:356 |
-| POST | /api/inbox/conversations/:param/assign/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:212 |
-| POST | /api/inbox/conversations/:param/close/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:234 |
-| GET | /api/inbox/conversations/:param/context/ | query | conversations:view | safe_read | safe read only | conversation_delivery_details | frontend/src/api/inbox.ts:181 |
-| POST | /api/inbox/conversations/:param/create-appointment/ | mutation | conversations:view | conditional_idempotency_key | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:294 |
-| POST | /api/inbox/conversations/:param/create-client/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:304 |
-| POST | /api/inbox/conversations/:param/create-deal/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:327 |
-| POST | /api/inbox/conversations/:param/create-lead/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:323 |
-| POST | /api/inbox/conversations/:param/create-task/ | mutation | conversations:view | conditional_idempotency_key | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:271 |
-| POST | /api/inbox/conversations/:param/handoff/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:216 |
-| GET | /api/inbox/conversations/:param/link-candidates/ | query | conversations:view | safe_read | safe read only | conversation_delivery_details | frontend/src/api/inbox.ts:177 |
-| POST | /api/inbox/conversations/:param/link-client/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:316 |
-| POST | /api/inbox/conversations/:param/link-deal/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:344 |
-| POST | /api/inbox/conversations/:param/link-lead/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:350 |
-| POST | /api/inbox/conversations/:param/mark-read/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:220 |
-| POST | /api/inbox/conversations/:param/mark-unread/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:224 |
-| GET | /api/inbox/conversations/:param/messages/ | query | conversations:view | safe_read | safe read only | conversation_delivery_details | frontend/src/api/inbox.ts:206 |
-| POST | /api/inbox/conversations/:param/messages/ | mutation | conversations:view | conditional_idempotency_key | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:242 |
-| POST | /api/inbox/conversations/:param/qualify/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:267 |
-| POST | /api/inbox/conversations/:param/reopen/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:238 |
-| POST | /api/inbox/conversations/:param/reset-ai-memory/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:184 |
-| POST | /api/inbox/conversations/:param/retry-message/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:253 |
-| POST | /api/inbox/conversations/:param/run-pipeline/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:331 |
-| POST | /api/inbox/conversations/:param/set-priority/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:228 |
-| POST | /api/inbox/conversations/:param/suggest-reply/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:261 |
-| GET | /api/inbox/conversations/summary/ | query | conversations:view | safe_read | safe read only | conversation_delivery_details | frontend/src/api/inbox.ts:187<br>frontend/src/api/inbox.ts:191 |
-| GET | /api/integration-event-logs/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:34 |
-| GET | /api/integrations/ycloud/channels/:param/ | query | integrations:view/manage + business_scope | safe_read | safe read only | ycloud_channel_setup | frontend/src/api/ycloud.ts:19 |
-| POST | /api/integrations/ycloud/channels/:param/ | mutation | integrations:view/manage + business_scope | none_proven | no automatic retry | ycloud_channel_setup | frontend/src/api/ycloud.ts:21<br>frontend/src/api/ycloud.ts:25 |
+| GET | /api/inbox/conversations/ | query | conversations:view | safe_read | safe read only | conversation_delivery_details | frontend/src/api/inbox.ts:202 |
+| GET | /api/inbox/conversations/:param/ | query | conversations:view | safe_read | safe read only | conversation_delivery_details | frontend/src/api/inbox.ts:208 |
+| POST | /api/inbox/conversations/:param/ai-state/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:360 |
+| POST | /api/inbox/conversations/:param/assign/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:219 |
+| POST | /api/inbox/conversations/:param/close/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:241 |
+| GET | /api/inbox/conversations/:param/context/ | query | conversations:view | safe_read | safe read only | conversation_delivery_details | frontend/src/api/inbox.ts:188 |
+| POST | /api/inbox/conversations/:param/create-appointment/ | mutation | conversations:view | conditional_idempotency_key | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:301 |
+| POST | /api/inbox/conversations/:param/create-client/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:311 |
+| POST | /api/inbox/conversations/:param/create-deal/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:331 |
+| POST | /api/inbox/conversations/:param/create-lead/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:327 |
+| POST | /api/inbox/conversations/:param/create-task/ | mutation | conversations:view | conditional_idempotency_key | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:278 |
+| POST | /api/inbox/conversations/:param/handoff/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:223 |
+| GET | /api/inbox/conversations/:param/link-candidates/ | query | conversations:view | safe_read | safe read only | conversation_delivery_details | frontend/src/api/inbox.ts:184 |
+| POST | /api/inbox/conversations/:param/link-client/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:320 |
+| POST | /api/inbox/conversations/:param/link-deal/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:348 |
+| POST | /api/inbox/conversations/:param/link-lead/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:354 |
+| POST | /api/inbox/conversations/:param/mark-read/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:227 |
+| POST | /api/inbox/conversations/:param/mark-unread/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:231 |
+| GET | /api/inbox/conversations/:param/messages/ | query | conversations:view | safe_read | safe read only | conversation_delivery_details | frontend/src/api/inbox.ts:213 |
+| POST | /api/inbox/conversations/:param/messages/ | mutation | conversations:view | conditional_idempotency_key | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:249 |
+| POST | /api/inbox/conversations/:param/qualify/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:274 |
+| POST | /api/inbox/conversations/:param/reopen/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:245 |
+| POST | /api/inbox/conversations/:param/reset-ai-memory/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:191 |
+| POST | /api/inbox/conversations/:param/retry-message/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:260 |
+| POST | /api/inbox/conversations/:param/run-pipeline/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:335 |
+| POST | /api/inbox/conversations/:param/set-priority/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:235 |
+| POST | /api/inbox/conversations/:param/suggest-reply/ | mutation | conversations:view | none_proven | no automatic retry | conversation_delivery_details | frontend/src/api/inbox.ts:268 |
+| GET | /api/inbox/conversations/summary/ | query | conversations:view | safe_read | safe read only | conversation_delivery_details | frontend/src/api/inbox.ts:194<br>frontend/src/api/inbox.ts:198 |
+| GET | /api/integration-event-logs/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:35 |
+| GET | /api/integrations/google/ | query | integration and import/export permissions + selected connection scope | safe_read | safe read only | google_integration_details | frontend/src/api/googleIntegrations.ts:12 |
+| POST | /api/integrations/google/complete/ | mutation | integration and import/export permissions + selected connection scope | none_proven | no automatic retry | google_integration_details | frontend/src/api/googleIntegrations.ts:14 |
+| POST | /api/integrations/google/connections/:param/calendar/bind/ | mutation | integrations permissions + connected Google account and calendar scope | none_proven | no automatic retry | google_calendar_settings | frontend/src/api/googleCalendar.ts:16 |
+| GET | /api/integrations/google/connections/:param/calendar/bindings/ | query | integrations permissions + connected Google account and calendar scope | safe_read | safe read only | google_calendar_settings | frontend/src/api/googleCalendar.ts:14 |
+| GET | /api/integrations/google/connections/:param/calendar/calendars/ | query | integrations permissions + connected Google account and calendar scope | safe_read | safe read only | google_calendar_settings | frontend/src/api/googleCalendar.ts:15 |
+| POST | /api/integrations/google/connections/:param/calendar/enabled/ | mutation | integrations permissions + connected Google account and calendar scope | none_proven | no automatic retry | google_calendar_settings | frontend/src/api/googleCalendar.ts:18 |
+| POST | /api/integrations/google/connections/:param/calendar/sync/ | mutation | integrations permissions + connected Google account and calendar scope | none_proven | no automatic retry | google_calendar_settings | frontend/src/api/googleCalendar.ts:20 |
+| POST | /api/integrations/google/connections/:param/disconnect/ | mutation | integration and import/export permissions + selected connection scope | none_proven | no automatic retry | google_integration_details | frontend/src/api/googleIntegrations.ts:15 |
+| POST | /api/integrations/google/connections/:param/sheets/export/ | mutation | integration and import/export permissions + selected connection scope | none_proven | no automatic retry | google_integration_details | frontend/src/api/googleIntegrations.ts:19 |
+| GET | /api/integrations/google/connections/:param/sheets/exports/ | query | integration and import/export permissions + selected connection scope | safe_read | safe read only | google_integration_details | frontend/src/api/googleIntegrations.ts:18 |
+| POST | /api/integrations/google/connections/:param/sheets/import/ | mutation | integration and import/export permissions + selected connection scope | none_proven | no automatic retry | google_integration_details | frontend/src/api/googleIntegrations.ts:17 |
+| POST | /api/integrations/google/connections/:param/sheets/metadata/ | mutation | integration and import/export permissions + selected connection scope | none_proven | no automatic retry | google_integration_details | frontend/src/api/googleIntegrations.ts:16 |
+| POST | /api/integrations/google/connections/:param/sheets/picker/ | mutation | integration and import/export permissions + selected connection scope | none_proven | no automatic retry | google_integration_details | frontend/src/api/googleIntegrations.ts:20 |
+| POST | /api/integrations/google/start/ | mutation | integration and import/export permissions + selected connection scope | none_proven | no automatic retry | google_integration_details | frontend/src/api/googleIntegrations.ts:13 |
+| GET | /api/integrations/ycloud/channels/:param/ | query | integrations:view/manage + business_scope | safe_read | safe read only | ycloud_channel_setup | frontend/src/api/ycloud.ts:24 |
+| POST | /api/integrations/ycloud/channels/:param/ | mutation | integrations:view/manage + business_scope | none_proven | no automatic retry | ycloud_channel_setup | frontend/src/api/ycloud.ts:26<br>frontend/src/api/ycloud.ts:30 |
 | GET | /api/lead-form-fields/ | query | leads:view | safe_read | safe read only | lead_form_settings | frontend/src/api/leadForms.ts:22#list |
 | POST | /api/lead-form-fields/ | mutation | leads:view | none_proven | no automatic retry | lead_form_settings | frontend/src/api/leadForms.ts:22#create |
 | DELETE | /api/lead-form-fields/:param/ | mutation | leads:view | none_proven | no automatic retry | lead_form_settings | frontend/src/api/leadForms.ts:22#remove |
@@ -570,6 +622,188 @@ Detection records which fallback signals currently exist in the owning page sour
 | POST | /api/management/rooms/ | mutation | settings:view/update + business and branch scope by operation | none_proven | no automatic retry | management_catalog_or_editor | frontend/src/api/management.ts:19 |
 | POST | /api/management/services/ | mutation | settings:view/update + business and branch scope by operation | none_proven | no automatic retry | management_catalog_or_editor | frontend/src/api/management.ts:17 |
 | POST | /api/management/staff/ | mutation | settings:view/update + business and branch scope by operation | none_proven | no automatic retry | management_catalog_or_editor | frontend/src/api/management.ts:18 |
+| POST | /api/medical/appointment-assistants/ | mutation | current assignment, appointment and branch scope; distinct managing and accepting actors | none_proven | no automatic retry | appointment_assistant_workspace | frontend/src/api/medicalAssistants.ts:39 |
+| POST | /api/medical/appointment-assistants/:param/accept/ | mutation | current assignment, appointment and branch scope; distinct managing and accepting actors | none_proven | no automatic retry | appointment_assistant_workspace | frontend/src/api/medicalAssistants.ts:39 |
+| GET | /api/medical/appointment-assistants/:param/document/ | query | current assignment, appointment and branch scope; distinct managing and accepting actors | safe_read | safe read only | appointment_assistant_workspace | frontend/src/api/medicalAssistants.ts:35 |
+| GET | /api/medical/appointment-assistants/:param/drafts/ | query | current assignment, appointment and branch scope; distinct managing and accepting actors | safe_read | safe read only | appointment_assistant_workspace | frontend/src/api/medicalAssistants.ts:35 |
+| GET | /api/medical/appointment-assistants/:param/preview/ | query | current assignment, appointment and branch scope; distinct managing and accepting actors | safe_read | safe read only | appointment_assistant_workspace | frontend/src/api/medicalAssistants.ts:35 |
+| POST | /api/medical/appointment-assistants/:param/revoke/ | mutation | current assignment, appointment and branch scope; distinct managing and accepting actors | none_proven | no automatic retry | appointment_assistant_workspace | frontend/src/api/medicalAssistants.ts:39 |
+| POST | /api/medical/appointment-assistants/:param/save-document/ | mutation | current assignment, appointment and branch scope; distinct managing and accepting actors | none_proven | no automatic retry | appointment_assistant_workspace | frontend/src/api/medicalAssistants.ts:39 |
+| GET | /api/medical/appointment-assistants/:param/templates/ | query | current assignment, appointment and branch scope; distinct managing and accepting actors | safe_read | safe read only | appointment_assistant_workspace | frontend/src/api/medicalAssistants.ts:35 |
+| GET | /api/medical/appointment-assistants/:param/workspace/ | query | current assignment, appointment and branch scope; distinct managing and accepting actors | safe_read | safe read only | appointment_assistant_workspace | frontend/src/api/medicalAssistants.ts:35 |
+| GET | /api/medical/appointment-assistants/candidates/ | query | current assignment, appointment and branch scope; distinct managing and accepting actors | safe_read | safe read only | appointment_assistant_workspace | frontend/src/api/medicalAssistants.ts:35 |
+| GET | /api/medical/appointment-assistants/managed/ | query | current assignment, appointment and branch scope; distinct managing and accepting actors | safe_read | safe read only | appointment_assistant_workspace | frontend/src/api/medicalAssistants.ts:35 |
+| GET | /api/medical/appointment-assistants/mine/ | query | current assignment, appointment and branch scope; distinct managing and accepting actors | safe_read | safe read only | appointment_assistant_workspace | frontend/src/api/medicalAssistants.ts:35 |
+| POST | /api/medical/assistance/accept/ | mutation | current permitted encounter and applicable assisted action | none_proven | no automatic retry | medical_assistance_panel | frontend/src/api/medicalAssistance.ts:10 |
+| POST | /api/medical/assistance/dictation/ | mutation | current permitted encounter and applicable assisted action | none_proven | no automatic retry | medical_assistance_panel | frontend/src/api/medicalAssistance.ts:7 |
+| POST | /api/medical/assistance/suggest/ | mutation | current permitted encounter and applicable assisted action | none_proven | no automatic retry | medical_assistance_panel | frontend/src/api/medicalAssistance.ts:9 |
+| GET | /api/medical/correction-access/ | query | scoped request, review or approved correction access for the current actor | safe_read | safe read only | medical_correction_requests | frontend/src/api/medicalCorrectionAccess.ts:25 |
+| POST | /api/medical/correction-access/ | mutation | scoped request, review or approved correction access for the current actor | none_proven | no automatic retry | medical_correction_requests | frontend/src/api/medicalCorrectionAccess.ts:21 |
+| POST | /api/medical/correction-access/:param/close/ | mutation | scoped request, review or approved correction access for the current actor | none_proven | no automatic retry | medical_correction_requests | frontend/src/api/medicalCorrectionAccess.ts:21 |
+| POST | /api/medical/correction-access/:param/review/ | mutation | scoped request, review or approved correction access for the current actor | none_proven | no automatic retry | medical_correction_requests | frontend/src/api/medicalCorrectionAccess.ts:21 |
+| POST | /api/medical/correction-access/:param/save-draft/ | mutation | scoped request, review or approved correction access for the current actor | none_proven | no automatic retry | medical_correction_requests | frontend/src/api/medicalCorrectionAccess.ts:21 |
+| GET | /api/medical/correction-access/:param/target/ | query | scoped request, review or approved correction access for the current actor | safe_read | safe read only | medical_correction_requests | frontend/src/api/medicalCorrectionAccess.ts:29 |
+| GET | /api/medical/correction-access/targets/ | query | scoped request, review or approved correction access for the current actor | safe_read | safe read only | medical_correction_requests | frontend/src/api/medicalCorrectionAccess.ts:27 |
+| GET | /api/medical/credentials/ | query | medical credential scope for the selected member and action | safe_read | safe read only | medical_credentials_settings | frontend/src/api/medicalCredentials.ts:13 |
+| POST | /api/medical/credentials/ | mutation | medical credential scope for the selected member and action | none_proven | no automatic retry | medical_credentials_settings | frontend/src/api/medicalCredentials.ts:25 |
+| GET | /api/medical/credentials/members/ | query | medical credential scope for the selected member and action | safe_read | safe read only | medical_credentials_settings | frontend/src/api/medicalCredentials.ts:13 |
+| GET | /api/medical/credentials/revisions/ | query | medical credential scope for the selected member and action | safe_read | safe read only | medical_credentials_settings | frontend/src/api/medicalCredentials.ts:13 |
+| GET | /api/medical/credentials/workspace-access/ | query | medical credential scope for the selected member and action | safe_read | safe read only | medical_credentials_settings | frontend/src/api/medicalCredentials.ts:13 |
+| GET | /api/medical/document-grants/ | query | medical issuance permission for staff; scoped valid share session for recipient files | safe_read | safe read only | medical_document_grant_or_recipient_portal | frontend/src/api/medicalIssuance.ts:21 |
+| POST | /api/medical/document-grants/ | mutation | medical issuance permission for staff; scoped valid share session for recipient files | none_proven | no automatic retry | medical_document_grant_or_recipient_portal | frontend/src/api/medicalIssuance.ts:23 |
+| POST | /api/medical/document-grants/:param/transition/ | mutation | medical issuance permission for staff; scoped valid share session for recipient files | none_proven | no automatic retry | medical_document_grant_or_recipient_portal | frontend/src/api/medicalIssuance.ts:25 |
+| GET | /api/medical/document-grants/by-client/ | query | medical issuance permission for staff; scoped valid share session for recipient files | safe_read | safe read only | medical_document_grant_or_recipient_portal | frontend/src/api/medicalIssuance.ts:19 |
+| GET | /api/medical/document-kinds/ | query | medical document rule read or management permission for the current business | safe_read | safe read only | medical_document_rules | frontend/src/api/medicalDocumentRules.ts:23 |
+| POST | /api/medical/document-kinds/ | mutation | medical document rule read or management permission for the current business | none_proven | no automatic retry | medical_document_rules | frontend/src/api/medicalDocumentRules.ts:32 |
+| GET | /api/medical/document-kinds/:param/history/ | query | medical document rule read or management permission for the current business | safe_read | safe read only | medical_document_rules | frontend/src/api/medicalDocumentRules.ts:23 |
+| POST | /api/medical/document-kinds/:param/save/ | mutation | medical document rule read or management permission for the current business | none_proven | no automatic retry | medical_document_rules | frontend/src/api/medicalDocumentRules.ts:32 |
+| GET | /api/medical/document-kinds/versions/:param/ | query | medical document rule read or management permission for the current business | safe_read | safe read only | medical_document_rules | frontend/src/api/medicalDocumentRules.ts:23 |
+| GET | /api/medical/document-kinds/workspace-access/ | query | medical document rule read or management permission for the current business | safe_read | safe read only | medical_document_rules | frontend/src/api/medicalDocumentRules.ts:23 |
+| GET | /api/medical/document-templates/ | query | current personal, management or review permission for the chosen template scope | safe_read | safe read only | medical_document_templates | frontend/src/api/medicalTemplates.ts:26 |
+| POST | /api/medical/document-templates/ | mutation | current personal, management or review permission for the chosen template scope | none_proven | no automatic retry | medical_document_templates | frontend/src/api/medicalTemplates.ts:30 |
+| GET | /api/medical/document-templates/:param/availability/ | query | current personal, management or review permission for the chosen template scope | safe_read | safe read only | medical_document_templates | frontend/src/api/medicalTemplates.ts:26 |
+| POST | /api/medical/document-templates/:param/availability/ | mutation | current personal, management or review permission for the chosen template scope | none_proven | no automatic retry | medical_document_templates | frontend/src/api/medicalTemplates.ts:34 |
+| POST | /api/medical/document-templates/:param/draft/ | mutation | current personal, management or review permission for the chosen template scope | none_proven | no automatic retry | medical_document_templates | frontend/src/api/medicalTemplates.ts:30 |
+| GET | /api/medical/document-templates/:param/revisions/ | query | current personal, management or review permission for the chosen template scope | safe_read | safe read only | medical_document_templates | frontend/src/api/medicalTemplates.ts:26 |
+| GET | /api/medical/document-templates/approved/ | query | current personal, management or review permission for the chosen template scope | safe_read | safe read only | medical_document_templates | frontend/src/api/medicalTemplates.ts:26 |
+| GET | /api/medical/document-templates/approved/versions/:param/ | query | current personal, management or review permission for the chosen template scope | safe_read | safe read only | medical_document_templates | frontend/src/api/medicalTemplates.ts:26 |
+| GET | /api/medical/document-templates/common/ | query | current personal, management or review permission for the chosen template scope | safe_read | safe read only | medical_document_templates | frontend/src/api/medicalTemplates.ts:26 |
+| POST | /api/medical/document-templates/common/ | mutation | current personal, management or review permission for the chosen template scope | none_proven | no automatic retry | medical_document_templates | frontend/src/api/medicalTemplates.ts:30 |
+| POST | /api/medical/document-templates/common/:param/draft/ | mutation | current personal, management or review permission for the chosen template scope | none_proven | no automatic retry | medical_document_templates | frontend/src/api/medicalTemplates.ts:30 |
+| GET | /api/medical/document-templates/common/:param/revisions/ | query | current personal, management or review permission for the chosen template scope | safe_read | safe read only | medical_document_templates | frontend/src/api/medicalTemplates.ts:26 |
+| GET | /api/medical/document-templates/common/versions/:param/ | query | current personal, management or review permission for the chosen template scope | safe_read | safe read only | medical_document_templates | frontend/src/api/medicalTemplates.ts:26 |
+| POST | /api/medical/document-templates/common/versions/:param/submit/ | mutation | current personal, management or review permission for the chosen template scope | none_proven | no automatic retry | medical_document_templates | frontend/src/api/medicalTemplates.ts:34 |
+| GET | /api/medical/document-templates/common/workspace-access/ | query | current personal, management or review permission for the chosen template scope | safe_read | safe read only | medical_document_templates | frontend/src/api/medicalTemplates.ts:26 |
+| GET | /api/medical/document-templates/field-options/ | query | current personal, management or review permission for the chosen template scope | safe_read | safe read only | medical_document_templates | frontend/src/api/medicalTemplates.ts:26 |
+| GET | /api/medical/document-templates/managed/ | query | current personal, management or review permission for the chosen template scope | safe_read | safe read only | medical_document_templates | frontend/src/api/medicalTemplates.ts:26 |
+| GET | /api/medical/document-templates/pending-reviews/ | query | current personal, management or review permission for the chosen template scope | safe_read | safe read only | medical_document_templates | frontend/src/api/medicalTemplates.ts:26 |
+| GET | /api/medical/document-templates/service-options/ | query | current personal, management or review permission for the chosen template scope | safe_read | safe read only | medical_document_templates | frontend/src/api/medicalTemplates.ts:26 |
+| GET | /api/medical/document-templates/versions/:param/ | query | current personal, management or review permission for the chosen template scope | safe_read | safe read only | medical_document_templates | frontend/src/api/medicalTemplates.ts:26 |
+| POST | /api/medical/document-templates/versions/:param/decision/ | mutation | current personal, management or review permission for the chosen template scope | none_proven | no automatic retry | medical_document_templates | frontend/src/api/medicalTemplates.ts:34 |
+| GET | /api/medical/document-templates/versions/:param/docx-access/ | query | current personal, management or review permission for the chosen template scope | safe_read | safe read only | medical_document_templates | frontend/src/api/medicalTemplates.ts:26 |
+| POST | /api/medical/document-templates/versions/:param/docx-download/ | mutation | current personal, management or review permission for the chosen template scope | none_proven | no automatic retry | medical_document_templates | frontend/src/api/medicalTemplates.ts:40 |
+| GET | /api/medical/document-templates/versions/:param/review/ | query | current personal, management or review permission for the chosen template scope | safe_read | safe read only | medical_document_templates | frontend/src/api/medicalTemplates.ts:26 |
+| POST | /api/medical/document-templates/versions/:param/submit/ | mutation | current personal, management or review permission for the chosen template scope | none_proven | no automatic retry | medical_document_templates | frontend/src/api/medicalTemplates.ts:34 |
+| GET | /api/medical/document-templates/workspace-access/ | query | current personal, management or review permission for the chosen template scope | safe_read | safe read only | medical_document_templates | frontend/src/api/medicalTemplates.ts:26 |
+| GET | /api/medical/documents/ | query | current medical document read, draft, review or finalization permission within patient scope | safe_read | safe read only | medical_document_workspace | frontend/src/api/medicalDocuments.ts:41 |
+| POST | /api/medical/documents/ | mutation | current medical document read, draft, review or finalization permission within patient scope | none_proven | no automatic retry | medical_document_workspace | frontend/src/api/medicalDocuments.ts:45 |
+| POST | /api/medical/documents/:param/draft/ | mutation | current medical document read, draft, review or finalization permission within patient scope | none_proven | no automatic retry | medical_document_workspace | frontend/src/api/medicalDocuments.ts:45 |
+| GET | /api/medical/documents/:param/revisions/ | query | current medical document read, draft, review or finalization permission within patient scope | safe_read | safe read only | medical_document_workspace | frontend/src/api/medicalDocuments.ts:41 |
+| GET | /api/medical/documents/preview/ | query | current medical document read, draft, review or finalization permission within patient scope | safe_read | safe read only | medical_document_workspace | frontend/src/api/medicalDocuments.ts:41 |
+| GET | /api/medical/documents/versions/:param/ | query | current medical document read, draft, review or finalization permission within patient scope | safe_read | safe read only | medical_document_workspace | frontend/src/api/medicalDocuments.ts:41 |
+| POST | /api/medical/documents/versions/:param/advance-signing/ | mutation | eligible current signer or scoped session operator for the exact medical version | none_proven | no automatic retry | medical_document_signing_session | frontend/src/api/medicalSigning.ts:32 |
+| POST | /api/medical/documents/versions/:param/correction/ | mutation | current medical document read, draft, review or finalization permission within patient scope | none_proven | no automatic retry | medical_document_workspace | frontend/src/api/medicalDocuments.ts:52 |
+| POST | /api/medical/documents/versions/:param/docx-download/ | mutation | current medical document permission and exact saved version scope | none_proven | no automatic retry | medical_document_version | frontend/src/api/medicalDocumentArtifacts.ts:42 |
+| POST | /api/medical/documents/versions/:param/docx-prepare/ | mutation | current medical document permission and exact saved version scope | none_proven | no automatic retry | medical_document_version | frontend/src/api/medicalDocumentArtifacts.ts:40 |
+| GET | /api/medical/documents/versions/:param/export-history/ | query | current medical document permission and exact saved version scope | safe_read | safe read only | medical_document_version | frontend/src/api/medicalDocumentArtifacts.ts:44 |
+| POST | /api/medical/documents/versions/:param/finalize/ | mutation | eligible current signer or scoped session operator for the exact medical version | none_proven | no automatic retry | medical_document_signing_session | frontend/src/api/medicalSigning.ts:18 |
+| POST | /api/medical/documents/versions/:param/head-confirm/ | mutation | current medical document read, draft, review or finalization permission within patient scope | none_proven | no automatic retry | medical_document_workspace | frontend/src/api/medicalDocuments.ts:59 |
+| GET | /api/medical/documents/versions/:param/head-review/ | query | current medical document read, draft, review or finalization permission within patient scope | safe_read | safe read only | medical_document_workspace | frontend/src/api/medicalDocuments.ts:41 |
+| POST | /api/medical/documents/versions/:param/pdf-:param/ | mutation | current medical document permission and exact saved version scope | none_proven | no automatic retry | medical_document_version | frontend/src/api/medicalDocumentArtifacts.ts:54<br>frontend/src/api/medicalDocumentArtifacts.ts:56 |
+| POST | /api/medical/documents/versions/:param/pdf-prepare/ | mutation | current medical document permission and exact saved version scope | none_proven | no automatic retry | medical_document_version | frontend/src/api/medicalDocumentArtifacts.ts:48 |
+| GET | /api/medical/documents/versions/:param/pdf/ | query | current medical document permission and exact saved version scope | safe_read | safe read only | medical_document_version | frontend/src/api/medicalDocumentArtifacts.ts:50 |
+| POST | /api/medical/documents/versions/:param/prepare-signing/ | mutation | eligible current signer or scoped session operator for the exact medical version | none_proven | no automatic retry | medical_document_signing_session | frontend/src/api/medicalSigning.ts:25 |
+| GET | /api/medical/documents/versions/:param/requirements/ | query | current medical document permission and exact saved version scope | safe_read | safe read only | medical_document_version | frontend/src/api/medicalDocumentArtifacts.ts:38 |
+| POST | /api/medical/documents/versions/:param/review-transition/ | mutation | current medical document read, draft, review or finalization permission within patient scope | none_proven | no automatic retry | medical_document_workspace | frontend/src/api/medicalDocuments.ts:66 |
+| GET | /api/medical/documents/versions/:param/review/ | query | current medical document read, draft, review or finalization permission within patient scope | safe_read | safe read only | medical_document_workspace | frontend/src/api/medicalDocuments.ts:41 |
+| GET | /api/medical/documents/versions/:param/signing-pdf/ | query | eligible current signer or scoped session operator for the exact medical version | safe_read | safe read only | medical_document_signing_session | frontend/src/api/medicalSigning.ts:21 |
+| GET | /api/medical/documents/versions/:param/signing/ | query | eligible current signer or scoped session operator for the exact medical version | safe_read | safe read only | medical_document_signing_session | frontend/src/api/medicalSigning.ts:23 |
+| POST | /api/medical/documents/versions/:param/start-signing/ | mutation | eligible current signer or scoped session operator for the exact medical version | none_proven | no automatic retry | medical_document_signing_session | frontend/src/api/medicalSigning.ts:28 |
+| GET | /api/medical/documents/workspace-access/ | query | current medical document read, draft, review or finalization permission within patient scope | safe_read | safe read only | medical_document_workspace | frontend/src/api/medicalDocuments.ts:41 |
+| POST | /api/medical/encounters/ | mutation | current medical record or encounter permission and patient/branch/clinician scope | none_proven | no automatic retry | medical_encounter_workspace | frontend/src/api/medicalClinical.ts:145 |
+| POST | /api/medical/encounters/:param/book-plan-step/ | mutation | current medical record or encounter permission and patient/branch/clinician scope | none_proven | no automatic retry | medical_encounter_workspace | frontend/src/api/medicalClinical.ts:145 |
+| POST | /api/medical/encounters/:param/complete/ | mutation | current medical record or encounter permission and patient/branch/clinician scope | none_proven | no automatic retry | medical_encounter_workspace | frontend/src/api/medicalClinical.ts:145 |
+| GET | /api/medical/encounters/:param/completion/ | query | current medical record or encounter permission and patient/branch/clinician scope | safe_read | safe read only | medical_encounter_workspace | frontend/src/api/medicalClinical.ts:154 |
+| POST | /api/medical/encounters/:param/draft/ | mutation | current medical record or encounter permission and patient/branch/clinician scope | none_proven | no automatic retry | medical_encounter_workspace | frontend/src/api/medicalClinical.ts:145 |
+| GET | /api/medical/encounters/:param/form-058-preview/ | query | current medical record or encounter permission and patient/branch/clinician scope | safe_read | safe read only | medical_encounter_workspace | frontend/src/api/medicalClinical.ts:199 |
+| GET | /api/medical/encounters/:param/form-058-readiness/ | query | current medical record or encounter permission and patient/branch/clinician scope | safe_read | safe read only | medical_encounter_workspace | frontend/src/api/medicalClinical.ts:190 |
+| POST | /api/medical/encounters/:param/form-058/ | mutation | current medical record or encounter permission and patient/branch/clinician scope | none_proven | no automatic retry | medical_encounter_workspace | frontend/src/api/medicalClinical.ts:196 |
+| GET | /api/medical/encounters/:param/revisions/ | query | current medical record or encounter permission and patient/branch/clinician scope | safe_read | safe read only | medical_encounter_workspace | frontend/src/api/medicalClinical.ts:181 |
+| GET | /api/medical/encounters/actual-context/ | query | current medical encounter action and clinician/branch scope | safe_read | safe read only | medical_encounter_schedule | frontend/src/api/medicalActualVisits.ts:11 |
+| POST | /api/medical/encounters/actual-visit/ | mutation | current medical encounter action and clinician/branch scope | none_proven | no automatic retry | medical_encounter_schedule | frontend/src/api/medicalActualVisits.ts:14 |
+| GET | /api/medical/encounters/appointment-context/ | query | current medical record or encounter permission and patient/branch/clinician scope | safe_read | safe read only | medical_encounter_workspace | frontend/src/api/medicalClinical.ts:167 |
+| GET | /api/medical/encounters/client-appointments/ | query | current medical record or encounter permission and patient/branch/clinician scope | safe_read | safe read only | medical_encounter_workspace | frontend/src/api/medicalClinical.ts:179 |
+| GET | /api/medical/encounters/overview/ | query | current medical record or encounter permission and patient/branch/clinician scope | safe_read | safe read only | medical_encounter_workspace | frontend/src/api/medicalClinical.ts:175 |
+| GET | /api/medical/encounters/patient-plans/ | query | current medical record or encounter permission and patient/branch/clinician scope | safe_read | safe read only | medical_encounter_workspace | frontend/src/api/medicalClinical.ts:177 |
+| GET | /api/medical/encounters/representatives/ | query | current patient representation permission and patient/branch scope | safe_read | safe read only | medical_patient_representatives | frontend/src/api/medicalRepresentatives.ts:28 |
+| GET | /api/medical/encounters/tooth-plan/ | query | current medical record or encounter permission and patient/branch/clinician scope | safe_read | safe read only | medical_encounter_workspace | frontend/src/api/medicalClinical.ts:162 |
+| GET | /api/medical/encounters/versions/:param/ | query | current medical record or encounter permission and patient/branch/clinician scope | safe_read | safe read only | medical_encounter_workspace | frontend/src/api/medicalClinical.ts:185 |
+| GET | /api/medical/encounters/visit-steps/ | query | current medical record or encounter permission and patient/branch/clinician scope | safe_read | safe read only | medical_encounter_workspace | frontend/src/api/medicalClinical.ts:164 |
+| GET | /api/medical/encounters/workspace/ | query | current medical record or encounter permission and patient/branch/clinician scope | safe_read | safe read only | medical_encounter_workspace | frontend/src/api/medicalClinical.ts:171 |
+| GET | /api/medical/files/ | query | current medical file permission and patient/encounter or version scope | safe_read | safe read only | medical_patient_files | frontend/src/api/medicalFiles.ts:34 |
+| POST | /api/medical/files/ | mutation | current medical file permission and patient/encounter or version scope | none_proven | no automatic retry | medical_patient_files | frontend/src/api/medicalFiles.ts:74 |
+| GET | /api/medical/files/:param/ | query | current medical file permission and patient/encounter or version scope | safe_read | safe read only | medical_patient_files | frontend/src/api/medicalFiles.ts:34 |
+| GET | /api/medical/files/:param/download/ | query | current medical file permission and patient/encounter or version scope | safe_read | safe read only | medical_patient_files | frontend/src/api/medicalFiles.ts:44 |
+| POST | /api/medical/files/:param/metadata/ | mutation | current medical file permission and patient/encounter or version scope | none_proven | no automatic retry | medical_patient_files | frontend/src/api/medicalFiles.ts:79 |
+| GET | /api/medical/files/:param/preview/ | query | current medical file permission and patient/encounter or version scope | safe_read | safe read only | medical_patient_files | frontend/src/api/medicalFiles.ts:44 |
+| GET | /api/medical/files/:param/revisions/ | query | current medical file permission and patient/encounter or version scope | safe_read | safe read only | medical_patient_files | frontend/src/api/medicalFiles.ts:34 |
+| GET | /api/medical/files/workspace-access/ | query | current medical file permission and patient/encounter or version scope | safe_read | safe read only | medical_patient_files | frontend/src/api/medicalFiles.ts:34 |
+| GET | /api/medical/orders/ | query | current medical order action and selected patient/encounter scope | safe_read | safe read only | medical_order_workspace | frontend/src/api/medicalOrders.ts:24 |
+| POST | /api/medical/orders/ | mutation | current medical order action and selected patient/encounter scope | none_proven | no automatic retry | medical_order_workspace | frontend/src/api/medicalOrders.ts:36 |
+| POST | /api/medical/orders/:param/draft/ | mutation | current medical order action and selected patient/encounter scope | none_proven | no automatic retry | medical_order_workspace | frontend/src/api/medicalOrders.ts:36 |
+| GET | /api/medical/orders/:param/revisions/ | query | current medical order action and selected patient/encounter scope | safe_read | safe read only | medical_order_workspace | frontend/src/api/medicalOrders.ts:24 |
+| GET | /api/medical/orders/preview/ | query | current medical order action and selected patient/encounter scope | safe_read | safe read only | medical_order_workspace | frontend/src/api/medicalOrders.ts:24 |
+| GET | /api/medical/orders/workspace-access/ | query | current medical order action and selected patient/encounter scope | safe_read | safe read only | medical_order_workspace | frontend/src/api/medicalOrders.ts:24 |
+| POST | /api/medical/participations/ | mutation | current medical participation permission and verified patient/representative scope | none_proven | no automatic retry | medical_patient_participation | frontend/src/api/medicalParticipation.ts:82 |
+| GET | /api/medical/participations/:param/closure/ | query | current medical participation permission and verified patient/representative scope | safe_read | safe read only | medical_patient_participation | frontend/src/api/medicalParticipation.ts:90 |
+| POST | /api/medical/participations/:param/end-by-head/ | mutation | current medical participation permission and verified patient/representative scope | none_proven | no automatic retry | medical_patient_participation | frontend/src/api/medicalParticipation.ts:82 |
+| POST | /api/medical/participations/:param/end-own/ | mutation | current medical participation permission and verified patient/representative scope | none_proven | no automatic retry | medical_patient_participation | frontend/src/api/medicalParticipation.ts:82 |
+| POST | /api/medical/participations/:param/respond/ | mutation | current medical participation permission and verified patient/representative scope | none_proven | no automatic retry | medical_patient_participation | frontend/src/api/medicalParticipation.ts:82 |
+| GET | /api/medical/participations/:param/responsible-candidates/ | query | current medical participation permission and verified patient/representative scope | safe_read | safe read only | medical_patient_participation | frontend/src/api/medicalParticipation.ts:130 |
+| POST | /api/medical/participations/:param/withdraw/ | mutation | current medical participation permission and verified patient/representative scope | none_proven | no automatic retry | medical_patient_participation | frontend/src/api/medicalParticipation.ts:82 |
+| GET | /api/medical/participations/candidates/ | query | current medical participation permission and verified patient/representative scope | safe_read | safe read only | medical_patient_participation | frontend/src/api/medicalParticipation.ts:126 |
+| GET | /api/medical/participations/invitations/ | query | current medical participation permission and verified patient/representative scope | safe_read | safe read only | medical_patient_participation | frontend/src/api/medicalParticipation.ts:118 |
+| GET | /api/medical/participations/managed/ | query | current medical participation permission and verified patient/representative scope | safe_read | safe read only | medical_patient_participation | frontend/src/api/medicalParticipation.ts:122 |
+| GET | /api/medical/participations/mine/ | query | current medical participation permission and verified patient/representative scope | safe_read | safe read only | medical_patient_participation | frontend/src/api/medicalParticipation.ts:114 |
+| GET | /api/medical/participations/notification-context/ | query | current medical participation permission and verified patient/representative scope | safe_read | safe read only | medical_patient_participation | frontend/src/api/medicalParticipation.ts:94 |
+| GET | /api/medical/participations/outgoing/ | query | current medical participation permission and verified patient/representative scope | safe_read | safe read only | medical_patient_participation | frontend/src/api/medicalParticipation.ts:102 |
+| GET | /api/medical/participations/patient-context/ | query | current medical participation permission and verified patient/representative scope | safe_read | safe read only | medical_patient_participation | frontend/src/api/medicalParticipation.ts:106 |
+| GET | /api/medical/participations/proposal-branches/ | query | current medical participation permission and verified patient/representative scope | safe_read | safe read only | medical_patient_participation | frontend/src/api/medicalParticipation.ts:98 |
+| GET | /api/medical/participations/workspace-access/ | query | current medical participation permission and verified patient/representative scope | safe_read | safe read only | medical_patient_participation | frontend/src/api/medicalParticipation.ts:110 |
+| POST | /api/medical/patients/ | mutation | patient administration permission and active business/branch scope | none_proven | no automatic retry | medical_patient_administration | frontend/src/api/medicalPatients.ts:87 |
+| POST | /api/medical/patients/:param/correct/ | mutation | patient administration permission and active business/branch scope | none_proven | no automatic retry | medical_patient_administration | frontend/src/api/medicalPatients.ts:87 |
+| POST | /api/medical/patients/:param/iin-correction/ | mutation | patient administration permission and active business/branch scope | none_proven | no automatic retry | medical_patient_administration | frontend/src/api/medicalPatients.ts:108 |
+| POST | /api/medical/patients/:param/preliminary/ | mutation | patient administration permission and active business/branch scope | none_proven | no automatic retry | medical_patient_administration | frontend/src/api/medicalPatients.ts:87 |
+| GET | /api/medical/patients/:param/representatives/ | query | current patient representation permission and patient/branch scope | safe_read | safe read only | medical_patient_representatives | frontend/src/api/medicalRepresentatives.ts:30 |
+| POST | /api/medical/patients/:param/representatives/ | mutation | current patient representation permission and patient/branch scope | none_proven | no automatic retry | medical_patient_representatives | frontend/src/api/medicalRepresentatives.ts:24 |
+| POST | /api/medical/patients/:param/representatives/:param/revoke/ | mutation | current patient representation permission and patient/branch scope | none_proven | no automatic retry | medical_patient_representatives | frontend/src/api/medicalRepresentatives.ts:24 |
+| POST | /api/medical/patients/:param/verify/ | mutation | patient administration permission and active business/branch scope | none_proven | no automatic retry | medical_patient_administration | frontend/src/api/medicalPatients.ts:87 |
+| GET | /api/medical/patients/access/ | query | patient administration permission and active business/branch scope | safe_read | safe read only | medical_patient_administration | frontend/src/api/medicalPatients.ts:128 |
+| GET | /api/medical/patients/by-client/:param/ | query | patient administration permission and active business/branch scope | safe_read | safe read only | medical_patient_administration | frontend/src/api/medicalPatients.ts:132 |
+| GET | /api/medical/patients/identity-corrections/ | query | patient administration permission and active business/branch scope | safe_read | safe read only | medical_patient_administration | frontend/src/api/medicalPatients.ts:104 |
+| POST | /api/medical/patients/identity-corrections/:param/decision/ | mutation | patient administration permission and active business/branch scope | none_proven | no automatic retry | medical_patient_administration | frontend/src/api/medicalPatients.ts:112 |
+| POST | /api/medical/patients/list-projection/ | mutation | patient administration permission and active business/branch scope | none_proven | no automatic retry | medical_patient_administration | frontend/src/api/medicalPatients.ts:96 |
+| POST | /api/medical/patients/register/ | mutation | patient administration permission and active business/branch scope | none_proven | no automatic retry | medical_patient_administration | frontend/src/api/medicalPatients.ts:100 |
+| GET | /api/medical/patients/representative-form/ | query | current patient representation permission and patient/branch scope | safe_read | safe read only | medical_patient_representatives | frontend/src/api/medicalRepresentatives.ts:32 |
+| POST | /api/medical/patients/resolve/ | mutation | patient administration permission and active business/branch scope | none_proven | no automatic retry | medical_patient_administration | frontend/src/api/medicalPatients.ts:120 |
+| GET | /api/medical/patients/search-access/ | query | patient administration permission and active business/branch scope | safe_read | safe read only | medical_patient_administration | frontend/src/api/medicalPatients.ts:116 |
+| GET | /api/medical/patients/verification-form/ | query | patient administration permission and active business/branch scope | safe_read | safe read only | medical_patient_administration | frontend/src/api/medicalPatients.ts:124 |
+| DELETE | /api/medical/portal/:param/ | mutation | medical issuance permission for staff; scoped valid share session for recipient files | none_proven | no automatic retry | medical_document_grant_or_recipient_portal | frontend/src/api/medicalIssuance.ts:45 |
+| GET | /api/medical/portal/:param/ | query | medical issuance permission for staff; scoped valid share session for recipient files | safe_read | safe read only | medical_document_grant_or_recipient_portal | frontend/src/api/medicalIssuance.ts:42 |
+| POST | /api/medical/portal/:param/ | mutation | medical issuance permission for staff; scoped valid share session for recipient files | none_proven | no automatic retry | medical_document_grant_or_recipient_portal | frontend/src/api/medicalIssuance.ts:40 |
+| GET | /api/medical/portal/:param/archive/ | query | medical issuance permission for staff; scoped valid share session for recipient files | safe_read | safe read only | medical_document_grant_or_recipient_portal | frontend/src/api/medicalIssuance.ts:44 |
+| POST | /api/medical/purchase-prompts/claim/ | mutation | clinical source scope and current purchase prompt action | none_proven | no automatic retry | medical_purchase_prompt | frontend/src/api/medicalPurchasePrompt.ts:5 |
+| POST | /api/medical/purchase-prompts/decision/ | mutation | clinical source scope and current purchase prompt action | none_proven | no automatic retry | medical_purchase_prompt | frontend/src/api/medicalPurchasePrompt.ts:6 |
+| POST | /api/medical/records/ | mutation | current medical record or encounter permission and patient/branch/clinician scope | none_proven | no automatic retry | medical_encounter_workspace | frontend/src/api/medicalClinical.ts:145 |
+| POST | /api/medical/records/form-057-options/ | mutation | report authority with business/branch/clinician constraints | none_proven | no automatic retry | medical_form_057 | frontend/src/api/medicalForm057.ts:9 |
+| POST | /api/medical/records/form-057-preview/ | mutation | report authority with business/branch/clinician constraints | none_proven | no automatic retry | medical_form_057 | frontend/src/api/medicalForm057.ts:15 |
+| POST | /api/medical/records/registry/ | mutation | current medical record list permission and patient/branch scope | none_proven | no automatic retry | medical_record_registry | frontend/src/api/medicalRecordRegistry.ts:12 |
+| POST | /api/medical/role-management/assign/ | mutation | current medical role management permission and target member/branch scope | none_proven | no automatic retry | medical_role_management | frontend/src/api/medicalRoles.ts:29 |
+| GET | /api/medical/role-management/branches/ | query | current medical role management permission and target member/branch scope | safe_read | safe read only | medical_role_management | frontend/src/api/medicalRoles.ts:25 |
+| GET | /api/medical/role-management/history/ | query | current medical role management permission and target member/branch scope | safe_read | safe read only | medical_role_management | frontend/src/api/medicalRoles.ts:25 |
+| GET | /api/medical/role-management/member-context/ | query | current medical role management permission and target member/branch scope | safe_read | safe read only | medical_role_management | frontend/src/api/medicalRoles.ts:25 |
+| GET | /api/medical/role-management/members/ | query | current medical role management permission and target member/branch scope | safe_read | safe read only | medical_role_management | frontend/src/api/medicalRoles.ts:25 |
+| GET | /api/medical/role-management/reception-duty/ | query | current reception duty read or management permission for the branch | safe_read | safe read only | medical_reception_duty | frontend/src/api/medicalReceptionDuty.ts:9 |
+| POST | /api/medical/role-management/reception-duty/ | mutation | current reception duty read or management permission for the branch | none_proven | no automatic retry | medical_reception_duty | frontend/src/api/medicalReceptionDuty.ts:11 |
+| POST | /api/medical/role-management/revoke/ | mutation | current medical role management permission and target member/branch scope | none_proven | no automatic retry | medical_role_management | frontend/src/api/medicalRoles.ts:29 |
+| GET | /api/medical/role-management/roles/ | query | current medical role management permission and target member/branch scope | safe_read | safe read only | medical_role_management | frontend/src/api/medicalRoles.ts:25 |
+| POST | /api/medical/role-management/roles/ | mutation | current medical role management permission and target member/branch scope | none_proven | no automatic retry | medical_role_management | frontend/src/api/medicalRoles.ts:29 |
+| GET | /api/medical/role-management/workspace/ | query | current medical role management permission and target member/branch scope | safe_read | safe read only | medical_role_management | frontend/src/api/medicalRoles.ts:25 |
+| POST | /api/medical/tooth-observations/ | mutation | current medical observation permission and encounter/patient scope | none_proven | no automatic retry | medical_tooth_workspace | frontend/src/api/medicalTooth.ts:101 |
+| GET | /api/medical/tooth-observations/:param/ | query | current medical observation permission and encounter/patient scope | safe_read | safe read only | medical_tooth_workspace | frontend/src/api/medicalTooth.ts:94 |
+| GET | /api/medical/tooth-observations/history/ | query | current medical observation permission and encounter/patient scope | safe_read | safe read only | medical_tooth_workspace | frontend/src/api/medicalTooth.ts:90 |
+| GET | /api/medical/tooth-observations/snapshot/ | query | current medical observation permission and encounter/patient scope | safe_read | safe read only | medical_tooth_workspace | frontend/src/api/medicalTooth.ts:86 |
+| GET | /api/medical/tooth-observations/surface-options/ | query | current medical observation permission and encounter/patient scope | safe_read | safe read only | medical_tooth_workspace | frontend/src/api/medicalTooth.ts:82 |
 | GET | /api/notes/ | query | analytics:view | safe_read | safe read only | owning_page | frontend/src/api/activities.ts:26#list |
 | POST | /api/notes/ | mutation | analytics:view | none_proven | no automatic retry | owning_page | frontend/src/api/activities.ts:26#create |
 | DELETE | /api/notes/:param/ | mutation | analytics:view | none_proven | no automatic retry | owning_page | frontend/src/api/activities.ts:26#remove |
@@ -577,66 +811,71 @@ Detection records which fallback signals currently exist in the owning page sour
 | PATCH | /api/notes/:param/ | mutation | analytics:view | none_proven | no automatic retry | owning_page | frontend/src/api/activities.ts:26#update |
 | POST | /api/notes/:param/archive/ | mutation | analytics:view | none_proven | no automatic retry | owning_page | frontend/src/api/activities.ts:26#archive |
 | POST | /api/notes/:param/restore/ | mutation | analytics:view | none_proven | no automatic retry | owning_page | frontend/src/api/activities.ts:26#restore |
-| GET | /api/notification-preferences/ | query | authenticated_user | safe_read | safe read only | notification_center | frontend/src/api/notifications.ts:43#list<br>frontend/src/api/notifications.ts:45 |
-| POST | /api/notification-preferences/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:43#create |
-| DELETE | /api/notification-preferences/:param/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:43#remove |
-| GET | /api/notification-preferences/:param/ | query | authenticated_user | safe_read | safe read only | notification_center | frontend/src/api/notifications.ts:43#retrieve |
-| PATCH | /api/notification-preferences/:param/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:43#update |
-| POST | /api/notification-preferences/:param/archive/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:43#archive |
-| POST | /api/notification-preferences/:param/restore/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:43#restore |
-| GET | /api/notifications/ | query | authenticated_user | safe_read | safe read only | notification_center | frontend/src/api/notifications.ts:41#list<br>frontend/src/api/notifications.ts:70 |
-| POST | /api/notifications/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:41#create |
-| DELETE | /api/notifications/:param/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:41#remove |
-| GET | /api/notifications/:param/ | query | authenticated_user | safe_read | safe read only | notification_center | frontend/src/api/notifications.ts:41#retrieve<br>frontend/src/api/notifications.ts:74 |
-| PATCH | /api/notifications/:param/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:41#update |
-| POST | /api/notifications/:param/acknowledge/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:82 |
-| GET | /api/notifications/:param/announcement-recipients/ | query | authenticated_user | safe_read | safe read only | notification_center | frontend/src/api/notifications.ts:94 |
-| POST | /api/notifications/:param/archive/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:41#archive |
-| POST | /api/notifications/:param/cancel/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:104 |
-| POST | /api/notifications/:param/mark-read/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:58 |
-| POST | /api/notifications/:param/mark-sent/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:54 |
-| POST | /api/notifications/:param/mark-unread/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:62 |
-| POST | /api/notifications/:param/open/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:78 |
-| POST | /api/notifications/:param/restore/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:41#restore |
-| POST | /api/notifications/:param/retry/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:108 |
-| POST | /api/notifications/:param/revoke-announcement/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:100 |
-| GET | /api/notifications/announcements/ | query | authenticated_user | safe_read | safe read only | notification_center | frontend/src/api/notifications.ts:86 |
-| POST | /api/notifications/announcements/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:90 |
-| POST | /api/notifications/mark-all-read/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:66 |
-| GET | /api/notifications/summary/ | query | authenticated_user | safe_read | safe read only | notification_center | frontend/src/api/notifications.ts:50 |
-| GET | /api/outreach/campaigns/ | query | notifications:view | safe_read | safe read only | campaign_or_recipient_details | frontend/src/api/outreach.ts:80#list |
-| POST | /api/outreach/campaigns/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:80#create |
-| DELETE | /api/outreach/campaigns/:param/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:80#remove |
-| GET | /api/outreach/campaigns/:param/ | query | notifications:view | safe_read | safe read only | campaign_or_recipient_details | frontend/src/api/outreach.ts:80#retrieve |
-| PATCH | /api/outreach/campaigns/:param/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:80#update |
-| POST | /api/outreach/campaigns/:param/archive/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:80#archive |
-| POST | /api/outreach/campaigns/:param/cancel/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:122 |
-| GET | /api/outreach/campaigns/:param/launch-checklist/ | query | notifications:view | safe_read | safe read only | campaign_or_recipient_details | frontend/src/api/outreach.ts:105 |
-| POST | /api/outreach/campaigns/:param/launch/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:93 |
-| POST | /api/outreach/campaigns/:param/prepare/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:86 |
-| GET | /api/outreach/campaigns/:param/preview-audience/ | query | notifications:view | safe_read | safe read only | campaign_or_recipient_details | frontend/src/api/outreach.ts:82 |
-| POST | /api/outreach/campaigns/:param/refresh-status/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:97 |
-| POST | /api/outreach/campaigns/:param/restore/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:80#restore |
-| POST | /api/outreach/campaigns/:param/retry-failed/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:115 |
-| GET | /api/outreach/campaigns/:param/stats/ | query | notifications:view | safe_read | safe read only | campaign_or_recipient_details | frontend/src/api/outreach.ts:101 |
-| GET | /api/outreach/campaigns/appointment-automation-status/ | query | notifications:view | safe_read | safe read only | campaign_or_recipient_details | frontend/src/api/outreach.ts:109 |
-| GET | /api/outreach/consents/ | query | notifications:view | safe_read | safe read only | campaign_or_recipient_details | frontend/src/api/outreach.ts:136#list |
-| POST | /api/outreach/consents/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:136#create |
-| DELETE | /api/outreach/consents/:param/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:136#remove |
-| GET | /api/outreach/consents/:param/ | query | notifications:view | safe_read | safe read only | campaign_or_recipient_details | frontend/src/api/outreach.ts:136#retrieve |
-| PATCH | /api/outreach/consents/:param/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:136#update |
-| POST | /api/outreach/consents/:param/archive/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:136#archive |
-| POST | /api/outreach/consents/:param/restore/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:136#restore |
-| POST | /api/outreach/consents/bulk-import-file/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:160 |
-| POST | /api/outreach/consents/bulk-import/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:144 |
-| GET | /api/outreach/recipients/ | query | notifications:view | safe_read | safe read only | campaign_or_recipient_details | frontend/src/api/outreach.ts:128#list |
-| POST | /api/outreach/recipients/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:128#create |
-| DELETE | /api/outreach/recipients/:param/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:128#remove |
-| GET | /api/outreach/recipients/:param/ | query | notifications:view | safe_read | safe read only | campaign_or_recipient_details | frontend/src/api/outreach.ts:128#retrieve |
-| PATCH | /api/outreach/recipients/:param/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:128#update |
-| POST | /api/outreach/recipients/:param/archive/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:128#archive |
-| POST | /api/outreach/recipients/:param/restore/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:128#restore |
-| GET | /api/outreach/recipients/?campaign=:param | query | notifications:view | safe_read | safe read only | campaign_or_recipient_details | frontend/src/api/outreach.ts:130 |
+| GET | /api/notification-preferences/ | query | authenticated_user | safe_read | safe read only | notification_center | frontend/src/api/notifications.ts:51#list<br>frontend/src/api/notifications.ts:53 |
+| POST | /api/notification-preferences/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:51#create |
+| DELETE | /api/notification-preferences/:param/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:51#remove |
+| GET | /api/notification-preferences/:param/ | query | authenticated_user | safe_read | safe read only | notification_center | frontend/src/api/notifications.ts:51#retrieve |
+| PATCH | /api/notification-preferences/:param/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:51#update |
+| POST | /api/notification-preferences/:param/archive/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:51#archive |
+| POST | /api/notification-preferences/:param/restore/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:51#restore |
+| GET | /api/notifications/ | query | authenticated_user | safe_read | safe read only | notification_center | frontend/src/api/notifications.ts:49#list<br>frontend/src/api/notifications.ts:78 |
+| POST | /api/notifications/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:49#create |
+| DELETE | /api/notifications/:param/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:49#remove |
+| GET | /api/notifications/:param/ | query | authenticated_user | safe_read | safe read only | notification_center | frontend/src/api/notifications.ts:49#retrieve<br>frontend/src/api/notifications.ts:82 |
+| PATCH | /api/notifications/:param/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:49#update |
+| POST | /api/notifications/:param/acknowledge/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:90 |
+| GET | /api/notifications/:param/announcement-recipients/ | query | authenticated_user | safe_read | safe read only | notification_center | frontend/src/api/notifications.ts:102 |
+| POST | /api/notifications/:param/archive/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:49#archive |
+| POST | /api/notifications/:param/cancel/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:112 |
+| POST | /api/notifications/:param/mark-read/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:66 |
+| POST | /api/notifications/:param/mark-sent/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:62 |
+| POST | /api/notifications/:param/mark-unread/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:70 |
+| POST | /api/notifications/:param/open/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:86 |
+| POST | /api/notifications/:param/restore/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:49#restore |
+| POST | /api/notifications/:param/retry/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:116 |
+| POST | /api/notifications/:param/revoke-announcement/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:108 |
+| GET | /api/notifications/announcements/ | query | authenticated_user | safe_read | safe read only | notification_center | frontend/src/api/notifications.ts:94 |
+| POST | /api/notifications/announcements/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:98 |
+| POST | /api/notifications/mark-all-read/ | mutation | authenticated_user | none_proven | no automatic retry | notification_center | frontend/src/api/notifications.ts:74 |
+| GET | /api/notifications/summary/ | query | authenticated_user | safe_read | safe read only | notification_center | frontend/src/api/notifications.ts:58 |
+| GET | /api/outreach/campaigns/ | query | notifications:view | safe_read | safe read only | campaign_or_recipient_details | frontend/src/api/outreach.ts:114<br>frontend/src/api/outreach.ts:154#list |
+| POST | /api/outreach/campaigns/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:154#create |
+| DELETE | /api/outreach/campaigns/:param/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:154#remove |
+| GET | /api/outreach/campaigns/:param/ | query | notifications:view | safe_read | safe read only | campaign_or_recipient_details | frontend/src/api/outreach.ts:120<br>frontend/src/api/outreach.ts:154#retrieve |
+| PATCH | /api/outreach/campaigns/:param/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:154#update |
+| POST | /api/outreach/campaigns/:param/archive/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:154#archive |
+| POST | /api/outreach/campaigns/:param/cancel/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:196 |
+| GET | /api/outreach/campaigns/:param/launch-checklist/ | query | notifications:view | safe_read | safe read only | campaign_or_recipient_details | frontend/src/api/outreach.ts:179 |
+| POST | /api/outreach/campaigns/:param/launch/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:167 |
+| POST | /api/outreach/campaigns/:param/prepare/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:160 |
+| GET | /api/outreach/campaigns/:param/preview-audience/ | query | notifications:view | safe_read | safe read only | campaign_or_recipient_details | frontend/src/api/outreach.ts:156 |
+| POST | /api/outreach/campaigns/:param/refresh-status/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:171 |
+| POST | /api/outreach/campaigns/:param/restore/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:154#restore |
+| POST | /api/outreach/campaigns/:param/retry-failed/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:189 |
+| GET | /api/outreach/campaigns/:param/stats/ | query | notifications:view | safe_read | safe read only | campaign_or_recipient_details | frontend/src/api/outreach.ts:175 |
+| PATCH | /api/outreach/campaigns/:param/workspace-draft/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:130 |
+| POST | /api/outreach/campaigns/:param/workspace-launch/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:137 |
+| GET | /api/outreach/campaigns/appointment-automation-status/ | query | notifications:view | safe_read | safe read only | campaign_or_recipient_details | frontend/src/api/outreach.ts:183 |
+| POST | /api/outreach/campaigns/workspace-audience/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:126 |
+| GET | /api/outreach/campaigns/workspace-choices/ | query | notifications:view | safe_read | safe read only | campaign_or_recipient_details | frontend/src/api/outreach.ts:123 |
+| POST | /api/outreach/campaigns/workspace-draft/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:134 |
+| GET | /api/outreach/consents/ | query | notifications:view | safe_read | safe read only | campaign_or_recipient_details | frontend/src/api/outreach.ts:210#list |
+| POST | /api/outreach/consents/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:210#create |
+| DELETE | /api/outreach/consents/:param/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:210#remove |
+| GET | /api/outreach/consents/:param/ | query | notifications:view | safe_read | safe read only | campaign_or_recipient_details | frontend/src/api/outreach.ts:210#retrieve |
+| PATCH | /api/outreach/consents/:param/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:210#update |
+| POST | /api/outreach/consents/:param/archive/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:210#archive |
+| POST | /api/outreach/consents/:param/restore/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:210#restore |
+| POST | /api/outreach/consents/bulk-import-file/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:234 |
+| POST | /api/outreach/consents/bulk-import/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:218 |
+| GET | /api/outreach/recipients/ | query | notifications:view | safe_read | safe read only | campaign_or_recipient_details | frontend/src/api/outreach.ts:202#list |
+| POST | /api/outreach/recipients/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:202#create |
+| DELETE | /api/outreach/recipients/:param/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:202#remove |
+| GET | /api/outreach/recipients/:param/ | query | notifications:view | safe_read | safe read only | campaign_or_recipient_details | frontend/src/api/outreach.ts:202#retrieve |
+| PATCH | /api/outreach/recipients/:param/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:202#update |
+| POST | /api/outreach/recipients/:param/archive/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:202#archive |
+| POST | /api/outreach/recipients/:param/restore/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:202#restore |
+| GET | /api/outreach/recipients/?campaign=:param | query | notifications:view | safe_read | safe read only | campaign_or_recipient_details | frontend/src/api/outreach.ts:204 |
 | GET | /api/outreach/templates/ | query | notifications:view | safe_read | safe read only | campaign_or_recipient_details | frontend/src/api/outreach.ts:76#list |
 | POST | /api/outreach/templates/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:76#create |
 | DELETE | /api/outreach/templates/:param/ | mutation | notifications:view | none_proven | no automatic retry | campaign_or_recipient_details | frontend/src/api/outreach.ts:76#remove |
@@ -725,9 +964,14 @@ Detection records which fallback signals currently exist in the owning page sour
 | POST | /api/pricing/kaspi/rules/:param/recommend/ | mutation | integrations:view | none_proven | no automatic retry | pricing_operation_details | frontend/src/api/pricing.ts:232 |
 | POST | /api/pricing/kaspi/rules/:param/restore/ | mutation | integrations:view | none_proven | no automatic retry | pricing_operation_details | frontend/src/api/pricing.ts:223#restore |
 | POST | /api/pricing/kaspi/rules/bulk-update/ | mutation | integrations:view | none_proven | no automatic retry | pricing_operation_details | frontend/src/api/pricing.ts:275 |
-| GET | /api/public/website-chat/:param/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:294 |
-| POST | /api/public/website-chat/:param/conversations/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:303 |
-| POST | /api/public/website-chat/:param/conversations/:param/messages/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:310 |
+| GET | /api/procurement/requests/ | query | current purchase request authority and business/branch scope | safe_read | safe read only | purchase_requests | frontend/src/api/procurement.ts:10 |
+| POST | /api/procurement/requests/ | mutation | current purchase request authority and business/branch scope | none_proven | no automatic retry | purchase_requests | frontend/src/api/procurement.ts:11 |
+| POST | /api/procurement/requests/:param/change/ | mutation | current purchase request authority and business/branch scope | none_proven | no automatic retry | purchase_requests | frontend/src/api/procurement.ts:13 |
+| GET | /api/procurement/requests/:param/history/ | query | current purchase request authority and business/branch scope | safe_read | safe read only | purchase_requests | frontend/src/api/procurement.ts:14 |
+| GET | /api/procurement/requests/context/ | query | current purchase request authority and business/branch scope | safe_read | safe read only | purchase_requests | frontend/src/api/procurement.ts:9 |
+| GET | /api/public/website-chat/:param/ | query | integrations:view | safe_read | safe read only | bot_or_channel_details | frontend/src/api/bots.ts:310 |
+| POST | /api/public/website-chat/:param/conversations/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:319 |
+| POST | /api/public/website-chat/:param/conversations/:param/messages/ | mutation | integrations:view | none_proven | no automatic retry | bot_or_channel_details | frontend/src/api/bots.ts:326 |
 | GET | /api/quick-replies/ | query | conversations:view | safe_read | safe read only | inbox_composer | frontend/src/api/quickReplies.ts:4#list |
 | POST | /api/quick-replies/ | mutation | conversations:view | none_proven | no automatic retry | inbox_composer | frontend/src/api/quickReplies.ts:4#create |
 | DELETE | /api/quick-replies/:param/ | mutation | conversations:view | none_proven | no automatic retry | inbox_composer | frontend/src/api/quickReplies.ts:4#remove |
@@ -735,6 +979,21 @@ Detection records which fallback signals currently exist in the owning page sour
 | PATCH | /api/quick-replies/:param/ | mutation | conversations:view | none_proven | no automatic retry | inbox_composer | frontend/src/api/quickReplies.ts:4#update |
 | POST | /api/quick-replies/:param/archive/ | mutation | conversations:view | none_proven | no automatic retry | inbox_composer | frontend/src/api/quickReplies.ts:4#archive |
 | POST | /api/quick-replies/:param/restore/ | mutation | conversations:view | none_proven | no automatic retry | inbox_composer | frontend/src/api/quickReplies.ts:4#restore |
+| GET | /api/reception/booking-requests/ | query | current reception role, branch and booking request action | safe_read | safe read only | medical_reception_queue | frontend/src/api/medicalReception.ts:38 |
+| POST | /api/reception/booking-requests/ | mutation | current reception role, branch and booking request action | none_proven | no automatic retry | medical_reception_queue | frontend/src/api/medicalReception.ts:42 |
+| POST | /api/reception/booking-requests/:param/book/ | mutation | current reception role, branch and booking request action | none_proven | no automatic retry | medical_reception_queue | frontend/src/api/medicalReception.ts:42 |
+| GET | /api/reception/booking-requests/:param/candidates/ | query | current reception role, branch and booking request action | safe_read | safe read only | medical_reception_queue | frontend/src/api/medicalReception.ts:60 |
+| POST | /api/reception/booking-requests/:param/claim/ | mutation | current reception role, branch and booking request action | none_proven | no automatic retry | medical_reception_queue | frontend/src/api/medicalReception.ts:42 |
+| POST | /api/reception/booking-requests/:param/contact/ | mutation | current reception role, branch and booking request action | none_proven | no automatic retry | medical_reception_queue | frontend/src/api/medicalReception.ts:42 |
+| GET | /api/reception/booking-requests/:param/history/ | query | current reception role, branch and booking request action | safe_read | safe read only | medical_reception_queue | frontend/src/api/medicalReception.ts:56 |
+| POST | /api/reception/booking-requests/:param/link/ | mutation | current reception role, branch and booking request action | none_proven | no automatic retry | medical_reception_queue | frontend/src/api/medicalReception.ts:42 |
+| GET | /api/reception/booking-requests/:param/recipients/ | query | current reception role, branch and booking request action | safe_read | safe read only | medical_reception_queue | frontend/src/api/medicalReception.ts:54 |
+| POST | /api/reception/booking-requests/:param/transfer/ | mutation | current reception role, branch and booking request action | none_proven | no automatic retry | medical_reception_queue | frontend/src/api/medicalReception.ts:42 |
+| GET | /api/reception/booking-requests/administrative-options/ | query | current reception administration permission and branch scope | safe_read | safe read only | medical_reception_administration | frontend/src/api/medicalReceptionAdministration.ts:10 |
+| POST | /api/reception/booking-requests/administrative/ | mutation | current reception administration permission and branch scope | none_proven | no automatic retry | medical_reception_administration | frontend/src/api/medicalReceptionAdministration.ts:12 |
+| GET | /api/reception/booking-requests/catalog/ | query | current reception role, branch and booking request action | safe_read | safe read only | medical_reception_queue | frontend/src/api/medicalReception.ts:62 |
+| GET | /api/reception/booking-requests/completed-scope/ | query | current reception role, branch and booking request action | safe_read | safe read only | medical_reception_queue | frontend/src/api/medicalReception.ts:49 |
+| GET | /api/reception/booking-requests/primary/ | query | current reception role, branch and booking request action | safe_read | safe read only | medical_reception_queue | frontend/src/api/medicalReception.ts:38 |
 | GET | /api/report-widgets/ | query | analytics:view | safe_read | safe read only | owning_page | frontend/src/api/analytics.ts:20#list |
 | POST | /api/report-widgets/ | mutation | analytics:view | none_proven | no automatic retry | owning_page | frontend/src/api/analytics.ts:20#create |
 | DELETE | /api/report-widgets/:param/ | mutation | analytics:view | none_proven | no automatic retry | owning_page | frontend/src/api/analytics.ts:20#remove |
@@ -747,13 +1006,13 @@ Detection records which fallback signals currently exist in the owning page sour
 | DELETE | /api/resources/:param/ | mutation | settings:view | none_proven | no automatic retry | resource_settings | frontend/src/api/resources.ts:29#remove |
 | GET | /api/resources/:param/ | query | settings:view | safe_read | safe read only | resource_settings | frontend/src/api/resources.ts:29#retrieve |
 | PATCH | /api/resources/:param/ | mutation | settings:view | none_proven | no automatic retry | resource_settings | frontend/src/api/resources.ts:29#update |
-| GET | /api/resources/:param/absences/ | query | settings:view/update + branch_access by operation | safe_read | safe read only | branch_or_specialist_settings | frontend/src/api/branches.ts:30 |
-| POST | /api/resources/:param/absences/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:31 |
+| GET | /api/resources/:param/absences/ | query | settings:view/update + branch_access by operation | safe_read | safe read only | branch_or_specialist_settings | frontend/src/api/branches.ts:32 |
+| POST | /api/resources/:param/absences/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:33 |
 | POST | /api/resources/:param/archive/ | mutation | settings:view | none_proven | no automatic retry | resource_settings | frontend/src/api/resources.ts:29#archive |
-| POST | /api/resources/:param/remove-absence/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:32 |
+| POST | /api/resources/:param/remove-absence/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:34 |
 | POST | /api/resources/:param/restore/ | mutation | settings:view | none_proven | no automatic retry | resource_settings | frontend/src/api/resources.ts:29#restore |
-| POST | /api/resources/:param/retire/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:34 |
-| GET | /api/resources/:param/retirement-preview/ | query | settings:view/update + branch_access by operation | safe_read | safe read only | branch_or_specialist_settings | frontend/src/api/branches.ts:33 |
+| POST | /api/resources/:param/retire/ | mutation | settings:view/update + branch_access by operation | none_proven | no automatic retry | branch_or_specialist_settings | frontend/src/api/branches.ts:36 |
+| GET | /api/resources/:param/retirement-preview/ | query | settings:view/update + branch_access by operation | safe_read | safe read only | branch_or_specialist_settings | frontend/src/api/branches.ts:35 |
 | GET | /api/resources/options/ | query | settings:view | safe_read | safe read only | resource_settings | frontend/src/api/resources.ts:46 |
 | GET | /api/schedule-exceptions/ | query | settings:view | safe_read | safe read only | working_hours_settings | frontend/src/api/workingHours.ts:7#list |
 | POST | /api/schedule-exceptions/ | mutation | settings:view | none_proven | no automatic retry | working_hours_settings | frontend/src/api/workingHours.ts:7#create |
@@ -769,16 +1028,16 @@ Detection records which fallback signals currently exist in the owning page sour
 | PATCH | /api/scheduled-reports/:param/ | mutation | analytics:view | none_proven | no automatic retry | owning_page | frontend/src/api/analytics.ts:21#update |
 | POST | /api/scheduled-reports/:param/archive/ | mutation | analytics:view | none_proven | no automatic retry | owning_page | frontend/src/api/analytics.ts:21#archive |
 | POST | /api/scheduled-reports/:param/restore/ | mutation | analytics:view | none_proven | no automatic retry | owning_page | frontend/src/api/analytics.ts:21#restore |
-| GET | /api/security/audit/ | query | owner_or_administrator | safe_read | safe read only | account_security | frontend/src/api/security.ts:7 |
-| GET | /api/security/login-history/ | query | owner_or_administrator | safe_read | safe read only | account_security | frontend/src/api/security.ts:11 |
-| GET | /api/security/risk-summary/ | query | owner_or_administrator | safe_read | safe read only | account_security | frontend/src/api/security.ts:15 |
-| GET | /api/security/support-grants/ | query | owner_or_administrator | safe_read | safe read only | account_security | frontend/src/api/security.ts:18#list |
-| POST | /api/security/support-grants/ | mutation | owner_or_administrator | none_proven | no automatic retry | account_security | frontend/src/api/security.ts:18#create |
-| DELETE | /api/security/support-grants/:param/ | mutation | owner_or_administrator | none_proven | no automatic retry | account_security | frontend/src/api/security.ts:18#remove |
-| GET | /api/security/support-grants/:param/ | query | owner_or_administrator | safe_read | safe read only | account_security | frontend/src/api/security.ts:18#retrieve |
-| PATCH | /api/security/support-grants/:param/ | mutation | owner_or_administrator | none_proven | no automatic retry | account_security | frontend/src/api/security.ts:18#update |
-| POST | /api/security/support-grants/:param/archive/ | mutation | owner_or_administrator | none_proven | no automatic retry | account_security | frontend/src/api/security.ts:18#archive |
-| POST | /api/security/support-grants/:param/restore/ | mutation | owner_or_administrator | none_proven | no automatic retry | account_security | frontend/src/api/security.ts:18#restore |
+| GET | /api/security/audit/ | query | owner_or_administrator | safe_read | safe read only | account_security | frontend/src/api/security.ts:10<br>frontend/src/api/security.ts:18 |
+| GET | /api/security/login-history/ | query | owner_or_administrator | safe_read | safe read only | account_security | frontend/src/api/security.ts:14<br>frontend/src/api/security.ts:22 |
+| GET | /api/security/risk-summary/ | query | owner_or_administrator | safe_read | safe read only | account_security | frontend/src/api/security.ts:26 |
+| GET | /api/security/support-grants/ | query | owner_or_administrator | safe_read | safe read only | account_security | frontend/src/api/security.ts:29#list |
+| POST | /api/security/support-grants/ | mutation | owner_or_administrator | none_proven | no automatic retry | account_security | frontend/src/api/security.ts:29#create |
+| DELETE | /api/security/support-grants/:param/ | mutation | owner_or_administrator | none_proven | no automatic retry | account_security | frontend/src/api/security.ts:29#remove |
+| GET | /api/security/support-grants/:param/ | query | owner_or_administrator | safe_read | safe read only | account_security | frontend/src/api/security.ts:29#retrieve |
+| PATCH | /api/security/support-grants/:param/ | mutation | owner_or_administrator | none_proven | no automatic retry | account_security | frontend/src/api/security.ts:29#update |
+| POST | /api/security/support-grants/:param/archive/ | mutation | owner_or_administrator | none_proven | no automatic retry | account_security | frontend/src/api/security.ts:29#archive |
+| POST | /api/security/support-grants/:param/restore/ | mutation | owner_or_administrator | none_proven | no automatic retry | account_security | frontend/src/api/security.ts:29#restore |
 | GET | /api/segment-filters/ | query | analytics:view | safe_read | safe read only | owning_page | frontend/src/api/activities.ts:37#list |
 | POST | /api/segment-filters/ | mutation | analytics:view | none_proven | no automatic retry | owning_page | frontend/src/api/activities.ts:37#create |
 | DELETE | /api/segment-filters/:param/ | mutation | analytics:view | none_proven | no automatic retry | owning_page | frontend/src/api/activities.ts:37#remove |
@@ -827,74 +1086,80 @@ Detection records which fallback signals currently exist in the owning page sour
 | PATCH | /api/tags/:param/ | mutation | analytics:view | none_proven | no automatic retry | owning_page | frontend/src/api/activities.ts:27#update |
 | POST | /api/tags/:param/archive/ | mutation | analytics:view | none_proven | no automatic retry | owning_page | frontend/src/api/activities.ts:27#archive |
 | POST | /api/tags/:param/restore/ | mutation | analytics:view | none_proven | no automatic retry | owning_page | frontend/src/api/activities.ts:27#restore |
-| GET | /api/tasks/ | query | tasks:view | safe_read | safe read only | task_list_or_workspace | frontend/src/api/tasks.ts:141#list<br>frontend/src/api/tasks.ts:162 |
-| POST | /api/tasks/ | mutation | tasks:view | conditional_idempotency_key | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:141#create<br>frontend/src/api/tasks.ts:143 |
-| DELETE | /api/tasks/:param/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:141#remove |
-| GET | /api/tasks/:param/ | query | tasks:view | safe_read | safe read only | task_list_or_workspace | frontend/src/api/tasks.ts:141#retrieve<br>frontend/src/api/tasks.ts:147 |
-| PATCH | /api/tasks/:param/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:141#update |
-| POST | /api/tasks/:param/add-comment/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:226 |
-| POST | /api/tasks/:param/add-watcher/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:222 |
-| POST | /api/tasks/:param/archive/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:141#archive |
-| POST | /api/tasks/:param/assign-to-me/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:210 |
-| POST | /api/tasks/:param/assign/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:206 |
-| POST | /api/tasks/:param/cancel/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:190 |
-| GET | /api/tasks/:param/comments/ | query | tasks:view | safe_read | safe read only | task_list_or_workspace | frontend/src/api/tasks.ts:233 |
-| DELETE | /api/tasks/:param/comments/:param/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:230 |
-| POST | /api/tasks/:param/complete/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:182 |
-| POST | /api/tasks/:param/due-today/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:214 |
-| POST | /api/tasks/:param/due-tomorrow/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:218 |
-| POST | /api/tasks/:param/reopen/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:198 |
-| POST | /api/tasks/:param/restore/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:141#restore |
-| POST | /api/tasks/:param/snooze/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:202 |
-| POST | /api/tasks/:param/start/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:186 |
-| POST | /api/tasks/:param/undo-cancel/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:194 |
-| PATCH | /api/tasks/:param/update-details/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:178 |
-| GET | /api/tasks/assignees/ | query | tasks:view | safe_read | safe read only | task_list_or_workspace | frontend/src/api/tasks.ts:151 |
-| GET | /api/tasks/summary/ | query | tasks:view | safe_read | safe read only | task_list_or_workspace | frontend/src/api/tasks.ts:166 |
-| GET | /api/tasks/templates/ | query | tasks:view | safe_read | safe read only | task_list_or_workspace | frontend/src/api/tasks.ts:174 |
-| GET | /api/tasks/workload/ | query | tasks:view | safe_read | safe read only | task_list_or_workspace | frontend/src/api/tasks.ts:170 |
-| GET | /api/team/departments/ | query | owner_or_administrator | safe_read | safe read only | team_settings | frontend/src/api/team.ts:15#list<br>frontend/src/api/team.ts:91 |
-| POST | /api/team/departments/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:15#create<br>frontend/src/api/team.ts:97 |
-| DELETE | /api/team/departments/:param/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:15#remove |
-| GET | /api/team/departments/:param/ | query | owner_or_administrator | safe_read | safe read only | team_settings | frontend/src/api/team.ts:15#retrieve |
-| PATCH | /api/team/departments/:param/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:15#update |
-| POST | /api/team/departments/:param/archive/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:15#archive |
-| POST | /api/team/departments/:param/restore/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:15#restore |
-| GET | /api/team/invitations/ | query | owner_or_administrator | safe_read | safe read only | team_settings | frontend/src/api/team.ts:14#list<br>frontend/src/api/team.ts:27 |
-| POST | /api/team/invitations/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:14#create<br>frontend/src/api/team.ts:42 |
-| DELETE | /api/team/invitations/:param/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:14#remove |
-| GET | /api/team/invitations/:param/ | query | owner_or_administrator | safe_read | safe read only | team_settings | frontend/src/api/team.ts:14#retrieve |
-| PATCH | /api/team/invitations/:param/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:14#update |
-| POST | /api/team/invitations/:param/archive/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:14#archive |
-| POST | /api/team/invitations/:param/resend/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:50 |
-| POST | /api/team/invitations/:param/restore/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:14#restore |
-| POST | /api/team/invitations/:param/revoke/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:46 |
-| POST | /api/team/invitations/accept/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:60 |
-| GET | /api/team/invitations/preview/:param/ | query | owner_or_administrator | safe_read | safe read only | team_settings | frontend/src/api/team.ts:54 |
-| GET | /api/team/members/ | query | owner_or_administrator | safe_read | safe read only | team_settings | frontend/src/api/team.ts:12#list<br>frontend/src/api/team.ts:17 |
-| POST | /api/team/members/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:12#create |
-| DELETE | /api/team/members/:param/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:12#remove |
-| GET | /api/team/members/:param/ | query | owner_or_administrator | safe_read | safe read only | team_settings | frontend/src/api/team.ts:12#retrieve |
-| PATCH | /api/team/members/:param/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:12#update<br>frontend/src/api/team.ts:23 |
-| POST | /api/team/members/:param/archive/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:12#archive |
-| POST | /api/team/members/:param/restore/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:12#restore |
+| GET | /api/tasks/ | query | tasks:view | safe_read | safe read only | task_list_or_workspace | frontend/src/api/tasks.ts:142#list<br>frontend/src/api/tasks.ts:163 |
+| POST | /api/tasks/ | mutation | tasks:view | conditional_idempotency_key | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:142#create<br>frontend/src/api/tasks.ts:144 |
+| DELETE | /api/tasks/:param/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:142#remove |
+| GET | /api/tasks/:param/ | query | tasks:view | safe_read | safe read only | task_list_or_workspace | frontend/src/api/tasks.ts:142#retrieve<br>frontend/src/api/tasks.ts:148 |
+| PATCH | /api/tasks/:param/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:142#update |
+| POST | /api/tasks/:param/add-comment/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:227 |
+| POST | /api/tasks/:param/add-watcher/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:223 |
+| POST | /api/tasks/:param/archive/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:142#archive |
+| POST | /api/tasks/:param/assign-to-me/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:211 |
+| POST | /api/tasks/:param/assign/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:207 |
+| POST | /api/tasks/:param/cancel/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:191 |
+| GET | /api/tasks/:param/comments/ | query | tasks:view | safe_read | safe read only | task_list_or_workspace | frontend/src/api/tasks.ts:234 |
+| DELETE | /api/tasks/:param/comments/:param/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:231 |
+| POST | /api/tasks/:param/complete/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:183 |
+| POST | /api/tasks/:param/due-today/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:215 |
+| POST | /api/tasks/:param/due-tomorrow/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:219 |
+| POST | /api/tasks/:param/reopen/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:199 |
+| POST | /api/tasks/:param/restore/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:142#restore |
+| POST | /api/tasks/:param/snooze/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:203 |
+| POST | /api/tasks/:param/start/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:187 |
+| POST | /api/tasks/:param/undo-cancel/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:195 |
+| PATCH | /api/tasks/:param/update-details/ | mutation | tasks:view | none_proven | no automatic retry | task_list_or_workspace | frontend/src/api/tasks.ts:179 |
+| GET | /api/tasks/assignees/ | query | tasks:view | safe_read | safe read only | task_list_or_workspace | frontend/src/api/tasks.ts:152 |
+| GET | /api/tasks/summary/ | query | tasks:view | safe_read | safe read only | task_list_or_workspace | frontend/src/api/tasks.ts:167 |
+| GET | /api/tasks/templates/ | query | tasks:view | safe_read | safe read only | task_list_or_workspace | frontend/src/api/tasks.ts:175 |
+| GET | /api/tasks/workload/ | query | tasks:view | safe_read | safe read only | task_list_or_workspace | frontend/src/api/tasks.ts:171 |
+| GET | /api/team/departments/ | query | owner_or_administrator | safe_read | safe read only | team_settings | frontend/src/api/team.ts:109<br>frontend/src/api/team.ts:23#list |
+| POST | /api/team/departments/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:115<br>frontend/src/api/team.ts:23#create |
+| DELETE | /api/team/departments/:param/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:23#remove |
+| GET | /api/team/departments/:param/ | query | owner_or_administrator | safe_read | safe read only | team_settings | frontend/src/api/team.ts:23#retrieve |
+| PATCH | /api/team/departments/:param/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:23#update |
+| POST | /api/team/departments/:param/archive/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:23#archive |
+| POST | /api/team/departments/:param/restore/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:23#restore |
+| GET | /api/team/invitations/ | query | owner_or_administrator | safe_read | safe read only | team_settings | frontend/src/api/team.ts:22#list<br>frontend/src/api/team.ts:43 |
+| POST | /api/team/invitations/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:22#create<br>frontend/src/api/team.ts:60 |
+| DELETE | /api/team/invitations/:param/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:22#remove |
+| GET | /api/team/invitations/:param/ | query | owner_or_administrator | safe_read | safe read only | team_settings | frontend/src/api/team.ts:22#retrieve |
+| PATCH | /api/team/invitations/:param/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:22#update |
+| POST | /api/team/invitations/:param/archive/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:22#archive |
+| POST | /api/team/invitations/:param/resend/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:68 |
+| POST | /api/team/invitations/:param/restore/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:22#restore |
+| POST | /api/team/invitations/:param/revoke/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:64 |
+| POST | /api/team/invitations/accept/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:78 |
+| GET | /api/team/invitations/preview/:param/ | query | owner_or_administrator | safe_read | safe read only | team_settings | frontend/src/api/team.ts:72 |
+| GET | /api/team/members/ | query | owner_or_administrator | safe_read | safe read only | team_settings | frontend/src/api/team.ts:14#list<br>frontend/src/api/team.ts:25 |
+| POST | /api/team/members/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:14#create |
+| DELETE | /api/team/members/:param/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:14#remove |
+| GET | /api/team/members/:param/ | query | owner_or_administrator | safe_read | safe read only | team_settings | frontend/src/api/team.ts:14#retrieve |
+| PATCH | /api/team/members/:param/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:14#update<br>frontend/src/api/team.ts:31 |
+| POST | /api/team/members/:param/archive/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:14#archive |
+| POST | /api/team/members/:param/individual-access/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:37 |
+| POST | /api/team/members/:param/restore/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:14#restore |
 | GET | /api/team/performance/ | query | analytics:view | safe_read | safe read only | owning_page | frontend/src/api/analytics.ts:29 |
-| GET | /api/team/permissions/catalog/ | query | owner_or_administrator | safe_read | safe read only | team_settings | frontend/src/api/team.ts:101 |
-| POST | /api/team/role-permissions/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:83 |
-| PATCH | /api/team/role-permissions/:param/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:79 |
-| GET | /api/team/roles/ | query | owner_or_administrator | safe_read | safe read only | team_settings | frontend/src/api/team.ts:13#list<br>frontend/src/api/team.ts:69 |
-| POST | /api/team/roles/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:13#create |
-| DELETE | /api/team/roles/:param/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:13#remove |
-| GET | /api/team/roles/:param/ | query | owner_or_administrator | safe_read | safe read only | team_settings | frontend/src/api/team.ts:13#retrieve |
-| PATCH | /api/team/roles/:param/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:13#update<br>frontend/src/api/team.ts:75 |
-| POST | /api/team/roles/:param/archive/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:13#archive |
-| POST | /api/team/roles/:param/restore/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:13#restore |
-| POST | /api/team/roles/:param/visibility/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:87 |
-| GET | /api/visit-plans/ | query | appointments permissions + current plan/client_scope | safe_read | safe read only | client_visit_plan | frontend/src/api/visitPlans.ts:19 |
-| POST | /api/visit-plans/ | mutation | appointments permissions + current plan/client_scope | none_proven | no automatic retry | client_visit_plan | frontend/src/api/visitPlans.ts:23 |
-| GET | /api/visit-plans/:param/ | query | appointments permissions + current plan/client_scope | safe_read | safe read only | client_visit_plan | frontend/src/api/visitPlans.ts:21 |
-| POST | /api/visit-plans/:param/commands/:param/ | mutation | appointments permissions + current plan/client_scope | none_proven | no automatic retry | client_visit_plan | frontend/src/api/visitPlans.ts:25 |
-| GET | /api/visit-plans/:param/history/ | query | appointments permissions + current plan/client_scope | safe_read | safe read only | client_visit_plan | frontend/src/api/visitPlans.ts:17 |
+| GET | /api/team/permissions/catalog/ | query | owner_or_administrator | safe_read | safe read only | team_settings | frontend/src/api/team.ts:119 |
+| POST | /api/team/role-permissions/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:101 |
+| PATCH | /api/team/role-permissions/:param/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:97 |
+| GET | /api/team/roles/ | query | owner_or_administrator | safe_read | safe read only | team_settings | frontend/src/api/team.ts:15#list<br>frontend/src/api/team.ts:87 |
+| POST | /api/team/roles/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:15#create<br>frontend/src/api/team.ts:17 |
+| DELETE | /api/team/roles/:param/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:15#remove |
+| GET | /api/team/roles/:param/ | query | owner_or_administrator | safe_read | safe read only | team_settings | frontend/src/api/team.ts:15#retrieve |
+| PATCH | /api/team/roles/:param/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:15#update<br>frontend/src/api/team.ts:93 |
+| POST | /api/team/roles/:param/archive/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:15#archive |
+| POST | /api/team/roles/:param/restore/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:15#restore |
+| POST | /api/team/roles/:param/visibility/ | mutation | owner_or_administrator | none_proven | no automatic retry | team_settings | frontend/src/api/team.ts:105 |
+| GET | /api/visit-plans/ | query | appointments permissions + current plan/client_scope | safe_read | safe read only | client_visit_plan | frontend/src/api/visitPlans.ts:49 |
+| POST | /api/visit-plans/ | mutation | appointments permissions + current plan/client_scope | none_proven | no automatic retry | client_visit_plan | frontend/src/api/visitPlans.ts:53 |
+| GET | /api/visit-plans/:param/ | query | appointments permissions + current plan/client_scope | safe_read | safe read only | client_visit_plan | frontend/src/api/visitPlans.ts:51 |
+| POST | /api/visit-plans/:param/commands/:param/ | mutation | appointments permissions + current plan/client_scope | none_proven | no automatic retry | client_visit_plan | frontend/src/api/visitPlans.ts:55 |
+| GET | /api/visit-plans/:param/credit-options/ | query | appointments permissions + current plan/client_scope | safe_read | safe read only | client_visit_plan | frontend/src/api/visitPlans.ts:43 |
+| GET | /api/visit-plans/:param/history/ | query | appointments permissions + current plan/client_scope | safe_read | safe read only | client_visit_plan | frontend/src/api/visitPlans.ts:47 |
+| GET | /api/visit-plans/:param/legacy-payment-options/ | query | appointments permissions + current plan/client_scope | safe_read | safe read only | client_visit_plan | frontend/src/api/visitPlans.ts:37 |
+| POST | /api/visit-plans/:param/preview-correction/:param/ | mutation | appointments permissions + current plan/client_scope | none_proven | no automatic retry | client_visit_plan | frontend/src/api/visitPlans.ts:39 |
+| POST | /api/visit-plans/:param/preview-terms/ | mutation | appointments permissions + current plan/client_scope | none_proven | no automatic retry | client_visit_plan | frontend/src/api/visitPlans.ts:45 |
+| GET | /api/visit-plans/:param/terms-history/ | query | appointments permissions + current plan/client_scope | safe_read | safe read only | client_visit_plan | frontend/src/api/visitPlans.ts:41 |
 | GET | /api/webhook-deliveries/ | query | owner_or_administrator | safe_read | safe read only | developer_delivery_details | frontend/src/api/developers.ts:46 |
 | POST | /api/webhook-deliveries/:param/retry/ | mutation | owner_or_administrator | none_proven | no automatic retry | developer_delivery_details | frontend/src/api/developers.ts:50 |
 | GET | /api/webhook-endpoints/ | query | owner_or_administrator | safe_read | safe read only | developer_delivery_details | frontend/src/api/developers.ts:38#list |
@@ -905,7 +1170,7 @@ Detection records which fallback signals currently exist in the owning page sour
 | POST | /api/webhook-endpoints/:param/archive/ | mutation | owner_or_administrator | none_proven | no automatic retry | developer_delivery_details | frontend/src/api/developers.ts:38#archive |
 | POST | /api/webhook-endpoints/:param/restore/ | mutation | owner_or_administrator | none_proven | no automatic retry | developer_delivery_details | frontend/src/api/developers.ts:38#restore |
 | POST | /api/webhook-endpoints/:param/test-delivery/ | mutation | owner_or_administrator | none_proven | no automatic retry | developer_delivery_details | frontend/src/api/developers.ts:40 |
-| GET | /api/work-queues/ | query | business_member | safe_read | safe read only | dashboard_work_queue | frontend/src/api/workQueues.ts:131 |
+| GET | /api/work-queues/ | query | business_member | safe_read | safe read only | dashboard_work_queue | frontend/src/api/workQueues.ts:132 |
 | GET | /api/working-hours/ | query | settings:view | safe_read | safe read only | working_hours_settings | frontend/src/api/workingHours.ts:9#list |
 | POST | /api/working-hours/ | mutation | settings:view | none_proven | no automatic retry | working_hours_settings | frontend/src/api/workingHours.ts:9#create |
 | DELETE | /api/working-hours/:param/ | mutation | settings:view | none_proven | no automatic retry | working_hours_settings | frontend/src/api/workingHours.ts:9#remove |
@@ -927,15 +1192,21 @@ Detection records which fallback signals currently exist in the owning page sour
 | automations.emit_task_overdue_runs | automations | system | derived_automation_key | automation_run_details | apps/automations/tasks.py:18 |
 | automations.process_automation_run | automations | automations:manage | business_and_idempotency_key | automation_run_details | apps/automations/tasks.py:6 |
 | automations.process_due_automation_runs | automations | system | locked_due_run_claim | automation_run_details | apps/automations/tasks.py:12 |
-| bots.process_due_outbound_messages | integrations | system | locked_due_message_claim | conversation_delivery_details | apps/bots/tasks.py:21 |
-| bots.process_outbound_message | integrations | conversations:send | message_delivery_key | conversation_delivery_details | apps/bots/tasks.py:12 |
-| bots.resume_answered_handoffs | default | system | locked_due_handoff_state_recheck | conversation_handoff_state | apps/bots/tasks.py:6 |
+| bots.process_due_inbound_batches | integrations | system | durable_due_batch_claim | inbound_batch_due_processing | apps/bots/tasks.py:6 |
+| bots.process_due_outbound_messages | integrations | system | locked_due_message_claim | conversation_delivery_details | apps/bots/tasks.py:27 |
+| bots.process_outbound_message | integrations | conversations:send | message_delivery_key | conversation_delivery_details | apps/bots/tasks.py:18 |
+| bots.resume_answered_handoffs | default | system | locked_due_handoff_state_recheck | conversation_handoff_state | apps/bots/tasks.py:12 |
 | crm.prune_command_idempotency | default | system | bounded_expiry_delete | none | apps/core/tasks.py:42 |
 | exports.process_due_jobs | reports_exports | system | locked_due_job_claim | import_export_status | apps/core/tasks.py:36 |
 | exports.process_job | reports_exports | requesting_user | job_state_claim | import_export_status | apps/core/tasks.py:30 |
 | files.scan_due_attachments | file_scans | system | atomic_scan_token_lease_and_terminal_state | automatic_due_scan_backoff_and_attachment_status | apps/core/tasks.py:25 |
 | imports.process_workspace | reports_exports | workspace_actor_current_permissions | operation_id_and_row_checkpoint | import_workspace_operation | apps/core/tasks.py:9 |
-| integrations.process_ycloud_events | default | system | provider_event_id_and_processing_claim | ycloud_event_retry | apps/integrations/tasks.py:4 |
+| integrations.cleanup_google_data | integrations | system | retention_cutoff_and_retryable_purge | scheduled_google_retention | apps/integrations/tasks.py:11 |
+| integrations.process_google_calendars | integrations | system | binding_and_due_operation_state | google_calendar_sync_status | apps/integrations/tasks.py:20 |
+| integrations.process_ycloud_events | default | system | provider_event_id_and_processing_claim | ycloud_event_retry | apps/integrations/tasks.py:26 |
+| integrations.process_ycloud_inbound | default | system | locked_due_event_and_inbound_message_identity | ycloud_event_retry_via_periodic_due_processing | apps/integrations/tasks.py:32 |
+| integrations.process_ycloud_media | default | system | media_job_claim_and_terminal_state | ycloud_media_due_processing | apps/integrations/tasks.py:46 |
+| medical.escalate_reception | default | system | due_unassigned_request_recheck | reception_escalation_due_processing | apps/medical/tasks.py:9 |
 | notifications.process_due_notifications | notifications | system | notification_delivery_state | notification_center | apps/notifications/tasks.py:7 |
 | pricing.run_kaspi_pricing_cycle | integrations | pricing_operator | rule_and_change_log_guard | pricing_operation_details | apps/pricing/tasks.py:7 |
 | routing.process_cycle | automations | system | cycle_state_guard | work_queue_status | apps/businesses/tasks.py:6 |

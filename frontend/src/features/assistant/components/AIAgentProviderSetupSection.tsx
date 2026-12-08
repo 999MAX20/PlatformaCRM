@@ -74,7 +74,7 @@ function ChannelsSection({
   const channelCards: Array<{ key: BotChannel["channel"]; title: string; description: string; logo?: string }> = [
     { key: "website", title: t("aiAgents.channel.website"), description: t("aiAgents.channel.websiteText") },
     { key: "telegram", title: "Telegram", description: t("aiAgents.channel.telegramText"), logo: "/integrations_logos/telegram.png" },
-    { key: "whatsapp", title: "WhatsApp", description: t("aiAgents.channel.whatsappText"), logo: "/integrations_logos/whatsapp.png" },
+    { key: "whatsapp", title: "WhatsApp Business Account", description: t("aiAgents.channel.whatsappText"), logo: "/integrations_logos/whatsapp.png" },
     { key: "instagram", title: "Instagram", description: t("aiAgents.channel.instagramText"), logo: "/integrations_logos/instagram.png" },
   ];
   const requestedChannel = channelCards.find(item => item.key === searchParams.get("channel"))?.key;

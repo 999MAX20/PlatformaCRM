@@ -3,12 +3,12 @@ import fs from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import vm from "node:vm";
 import test from "node:test";
-import { QueryClient, infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { QueryClient, queryOptions } from "@tanstack/react-query";
 
 function setup() {
   const requests = [];
   const stub = name => new Proxy({}, { get: (_, method) => async params => { requests.push({ name, method, params }); return { results: [], next: params?.page === 1 ? "/next" : null }; } });
-  const context = { URL, URLSearchParams, Promise, Number, infiniteQueryOptions, queryOptions,
+  const context = { URL, URLSearchParams, Promise, Number, queryOptions,
     tasksApi: stub("tasks"), workQueuesApi: stub("queues"), clientsApi: stub("clients"), leadsApi: stub("leads"),
     dealsApi: stub("deals"), pipelinesApi: stub("pipelines"), pipelineStagesApi: stub("stages"),
     notificationsApi: stub("notifications"), botConversationsApi: stub("bots"),
@@ -40,24 +40,22 @@ test("task locale participates in list and summary parameters and cache identity
   assert.notDeepEqual(h.taskWorkspaceQuery(ru.list).queryKey, h.taskWorkspaceQuery(kk.list).queryKey);
 });
 
-test("task hover warms the actual infinite workspace contract and supports the next page", async () => {
+test("task hover warms the same page and page size requested by the workspace", async () => {
   const h = setup(), client = new QueryClient({ defaultOptions: { queries: { staleTime: 5 * 60_000, retry: false, gcTime: Infinity } } });
   const pending = [];
-  h.prefetchRouteData("/app/tasks?bucket=today&assignee=9", { prefetchInfiniteQuery: options => { const result = client.prefetchInfiniteQuery(options); pending.push(result); return result; } }, "7");
+  h.prefetchRouteData("/app/tasks?bucket=today&assignee=9&page=2&page_size=10", { prefetchQuery: options => { const result = client.prefetchQuery(options); pending.push(result); return result; } }, "7");
   await Promise.all(pending);
-  const options = h.taskWorkspaceQuery(h.taskWorkspaceParams(7, new URLSearchParams("bucket=today&assignee=9")).list);
+  const options = h.taskWorkspaceQuery(h.taskWorkspaceParams(7, new URLSearchParams("bucket=today&assignee=9&page=2&page_size=10")).list);
   const data = client.getQueryData(options.queryKey);
-  assert.equal(data.pages.length, 1);
-  assert.equal(data.pageParams[0], 1);
+  assert.equal(data.results.length, 0);
   assert.equal(h.requests.length, 1);
   assert.equal(h.requests[0].method, "listPage");
   assert.equal(h.requests[0].params.business, 7);
   assert.equal(h.requests[0].params.bucket, "today");
-  await client.fetchInfiniteQuery(options);
+  assert.equal(h.requests[0].params.page, 2);
+  assert.equal(h.requests[0].params.page_size, 10);
+  await client.fetchQuery(options);
   assert.equal(h.requests.length, 1, "opening the workspace consumes the prefetched cache without another request");
-  const next = options.getNextPageParam(data.pages[0], data.pages);
-  await options.queryFn({ pageParam: next });
-  assert.equal(h.requests[1].params.page, 2);
   client.clear();
 });
 
@@ -65,21 +63,21 @@ test("task workspace cache stays distinct after a Business switch", async () => 
   const h = setup(), client = new QueryClient({ defaultOptions: { queries: { staleTime: 5 * 60_000, retry: false, gcTime: Infinity } } });
   const first = h.taskWorkspaceQuery(h.taskWorkspaceParams(7, new URLSearchParams()).list);
   const second = h.taskWorkspaceQuery(h.taskWorkspaceParams(8, new URLSearchParams()).list);
-  await client.prefetchInfiniteQuery(first);
-  await client.fetchInfiniteQuery(second);
+  await client.prefetchQuery(first);
+  await client.fetchQuery(second);
   assert.deepEqual(h.requests.map(request => request.params.business), [7, 8]);
-  await client.fetchInfiniteQuery(first);
+  await client.fetchQuery(first);
   assert.equal(h.requests.length, 2);
   client.clear();
 });
 
 test("record task drilldown scopes both totals and paged results to the same appointment", async () => {
   const h = setup();
-  const filters = h.taskWorkspaceParams(7, new URLSearchParams("tab=all&appointment_ids=42&bucket=done"));
+  const filters = h.taskWorkspaceParams(7, new URLSearchParams("tab=all&appointment_ids=42&bucket=done&page=2"));
   assert.equal(filters.base.appointment_ids, "42");
   assert.equal(filters.list.appointment_ids, "42");
   assert.equal(filters.list.status, "done");
-  await h.taskWorkspaceQuery(filters.list).queryFn({ pageParam: 2 });
+  await h.taskWorkspaceQuery(filters.list).queryFn();
   assert.equal(h.requests[0].params.appointment_ids, "42");
   assert.equal(h.requests[0].params.page, 2);
   assert.equal(h.taskWorkspaceParams(7, new URLSearchParams()).base.appointment_ids, undefined);

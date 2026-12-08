@@ -53,7 +53,7 @@ CRM-D04,21.11: [план разделения и карта текущих за�
 | Что подготовить для создания сущностей | [Матрица зависимостей и подсказок 04.11](testing/entity-prerequisites-20261104.md) — статический анализ; существующие условия отдельно от предложений онбординга |
 | Tenant, роли, MFA, сессии, поддержка | [Доступ](current/access.md) |
 | AI, знания, подтверждения, безопасность клиента | [AI](current/ai.md) |
-| Интерфейс, состояния, typography/tokens | [Frontend](current/frontend.md) |
+| Поведение экранов и результаты проверок | [Интерфейс CRM](current/frontend.md) |
 | Connectors, импорт/экспорт, реальные каналы | [Интеграции](current/integrations.md) |
 | Среда, worker, AV, backup, production boundary | [Эксплуатация](current/operations.md) |
 | Архитектура изменений | [Инженерные правила](current/engineering.md) |

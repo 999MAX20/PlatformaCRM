@@ -10,7 +10,7 @@ from apps.core.models import FileAttachment
 from . import tests_signing_sessions as fixtures
 from .audit import MedicalAuditUnavailable
 from .document_finalization_services import finalize_document
-from .models import MedicalDocumentFinalization
+from .models import MedicalAuditEvent, MedicalDocumentFinalization
 from .tests_document_rules import default_rule
 from .tests_patient_services import key
 
@@ -69,6 +69,36 @@ class DocumentFinalizationTests(TestCase):
         self.assertEqual(self.version.document.state, "finalized")
         with self.assertRaises(InvalidTransition):
             self.change(target="draft", expected_state_revision=4, reason="Must use correction", idempotency_key="return-final")
+
+    def test_signed_export_uses_finalization_bytes_and_rechecks_export_right(self):
+        permission, _ = RolePermission.objects.update_or_create(business_role=self.role, resource="medical_documents",
+            action="export", defaults={"scope": "business", "is_allowed": True})
+        api = APIClient()
+        api.force_authenticate(self.doctor)
+        root = f"/api/medical/documents/versions/{self.version.pk}/"
+        scope = {"business_id": self.business.pk, "patient_id": self.patient.pk,
+            "appointment_id": self.appointment.pk, "language": "kk", "signed": True}
+
+        self.sign_all()
+        self.assertEqual(api.post(root + "pdf-download/", scope, format="json").status_code, 404)
+        item, _ = self.finalize()
+        with item.artifact.attachment.file.open("rb") as source:
+            expected = source.read()
+        for route, action in (("pdf-download/", "document_exported"), ("pdf-print/", "document_print_requested")):
+            with self.subTest(route=route):
+                response = api.post(root + route, scope, format="json")
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.content, expected)
+                self.assertTrue(MedicalAuditEvent.objects.filter(action=action, actor=self.doctor,
+                    patient=self.patient, document_version=self.version).exists())
+        with patch("apps.medical.document_artifact_services.write_patient_audit", side_effect=MedicalAuditUnavailable):
+            response = api.post(root + "pdf-print/", scope, format="json")
+        self.assertEqual(response.status_code, 503)
+        permission.is_allowed = False
+        permission.save(update_fields=["is_allowed"])
+        with patch("apps.medical.document_artifact_services.open_clean_attachment", side_effect=AssertionError("Do not open")):
+            self.assertEqual(api.post(root + "pdf-download/", scope, format="json").status_code, 403)
+            self.assertEqual(api.post(root + "pdf-print/", scope, format="json").status_code, 403)
 
     def test_document_without_required_signatures_finalizes_without_session(self):
         self.no_signers()

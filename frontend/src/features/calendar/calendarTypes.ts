@@ -1,4 +1,4 @@
-export type CalendarViewMode = "week" | "month" | "year";
+export type CalendarViewMode = "day" | "week" | "month";
 
 export type CalendarResource = {
   id: number | null;

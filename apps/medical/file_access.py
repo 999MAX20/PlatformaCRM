@@ -9,6 +9,7 @@ from apps.businesses.models import Business
 from .appointment_access import assert_appointment_medical_basis
 from .correction_access_context import assert_correction_access, scoped_request
 from .models import MedicalAttachment, MedicalCorrectionAccess, PatientProfile
+from .owner_reads import can_read_medical_as_owner, owner_medical_appointment
 from .participation_access import assert_treatment_medical_basis
 from .role_access import MedicalRoleContext, assert_medical_branch_permission, assert_medical_role_permission
 
@@ -18,7 +19,7 @@ class FileAccessContext:
     business: Business
     patient: PatientProfile
     branch: Branch
-    role: MedicalRoleContext
+    role: MedicalRoleContext | None
     correction: MedicalCorrectionAccess | None = None
     head_scope: bool = False
 
@@ -46,15 +47,20 @@ def medical_file_context(*, actor, business_id, patient_id, action="view", appoi
     business = Business.objects.select_for_update().filter(pk=business_id).first()
     if business is None:
         raise NotFound()
-    role = assert_medical_role_permission(actor, business, "medical_files", action)
-    if role.kind not in {"doctor", "head"}:
-        raise PermissionDenied()
-    assert_medical_role_permission(actor, business, "medical_records", "view")
+    owner_read = action == "view" and appointment_id is not None and can_read_medical_as_owner(actor, business)
+    if not owner_read:
+        role = assert_medical_role_permission(actor, business, "medical_files", action)
+        if role.kind not in {"doctor", "head"}:
+            raise PermissionDenied()
+        assert_medical_role_permission(actor, business, "medical_records", "view")
     patient = PatientProfile.objects.select_for_update().select_related("client").filter(
         pk=patient_id, business=business, client__business=business).first()
     if patient is None:
         raise NotFound()
     assert_can(actor, business, Resources.CLIENTS, Actions.VIEW, obj=patient.client)
+    if owner_read:
+        appointment = owner_medical_appointment(business, appointment_id, patient=patient)
+        return FileAccessContext(business, patient, appointment.branch, None)
     correction = None
     if appointment_id is not None:
         access = assert_appointment_medical_basis(actor=actor, business=business, patient_id=patient_id,

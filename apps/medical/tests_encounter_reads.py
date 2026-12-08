@@ -4,6 +4,7 @@ from django.db import DatabaseError
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+from rest_framework.test import APIClient
 
 from apps.businesses.models import Business
 from apps.clients.models import Client
@@ -55,6 +56,24 @@ class TreatingClinicianReadTests(TestCase):
         self.assertEqual(first["revision"], 1)
         self.assertEqual(later["author_id"], self.owner.pk)
         self.assertEqual(later["content"], {"plan": "Another author"})
+
+    def test_history_appointment_filter_narrows_existing_access_without_granting_it(self):
+        api = APIClient()
+        api.force_authenticate(self.doctor)
+        url = "/api/medical/encounters/workspace/"
+        params = {"business_id": self.business.pk, "patient_id": self.patient.pk,
+            "appointment_id": self.appointment.pk, "history_appointment_id": self.appointment.pk}
+        response = api.get(url, params)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual([row["version_id"] for row in response.data["encounters"]], [self.version.pk])
+
+        response = api.get(url, {**params, "history_appointment_id": self.appointment.pk + 1})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["encounters"], [])
+
+        self.appointment.status = "completed"
+        self.appointment.save(update_fields=["status"])
+        self.assertEqual(api.get(url, params).status_code, 403)
 
     def test_patient_history_from_other_branch_does_not_require_target_write_access(self):
         # The historical branch is set before encrypting its new version.

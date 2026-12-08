@@ -55,5 +55,7 @@ class DocumentArtifactMigrationTests(TransactionTestCase):
             MigrationExecutor(connection).migrate([("medical", "0037_document_export_audit")])
         self.assertTrue(MedicalAuditEvent.objects.filter(pk=event.pk, document_version=self.version).exists())
         self.assertTrue(MigrationExecutor(connection).loader.applied_migrations.get(("medical", "0038_document_export_audit_constraints")))
+        # Later migrations were reversed before the export guard stopped the rollback.
+        MigrationExecutor(connection).migrate(self.leaves)
         self.assertIsNotNone(write_patient_audit(actor=self.doctor, business=self.business, patient=self.patient,
             action="document_print_requested", document_version=self.version).pk)

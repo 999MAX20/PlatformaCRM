@@ -1,3 +1,4 @@
+import { withCrmConfirmation } from "./crm-confirm";
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { execFileSync } from "node:child_process";
@@ -51,12 +52,12 @@ for (const language of ["ru", "kk", "en"] as const) for (const mobile of [false,
     await expect(form.getByRole("button", { name: t["medical.participation.invite"], exact: true })).toBeDisabled();
     await direction.fill("Synthetic organizational work\n" + "A".repeat(140));
     await plannedDate.fill("2026-12-01");
-    page.once("dialog", dialog => dialog.dismiss());
-    await page.keyboard.press("Escape");
+
+    await withCrmConfirmation(page, "dismiss", () => page.keyboard.press("Escape"));
     await expect(reason).toHaveValue(`Synthetic handoff ${language} ${mobile}`);
     await branch.click();
-    page.once("dialog", dialog => dialog.dismiss());
-    await page.getByRole("option", { name: "First", exact: true }).click();
+
+    await withCrmConfirmation(page, "dismiss", () => page.getByRole("option", { name: "First", exact: true }).click());
     await expect(branch).toContainText("Second");
     const keys: string[] = [];
     await page.route("**/api/medical/participations/", async route => {
@@ -177,8 +178,8 @@ test("proposal mobile: loading, read recovery and actual role revocation", async
   await expect(reason).toHaveValue("Synthetic concurrent proposal");
   await expect(reason).toHaveAttribute("readonly", "");
   await workspace.screenshot({ path: info.outputPath("proposal-conflict.png") });
-  page.once("dialog", dialog => dialog.accept());
-  await workspace.getByRole("button", { name: ru["medical.clinical.reload"], exact: true }).click();
+
+  await withCrmConfirmation(page, "accept", () => workspace.getByRole("button", { name: ru["medical.clinical.reload"], exact: true }).click());
   const row = workspace.getByTestId(`outgoing-${item.id}`);
   await expect(row).toContainText(ru["medical.participation.state.pending"]);
   expect((await page.request.post(`${process.env.E2E_API_BASE_URL}/api/medical/participations/${item.id}/withdraw/`, {

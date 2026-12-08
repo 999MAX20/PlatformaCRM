@@ -54,6 +54,11 @@ frontend and worker source roots and build/profile. Do not stop others' processe
 Disposable test databases/build outputs are allowed, not alternate source trees.
 Working-DB migrations and removal of old trees need their own agreed scope/checks.
 
+Use [the main local PlatformaCRM stand](http://127.0.0.1:5173) for every local
+demonstration to the owner. Before presenting a change, verify that it is running
+on this stand. Use temporary stands for isolated checks. If the change is only
+verified there, report what still prevents showing it on `5173`.
+
 ## 2. One bounded work cycle
 
 - Use the existing task ID/source and record a compact contract before implementation:
@@ -118,8 +123,7 @@ contracts → frontend integration → E2E. Do not polish a page while rules are
   working hours and overlap rules. Important actions write activity; sensitive or
   destructive actions write audit logs. Archive/restore critical data by default;
   merge/delete flows remain traceable.
-- React uses `frontend/src/api/*`; no raw API calls in components. Search/reuse existing
-  layers first. Provider-specific behavior stays behind connectors/provider adapters.
+- Provider-specific behavior stays behind connectors/provider adapters.
 - Never expose secrets/tokens. Use env/config, encrypted credentials and masked
   serializers. Merchant daily UI hides provider technical complexity in setup/help.
 - AI stays optional: ordinary CRM continues when it is unavailable. Critical changes
@@ -143,7 +147,7 @@ checkpoint. No document date, old checkbox or archived "continue" authorizes wor
 | CRM lifecycle / money / automation | `docs/current/crm.md` |
 | Permissions / tenant / identity | `docs/current/access.md` |
 | AI grounding / actions / safety | `docs/current/ai.md` |
-| Frontend / shared UI | `docs/current/frontend.md` |
+| Implemented screen behavior | `docs/current/frontend.md` |
 | Connectors / imports / exports | `docs/current/integrations.md` |
 | Environment / files / operations | `docs/current/operations.md` |
 | Verification | `docs/testing/testing.md`, `docs/testing/CODEX_TASK_TEMPLATE.md` |
@@ -295,35 +299,3 @@ scope остатка нет, написать это явно; внешнюю п
 backlog, не удалять открытые acceptance IDs и не превращать заметку в разрешение
 следующего этапа. Подробные команды остаются в checkpoint, краткий результат —
 в STATUS. Docs-only проверка следует действующей пропорциональной матрице.
-
-## 8. Authenticated UI content
-
-UI skill routing and evidence: [frontend contract](docs/current/frontend.md#применение-ui-скиллов).
-Before reopening work, apply the personal `Preserve completed work` rule and §2.
-
-### Industry-neutral terminology — owner decision 2026-10-15
-
-The shared CRM interface and platform administration serve businesses in any
-industry. A dentistry pilot does not authorize dental terminology in common
-navigation, headings, fields, statuses, errors, empty states, resource presets or
-default AI roles/instructions. Use Business, Client, Specialist and neutral resource
-names (RU: «Бизнес», «Клиент», «Специалист», «Оборудование»/«Рабочее место»), with
-correct grammar and equivalent RU/KK/EN translations. Apply this to new pages and
-components as well as existing ones; check visible values, not just translation keys.
-Explicit industry choices and deliberately selected industry templates may name the
-industry. Preserve user-entered business data, medical/legal safety restrictions
-and technical API/DB identifiers; these are not generic interface labels. Do not
-make an industry template the default for every business. Review terminology and
-representative translated screens when adding or changing UI copy.
-
-Every visible block must serve navigation, a metric, real business data, an action,
-form, list/entity card, chart, integration status, meaningful empty-state action or
-system alert. Do not invent decorative/marketing/demo/motivational/explanatory blocks
-unless explicitly requested. Dashboard pages show business state, not explain PlatformaCRM.
-
-Copy comes from the prompt, existing page structure, approved content map,
-i18n/constants or real API/model fields; do not invent static Russian page text.
-Check each new block's purpose, allowed copy source and real backing (data/action/
-navigation/form/setting/empty state/status). Fix failing new blocks within scope.
-Do not remove an existing functional block merely because a negatively worded review
-question got "no". Explicit explanatory requests still require truthful approved content.

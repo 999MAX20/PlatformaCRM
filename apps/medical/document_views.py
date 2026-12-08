@@ -15,15 +15,28 @@ from .document_export_history import list_document_export_history
 from .document_review_services import read_document_review, transition_document_review
 from .document_requirements import read_document_requirements
 from .document_head_review import confirm_document_by_head, read_document_head_review
+from .document_head_gaps import list_head_document_gaps
+from .document_head_queue import list_head_document_queue
+from .document_registry import find_registry_document
 from .document_finalization_services import finalize_document, finalization_data
 from .signing_services import read_document_signing, read_signing_pdf, start_synthetic_signing, advance_synthetic_signing, signing_session_data
 from .document_artifact_services import prepare_document_signing_pdf
 from .file_audit import record_denied_file_access as record_denied_document_access
+from .form_058 import FORM_058_CODE
 
 
 class DocumentScopeSerializer(StrictSerializer):
     business_id = serializers.IntegerField(min_value=1)
     patient_id = serializers.IntegerField(min_value=1)
+
+
+class DocumentHeadQueueSerializer(StrictSerializer):
+    business_id = serializers.IntegerField(min_value=1)
+
+class DocumentRegistrySerializer(DocumentHeadQueueSerializer):
+    document_id = serializers.IntegerField(min_value=1, max_value=2**53 - 1)
+    version_id = serializers.IntegerField(min_value=1, max_value=2**53 - 1, required=False)
+    kind = serializers.ChoiceField(choices=("form_058", "other"), required=False)
 
 
 class DocumentReadSerializer(DocumentScopeSerializer):
@@ -38,6 +51,10 @@ class DocumentScopedReadSerializer(DocumentReadSerializer):
 class DocumentArtifactSerializer(DocumentScopedReadSerializer):
     correction_access_id = serializers.IntegerField(min_value=1, required=False)
     language = serializers.ChoiceField(choices=("ru", "kk", "en"))
+
+
+class DocumentPdfExportSerializer(DocumentArtifactSerializer):
+    signed = serializers.BooleanField(required=False, default=False)
 
 
 class DocumentRequirementsSerializer(DocumentScopedReadSerializer):
@@ -78,6 +95,7 @@ class DocumentSigningActionSerializer(DocumentRequirementsSerializer):
 
 class DocumentListSerializer(DocumentScopedReadSerializer):
     encounter_id = serializers.IntegerField(min_value=1, required=False)
+    source_appointment_id = serializers.IntegerField(min_value=1, required=False)
     before_id = serializers.IntegerField(min_value=1, required=False)
     limit = serializers.IntegerField(min_value=1, max_value=50, required=False, default=20)
 
@@ -105,6 +123,7 @@ class DocumentDraftSerializer(DocumentScopeSerializer):
     reason = serializers.CharField(max_length=2000, allow_blank=True, required=False, trim_whitespace=False)
     participation_id = serializers.IntegerField(min_value=1, required=False)
     expected_source_digest = serializers.RegexField(r"\A[a-f0-9]{64}\Z", required=False, trim_whitespace=False)
+    preparation_token = serializers.UUIDField(required=False)
 
 
 class DocumentUpdateSerializer(DocumentDraftSerializer):
@@ -129,12 +148,13 @@ class MedicalDocumentViewSet(viewsets.GenericViewSet):
                 "list": DocumentListSerializer, "revisions": DocumentHistorySerializer,
                 "workspace_access": DocumentAccessSerializer, "preview": DocumentPreviewSerializer,
                 "prepare_pdf": DocumentArtifactSerializer, "pdf": DocumentArtifactSerializer,
-                "export_pdf": DocumentArtifactSerializer, "print_pdf": DocumentArtifactSerializer,
+                "export_pdf": DocumentPdfExportSerializer, "print_pdf": DocumentPdfExportSerializer,
                 "prepare_docx": DocumentArtifactSerializer, "export_docx": DocumentArtifactSerializer,
                 "export_history": DocumentExportHistorySerializer,
                 "review_state": DocumentExportHistorySerializer,
                 "requirements": DocumentRequirementsSerializer,
-                "head_review": DocumentRequirementsSerializer,
+                "head_review": DocumentRequirementsSerializer, "head_queue": DocumentHeadQueueSerializer,
+                "head_gaps": DocumentHeadQueueSerializer, "registry_match": DocumentRegistrySerializer,
                 "head_confirm": DocumentHeadConfirmSerializer,
                 "signing": DocumentArtifactSerializer, "prepare_signing": DocumentArtifactSerializer,
                 "start_signing": DocumentSigningStartSerializer, "advance_signing": DocumentSigningActionSerializer,
@@ -161,6 +181,12 @@ class MedicalDocumentViewSet(viewsets.GenericViewSet):
         return Response({"id": version.document_id, "version_id": version.pk,
                          "revision": version.revision, "replayed": replayed},
                         status=201 if document_id is None and not replayed else 200)
+
+    @action(detail=False, methods=["post"], url_path="registry-match")
+    def registry_match(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response(find_registry_document(actor=request.user, **serializer.validated_data))
 
     def create(self, request):
         return self._command(request)
@@ -203,6 +229,24 @@ class MedicalDocumentViewSet(viewsets.GenericViewSet):
 
     def list(self, request):
         return self._read(request, list_patient_documents)
+
+    @action(detail=False, methods=["get"], url_path="head-queue")
+    def head_queue(self, request):
+        return self._read_head_summary(request, list_head_document_queue)
+
+    @action(detail=False, methods=["get"], url_path="head-gaps")
+    def head_gaps(self, request):
+        return self._read_head_summary(request, list_head_document_gaps)
+
+    def _read_head_summary(self, request, service):
+        serializer = self.get_serializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        business_id = serializer.validated_data["business_id"]
+        try:
+            return Response(service(actor=request.user, business_id=business_id))
+        except (NotFound, PermissionDenied):
+            record_denied_document_access(actor=request.user, business_id=business_id)
+            raise
 
     @action(detail=False, methods=["get"], url_path=r"versions/(?P<version_id>[0-9]+)/head-review")
     def head_review(self, request, version_id=None):
@@ -318,13 +362,16 @@ class MedicalDocumentViewSet(viewsets.GenericViewSet):
                 prepare_file = prepare_document_draft_docx if format == "docx" else prepare_document_draft_pdf
                 item, replayed = prepare_file(actor=request.user, version_id=int(version_id), **scope)
                 from .document_artifact_access import document_artifact_can_export
-                can_export = document_artifact_can_export(actor=request.user, version_id=int(version_id),
-                    **{key: value for key, value in scope.items() if key != "language"})
+                access_scope = {key: value for key, value in scope.items() if key != "language"}
+                access_scope.update(actor=request.user, version_id=int(version_id))
+                can_export = document_artifact_can_export(**access_scope)
                 return Response({"artifact_id": item.pk, "version_id": item.version_id, "language": item.language,
                     "scan_status": item.attachment.scan_status, "replayed": replayed,
                     "can_export": can_export,
-                    "can_docx": document_artifact_can_docx(actor=request.user, version_id=int(version_id),
-                        **{key: value for key, value in scope.items() if key != "language"})}, status=200 if replayed else 201)
+                    "can_print": format == "pdf" and (can_export or (
+                        item.version.document.template_code == FORM_058_CODE
+                        and document_artifact_can_export(for_print=True, **access_scope))),
+                    "can_docx": document_artifact_can_docx(**access_scope)}, status=200 if replayed else 201)
             if format == "docx":
                 content = read_document_draft_docx(actor=request.user, version_id=int(version_id), **scope)
             else:

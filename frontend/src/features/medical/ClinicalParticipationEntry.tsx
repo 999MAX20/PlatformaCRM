@@ -1,3 +1,4 @@
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
 import { useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { Tabs } from "../../components/ui/Tabs";
 import { useI18n } from "../../lib/i18n";
@@ -16,6 +17,7 @@ export function ClinicalParticipationEntry({ businessId, patientId, participatio
   businessId: number; patientId: number; participationId: number; navigationRef: Ref<ClinicalEntryHandle>;
   onDirtyChange?: (dirty: boolean) => void; onDenied: (cause: unknown) => void;
 }) {
+  const confirmCrm = useCrmConfirm();
   const { t } = useI18n();
   const prefix = useId();
   const [tab, setTab] = useState<Tab>("overview");
@@ -27,13 +29,13 @@ export function ClinicalParticipationEntry({ businessId, patientId, participatio
   const scope = useMemo(() => ({ business_id: businessId, patient_id: patientId, participation_id: participationId }),
     [businessId, patientId, participationId]);
   const changed = useCallback((state: MedicalFilesState) => { guard.current = state; setFileState(state); }, []);
-  const beforeLeave = useCallback(() => !guard.current.pending && (!guard.current.dirty || window.confirm(t("medical.clinical.discard"))), [t]);
+  const beforeLeave = useCallback(async () => !guard.current.pending && (!guard.current.dirty || (await confirmCrm(t("medical.clinical.discard")))), [t, confirmCrm]);
   useImperativeHandle(navigationRef, () => ({ beforeLeave: async () => beforeLeave() }), [beforeLeave]);
   useUnsavedEntryWarning(fileState.dirty || fileState.pending);
   useEffect(() => { onDirtyChange?.(fileState.dirty || fileState.pending); }, [fileState, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
-  function navigate(next: Tab) {
-    if (next === tab || !beforeLeave()) return;
+  async function navigate(next: Tab) {
+    if (next === tab || !(await beforeLeave())) return;
     if (guard.current.dirty) setFileReset(value => value + 1);
     setTab(next);
   }
@@ -45,16 +47,16 @@ export function ClinicalParticipationEntry({ businessId, patientId, participatio
         { value: "teeth", label: t("medical.tooth.title") }, { value: "files", label: t("medical.files.title") },
       ]} />
     <div role="tabpanel" id={`${prefix}-panel-overview`} aria-labelledby={`${prefix}-tab-overview`} hidden={tab !== "overview"}>
-      {tab === "overview" ? <ParticipationClinicalOverview {...props} onHistory={() => {
-        navigate("history"); requestAnimationFrame(() => document.getElementById(`${prefix}-tab-history`)?.focus());
+      {tab === "overview" ? <ParticipationClinicalOverview {...props} onHistory={async () => {
+        await navigate("history"); requestAnimationFrame(() => document.getElementById(`${prefix}-tab-history`)?.focus());
       }} /> : null}
     </div>
     <div role="tabpanel" id={`${prefix}-panel-history`} aria-labelledby={`${prefix}-tab-history`} hidden={tab !== "history"}>
       {tab === "history" ? <ParticipationClinicalHistory {...props} memory={history} /> : null}
     </div>
     <div role="tabpanel" id={`${prefix}-panel-teeth`} aria-labelledby={`${prefix}-tab-teeth`} hidden={tab !== "teeth"}>
-      {tab === "teeth" ? <ParticipationToothChart {...props} onFiles={tooth => {
-        if (files.current?.openTooth(tooth)) { setTab("files"); requestAnimationFrame(() => document.getElementById(`${prefix}-tab-files`)?.focus()); }
+      {tab === "teeth" ? <ParticipationToothChart {...props} onFiles={async tooth => {
+        if (await files.current?.openTooth(tooth)) { setTab("files"); requestAnimationFrame(() => document.getElementById(`${prefix}-tab-files`)?.focus()); }
       }} /> : null}
     </div>
     <div role="tabpanel" id={`${prefix}-panel-files`} aria-labelledby={`${prefix}-tab-files`} hidden={tab !== "files"}>

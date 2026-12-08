@@ -13,12 +13,12 @@ from apps.scheduling.models import Resource
 from apps.services.models import Service
 from .access import assert_branch_access
 from .models import Branch, BranchService, BranchTravelTime, ScheduleDay, SpecialistBranch
-from .schedule import normalize_intervals, validate_specialist_schedule
+from .schedule import normalize_intervals, validate_room_schedule, validate_specialist_schedule
 
 
-def _lock_and_authorize(branch, actor):
+def _lock_and_authorize(branch, actor, resource=Resources.SETTINGS):
     Business.objects.select_for_update().get(pk=branch.business_id)
-    assert_can(actor, branch.business, Resources.SETTINGS, Actions.UPDATE)
+    assert_can(actor, branch.business, resource, Actions.UPDATE)
     assert_branch_access(actor, branch.business, branch)
     if branch.archived_at:
         raise ValidationError({"branch": "Restore the branch before editing its configuration."})
@@ -40,7 +40,7 @@ def _staff(branch, resource_id):
 
 @transaction.atomic
 def save_offer(*, branch, actor, service_id, duration_minutes, price_from, is_active=True):
-    _lock_and_authorize(branch, actor)
+    _lock_and_authorize(branch, actor, Resources.CLINIC_SERVICES)
     service = Service.objects.filter(business=branch.business, pk=service_id, is_archived=False).first()
     if service is None:
         raise ValidationError({"service": "Select a service of this business."})
@@ -56,8 +56,8 @@ def save_offer(*, branch, actor, service_id, duration_minutes, price_from, is_ac
 
 
 @transaction.atomic
-def save_assignment(*, branch, actor, resource_id, service_ids, is_active=True):
-    _lock_and_authorize(branch, actor)
+def save_assignment(*, branch, actor, resource_id, service_ids, is_active=True, permission_resource=Resources.SETTINGS):
+    _lock_and_authorize(branch, actor, permission_resource)
     resource = _staff(branch, resource_id)
     service_ids = set(service_ids)
     services = Service.objects.filter(business=branch.business, pk__in=service_ids, is_archived=False,
@@ -81,7 +81,7 @@ def save_assignment(*, branch, actor, resource_id, service_ids, is_active=True):
 
 @transaction.atomic
 def save_schedule_day(*, branch, actor, resource_id=None, weekday=None, date=None, intervals=None, remove=False, effective_from=None):
-    _lock_and_authorize(branch, actor)
+    _lock_and_authorize(branch, actor, Resources.CLINIC_SCHEDULE)
     if (date is None) == (weekday is None) or (weekday is not None and weekday not in range(7)):
         raise ValidationError({"weekday": "Choose one weekday or one date."})
     resource = None
@@ -101,15 +101,27 @@ def save_schedule_day(*, branch, actor, resource_id=None, weekday=None, date=Non
         raise ValidationError({"effective_from": "An effective date applies only to regular hours."})
     if date is None:
         values["effective_from"] = effective_from or date_type.min
+    room_ids = set()
     if remove:
         if date is None:
             raise ValidationError({"date": "Only date overrides can be removed; use empty intervals for a day off."})
         ScheduleDay.objects.filter(**values).delete()
         row = None
     else:
-        row, _ = ScheduleDay.objects.update_or_create(**values, defaults={"business": branch.business, "intervals": normalize_intervals(intervals)})
+        normalized = normalize_intervals(intervals)
+        room_ids = {interval["room"] for interval in normalized if "room" in interval}
+        if room_ids:
+            if (branch.business.business_type != Business.BusinessTypes.DENTISTRY or branch.uses_business_defaults
+                    or resource is None or resource.resource_type != Resource.ResourceTypes.STAFF):
+                raise ValidationError({"intervals": "Rooms can be assigned to specialist shifts in a dental branch."})
+            if Resource.objects.filter(business=branch.business, branch=branch, pk__in=room_ids,
+                    resource_type=Resource.ResourceTypes.ROOM, is_active=True, retired_at__isnull=True).count() != len(room_ids):
+                raise ValidationError({"intervals": "Select active rooms from this branch."})
+        row, _ = ScheduleDay.objects.update_or_create(**values, defaults={"business": branch.business, "intervals": normalized})
     if resource and resource.resource_type == "staff":
         validate_specialist_schedule(resource)
+        if branch.business.business_type == Business.BusinessTypes.DENTISTRY and (remove or room_ids):
+            validate_room_schedule(branch, resource, weekday=weekday, date=date, effective_from=values.get("effective_from"))
     from .management_schedule import assert_future_hours
     assert_future_hours(branch, resource, date=date, weekday=weekday)
     _audit(actor, branch, row or branch, "branch_schedule")
@@ -118,7 +130,7 @@ def save_schedule_day(*, branch, actor, resource_id=None, weekday=None, date=Non
 
 @transaction.atomic
 def save_schedule_weekdays(*, branch, actor, weekdays, resource_id=None, intervals=None, effective_from=None):
-    _lock_and_authorize(branch, actor)
+    _lock_and_authorize(branch, actor, Resources.CLINIC_SCHEDULE)
     if (not isinstance(weekdays, list) or not 1 <= len(weekdays) <= 7
             or any(type(day) is not int or day not in range(7) for day in weekdays)
             or len(set(weekdays)) != len(weekdays)):
@@ -129,7 +141,7 @@ def save_schedule_weekdays(*, branch, actor, weekdays, resource_id=None, interva
 
 @transaction.atomic
 def save_travel_time(*, branch, actor, other_id, minutes):
-    _lock_and_authorize(branch, actor)
+    _lock_and_authorize(branch, actor, Resources.CLINIC_SCHEDULE)
     other = Branch.objects.filter(business=branch.business, pk=other_id).exclude(pk=branch.pk).first()
     if other is None:
         raise ValidationError({"other_branch": "Select another branch of this business."})

@@ -19,6 +19,7 @@ from apps.integrations.models import (
     WebhookDeliveryLog,
     WebhookEndpoint,
 )
+from apps.integrations.moysklad.inventory import OWNED_CONFIG_KEYS
 from apps.integrations.sanitization import sanitize_config, sanitize_error_text, sensitive_config_paths
 from apps.integrations.webhooks import validate_outbound_webhook_url
 from apps.integrations.whatsapp.base import build_whatsapp_provider_decision
@@ -144,6 +145,9 @@ class BusinessConnectorSerializer(serializers.ModelSerializer):
     def to_representation(self, instance):
         data = super().to_representation(instance)
         data["config_json"] = sanitize_config(data.get("config_json") or {})
+        if instance.provider == BusinessConnector.Providers.MOYSKLAD:
+            for key in OWNED_CONFIG_KEYS:
+                data["config_json"].pop(key, None)
         data["last_error"] = sanitize_error_text(data.get("last_error"))
         return data
 
@@ -160,6 +164,8 @@ class BusinessConnectorSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         provider = attrs.get("provider") or getattr(self.instance, "provider", None)
+        if provider == BusinessConnector.Providers.MOYSKLAD and OWNED_CONFIG_KEYS.intersection(attrs.get("config_json") or {}):
+            raise serializers.ValidationError({"config_json": "Inventory snapshots are managed by the integration."})
         attrs = validate_connector_public_write(attrs, self.instance)
         defaults = defaults_for_provider(provider)
         if self.instance is None:
@@ -172,6 +178,9 @@ class BusinessConnectorSerializer(serializers.ModelSerializer):
         lock_channel_business(instance.business_id)
         instance = BusinessConnector.objects.select_for_update().get(pk=instance.pk)
         validated_data = validate_connector_public_write(dict(validated_data), instance)
+        if instance.provider == BusinessConnector.Providers.MOYSKLAD and "config_json" in validated_data:
+            current = instance.config_json or {}
+            validated_data["config_json"].update({key: current[key] for key in OWNED_CONFIG_KEYS if key in current})
         # Do not overwrite server-owned setup fields from a stale GET/PUT echo.
         for field, value in validated_data.items():
             setattr(instance, field, value)
@@ -186,7 +195,7 @@ class WhatsAppConnectionRequestSerializer(serializers.Serializer):
     phone_number = serializers.CharField(max_length=48, allow_blank=False)
     contact_person = serializers.CharField(max_length=120, allow_blank=True, required=False)
     preferred_method = serializers.ChoiceField(
-        choices=["not_sure", "qr_pilot", "meta_cloud", "360dialog", "twilio"],
+        choices=["not_sure", "meta_cloud", "360dialog", "twilio"],
         default="not_sure",
     )
     monthly_messages = serializers.IntegerField(min_value=0, max_value=500000, required=False, default=0)
@@ -221,7 +230,6 @@ class WhatsAppConnectionRequestSerializer(serializers.Serializer):
                 "meta_cloud_placeholder",
                 "twilio_placeholder",
                 "360dialog_placeholder",
-                "qr_pilot_placeholder",
             ],
             "provider_decision": decision.__dict__,
             "form": {
@@ -246,6 +254,7 @@ class WhatsAppEmbeddedSignupStartSerializer(serializers.Serializer):
     redirect_uri = serializers.URLField(required=False, allow_blank=True)
     onboarding_mode = serializers.ChoiceField(choices=("cloud", "coexistence"), default="cloud")
     expected_phone = serializers.RegexField(r"^\+[1-9][0-9]{7,14}$", required=False)
+    contacts_confirmed = serializers.BooleanField(default=False)
 
     def validate(self, attrs):
         if attrs["onboarding_mode"] == "coexistence" and not attrs.get("expected_phone"):
@@ -313,10 +322,11 @@ class KaspiConnectorConfigSerializer(serializers.Serializer):
 
 class MoySkladConnectorConfigSerializer(serializers.Serializer):
     business = serializers.PrimaryKeyRelatedField(queryset=Business.objects.all())
-    access_token = serializers.CharField(required=False, allow_blank=True, trim_whitespace=True)
+    access_token = serializers.CharField(required=False, allow_blank=True, trim_whitespace=True, max_length=2048, write_only=True)
     entities = serializers.ListField(
         child=serializers.ChoiceField(choices=["products", "stock", "sales", "clients"]),
         required=False,
+        allow_empty=False,
         default=["products", "stock", "sales", "clients"],
     )
     page_size = serializers.IntegerField(required=False, min_value=1, max_value=100, default=50)

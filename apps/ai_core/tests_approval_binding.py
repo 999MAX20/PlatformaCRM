@@ -9,7 +9,7 @@ from apps.accounts.models import User
 from apps.ai_core.models import AIRequestLog, ApprovalRequest
 from apps.ai_core.serializers import ApprovalRequestSerializer
 from apps.ai_core.tool_registry import suggest_tool_calls, tool_call_fingerprint
-from apps.businesses.models import Business, BusinessMember, BusinessRole, RolePermission
+from apps.businesses.models import Business, BusinessMember
 from apps.clients.models import Client
 from apps.core.models import AuditLog
 
@@ -20,13 +20,11 @@ class ApprovalBindingTests(TestCase):
         self.actor = User.objects.create_user(username="approval-requester", email="approval-requester@example.test")
         self.business = Business.objects.create(owner=self.owner, name="Approval", slug="approval-binding")
         BusinessMember.objects.create(business=self.business, user=self.owner, role="owner")
-        self.role = BusinessRole.objects.create(business=self.business, name="Requester without approval")
-        BusinessMember.objects.create(business=self.business, user=self.actor, role="staff", business_role=self.role)
-        for resource, actions in (("ai_automation", ("view", "manage")), ("ai_pipeline", ("view", "suggest", "execute")),
-                                  ("clients", ("view", "update"))):
-            for action in actions:
-                RolePermission.objects.create(business_role=self.role, resource=resource, action=action, scope="business")
-        RolePermission.objects.create(business_role=self.role, resource="ai_pipeline", action="approve", is_allowed=False, scope="none")
+        self.member = BusinessMember.objects.create(business=self.business, user=self.actor, role="staff", crm_access={
+            "ai_automation": {"view": "business", "update": "business"},
+            "ai_pipeline": {"view": "business", "suggest": "business", "execute": "business"},
+            "clients": {"view": "business", "update": "business"},
+        })
         self.person = Client.objects.create(business=self.business, full_name="Original")
         self.first = self.proposal("Reviewed")
         self.second = self.proposal("Unreviewed")
@@ -150,7 +148,8 @@ class ApprovalBindingTests(TestCase):
 
     def test_current_underlying_permission_still_required(self):
         approval = self.approval()
-        RolePermission.objects.filter(business_role=self.role, resource="clients", action="update").update(is_allowed=False)
+        del self.member.crm_access["clients"]["update"]
+        self.member.save(update_fields=["crm_access"])
         response = self.execute(self.first, approval)
         self.assertIn(response.status_code, (400, 403))
         self.person.refresh_from_db()
@@ -194,13 +193,12 @@ class ApprovalBindingTests(TestCase):
 
     def test_current_approver_permission_is_still_required(self):
         approver = User.objects.create_user(username="approval-reviewer", email="approval-reviewer@example.test")
-        role = BusinessRole.objects.create(business=self.business, name="Reviewer")
-        BusinessMember.objects.create(business=self.business, user=approver, role="staff", business_role=role)
-        permission = RolePermission.objects.create(business_role=role, resource="ai_pipeline", action="approve", scope="business")
+        reviewer = BusinessMember.objects.create(business=self.business, user=approver, role="staff",
+            crm_access={"ai_pipeline": {"approve": "business"}})
         approval = self.approval()
         ApprovalRequest.objects.filter(pk=approval.pk).update(approved_by=approver)
-        permission.is_allowed = False
-        permission.save()
+        reviewer.crm_access = {}
+        reviewer.save(update_fields=["crm_access"])
         response = self.execute(self.first, approval)
         self.assertEqual(response.status_code, 403, response.data)
         self.person.refresh_from_db()

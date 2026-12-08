@@ -108,9 +108,15 @@ class ConversationMemoryTests(TestCase):
         BotMessage.objects.create(conversation=conversation, direction="outbound", status="sent", text="STALE_REPLY", payload_json={"memory_access_fingerprint": "old"})
         for index in range(20):
             BotMessage.objects.create(conversation=conversation, direction="inbound", text=f"Other topic {index}")
+        ordinary = BotMessage.objects.create(conversation=conversation, direction="inbound", text="Ordinary request",
+            payload_json={"booking_contact_input": False})
+        BotMessage.objects.create(conversation=conversation, direction="inbound", text="PROTECTED_CONTACT",
+            payload_json={"booking_contact_input": True})
         memory = inbox_memory(conversation=conversation, query="Альтаир")
-        self.assertIn(old.pk, [item["id"] for item in memory["messages"]])
-        for hidden in ("OTHER_CUSTOMER", "REPLY_queued", "REPLY_failed", "STALE_REPLY"):
+        message_ids = [item["id"] for item in memory["messages"]]
+        self.assertIn(old.pk, message_ids)
+        self.assertIn(ordinary.pk, message_ids)
+        for hidden in ("OTHER_CUSTOMER", "REPLY_queued", "REPLY_failed", "STALE_REPLY", "PROTECTED_CONTACT"):
             self.assertNotIn(hidden, str(memory))
         preview = BotConversation(business=self.business, bot=bot, channel="website")
         before = AgentConversation.objects.count()

@@ -1,3 +1,4 @@
+import { useCrmConfirm } from "../../../components/actions/useCrmConfirm";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { medicalOrdersApi as api, medicationFields, type OrderAccess, type OrderScope, type OrderVersion } from "../../../api/medicalOrders";
 import type { AppointmentClinicalContext, ClinicalReadScope, EncounterSummary } from "../../../api/medicalClinical";
@@ -43,6 +44,7 @@ function OrderWorkspaceContent({ scope, active, onEditor, canEdit, readOnly = fa
   scope: OrderScope; active: boolean; readOnly?: boolean;
   onEditor?: (open: boolean) => void; canEdit?: () => boolean;
 }) {
+  const confirmCrm = useCrmConfirm();
   const { t, language } = useI18n();
   const [rows, setRows] = useState<OrderVersion[]>([]);
   const [access, setAccess] = useState<OrderAccess | null>(null);
@@ -81,8 +83,8 @@ function OrderWorkspaceContent({ scope, active, onEditor, canEdit, readOnly = fa
     focusId.current = value === "create" ? "medical-order-create" : `medical-order-edit-${value.order_id}`;
     setEditor(value); onEditor?.(true);
   }
-  function closeEditor() {
-    if (guard.current.pending || (guard.current.dirty && !window.confirm(t("medical.clinical.discard")))) return;
+  async function closeEditor() {
+    if (guard.current.pending || (guard.current.dirty && !(await confirmCrm(t("medical.clinical.discard"))))) return;
     setEditor(null); onEditor?.(false);
   }
   function saved() { setEditor(null); onEditor?.(false); void load(); }
@@ -120,7 +122,7 @@ function OrderWorkspaceContent({ scope, active, onEditor, canEdit, readOnly = fa
   </section>;
 }
 
-function OrderContentView({ version }: { version: OrderVersion }) {
+export function OrderContentView({ version }: { version: OrderVersion }) {
   const { t } = useI18n();
   return <dl className="space-y-2 text-sm">
     {version.template_source ? <div data-testid="order-template-source">
@@ -137,7 +139,7 @@ function OrderContentView({ version }: { version: OrderVersion }) {
   </dl>;
 }
 
-function OrderHistory({ scope, orderId, onDenied }: { scope: OrderScope; orderId: number; onDenied: (cause: unknown) => void }) {
+export function OrderHistory({ scope, orderId, onDenied }: { scope: OrderScope; orderId: number; onDenied: (cause: unknown) => void }) {
   const { t, language } = useI18n();
   const [rows, setRows] = useState<OrderVersion[]>([]);
   const [cursor, setCursor] = useState<number | null>(null);

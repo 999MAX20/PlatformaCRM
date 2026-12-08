@@ -174,6 +174,8 @@ class AccountSession(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="device_sessions")
     auth_epoch = models.PositiveBigIntegerField()
     refresh_jti = models.CharField(max_length=255, unique=True)
+    refresh_operation_hash = models.CharField(max_length=64, blank=True, default="")
+    refresh_parent_jti = models.CharField(max_length=255, blank=True, default="")
     user_agent = models.CharField(max_length=512, blank=True)
     ip_address = models.GenericIPAddressField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

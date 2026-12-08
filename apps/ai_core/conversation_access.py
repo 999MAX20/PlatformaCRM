@@ -10,9 +10,10 @@ from apps.ai_core.knowledge import agent_knowledge, available_agent
 from apps.ai_core.models import AgentConversation
 from apps.ai_core.workflows import assert_workflow_enabled
 from apps.bots.models import Bot
-from apps.businesses.access import Actions, ROLE_PRESETS, Resources, assert_can, can, team_user_ids_for
-from apps.businesses.models import Business, BusinessMember, RolePermission
-from apps.businesses.capabilities import default_capabilities
+from apps.businesses.access import Actions, Resources, assert_can, can, team_user_ids_for
+from apps.businesses.models import Business, BusinessMember
+from apps.businesses.capabilities import assert_resource_enabled, default_capabilities
+from apps.core.domain_errors import ModuleDisabled
 
 
 def staff_agent(*, business, agent_id, user, write=False):
@@ -51,7 +52,34 @@ def staff_conversation(*, conversation_id, user, lock=False, write=False):
 def voice_access(*, business, user):
     if not user or not get_user_model().objects.filter(pk=user.pk, is_active=True).exists():
         raise PermissionDenied("Your account is unavailable.")
+    if business.business_type == Business.BusinessTypes.DENTISTRY:
+        assert_resource_enabled(business, Resources.AI_ASSISTANT)
+        if user.is_platform_user or not (
+            Business.objects.filter(pk=business.pk, owner=user).exists()
+            or BusinessMember.objects.filter(business=business, user=user, is_active=True).exists()
+        ):
+            raise PermissionDenied("No active access to this clinic.")
+        return
     assert_can(user, business, Resources.AI_ASSISTANT, Actions.SUGGEST)
+
+
+def can_use_private_dental_formy(thread, user):
+    if (thread.kind != AgentConversation.Kinds.VOICE
+            or thread.business.business_type != Business.BusinessTypes.DENTISTRY
+            or thread.owner_id != user.pk):
+        return False
+    try:
+        voice_access(business=thread.business, user=user)
+    except (PermissionDenied, ModuleDisabled):
+        return False
+    return True
+
+
+def assert_conversation_confirmation(thread, user, *, direct=False):
+    if not direct and can_use_private_dental_formy(thread, user):
+        return
+    for action in (Actions.APPROVE, Actions.EXECUTE):
+        assert_can(user, thread.business, Resources.AI_PIPELINE, action)
 
 
 def create_voice_conversation(*, business, user):
@@ -97,12 +125,10 @@ def memory_access_fingerprint(*, business, agent, user=None):
         # Snapshot authority inputs in bounded queries. Actual reads/actions
         # still use existing permission services, never this hash as a grant.
         membership = BusinessMember.objects.filter(business=business, user=user).values(
-            "role", "is_active", "business_role_id", "business_role__is_active").first()
+            "is_active", "crm_access").first()
         payload["membership"] = membership
         payload["owner"] = Business.objects.filter(pk=business.pk).values_list("owner_id", flat=True).first()
         payload["account"] = get_user_model().objects.filter(pk=user.pk).values("is_active", "role", "is_staff", "is_superuser").first()
-        payload["preset"] = ROLE_PRESETS.get(membership["role"], {}) if membership else {}
-        payload["permissions"] = list(RolePermission.objects.filter(business_role_id=membership["business_role_id"]).order_by("resource", "action").values("resource", "action", "scope", "is_allowed")) if membership else []
         payload["team"] = sorted(team_user_ids_for(user, business))
         payload["capabilities"] = {**default_capabilities(business.business_type),
                                    **dict(business.capabilities.values_list("module_key", "is_enabled"))}
@@ -110,15 +136,19 @@ def memory_access_fingerprint(*, business, agent, user=None):
 
 
 def references_visible(*, thread, user, references):
-    from apps.ai_core.crm_tools import ENTITIES, scoped_entities
+    from apps.ai_core.crm_tools import ENTITIES, scoped_entities, target_for_command
+    from apps.core.domain_errors import ModuleDisabled
     with bind_thread(thread):
         for reference in references:
             entity, entity_id = reference.get("entity"), reference.get("id")
-            if entity not in ENTITIES or type(entity_id) is not int:
+            if entity not in ENTITIES or type(entity_id) is not int or entity_id <= 0:
                 return False
             try:
+                if thread.kind == "voice" and entity == "leads":
+                    target_for_command(thread.business, user, entity, entity_id, local_voice_lead=True)
+                    continue
                 if not scoped_entities(thread.business, user, entity, include_archived=True).filter(pk=entity_id).exists():
                     return False
-            except PermissionDenied:
+            except (PermissionDenied, ModuleDisabled):
                 return False
     return True

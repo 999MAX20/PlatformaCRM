@@ -5,16 +5,18 @@ import { ErrorState } from "../../../components/ui/StateViews";
 import { getApiErrorMessage } from "../../../api/client";
 import { useI18n } from "../../../lib/i18n";
 import { medicalRoleDenied } from "./useMedicalRolePage";
+import { useCrmConfirm } from "../../../components/actions/useCrmConfirm";
 
 export type RoleDraftState = { dirty: boolean; pending: boolean };
 export type RoleFormControl = { guard: { current: RoleDraftState }; onDraft: (state: RoleDraftState) => void;
-  onSaved: () => void; onDenied: (cause: unknown) => void };
+  onSaved: () => void; onDenied: (cause: unknown) => void; onConflictReload?: () => void };
 
 export function MedicalRoleCommand<T extends object>({ payload, dirty, submit, label, control, children }: {
   payload: T | null; dirty: boolean; submit: (payload: T, key: string) => Promise<unknown>; label: string;
   control: RoleFormControl; children: ReactNode;
 }) {
   const { t } = useI18n();
+  const confirm = useCrmConfirm();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [conflict, setConflict] = useState(false);
@@ -41,8 +43,8 @@ export function MedicalRoleCommand<T extends object>({ payload, dirty, submit, l
     <fieldset disabled={pending || conflict} className="min-w-0 space-y-4">{children}</fieldset>
     {error ? <ErrorState message={conflict ? t("medical.clinical.conflict") : getApiErrorMessage(error)} /> : null}
     <div className="flex flex-wrap gap-2">
-      {conflict ? <Button type="button" variant="secondary" onClick={() => {
-        if (window.confirm(t("medical.clinical.discard"))) control.onSaved();
+      {conflict ? <Button type="button" variant="secondary" onClick={async () => {
+        if ((await confirm(t("medical.clinical.discard"))) && !control.guard.current.pending) (control.onConflictReload ?? control.onSaved)();
       }}>{t("medical.clinical.reload")}</Button> : null}
       <Button type="submit" size="lg" isLoading={pending} disabled={!payload || conflict}>{label}</Button>
     </div>

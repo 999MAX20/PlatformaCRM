@@ -2,8 +2,7 @@
 from django.db import transaction
 from django.utils.text import slugify
 from apps.accounts.models import User
-from apps.businesses.models import Business, BusinessMember, BusinessRole
-from apps.businesses.access import ensure_default_roles
+from apps.businesses.models import Business, BusinessMember
 from apps.businesses.profiles import create_profiled_business, reject_profile_input
 from apps.crm.services import ensure_default_pipeline
 
@@ -42,20 +41,13 @@ def create_owner_account(data):
         timezone="Asia/Almaty",
         status=Business.Statuses.TRIAL,
     )
-    ensure_default_roles(business)
     from apps.branches.single_location import ensure_initial_location
     ensure_initial_location(business)
     ensure_default_pipeline(business)
-    owner_role = BusinessRole.objects.filter(
-        business=business,
-        preset_key=BusinessMember.Roles.OWNER,
-        is_active=True,
-    ).first()
     BusinessMember.objects.create(
         business=business,
         user=user,
         role=BusinessMember.Roles.OWNER,
-        business_role=owner_role,
         is_active=True,
     )
     return user, business

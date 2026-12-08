@@ -7,6 +7,7 @@ from rest_framework.exceptions import PermissionDenied
 
 from apps.ai_core.conversation_access import inbox_memory_conversation
 from apps.ai_core.inbox_runtime import inbound_binding, run_inbound_once
+from apps.bots.ai_settings import INBOUND_WAIT_SECONDS
 from apps.bots.models import BotConversation, BotMessage, InboundMessageBatch
 from apps.bots.runtime_configuration import agent_runtime_fingerprint
 from apps.bots.safety_state import _locked
@@ -31,7 +32,7 @@ def queue_inbound(*, conversation, message, channel=None):
         message.save(update_fields=["payload_json"])
         return None
     seconds = (conversation.bot.settings_json or {}).get("inbound_wait_seconds", 0)
-    if type(seconds) is not int or seconds not in (2, 3, 5):
+    if type(seconds) is not int or not seconds or seconds not in INBOUND_WAIT_SECONDS:
         return None
     conversation = _locked(conversation)
     latest = conversation.messages.filter(direction="inbound").order_by("-created_at", "-pk").first()

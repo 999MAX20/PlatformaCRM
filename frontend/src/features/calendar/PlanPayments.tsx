@@ -1,15 +1,19 @@
 import { useState } from "react";
 import type { VisitPlan } from "../../api/visitPlans";
 import { Button } from "../../components/ui/Button";
+import { useActiveBusiness } from "../../hooks/useBusiness";
 import { useI18n } from "../../lib/i18n";
 import { PaymentForm } from "../payments/PaymentForm";
 import { PlanMoneyDialog } from "./PlanMoneyDialog";
 import { PlanTermsHistory } from "./PlanTermsHistory";
 import { PlanCorrectionDialog } from "./PlanCorrectionDialog";
+import { PlanAllocatedRefundDialog } from "./PlanAllocatedRefundDialog";
 
 export function PlanPayments({ plan, currency }: { plan: VisitPlan; currency: string }) {
   const { t, language } = useI18n();
+  const { business } = useActiveBusiness();
   const [dialog, setDialog] = useState<"payment" | "terms" | "remainder" | "credit" | "attach-legacy" | "terminate" | null>(null);
+  const [refundOpen, setRefundOpen] = useState(false);
   const funds = plan.money;
   if (!funds) return null;
   const terms = funds.terms;
@@ -27,6 +31,7 @@ export function PlanPayments({ plan, currency }: { plan: VisitPlan; currency: st
         {funds.can_correct && !plan.is_archived && !plan.terminated_at && <><Button variant="secondary" onClick={() => setDialog("attach-legacy")}>{t("planCorrection.attach-legacy")}</Button><Button variant="secondary" onClick={() => setDialog("terminate")}>{t("planCorrection.terminate")}</Button></>}
         {funds.can_receive && !plan.is_archived && !plan.terminated_at && <Button variant="secondary" onClick={() => setDialog("terms")}>{t(terms ? "planMoney.changeTerms" : "planMoney.acceptTerms")}</Button>}
         {funds.can_receive && funds.terms_current && !plan.is_archived && (!plan.terminated_at || Number(funds.remaining) > 0) && <Button onClick={() => setDialog("payment")}>{t(plan.terminated_at ? "planClosure.settleDebt" : "payments.add")}</Button>}
+        {funds.can_refund_allocated && <Button variant="secondary" onClick={() => setRefundOpen(true)}>{t("planAllocatedRefund.title")}</Button>}
       </div>
     </div>
     {terms && <dl className="grid grid-cols-1 gap-4 min-[400px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">{metrics.map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-sm text-platforma-subtle">{t(label!)}</dt><dd className="mt-1 break-words text-lg font-semibold tabular-nums">{formatted(value || "0")}</dd></div>)}</dl>}
@@ -42,8 +47,11 @@ export function PlanPayments({ plan, currency }: { plan: VisitPlan; currency: st
       {funds.sources.map(source => <li key={source.id} className="flex flex-wrap justify-between gap-2 py-3 text-sm"><span>#{source.id} · {new Date(source.occurred_at).toLocaleDateString(language)} · {t(`payments.method.${source.method}`)}</span><span>{formatted(source.amount)} · {t("planMoney.available")}: {formatted(source.available)}</span></li>)}
     </ul></details>}
     {dialog === "payment" && <PaymentForm businessId={plan.business} currency={unit} initialClient={{ id: plan.client, label: plan.client_name }} plan={{ id: plan.id, revision: plan.revision, total: terms!.total, remaining: funds.remaining,
-      appointments: plan.steps.filter(step => step.appointment && !step.removed_at).map(step => ({ id: step.appointment!, label: `${step.service_name} · #${step.appointment}` })) }} canLinkDeal={false} canLinkAppointment onClose={() => setDialog(null)} onSaved={() => setDialog(null)} />}
+      appointments: plan.steps.filter(step => step.appointment && !step.removed_at).map(step => ({ id: step.appointment!, label: `${step.service_name} · #${step.appointment}` })) }}
+      canLinkDeal={false} canLinkAppointment allowMixedReceipt={business?.business_type === "dentistry"}
+      onClose={() => setDialog(null)} onSaved={() => setDialog(null)} />}
     {terms && <PlanTermsHistory business={plan.business} plan={plan.id} />}
+    {refundOpen && <PlanAllocatedRefundDialog plan={plan} onClose={() => setRefundOpen(false)} />}
     {(dialog === "attach-legacy" || dialog === "terminate") && <PlanCorrectionDialog plan={plan} kind={dialog} onClose={() => setDialog(null)} />}
     {dialog && dialog !== "payment" && dialog !== "attach-legacy" && dialog !== "terminate" && <PlanMoneyDialog plan={plan} kind={dialog} onClose={() => setDialog(null)} />}
   </section>;

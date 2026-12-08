@@ -66,7 +66,7 @@ test("real client, appointment, lead and deal links preserve the unsent reply", 
   const service = await session.create<{ id: number }>("services", { name: "Inspector appointment", duration_minutes: 30, price_from: 100 });
   const date = new Date(Date.now() + 4 * 86400_000).toISOString().slice(0, 10);
   const slots = await session.read("appointments/available-slots", { business_id: session.business, service_id: service.id, resource_id: resource.id, date });
-  expect(slots.length).toBeGreaterThan(1);
+  expect(slots.length).toBeGreaterThan(2);
   for (const slot of slots.slice(0, 2)) await session.create("appointments", { client: client.id, service: service.id, resource: resource.id, start_at: slot.start_at });
   const context: InboxContext = await session.read(`inbox/conversations/${conversation.id}/context`);
   expect(context.appointments.items).toHaveLength(2);
@@ -104,11 +104,22 @@ test("real client, appointment, lead and deal links preserve the unsent reply", 
   await expect(booking.getByRole("textbox", { name: ru["common.client"], exact: true })).toHaveValue("Inspector customer");
   await page.goBack();
   await expect(composer).toHaveValue("Unsent reply  ");
+  const proposed = context.appointments.items[0];
+  const openSlot = slots[2].start_at;
+  const requestedTime = new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: context.timezone,
+  }).format(new Date(openSlot));
+  const requestHref = `${proposed.href}?${new URLSearchParams({ form: "reschedule", date, time: requestedTime })}`;
+  await page.route(`**/api/inbox/conversations/${conversation.id}/context/`, route =>
+    route.fulfill({ json: { ...context, appointment_request: {
+      kind: "reschedule", start_at: proposed.start_at, requested_date: date, requested_time: requestedTime, href: requestHref,
+    } } }));
   for (const [locale, copy] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
     await page.evaluate(value => localStorage.setItem("ai_smb_language", value), locale);
     await page.reload();
     panel = await openContext(page, copy["conversations.aboutClient"]);
     await expect(panel.getByRole("heading", { name: copy["conversations.aboutClient"], exact: true })).toBeVisible();
+    await expect(panel.getByRole("heading", { name: copy["conversations.appointmentRequest.reschedule"], exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     await page.screenshot({ path: info.outputPath(`inspector-${locale}.png`), fullPage: true });
     if (info.project.name === "mobile-chromium") {
@@ -116,6 +127,30 @@ test("real client, appointment, lead and deal links preserve the unsent reply", 
       await expect(page.getByRole("button", { name: copy["conversations.aboutClient"], exact: true })).toBeFocused();
     }
   }
+  await page.evaluate(() => localStorage.setItem("ai_smb_language", "ru"));
+  await page.reload();
+  panel = await openContext(page);
+  await panel.locator(`a[href="${requestHref}"]`).click();
+  await expect(page.getByRole("dialog", { name: ru["appointments.rescheduleTitle"], exact: true })).toBeVisible();
+  await expect(page).toHaveURL(url => url.pathname === proposed.href && url.searchParams.get("form") === "reschedule");
+  await expect(page.getByTestId("appointment-reschedule-date")).toHaveValue(date);
+  await expect(page.getByTestId("appointment-reschedule-slot")).toContainText(requestedTime);
+  await expect(page.getByTestId("appointment-reschedule-submit")).toBeEnabled();
+  await page.screenshot({ path: info.outputPath("inspector-prefilled-reschedule.png"), fullPage: true });
+  await page.getByRole("dialog").getByRole("button", { name: ru["common.cancel"], exact: true }).click();
+  await page.goBack();
+  await expect(composer).toHaveValue("Unsent reply  ");
+  await page.unroute(`**/api/inbox/conversations/${conversation.id}/context/`);
+  const cancelHref = `${proposed.href}?form=cancel`;
+  await page.route(`**/api/inbox/conversations/${conversation.id}/context/`, route =>
+    route.fulfill({ json: { ...context, appointment_request: { kind: "cancel", start_at: proposed.start_at, href: cancelHref } } }));
+  await page.reload();
+  panel = await openContext(page);
+  await panel.locator(`a[href="${cancelHref}"]`).click();
+  const cancellation = page.getByRole("dialog", { name: ru["appointments.statusReasonTitle"], exact: true });
+  await expect(cancellation).toBeVisible();
+  await cancellation.getByRole("button", { name: ru["common.cancel"], exact: true }).click();
+  expect((await session.read(`appointments/${proposed.id}`)).status).toBe(proposed.status);
 });
 
 test("message date separators and times use the business timezone", async ({ page }) => {
@@ -184,7 +219,7 @@ test("task from a reopened conversation keeps the customer request and readable 
   await expect(page.getByText(customer!.text, { exact: true })).toBeVisible();
 });
 
-test("context errors recover locally and denied children show no leaked identities", async ({ page }) => {
+test("context errors recover locally and denied children show no leaked identities", async ({ page }, info) => {
   const session = await crmSession(page);
   const conversation = (await session.list<InboxConversation>("inbox/conversations"))[0];
   const original: InboxContext = await session.read(`inbox/conversations/${conversation.id}/context`);
@@ -196,7 +231,8 @@ test("context errors recover locally and denied children show no leaked identiti
   });
   await page.goto(`/app/conversations/${conversation.id}`);
   let panel = await openContext(page);
-  await expect(panel.getByText(ru["conversations.contextLoadError"], { exact: true })).toBeVisible();
+  await expect(panel).toContainText(ru["conversations.contextLoadError"]);
+  await page.screenshot({ path: info.outputPath("inbox-context-retry.png"), fullPage: true });
   state = "normal";
   await panel.getByRole("button", { name: ru["common.retry"], exact: true }).click();
   await expect(panel.locator(`a[href="${original.client.data!.href}"]`)).toBeVisible();
@@ -207,7 +243,8 @@ test("context errors recover locally and denied children show no leaked identiti
   await expect(panel.locator("a")).toHaveCount(0);
   await expect(panel.getByRole("button", { name: ru["conversations.addLink"], exact: true })).toHaveCount(0);
   await panel.getByRole("button", { name: ru["conversations.closeContext"] }).click();
-  await expect(page.getByTestId("inbox-action-send")).toBeDisabled();
+  await expect(page.getByTestId("inbox-action-composer")).toHaveCount(0);
+  await expect(page.getByTestId("inbox-action-send")).toHaveCount(0);
 });
 
 test("AI inserts an editable draft and delivery retry uses the failed message and same uncertain request key", async ({ page }) => {
@@ -376,7 +413,7 @@ test("switching conversations preserves each draft and a late send cannot clear 
   await expect(composer).toHaveValue("");
 });
 
-test("unlinked inspector offers one client action and links a scoped existing customer", async ({ page }) => {
+test("unlinked inspector offers create and link actions and links a scoped existing customer", async ({ page }) => {
   const customerName = `Selected existing client ${Date.now()}`;
   const session = await crmSession(page);
   const conversation = (await session.list<InboxConversation>("inbox/conversations"))[0];
@@ -391,7 +428,7 @@ test("unlinked inspector offers one client action and links a scoped existing cu
   await page.goto(`/app/conversations/${conversation.id}`);
   const panel = await openContext(page);
   await expect(panel.getByRole("button", { name: ru["conversations.linkClientAction"], exact: true })).toHaveCount(1);
-  await expect(panel.getByRole("button", { name: ru["conversations.createClient"], exact: true })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: ru["conversations.createClient"], exact: true })).toHaveCount(1);
   await expect(panel.getByRole("button", { name: ru["conversations.addLink"], exact: true })).toHaveCount(0);
   await expect(panel.locator("a")).toHaveCount(0);
   await panel.getByRole("button", { name: ru["conversations.linkClientAction"], exact: true }).click();

@@ -1,4 +1,8 @@
-export function ToothShape({ tooth, illustrated = false }: { tooth: number; illustrated?: boolean }) {
+import { useId } from "react";
+import type { ToothStatus } from "../../api/medicalTooth";
+
+export function ToothShape({ tooth, illustrated = false, selected = false, status }: { tooth: number; illustrated?: boolean; selected?: boolean; status?: ToothStatus }) {
+  const tintId = useId();
   const position = tooth % 10;
   const quadrant = Math.floor(tooth / 10);
   const primary = quadrant > 4;
@@ -8,7 +12,13 @@ export function ToothShape({ tooth, illustrated = false }: { tooth: number; illu
   const canine = position === 3;
   if (illustrated) {
     const cell = primary && position >= 4 ? position + 2 : position;
-    return <span aria-hidden="true" className="tooth-illustration" style={{ backgroundPosition: `${(cell - 1) * 100 / 7}% center`, transform: lower ? "scaleY(-1)" : undefined }} />;
+    // Atlas teeth are not evenly spaced; uniform eighths include adjacent crowns.
+    const bounds = [[25, 290], [320, 525], [570, 790], [820, 1060], [1080, 1320], [1325, 1615], [1615, 1890], [1890, 2172]][cell - 1];
+    const tint = status === "caries" ? "#ef737b" : status === "filling" ? "#6a9ee8" : status === "crown" ? "#c0a04b" : status === "implant" ? "#8794a6" : status === "observation" ? "#e7b65b" : null;
+    return <svg aria-hidden="true" focusable="false" className="tooth-illustration" data-selected={selected || undefined} viewBox={`${bounds[0]} 0 ${bounds[1] - bounds[0]} 724`} preserveAspectRatio="none" style={{ backgroundImage: "none", transform: lower ? "scaleY(-1)" : undefined }}>
+      {tint && <defs><filter id={tintId} colorInterpolationFilters="sRGB"><feFlood floodColor={tint} floodOpacity="0.55" /><feComposite in2="SourceAlpha" operator="in" /><feBlend in2="SourceGraphic" mode="normal" /></filter></defs>}
+      <image href="/assets/dental/tooth-atlas.png" width="2172" height="724" filter={tint ? `url(#${tintId})` : undefined} />
+    </svg>;
   }
   const crown = molar
     ? "M9 39 C5 34 5 23 10 19 C14 15 19 19 24 17 C29 15 36 15 39 21 C43 28 41 35 38 39 C30 43 17 43 9 39Z"

@@ -1,3 +1,4 @@
+import { useSectionQueriesFailure, useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, CalendarDays, Clock3, SlidersHorizontal, UsersRound } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -55,6 +56,8 @@ export function WorkingHoursPage() {
   const { t } = useI18n();
   const { business } = useActiveBusiness();
   const branches = useQuery({ queryKey: ["branches", business?.id], queryFn: () => branchesApi.listAll({ business: business!.id }), enabled: !!business });
+  const sectionFailure = useSectionQueryFailure(branches);
+  if (sectionFailure) return sectionFailure;
   if (branches.isLoading) return <LoadingState />;
   if (branches.error) return <ErrorState error={branches.error} action={<Button onClick={() => branches.refetch()}>{t("common.retry")}</Button>} />;
   if (branches.data?.length && !branches.data.some(branch => branch.uses_business_defaults)) {
@@ -280,6 +283,8 @@ function LegacyWorkingHoursPage() {
     if (result.confirmed) presetMutation.mutate();
   }
 
+  const sectionFailure = useSectionQueriesFailure([workingHours, resources]);
+  if (sectionFailure) return sectionFailure;
   if (!business) return <ErrorState message={t("workingHours.noBusiness")} />;
   if (workingHours.isLoading || resources.isLoading) return <LoadingState scope="page" />;
 

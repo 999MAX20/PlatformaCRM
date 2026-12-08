@@ -4,6 +4,7 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.businesses.access import Actions, Resources, assert_can, can, scope_queryset
+from apps.businesses.models import Business
 from apps.businesses.capabilities import assert_resource_enabled
 from apps.clients.models import Client
 from apps.scheduling.models import Appointment, Resource
@@ -11,11 +12,13 @@ from apps.services.models import Service
 from apps.branches.access import accessible_branches
 from .audit import write_patient_audit
 from .encounter_services import primary_draft_context
-from .models import ReceptionBookingRequest
+from .models import MedicalEncounter, ReceptionBookingRequest
+from .participation_access import active_treatment_participations
 from .patient_selectors import reception_context
 from .role_access import assert_medical_branch_permission
 from .reception_claims import reception_request_context
 from .reception_contacts import expiry_ready
+from .reception_requests import read_follow_up_plan_steps
 
 
 def _rows(items, actor, business, *, can_manage=False):
@@ -128,13 +131,47 @@ def list_reception_requests(*, actor, business_id, branch_id, offset=0, limit=25
 
 
 @transaction.atomic
+def read_completed_follow_up_scope(*, actor, business_id, appointment_id):
+    business = Business.objects.select_for_update().filter(pk=business_id).first()
+    if business is None:
+        raise PermissionDenied()
+    encounter = MedicalEncounter.objects.filter(
+        business=business, appointment_id=appointment_id, appointment__status=Appointment.Statuses.COMPLETED,
+        appointment__is_archived=False, record__state="active", state="finalized", finalized_at__isnull=False,
+        primary_clinician__user=actor,
+    ).first()
+    if encounter is None:
+        raise PermissionDenied()
+    participation_id = active_treatment_participations(actor=actor, business=business).filter(
+        patient_id=encounter.patient_id, branch_id=encounter.branch_id,
+    ).values_list("pk", flat=True).first()
+    if participation_id is None:
+        raise PermissionDenied()
+    _, patient, encounter, _ = primary_draft_context(actor=actor, business_id=business_id,
+        patient_id=encounter.patient_id, encounter_id=encounter.pk, participation_id=participation_id)
+    source, plan_steps = read_follow_up_plan_steps(actor=actor, encounter=encounter)
+    result = {"patient_id": patient.pk, "encounter_id": encounter.pk, "revision": encounter.revision,
+              "participation_id": participation_id}
+    if plan_steps:
+        result["plan_version_id"] = source.pk
+        result["plan_steps"] = [{"id": step["id"], "label": step["description"].strip() or step["visit_step"]["service_name"]}
+                                for step in plan_steps]
+    return result
+
+
+@transaction.atomic
 def list_primary_follow_ups(*, actor, business_id, patient_id, encounter_id, participation_id=None, offset=0, limit=25):
     _page(offset, limit)
     business, patient, encounter, _ = primary_draft_context(actor=actor, business_id=business_id,
         patient_id=patient_id, encounter_id=encounter_id, participation_id=participation_id)
     page = list(_requests(business).filter(patient=patient, source_appointment_id=encounter.appointment_id)
         .order_by("-created_at", "-pk")[offset:offset + limit + 1])
-    return {"results": _rows(page[:limit], actor, business), "next_offset": offset + limit if len(page) > limit else None}
+    visible = page[:limit]
+    rows = _rows(visible, actor, business)
+    for row, item in zip(rows, visible, strict=True):
+        if item.source_version_id is not None:
+            row.update(source_version_id=item.source_version_id, source_plan_step_id=str(item.source_plan_step_id))
+    return {"results": rows, "next_offset": offset + limit if len(page) > limit else None}
 
 
 @transaction.atomic

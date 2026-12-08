@@ -25,6 +25,8 @@ class HistoryAnswerTests(TestCase):
         prompt = provider.call_args.args[0]
         self.assertIn("recorded_manual_operations", str(prompt))
         self.assertIn("never profit", prompt.messages[0]["content"])
+        self.assertIn("confirmed rendered visit charges minus posted reversals", prompt.messages[0]["content"])
+        self.assertIn("coverage is absent or unknown", prompt.messages[0]["content"])
         self.assertEqual(response.data["sources"][0]["id"], "CRM-summary")
 
     def test_source_change_while_generating_discards_answer(self):

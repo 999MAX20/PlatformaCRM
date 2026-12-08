@@ -1,3 +1,4 @@
+import { withCrmConfirmation } from "./crm-confirm";
 import { openClinicalWorkspace } from "./clinical-card-navigation";
 import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
@@ -52,12 +53,12 @@ for (const language of ["ru", "kk", "en"] as const) {
       const procedures = workspace.getByRole("textbox", { name: procedureLabel, exact: true });
       const marker = workspace.getByRole("checkbox", { name: t["medical.clinical.notApplicableFor"].replace("{field}", procedureLabel), exact: true });
       await procedures.fill("Synthetic text retained on cancelled change");
-      page.once("dialog", dialog => dialog.dismiss());
-      await marker.click();
+
+      await withCrmConfirmation(page, "dismiss", () => marker.click());
       await expect(marker).not.toBeChecked();
       await expect(procedures).toHaveValue("Synthetic text retained on cancelled change");
-      page.once("dialog", dialog => dialog.accept());
-      await marker.check();
+
+      await withCrmConfirmation(page, "accept", () => marker.click());
       const sectionReason = workspace.getByRole("textbox", { name: t["medical.clinical.notApplicableReason"].replace("{field}", procedureLabel), exact: true });
       await workspace.getByRole("button", { name: t["medical.clinical.save"], exact: true }).click();
       await expect(sectionReason).toBeFocused();
@@ -80,22 +81,22 @@ for (const language of ["ru", "kk", "en"] as const) {
       await expect(plan.getByRole("textbox", { name: stepLabel(1), exact: true })).toHaveValue("Synthetic plan B");
       await expect(plan.getByRole("textbox", { name: stepLabel(1), exact: true })).toBeFocused();
       const remove = plan.getByRole("button", { name: t["medical.plan.removeStep"].replace("{number}", "1"), exact: true });
-      page.once("dialog", dialog => dialog.dismiss()); await remove.click();
+       await withCrmConfirmation(page, "dismiss", () => remove.click());
       await expect(plan.getByRole("textbox")).toHaveCount(2);
-      page.once("dialog", dialog => dialog.accept()); await remove.click();
+       await withCrmConfirmation(page, "accept", () => remove.click());
       await expect(plan.getByRole("textbox", { name: stepLabel(1), exact: true })).toHaveValue("Synthetic plan A — оқу");
       await expect(plan.getByRole("textbox", { name: stepLabel(1), exact: true })).toBeFocused();
       await plan.getByRole("button", { name: t["medical.plan.addStep"], exact: true }).click();
       await plan.getByRole("textbox", { name: stepLabel(2), exact: true }).fill("Synthetic plan C");
       const planMarker = workspace.getByRole("checkbox", { name: t["medical.clinical.notApplicableFor"].replace("{field}", t["medical.clinical.plan"]), exact: true });
-      page.once("dialog", dialog => dialog.dismiss()); await planMarker.click();
+       await withCrmConfirmation(page, "dismiss", () => planMarker.click());
       await expect(planMarker).not.toBeChecked();
       await expect(plan.getByRole("textbox")).toHaveCount(2);
-      page.once("dialog", dialog => dialog.accept()); await planMarker.check();
+       await withCrmConfirmation(page, "accept", () => planMarker.click());
       await expect(plan).not.toBeVisible();
       const planReason = workspace.getByLabel(t["medical.clinical.notApplicableReason"].replace("{field}", t["medical.clinical.plan"]), { exact: true });
       await planReason.fill("Synthetic no plan");
-      page.once("dialog", dialog => dialog.accept()); await planMarker.uncheck();
+       await withCrmConfirmation(page, "accept", () => planMarker.click());
       await expect(plan.getByRole("textbox")).toHaveCount(0);
       await plan.getByRole("button", { name: t["medical.plan.addStep"], exact: true }).click();
       await plan.getByRole("textbox", { name: stepLabel(1), exact: true }).fill("Synthetic plan A — оқу");
@@ -195,8 +196,8 @@ for (const language of ["ru", "kk", "en"] as const) {
       await expect(workspace).not.toBeVisible();
       await openClinicalWorkspace(page, true);
       await expect(complaint).toHaveValue(`Saved on close ${id}`);
-      page.once("dialog", dialog => dialog.accept());
-      await marker.uncheck();
+
+      await withCrmConfirmation(page, "accept", () => marker.click());
       await procedures.fill(`Synthetic performed treatment ${id}`);
       await workspace.getByRole("button", { name: t["medical.clinical.save"], exact: true }).click();
       await expect(workspace.getByText(t["common.saved"], { exact: true })).toBeVisible();

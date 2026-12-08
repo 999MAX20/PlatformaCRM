@@ -4,6 +4,7 @@ from unittest.mock import patch
 from django.test import TestCase
 
 from apps.accounts.models import User
+from apps.ai_core.ai_client import AIClientResult
 from apps.ai_core.models import AgentProfile, BusinessKnowledgeItem
 from apps.bots.models import Bot, BotChannel, BotConversation, BotMessage
 from apps.bots.outbound_delivery import deliver_outbound_message
@@ -88,7 +89,7 @@ class RuntimeConfigurationTests(TestCase):
         from apps.bots.ai import suggest_bot_reply
         client = Client.objects.create(business=self.business, full_name="Customer", notes="PRIVATE_STAFF_NOTE_SENTINEL")
         self.conversation.client = client; self.conversation.save()
-        with patch("apps.bots.ai.run_ai_request", return_value=(SimpleNamespace(output_text="Hello"), SimpleNamespace(input_json={}))) as run:
+        with patch("apps.bots.ai.run_ai_request", return_value=(AIClientResult("Hello", "test"), SimpleNamespace(input_json={}))) as run:
             suggest_bot_reply(conversation=self.conversation)
         self.assertNotIn("PRIVATE_STAFF_NOTE_SENTINEL", str(run.call_args))
         self.assertNotIn("Customer", str(run.call_args))

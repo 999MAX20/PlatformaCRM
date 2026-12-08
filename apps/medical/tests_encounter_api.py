@@ -7,6 +7,7 @@ from rest_framework.test import APIClient
 
 from apps.businesses.models import Business
 from apps.clients.models import Client
+from apps.services.models import Service
 from . import tests_encounter_open as fixtures
 from . import tests_patient_services as crypto_fixtures
 from .models import MedicalAuditEvent, MedicalEncounter, MedicalEncounterRevision, PatientProfile
@@ -58,6 +59,43 @@ class MedicalEncounterAPITests(TestCase):
         self.assertEqual(MedicalAuditEvent.objects.count(), 4)
         self.appointment.refresh_from_db()
         self.assertEqual(self.appointment.status, "created")
+
+    def test_booking_reason_without_a_service_supports_open_and_reopen(self):
+        self.appointment.service = None
+        self.appointment.save(update_fields=["service"])
+        self.assertEqual(self.open().status_code, 403)
+        self.appointment.booking_reason = "Учебная консультация"
+        self.appointment.save(update_fields=["booking_reason"])
+
+        opened = self.open()
+
+        self.assertEqual(opened.status_code, 201, opened.data)
+        self.assertEqual(self.open().data["id"], opened.data["id"])
+        latest = self.read(opened.data["version_id"])
+        self.assertEqual(latest.status_code, 200)
+        self.assertEqual(latest.data["content"], self.payload["content"])
+        self.assertEqual(MedicalEncounter.objects.filter(appointment=self.appointment).count(), 1)
+
+    def test_child_058_exam_is_validated_and_kept_in_the_exact_revision(self):
+        original = {"posture": "Учебная осанка", "caries_kp": "0", "dental_followup_group": "Группа I"}
+        opened = self.open(content={"form_058_child_exam": original})
+        self.assertEqual(opened.status_code, 201, opened.data)
+        url = f"{self.url}{opened.data['id']}/draft/"
+        invalid_exams = ({}, {"unsupported": "text"}, {"caries_kp": 0}, {"face": " "}, {"posture": "a" * 2001})
+        for sequence, invalid in enumerate(invalid_exams):
+            rejected = self.api.post(url, {**self.scope, "expected_revision": 1,
+                "content": {"form_058_child_exam": invalid}}, format="json",
+                HTTP_IDEMPOTENCY_KEY=f"invalid-child-exam-{sequence}")
+            self.assertEqual(rejected.status_code, 400, rejected.data)
+            self.assertIn("content", rejected.data)
+        updated = {"caries_kp": "0", "caries_kpu": "2"}
+        saved = self.api.post(url, {**self.scope, "expected_revision": 1,
+            "content": {"form_058_child_exam": updated}}, format="json", HTTP_IDEMPOTENCY_KEY="child-exam-edit")
+        self.assertEqual(saved.status_code, 200, saved.data)
+        self.assertEqual(self.read(saved.data["version_id"]).data["content"], {"form_058_child_exam": updated})
+        self.assertEqual(self.read(opened.data["version_id"]).data["content"], {"form_058_child_exam": original})
+        self.api.force_authenticate(self.owner)
+        self.assertEqual(self.read(saved.data["version_id"]).status_code, 403)
 
     def test_replay_and_changed_payload_conflict_without_clinical_echo(self):
         opened = self.open()
@@ -113,6 +151,49 @@ class MedicalEncounterAPITests(TestCase):
         self.assignment.branches.clear()
         self.assertEqual(self.api.post(url, payload, format="json", HTTP_IDEMPOTENCY_KEY="treatment-denied").status_code, 403)
         self.assertEqual(self.read(opened.data["version_id"]).status_code, 403)
+
+    def test_performed_work_keeps_the_selected_catalog_service_in_its_revision(self):
+        original_item = {"id": "00000000-0000-4000-8000-000000000001", "service_name": "Historical treatment",
+                         "teeth": [16, 54], "description": "Synthetic result", "duration_minutes": 25}
+        opened = self.open(content={"procedure_items": [original_item]})
+        self.assertEqual(opened.status_code, 201, opened.data)
+        url = f"{self.url}{opened.data['id']}/draft/"
+        duplicate_name = Service.objects.create(business=self.business, name=original_item["service_name"])
+        selected = Service.objects.create(business=self.business, name=duplicate_name.name)
+        other = Business.objects.create(owner=self.owner, name="Other treatment catalog", slug="foreign-treatment-catalog")
+        foreign = Service.objects.create(business=other, name="Foreign catalog service")
+
+        def save(service_id, key, revision=1, **fields):
+            return self.api.post(url, {**self.scope, "expected_revision": revision,
+                "content": {"procedure_items": [{**original_item, "service_id": service_id, **fields}]}},
+                format="json", HTTP_IDEMPOTENCY_KEY=key)
+
+        for invalid in (foreign.pk, 0, True, "1", 2**63):
+            with self.subTest(invalid=invalid):
+                response = save(invalid, f"invalid-treatment-{invalid!r}")
+                self.assertEqual(response.status_code, 400, response.data)
+                self.assertNotIn(foreign.name, response.content.decode())
+        for key, fields in (("unsupported", {"filling_indication": "other"}),
+                            ("without-tooth", {"filling_indication": "medium_caries", "teeth": []})):
+            self.assertEqual(save(selected.pk, key, **fields).status_code, 400)
+        self.assertEqual(MedicalEncounterRevision.objects.filter(encounter_id=opened.data["id"]).count(), 1)
+        saved = save(selected.pk, "linked-treatment", filling_indication="medium_caries")
+        self.assertEqual(saved.status_code, 200, saved.data)
+        self.assertTrue(save(selected.pk, "linked-treatment", filling_indication="medium_caries").data["replayed"])
+        linked_item = {**original_item, "service_id": selected.pk, "filling_indication": "medium_caries"}
+        selected.name = "Renamed treatment"
+        selected.is_archived = True
+        selected.save(update_fields=["name", "is_archived"])
+        self.assertEqual(self.read(saved.data["version_id"]).data["content"], {"procedure_items": [linked_item]})
+        self.assertEqual(self.read(opened.data["version_id"]).data["content"], {"procedure_items": [original_item]})
+        updated = save(selected.pk, "linked-treatment-edit", revision=2)
+        self.assertEqual(updated.status_code, 200, updated.data)
+        self.assertEqual(self.read(updated.data["version_id"]).data["content"],
+            {"procedure_items": [{**original_item, "service_id": selected.pk}]})
+        self.assertEqual(self.read(saved.data["version_id"]).data["content"], {"procedure_items": [linked_item]})
+        self.assignment.branches.clear()
+        self.assertEqual(save(selected.pk, "linked-treatment-denied", revision=3).status_code, 403)
+        self.assertEqual(self.read(updated.data["version_id"]).status_code, 403)
 
     def test_risk_fields_are_versioned_private_and_not_inferred_for_old_records(self):
         opened = self.open()

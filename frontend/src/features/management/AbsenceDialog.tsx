@@ -27,7 +27,7 @@ export function AbsenceDialog({ item, onClose }: { item: ManagementResource; onC
     await specialistLifecycleApi.addAbsence(item.id, { id: editing?.id, starts_on: start, ends_on: end, reason, branch: editing ? editing.branch : item.resource_type === "staff" ? null : item.branch });
     await cache.invalidateQueries({ queryKey: ["specialist-absences", item.id] });
   }}>
-    {query.isPending ? <LoadingState /> : query.error ? <ErrorState error={query.error} action={<Button type="button" onClick={() => void query.refetch()}>{t("common.retry")}</Button>} /> : <div className="space-y-2">
+    {query.isPending ? <LoadingState /> : query.error ? <ErrorState error={query.error} onReadRetry={() => query.refetch({ cancelRefetch: false })} retrying={query.isFetching} /> : <div className="space-y-2">
       {!query.data?.length && <p className="text-sm text-platforma-subtle">{t("branches.noAbsences")}</p>}
       {query.data?.map(row => <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-platforma-border py-2 text-sm">
         <span>{row.starts_on} – {row.ends_on} · {t(`branches.${row.reason}`)}</span>

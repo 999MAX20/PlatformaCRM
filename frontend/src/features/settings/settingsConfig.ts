@@ -30,28 +30,20 @@ export const settingsGroupOrder = ["business", "communication", "setup"] as cons
 
 export type SettingsGroupKey = (typeof settingsGroupOrder)[number];
 
-export type SettingsSectionConfig = { id: string; group?: SettingsGroupKey; resource: string; action?: string };
+export type SettingsSectionConfig = { id: string; group?: SettingsGroupKey; resource: string; action?: string; hidden?: boolean };
 
 export const settingsSections: SettingsSectionConfig[] = [
   { id: "integrations", group: "communication", resource: "integrations", action: "view" },
-  { id: "voice-input", group: "communication", resource: "ai_assistant", action: "suggest" },
   { id: "business-profile", group: "business", resource: "settings", action: "update" },
   { id: "team-access", group: "business", resource: "team", action: "view" },
-  { id: "roles", group: "business", resource: "team", action: "manage" },
-  { id: "medical-access", group: "business", resource: "team", action: "manage" },
   { id: "medical-templates", group: "business", resource: "medical_documents", action: "view" },
   { id: "medical-credentials", group: "business", resource: "medical_documents", action: "view" },
   { id: "security-center", group: "business", resource: "audit_logs", action: "view" },
-  { id: "appointment-messages", resource: "settings", action: "update" },
   { id: "quick-replies", group: "communication", resource: "conversations", action: "view" },
-  { id: "billing", group: "setup", resource: "billing", action: "view" },
-  { id: "usage", group: "setup", resource: "billing", action: "view" },
-  { id: "custom-fields", group: "business", resource: "settings", action: "update" },
+  { id: "billing", group: "setup", resource: "billing", action: "view", hidden: true },
+  { id: "usage", group: "setup", resource: "billing", action: "view", hidden: true },
+  { id: "custom-fields", group: "business", resource: "settings", action: "update", hidden: true },
 ];
-
-export const settingsSectionGroupFallback: Record<string, SettingsGroupKey> = {
-  "appointment-messages": "communication",
-};
 
 export const appointmentScenarioLabels: Record<AppointmentMessageSetting["scenario"], { titleKey: string; descriptionKey: string }> = {
   confirmation: {

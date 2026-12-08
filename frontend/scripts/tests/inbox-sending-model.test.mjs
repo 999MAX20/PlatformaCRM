@@ -24,9 +24,30 @@ test('late successful send clears only its captured draft and does not replace a
  await m.sendMutation.onSuccess({status:'delivery_unknown'},sent);
  assert.deepEqual(h.cleared,[[sent.draftKey,sent.text]]);assert.equal(h.calls.length,1);assert.equal(h.notices[0][1],'warning');
 });
-test('empty, closed, forbidden and pending sends do not dispatch',()=>{
- const h=harness();for(const args of [{draft:' '},{selected:null},{selected:{id:11,status:'closed'}},{canUpdate:false}])h.render(args).sendReply();
- const m=h.render();m.sendMutation.isPending=true;m.sendReply();assert.equal(h.calls.length,0);
+test('empty, missing, archived, forbidden and pending sends do not dispatch', () => {
+ const h = harness();
+ const blocked = [
+  { draft: ' ' },
+  { selected: null },
+  { selected: { id: 11, status: 'archived' } },
+  { selected: { id: 11, status: 'closed', is_archived: true } },
+  { canUpdate: false },
+ ];
+ for (const overrides of blocked) h.render(overrides).sendReply();
+ const model = h.render();
+ model.sendMutation.isPending = true;
+ model.sendReply();
+ assert.equal(h.calls.length, 0);
+});
+test('a staff reply can be sent to a closed, unarchived conversation', () => {
+ const h = harness();
+ h.render({ selected: { id: 11, status: 'closed', is_archived: false } }).sendReply();
+ assert.equal(h.calls.length, 1);
+ const [request] = h.calls;
+ assert.equal(request.conversationId, 11);
+ assert.equal(request.text, 'hello');
+ assert.equal(request.draftKey, h.args.draftKey);
+ assert.equal(request.idempotencyKey, 'inbox:send:11:1');
 });
 test('uncertain retry keeps the message key until successful completion',async()=>{
  const h=harness();let m=h.render();m.retryMessage(4);const first=h.calls[0];m.retryMessageMutation.onError(new Error('timeout'));

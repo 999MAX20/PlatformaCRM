@@ -1,4 +1,4 @@
-import { merchantNavigationItem } from "../../app/routeMetadata";
+import { merchantNavigationItem, routeMetadata } from "../../app/routeMetadata";
 import {
   BarChart3,
   Building2,
@@ -6,10 +6,12 @@ import {
   Bot,
   ChevronDown,
   Clock3,
+  FileText,
   Home,
   ListChecks,
   LifeBuoy,
   MessageSquareText,
+  Megaphone,
   Settings,
   Users,
   UserCheck,
@@ -24,14 +26,14 @@ import { inboxApi } from "../../api/inbox";
 import { useActiveBusiness } from "../../hooks/useBusiness";
 import { cn } from "../../lib/cn";
 import { useI18n } from "../../lib/i18n";
-import { hasPermission } from "../../lib/permissions";
+import { canOpenAIAgents, canOpenOutreach, canOpenSettings, hasPermission, stockSources } from "../../lib/permissions";
 import { prefetchRouteData } from "../../lib/prefetch";
 import { realtimeIntervals, realtimeQueryOptions } from "../../lib/realtime";
 import { useTemplateAccess } from "../../features/medical/templates/useTemplateAccess";
-import { usePatientRoute } from "../../features/medical/PatientWorkspaceScope";
+import { useDentalWorkspace, usePatientRoute } from "../../features/medical/PatientWorkspaceScope";
 import { useCredentialAccess } from "../../features/medical/credentials/useCredentialAccess";
 import { useAssistantAccess } from "../../features/medical/useAssistantAccess";
-import { useReceptionAccess } from "../../features/medical/useReceptionAccess";
+import { receptionPath, useReceptionAccess } from "../../features/medical/useReceptionAccess";
 
 type SidebarItem = {
   to?: string;
@@ -55,9 +57,12 @@ const desktopSections = [
     items: [
       merchantNavigationItem("dashboard", Home),
       merchantNavigationItem("appointments", CalendarDays),
+      merchantNavigationItem("calendar", CalendarDays),
       merchantNavigationItem("clients", Users),
+      merchantNavigationItem("documents", FileText),
       merchantNavigationItem("tasks", ListChecks),
       merchantNavigationItem("conversations", MessageSquareText),
+      merchantNavigationItem("outreach", Megaphone),
       merchantNavigationItem("aiAgents", Bot),
       merchantNavigationItem("business", Building2),
       merchantNavigationItem("analytics", BarChart3),
@@ -75,9 +80,12 @@ const mobileDrawerSections = [
     items: [
       merchantNavigationItem("dashboard", Home),
       merchantNavigationItem("appointments", CalendarDays),
+      merchantNavigationItem("calendar", CalendarDays),
       merchantNavigationItem("clients", Users),
+      merchantNavigationItem("documents", FileText),
       merchantNavigationItem("tasks", ListChecks),
       merchantNavigationItem("conversations", MessageSquareText),
+      merchantNavigationItem("outreach", Megaphone),
       merchantNavigationItem("aiAgents", Bot),
       merchantNavigationItem("business", Building2),
       merchantNavigationItem("analytics", BarChart3),
@@ -90,22 +98,29 @@ const mobileDrawerSections = [
 
 function isItemActive(pathname: string, to?: string) {
   if (!to) return false;
-  if (to === "/app/appointments" && (pathname === "/app/calendar" || pathname.startsWith("/app/calendar/"))) return true;
   return pathname === to || pathname.startsWith(`${to}/`);
 }
 
-function isSidebarItemVisible(item: SidebarItem, user: ReturnType<typeof useAuth>["user"], businessId?: number, templateAccess = false): boolean {
-  if (item.to === "/app/settings") return templateAccess || hasPermission(user, businessId, "settings", "update") || hasPermission(user, businessId, "integrations", "view");
-  if (item.to === "/app/ai-agents") return ["ai_automation", "ai_assistant", "ai_analyst"].some(resource => hasPermission(user, businessId, resource, "view"));
+function isSidebarItemVisible(item: SidebarItem, user: ReturnType<typeof useAuth>["user"], businessId?: number, templateAccess = false, dental = false): boolean {
+  if (item.to === routeMetadata.colleagueData.path) return dental && user?.capabilities?.[String(businessId)]?.colleague_data === true;
+  if (item.to === "/app/business") {
+    const stock = stockSources(user, businessId);
+    return stock.internal || stock.external || ["settings", "clinic_services", "clinic_schedule"].some(resource =>
+      hasPermission(user, businessId, resource, dental ? "update" : "view"));
+  }
+  if (dental && item.to === routeMetadata.dashboard.path) return hasPermission(user, businessId, "appointments");
+  if (item.to === "/app/settings") return canOpenSettings(user, businessId, templateAccess);
+  if (item.to === "/app/ai-agents") return canOpenAIAgents(user, businessId, dental);
+  if (item.to === routeMetadata.outreach.path) return canOpenOutreach(user, businessId);
   if (item.resource && !hasPermission(user, businessId, item.resource, item.action)) return false;
   if (!item.children?.length) return true;
-  return item.children.some((child) => isSidebarItemVisible(child, user, businessId, templateAccess));
+  return item.children.some((child) => isSidebarItemVisible(child, user, businessId, templateAccess, dental));
 }
 
-function filterSidebarItem(item: SidebarItem, user: ReturnType<typeof useAuth>["user"], businessId?: number, templateAccess = false): SidebarItem | null {
-  if (!isSidebarItemVisible(item, user, businessId, templateAccess)) return null;
+function filterSidebarItem(item: SidebarItem, user: ReturnType<typeof useAuth>["user"], businessId?: number, templateAccess = false, dental = false): SidebarItem | null {
+  if (!isSidebarItemVisible(item, user, businessId, templateAccess, dental)) return null;
   if (!item.children?.length) return item;
-  const children = item.children.map((child) => filterSidebarItem(child, user, businessId, templateAccess)).filter(Boolean) as SidebarItem[];
+  const children = item.children.map((child) => filterSidebarItem(child, user, businessId, templateAccess, dental)).filter(Boolean) as SidebarItem[];
   return children.length ? { ...item, children } : null;
 }
 
@@ -126,6 +141,7 @@ export function Sidebar({
 }) {
   const { t } = useI18n();
   const patientPath = usePatientRoute();
+  const dental = useDentalWorkspace();
   const queryClient = useQueryClient();
   const location = useLocation();
   const { user } = useAuth();
@@ -136,7 +152,7 @@ export function Sidebar({
   const reception = useReceptionAccess();
   const inboxSummary = useQuery({
     queryKey: ["inbox-summary", business?.id],
-    queryFn: inboxApi.getSummary,
+    queryFn: () => inboxApi.getSummary(business?.id),
     enabled: Boolean(user) && Boolean(business?.id) && hasPermission(user, business?.id, "conversations"),
     refetchInterval: realtimeIntervals.inboxConversationsMs,
     ...realtimeQueryOptions,
@@ -167,19 +183,28 @@ export function Sidebar({
     };
   }, []);
 
+  const documentAccess = user?.capabilities?.[String(business?.id)]?.medical_workspace;
+  const canOpenDocuments = dental && Boolean(documentAccess?.record_registry || documentAccess?.form_057);
   const visibleGroups = useMemo(
     () =>
       (mobileDrawer ? mobileDrawerSections : desktopSections)
-        .map((group) => ({
+        .map((group, index) => ({
           ...group,
-          items: group.items.flatMap((item): SidebarItem[] => item.to === "/app/appointments"
-            ? [item, ...(assistant.allowed ? [{ to: "/app/medical/assistants", label: "medical.assistants.mine", icon: UserCheck }] : []),
-              ...(reception.allowed ? [{ to: "/app/medical/reception", label: "medical.reception.queue", icon: UserCheck }] : [])]
-            : [item]).map(item => ({ ...item, to: item.to ? patientPath(item.to) : item.to }))
-            .map((item) => filterSidebarItem(item, user, business?.id, templates.allowed || credentials.allowed)).filter(Boolean) as SidebarItem[],
+          items: ([...(index === 0 && reception.allowed && !dental ? [{ to: receptionPath, label: "medical.reception.workspace", icon: UserCheck }] : []), ...group.items] as SidebarItem[])
+            .filter(item => (canOpenDocuments || item.to !== routeMetadata.documents.path)
+              && (!reception.allowed || dental || item.to !== routeMetadata.dashboard.path)
+              && (!dental || item.to !== routeMetadata.calendar.path))
+            .flatMap((item): SidebarItem[] => index === 0 && dental && reception.allowed && item.to === routeMetadata.dashboard.path
+              ? [item, { to: receptionPath, label: "medical.reception.workspace", icon: UserCheck }] : [item])
+            .flatMap((item): SidebarItem[] => item.to === "/app/appointments"
+              ? [item, merchantNavigationItem("colleagueData", Users),
+                ...(assistant.allowed ? [{ to: "/app/medical/assistants", label: "medical.assistants.mine", icon: UserCheck }] : [])]
+              : [item])
+            .map(item => ({ ...item, to: item.to ? patientPath(item.to) : item.to }))
+            .map(item => filterSidebarItem(item, user, business?.id, templates.allowed || credentials.allowed, dental)).filter(Boolean) as SidebarItem[],
         }))
         .filter((group) => group.items.length),
-    [business?.id, mobileDrawer, user, templates.allowed, credentials.allowed, assistant.allowed, reception.allowed, patientPath],
+    [business?.id, mobileDrawer, user, templates.allowed, credentials.allowed, assistant.allowed, reception.allowed, patientPath, dental, canOpenDocuments],
   );
   return (
     <aside
@@ -188,7 +213,7 @@ export function Sidebar({
       onMouseLeave={forceVisible ? undefined : onDesktopMouseLeave}
       className={cn(
         "relative z-[60] shrink-0 border-r border-platforma-border bg-surface-card transition-[width,box-shadow,background-color,backdrop-filter] duration-200 ease-out",
-        forceVisible && "h-dvh max-h-dvh w-[min(360px,94vw)] bg-surface-card shadow-premium backdrop-blur-2xl",
+        forceVisible && "h-dvh max-h-dvh w-[min(360px,94vw)] bg-surface-card shadow-premium",
         !forceVisible && cn(
           "hidden bg-surface-card/[0.92] backdrop-blur-2xl lg:fixed lg:inset-y-0 lg:left-0 lg:block",
           isExpanded ? "lg:w-[224px] lg:bg-surface-card lg:shadow-panel lg:backdrop-blur-2xl" : "lg:w-16",
@@ -199,7 +224,7 @@ export function Sidebar({
       <div className="flex h-full min-h-0 flex-col pb-[max(4.5rem,env(safe-area-inset-bottom))]">
         <div className={cn("flex h-[4.5rem] shrink-0 items-center justify-center", mobileDrawer && "pr-16")}>
           <Link
-            to="/app/dashboard"
+            to={dental ? "/app" : reception.allowed ? receptionPath : "/app/dashboard"}
             onClick={onNavigate}
             aria-label="PlatformaCRM"
             className={cn("platforma-focus-ring flex items-center justify-center overflow-hidden rounded-control", isExpanded ? "w-[184px] max-w-full" : "h-10 w-8")}

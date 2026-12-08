@@ -197,7 +197,7 @@ class Command(BaseCommand):
             (BusinessConnector.Providers.WEBSITE, BusinessConnector.Capabilities.SALES, "Website / Landing forms", BusinessConnector.Statuses.CONNECTED, BusinessConnector.AuthTypes.NONE),
             (BusinessConnector.Providers.EXCEL_CSV, BusinessConnector.Capabilities.SALES, "Excel / CSV sales import", BusinessConnector.Statuses.CONNECTED, BusinessConnector.AuthTypes.NONE),
             (BusinessConnector.Providers.TELEGRAM, BusinessConnector.Capabilities.COMMUNICATIONS, "Telegram", BusinessConnector.Statuses.NEEDS_ATTENTION, BusinessConnector.AuthTypes.TOKEN),
-            (BusinessConnector.Providers.WHATSAPP, BusinessConnector.Capabilities.COMMUNICATIONS, "WhatsApp", BusinessConnector.Statuses.NEEDS_ATTENTION, BusinessConnector.AuthTypes.QR),
+            (BusinessConnector.Providers.WHATSAPP, BusinessConnector.Capabilities.COMMUNICATIONS, "WhatsApp", BusinessConnector.Statuses.NEEDS_ATTENTION, BusinessConnector.AuthTypes.OAUTH),
         ]
         for provider, capability, name, status, auth_type in specs:
             connector, _ = BusinessConnector.objects.update_or_create(

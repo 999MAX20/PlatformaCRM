@@ -1,3 +1,4 @@
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import { correctionAccessApi as api, type CorrectionAccess, type CorrectionPage, type CorrectionScope } from "../../api/medicalCorrectionAccess";
@@ -12,8 +13,10 @@ import type { RoleDraftState } from "./roles/MedicalRoleCommand";
 import { MedicalFilesWorkspace } from "./files/MedicalFilesWorkspace";
 
 type Editing = { kind: "request" } | { kind: "edit" | "files"; item: CorrectionAccess } | { kind: "decision"; item: CorrectionAccess; action: CorrectionAction };
+const cleanDraft = { dirty: false, pending: false };
 
-export function CorrectionAccessPanel({ scope }: { scope: CorrectionScope }) {
+export function CorrectionAccessPanel({ scope, onState }: { scope: CorrectionScope; onState: (state: RoleDraftState) => void }) {
+  const confirmCrm = useCrmConfirm();
   const { t, language } = useI18n();
   const [page, setPage] = useState<CorrectionPage | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -30,9 +33,9 @@ export function CorrectionAccessPanel({ scope }: { scope: CorrectionScope }) {
   const admitted = useRef(false);
   const filesReturnId = useRef<number | null>(null);
   const panelRef = useRef<HTMLElement>(null);
-  const guard = useRef<RoleDraftState>({ dirty: false, pending: false });
-  const onDraft = useCallback((state: RoleDraftState) => { guard.current = state; }, []);
-  const onDenied = useCallback((cause: unknown) => { setPage(null); setEditing(null); setError(cause); setCanReview(false); }, []);
+  const guard = useRef<RoleDraftState>({ ...cleanDraft });
+  const onDraft = useCallback((state: RoleDraftState) => { guard.current = { ...state }; onState(state); }, [onState]);
+  const onDenied = useCallback((cause: unknown) => { onDraft(cleanDraft); setPage(null); setEditing(null); setError(cause); setCanReview(false); }, [onDraft]);
   const reload = useCallback(() => { setBefore(undefined); setAttempt(value => value + 1); }, []);
   const saved = useCallback(() => { setEditing(null); reload(); }, [reload]);
   useLayoutEffect(() => {
@@ -41,14 +44,7 @@ export function CorrectionAccessPanel({ scope }: { scope: CorrectionScope }) {
       filesReturnId.current = null;
     }
   }, [editing]);
-  useEffect(() => {
-    if (!fileScope) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      if (guard.current.dirty || guard.current.pending) { event.preventDefault(); event.returnValue = ""; }
-    };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [fileScope]);
+  useEffect(() => () => onState(cleanDraft), [onState]);
   useEffect(() => {
     const controller = new AbortController();
     setPage(null); setError(null); setLoading(true);
@@ -62,12 +58,12 @@ export function CorrectionAccessPanel({ scope }: { scope: CorrectionScope }) {
     const expiry = page?.results.filter(item => item.state === "active" && item.expires_at)
       .map(item => Date.parse(item.expires_at!)).filter(Number.isFinite).sort((a, b) => a - b)[0];
     if (expiry === undefined) return;
-    const timer = window.setTimeout(() => { setEditing(null); setPage(null); reload(); }, Math.max(0, expiry - Date.parse(page!.server_time)));
+    const timer = window.setTimeout(() => { onDraft(cleanDraft); setEditing(null); setPage(null); reload(); }, Math.max(0, expiry - Date.parse(page!.server_time)));
     return () => window.clearTimeout(timer);
-  }, [page, reload]);
-  function close() {
-    if (guard.current.pending || (guard.current.dirty && !window.confirm(t("medical.clinical.discard")))) return;
-    guard.current = { dirty: false, pending: false }; setEditing(null);
+  }, [page, reload, onDraft]);
+  async function close() {
+    if (guard.current.pending || (guard.current.dirty && !(await confirmCrm(t("medical.clinical.discard"))))) return;
+    onDraft(cleanDraft); setEditing(null);
   }
   if (!admitted.current && axios.isAxiosError(error) && [403, 404].includes(error.response?.status ?? 0)) return null;
   const control = { guard, onDraft, onSaved: saved, onDenied };

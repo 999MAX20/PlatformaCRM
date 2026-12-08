@@ -242,6 +242,17 @@ def last_message_text(conversation: BotConversation) -> str:
     return message.text if message else ""
 
 
+def assert_pipeline_can_create_client(conversation, source):
+    if source != "auto_pipeline":
+        return
+    own = (conversation.bot.settings_json or {}).get("auto_crm_pipeline") or {}
+    if "creation_policy" in own:
+        from apps.bots.ai import get_agent_profile
+        profile = get_agent_profile(conversation)
+        if not profile or "create_client" not in (profile.allowed_tools_json or {}).get("tools", []):
+            raise PermissionDenied("Automatic client creation is disabled.")
+
+
 def _ensure_client(*, conversation: BotConversation, created: dict[str, bool], actor, source: str, qualification: ConversationQualification | None = None) -> Client:
     if conversation.client_id:
         return conversation.client
@@ -250,13 +261,7 @@ def _ensure_client(*, conversation: BotConversation, created: dict[str, bool], a
     if client is not None:
         return client
 
-    if source == "auto_pipeline":
-        own = (conversation.bot.settings_json or {}).get("auto_crm_pipeline") or {}
-        if "creation_policy" in own:
-            from apps.bots.ai import get_agent_profile
-            profile = get_agent_profile(conversation)
-            if not profile or "create_client" not in (profile.allowed_tools_json or {}).get("tools", []):
-                raise PermissionDenied("Automatic client creation is disabled.")
+    assert_pipeline_can_create_client(conversation, source)
 
     full_name = qualification.client_name if qualification and qualification.client_name else _client_name(conversation)
     client = Client.objects.create(

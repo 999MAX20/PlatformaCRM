@@ -1,6 +1,7 @@
 from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
+from urllib.parse import urlencode
 
 from django.test import TestCase
 from django.utils import timezone
@@ -9,7 +10,7 @@ from rest_framework.test import APIClient
 from apps.accounts.models import User
 from apps.activities.models import ActivityEvent
 from apps.activities.taxonomy import ActivityEvents
-from apps.bots.models import Bot, BotConversation
+from apps.bots.models import Bot, BotConversation, BotMessage
 from apps.businesses.access import Actions, Resources, ensure_default_roles
 from apps.businesses.models import Business, BusinessCapability, BusinessMember, BusinessRole, RolePermission
 from apps.clients.models import Client
@@ -115,6 +116,55 @@ class InboxContextTests(TestCase):
         self.assertEqual(data["appointments"]["items"][0]["resource_name"], self.resource.name)
         self.assertEqual(data["timezone"], "Asia/Almaty")
         self.assertTrue(data["actions"]["book"])
+
+    def inbound_request(self, text):
+        return self.conversation.messages.create(direction=BotMessage.Directions.INBOUND, text=text)
+
+    def test_explicit_requests_link_to_existing_staff_workflows(self):
+        appointment = self.appointment()
+        requested_date = (self.now + timedelta(days=4)).date().isoformat()
+        reschedule = "?" + urlencode({"form": "reschedule", "date": requested_date, "time": "13:00"})
+        for message, kind, suffix in (
+            (f"Хочу перенести запись на {requested_date} в 13:00", "reschedule", reschedule),
+            ("Could you cancel my appointment?", "cancel", "?form=cancel"),
+            ("Қабылдауды басқа уақытқа ауыстырыңыз", "reschedule", "?form=reschedule"),
+        ):
+            with self.subTest(kind=kind, message=message):
+                self.inbound_request(message)
+                suggestion = self.api.get(self.url).data["appointment_request"]
+                self.assertEqual(suggestion["kind"], kind)
+                self.assertEqual(suggestion["href"], f"/app/calendar/{appointment.pk}{suffix}")
+                if suffix == reschedule:
+                    self.assertEqual((suggestion["requested_date"], suggestion["requested_time"]), (requested_date, "13:00"))
+        appointment.refresh_from_db()
+        self.assertEqual(appointment.status, Appointment.Statuses.CREATED)
+
+    def test_ambiguous_or_superseded_requests_do_not_target_an_appointment(self):
+        appointment = self.appointment()
+        self.inbound_request("Не отменяйте запись")
+        self.assertIsNone(self.api.get(self.url).data["appointment_request"])
+        self.inbound_request("Отмените запись")
+        competing = self.appointment(start_at=self.now + timedelta(days=2), end_at=self.now + timedelta(days=2, hours=1))
+        self.assertIsNone(self.api.get(self.url).data["appointment_request"])
+        competing.delete()
+        appointment.save(update_fields=["updated_at"])
+        self.assertIsNone(self.api.get(self.url).data["appointment_request"])
+
+    def test_appointment_request_requires_staff_permissions_in_the_same_business(self):
+        self.appointment()
+        self.inbound_request("Перенесите запись")
+        self.api.force_authenticate(self.other_owner)
+        self.assertEqual(self.api.get(self.url).status_code, 404)
+        self.api.force_authenticate(self.operator)
+        self.permission(Resources.CONVERSATIONS, action=Actions.UPDATE)
+        self.permission(Resources.APPOINTMENTS)
+        self.permission(Resources.APPOINTMENTS, action=Actions.UPDATE, allowed=False)
+        self.assertIsNone(self.api.get(self.url).data["appointment_request"])
+        self.api.force_authenticate(self.owner)
+        BusinessCapability.objects.update_or_create(
+            business=self.business, module_key="appointments", defaults={"is_enabled": False},
+        )
+        self.assertIsNone(self.api.get(self.url).data["appointment_request"])
 
     def test_upcoming_excludes_terminal_archived_and_past_before_limit(self):
         for status in ("cancelled", "completed", "no_show"):
@@ -238,6 +288,46 @@ class InboxContextTests(TestCase):
             business=self.business, actor=self.owner, event_type=ActivityEvents.CLIENT_CREATED,
             entity_id=str(client.pk), metadata__conversation_id=self.conversation.pk,
         ).count(), 1)
+
+    def test_whatsapp_create_prefills_sender_phone_and_preserves_duplicate_review(self):
+        self.conversation.client = None
+        self.conversation.channel = BotConversation.Channels.WHATSAPP
+        self.conversation.external_user_id = "77001112233"
+        self.conversation.save(update_fields=["client", "channel", "external_user_id"])
+        url = f"/api/inbox/conversations/{self.conversation.pk}/create-client/"
+        response = self.api.post(url, {"full_name": "Manual intake"}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data["requires_confirmation"])
+        self.conversation.refresh_from_db()
+        self.assertIsNone(self.conversation.client_id)
+
+        self.conversation.external_user_id = "77001234568"
+        self.conversation.save(update_fields=["external_user_id"])
+        response = self.api.post(url, {"full_name": "Manual intake", "notes": "Contact note"}, format="json")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["client"]["phone"], "+77001234568")
+        self.assertEqual(response.data["client"]["notes"], "Contact note")
+
+    def test_staff_reply_reopens_old_chat_but_keeps_agent_paused(self):
+        url = f"/api/inbox/conversations/{self.conversation.pk}/messages/"
+        self.conversation.status = BotConversation.Statuses.CLOSED
+        self.conversation.bot_enabled = False
+        self.conversation.save(update_fields=["status", "bot_enabled"])
+        self.api.force_authenticate(self.other_owner)
+        self.assertEqual(self.api.post(url, {"text": "Blocked"}, format="json").status_code, 404)
+        self.api.force_authenticate(self.owner)
+        payload = {"text": "Staff follow-up"}
+        for _ in range(2):
+            response = self.api.post(url, payload, format="json", HTTP_IDEMPOTENCY_KEY="follow-up-test")
+            self.assertEqual(response.status_code, 201, response.data)
+        self.conversation.refresh_from_db()
+        self.assertEqual(self.conversation.status, BotConversation.Statuses.OPEN)
+        self.assertFalse(self.conversation.bot_enabled)
+        self.assertEqual(self.conversation.messages.filter(direction="outbound").count(), 1)
+        self.assertEqual(ActivityEvent.objects.filter(business=self.business, event_type=ActivityEvents.CONVERSATION_REOPENED).count(), 1)
+        self.conversation.is_archived = True
+        self.conversation.save(update_fields=["is_archived"])
+        self.assertEqual(self.api.post(url, {"text": "Archived"}, format="json").status_code, 400)
 
     def test_create_client_requires_both_client_create_and_conversation_update(self):
         BotConversation.objects.filter(pk=self.conversation.pk).update(client=None, lead=None, deal=None)

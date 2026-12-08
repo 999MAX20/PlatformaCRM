@@ -1,7 +1,9 @@
 import { Inbox } from "lucide-react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import { normalizeAppError, type AppError } from "../../api/appError";
+import { SERVICE_AVAILABLE_EVENT } from "../../api/connectivity";
+import { useConnectionNoticeState } from "../notifications/NotificationHost";
 import { cn } from "../../lib/cn";
 import { useI18n } from "../../lib/i18n";
 import { InlineFallback, PermissionFallback } from "./FallbackSurfaces";
@@ -16,9 +18,36 @@ export function LoadingState({ label, scope = "block", initial = false }: { labe
   return <LoadingIndicator label={resolvedLabel} scope={localScope} />;
 }
 
-export function ErrorState({ error, message, action }: { error?: unknown; message?: string; action?: React.ReactNode }) {
-  const appError = useMemo(() => normalizeAppError(error), [error]);
-  return <InlineFallback error={appError} message={message} action={action} />;
+export function ErrorState({ error, message, action, onReadRetry, retrying, title, testId, inFlow }: {
+  error?: unknown; message?: string; action?: React.ReactNode; onReadRetry?: () => Promise<unknown> | void; retrying?: boolean;
+  title?: string; testId?: string; inFlow?: boolean;
+}) {
+  const { t } = useI18n();
+  const { unavailable } = useConnectionNoticeState();
+  const appError = useMemo(() => {
+    const normalized = normalizeAppError(error);
+    if (error !== undefined || !message) return normalized;
+    // Legacy callers pass getApiErrorMessage(error). Recover presentation only;
+    // never infer permissions or a write retry policy from translated text.
+    const categories = {
+      offline: "actions.errorNetwork", authentication: "actions.errorUnauthenticated",
+      permission: "actions.errorForbidden", not_found: "actions.errorUnavailable",
+      validation: "actions.errorValidation", conflict: "actions.errorConflict",
+      rate_limit: "actions.errorRateLimited", temporary: "actions.errorTemporary",
+    } as const;
+    const category = (Object.keys(categories) as (keyof typeof categories)[]).find(key => t(categories[key]) === message);
+    return category ? { ...normalized, category, messageKey: categories[category] } : normalized;
+  }, [error, message, t]);
+  const retry = useRef(onReadRetry);
+  retry.current = onReadRetry;
+  useEffect(() => {
+    if (appError.category !== "offline" || !onReadRetry) return;
+    const recover = () => { void Promise.resolve().then(() => retry.current?.()).catch(() => undefined); };
+    window.addEventListener(SERVICE_AVAILABLE_EVENT, recover);
+    return () => window.removeEventListener(SERVICE_AVAILABLE_EVENT, recover);
+  }, [appError.category, Boolean(onReadRetry)]);
+  if (unavailable && appError.category === "offline") return null;
+  return <InlineFallback error={appError} message={message} action={action} onRetry={onReadRetry} retrying={retrying} title={title} testId={testId} inFlow={inFlow} />;
 }
 
 export function ForbiddenState({

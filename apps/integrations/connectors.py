@@ -43,7 +43,7 @@ CONNECTOR_PROVIDER_CAPABILITIES = {
     },
     BusinessConnector.Providers.WHATSAPP: {
         "capability": BusinessConnector.Capabilities.COMMUNICATIONS,
-        "auth_type": BusinessConnector.AuthTypes.QR,
+        "auth_type": BusinessConnector.AuthTypes.OAUTH,
         "label": "WhatsApp",
         "description": "Meta Embedded Signup для подключения WhatsApp Business номера мерчанта без ручных API-настроек.",
         "launch_status": "beta",

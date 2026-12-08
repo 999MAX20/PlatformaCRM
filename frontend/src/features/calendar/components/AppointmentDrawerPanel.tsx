@@ -80,7 +80,7 @@ export function AppointmentDrawerPanel({
               <p className="text-xs font-bold uppercase text-platforma-muted">{t("common.service")}</p>
               <p className="flex min-w-0 items-center gap-2 text-sm font-bold text-platforma-text">
                 <CalendarDays size={15} className="shrink-0 text-platforma-muted" />
-                <span className="truncate">{serviceById.get(appointment.service)?.name || appointment.service_name || t("common.service")}</span>
+                <span className="truncate">{(appointment.service !== null && serviceById.get(appointment.service)?.name) || appointment.service_name || t("calendar.visit")}</span>
               </p>
             </div>
             <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-3 border-t border-platforma-border/70 py-2">

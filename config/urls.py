@@ -16,9 +16,11 @@ from apps.medical.template_views import MedicalDocumentTemplateViewSet
 from apps.medical.credential_views import MedicalCredentialViewSet
 from apps.medical.document_views import MedicalDocumentViewSet
 from apps.medical.issuance_views import MedicalDocumentGrantViewSet, MedicalDocumentPortalView, MedicalDocumentPortalArchiveView
+from apps.medical.patient_sms_views import PatientSmsInviteView, PatientSmsSendLinkView, PatientSmsView
 from apps.medical.assistant_views import AppointmentAssistantViewSet
 from apps.medical.reception_views import ReceptionBookingRequestViewSet
 from apps.procurement.views import PurchaseRequestViewSet
+from apps.procurement.stock_views import StockViewSet
 from apps.medical.procurement_prompt_views import MedicalProcurementPromptViewSet
 from apps.medical.assistance_views import MedicalAssistanceViewSet
 from apps.medical.document_rule_views import MedicalDocumentKindViewSet
@@ -63,11 +65,19 @@ from apps.ai_core.views import (
 from apps.ai_core.crm_views import AIHistoryView, CRMReadView, CRMPlanView
 from apps.ai_core.agent_views import AIRuntimeAgentsView
 from apps.ai_core.speech_views import SpeechView, SpeechSessionView
+from apps.ai_core.formy_tts import FormyTurnSpeechView
+from apps.ai_core.formy_schedule_views import FormyInboxScheduleView
 from apps.ai_core.conversation_views import (
     AgentConversationListView, AgentConversationDetailView, AgentConversationTurnsView,
     AgentConversationResetView, AgentTurnCancelView, AgentTurnRetryView, AgentTurnConfirmView,
 )
-from apps.analytics.views import AnalyticsEventViewSet, ReportWidgetViewSet, ScheduledReportViewSet, owner_dashboard, report_export, report_summary
+from apps.analytics.views import (
+    AnalyticsEventViewSet, ReportWidgetViewSet, ScheduledReportViewSet, owner_dashboard,
+    report_accrual_register, report_export, report_summary,
+)
+from apps.payments.cash_views import CashShiftViewSet
+from apps.payments.period_views import FinancialPeriodViewSet
+from apps.payments.kpi_views import kpi_simulation
 from apps.analytics.workspace_records import report_records
 from apps.automations.views import AutomationActionViewSet, AutomationConditionViewSet, AutomationRuleViewSet, AutomationRunViewSet
 from apps.billing.views import CurrentSubscriptionViewSet, EntitlementSummaryViewSet, SubscriptionPlanViewSet, UsageSummaryViewSet
@@ -84,9 +94,7 @@ from apps.businesses.views import (
     BusinessMemberViewSet,
     BusinessCapabilityViewSet,
     BusinessInvitationViewSet,
-    BusinessRoleViewSet,
     BusinessViewSet,
-    RolePermissionViewSet,
     RoutingPolicyViewSet,
     TeamMembershipViewSet,
     TeamMemberManagementViewSet,
@@ -98,6 +106,7 @@ from apps.clients.views import ClientViewSet
 from apps.branches.views import BranchViewSet
 from apps.branches.management_views import ManagementViewSet
 from apps.payments.views import PaymentViewSet
+from apps.medical.colleague_data_view import ColleagueDataView
 from apps.conversations.inbox_views import InboxConversationViewSet
 from apps.conversations.views import ConversationViewSet, MessageViewSet, QuickReplyTemplateViewSet
 from apps.core.file_views import private_media_file
@@ -151,8 +160,10 @@ from apps.leads.views import (
 )
 from apps.notifications.views import NotificationPreferenceViewSet, NotificationViewSet
 from apps.onboarding.views import apply_onboarding_template, onboarding_demo_data, onboarding_first_message, onboarding_setup_channel, onboarding_status, onboarding_templates
+from apps.onboarding.formy import formy_progress
 from apps.outreach.views import OutreachCampaignViewSet, OutreachConsentViewSet, OutreachRecipientViewSet, OutreachTemplateViewSet
 from apps.scheduling.views import AppointmentMessageSettingViewSet, AppointmentViewSet, ResourceViewSet, WorkingHoursViewSet
+from apps.scheduling.waitlist_views import WaitlistViewSet
 from apps.scheduling.plan_views import VisitPlanViewSet
 from apps.scheduling.schedule_views import ScheduleExceptionViewSet
 from apps.services.views import ServiceViewSet
@@ -171,6 +182,7 @@ router.register("medical/document-grants", MedicalDocumentGrantViewSet, basename
 router.register("medical/appointment-assistants", AppointmentAssistantViewSet, basename="medical-appointment-assistant")
 router.register("reception/booking-requests", ReceptionBookingRequestViewSet, basename="reception-booking-request")
 router.register("procurement/requests", PurchaseRequestViewSet, basename="purchase-request")
+router.register("stock", StockViewSet, basename="stock")
 router.register("medical/purchase-prompts", MedicalProcurementPromptViewSet, basename="medical-purchase-prompt")
 router.register("medical/assistance", MedicalAssistanceViewSet, basename="medical-assistance")
 router.register("medical/document-kinds", MedicalDocumentKindViewSet, basename="medical-document-kind")
@@ -187,13 +199,13 @@ router.register("business-capabilities", BusinessCapabilityViewSet, basename="bu
 router.register("routing-policies", RoutingPolicyViewSet, basename="routing-policy")
 router.register("team/members", TeamMemberManagementViewSet, basename="team-member")
 router.register("team/invitations", BusinessInvitationViewSet, basename="team-invitation")
-router.register("team/roles", BusinessRoleViewSet, basename="team-role")
-router.register("team/role-permissions", RolePermissionViewSet, basename="team-role-permission")
 router.register("team/departments", TeamViewSet, basename="team-department")
 router.register("team/department-members", TeamMembershipViewSet, basename="team-department-member")
 router.register("clients", ClientViewSet, basename="client")
 router.register("visit-plans", VisitPlanViewSet, basename="visit-plan")
 router.register("client-payments", PaymentViewSet, basename="client-payment")
+router.register("cash-shifts", CashShiftViewSet, basename="cash-shift")
+router.register("financial-periods", FinancialPeriodViewSet, basename="financial-period")
 router.register("pipelines", PipelineViewSet, basename="pipeline")
 router.register("pipeline-stages", PipelineStageViewSet, basename="pipeline-stage")
 router.register("stage-transitions", StageTransitionViewSet, basename="stage-transition")
@@ -209,6 +221,7 @@ router.register("working-hours", WorkingHoursViewSet, basename="working-hours")
 router.register("schedule-exceptions", ScheduleExceptionViewSet, basename="schedule-exception")
 router.register("appointments", AppointmentViewSet, basename="appointment")
 router.register("appointment-message-settings", AppointmentMessageSettingViewSet, basename="appointment-message-setting")
+router.register("appointment-waitlist", WaitlistViewSet, basename="appointment-waitlist")
 router.register("conversations", ConversationViewSet, basename="conversation")
 router.register("messages", MessageViewSet, basename="message")
 router.register("quick-replies", QuickReplyTemplateViewSet, basename="quick-reply")
@@ -271,6 +284,9 @@ router.register("pricing/kaspi/change-logs", KaspiPriceChangeLogViewSet, basenam
 
 urlpatterns = [
     path("api/medical/portal/<slug:business_slug>/", MedicalDocumentPortalView.as_view(), name="medical-document-portal"),
+    path("api/medical/documents/versions/<int:version_id>/invite-patient-sms/", PatientSmsInviteView.as_view(), name="medical-patient-sms-invite"),
+    path("api/medical/documents/versions/<int:version_id>/send-patient-sms-link/", PatientSmsSendLinkView.as_view(), name="medical-patient-sms-link"),
+    path("api/medical/patient-signing/<slug:action>/", PatientSmsView.as_view(), name="medical-patient-sms"),
     path("api/medical/portal/<slug:business_slug>/archive/", MedicalDocumentPortalArchiveView.as_view(), name="medical-document-portal-archive"),
     path("api/medical/portal/<slug:business_slug>/files/<uuid:public_id>/", MedicalDocumentPortalView.as_view(), name="medical-document-portal-pdf"),
     path("api/billing/businesses/<int:business_id>/orders/", merchant_orders),
@@ -336,6 +352,8 @@ urlpatterns = [
     path("api/analytics/owner-dashboard/", owner_dashboard, name="owner_dashboard"),
     path("api/analytics/reports/summary/", report_summary, name="analytics_report_summary"),
     path("api/analytics/reports/records/", report_records, name="analytics_report_records"),
+    path("api/analytics/reports/accruals/", report_accrual_register, name="analytics_report_accruals"),
+    path("api/analytics/reports/kpi-preview/", kpi_simulation, name="analytics_kpi_preview"),
     path("api/analytics/reports/export/", report_export, name="analytics_report_export"),
     path("api/platform/ping/", platform_ping, name="platform_ping"),
     path("api/work-queues/", work_queues, name="work_queues"),
@@ -356,6 +374,7 @@ urlpatterns = [
     path("api/pilot/readiness/", PilotReadinessView.as_view(), name="pilot_readiness"),
     path("api/onboarding/templates/", onboarding_templates, name="onboarding_templates"),
     path("api/onboarding/status/", onboarding_status, name="onboarding_status"),
+    path("api/onboarding/formy-progress/", formy_progress, name="formy_progress"),
     path("api/onboarding/apply-template/", apply_onboarding_template, name="apply_onboarding_template"),
     path("api/onboarding/demo-data/", onboarding_demo_data, name="onboarding_demo_data"),
     path("api/onboarding/setup-channel/", onboarding_setup_channel, name="onboarding_setup_channel"),
@@ -387,10 +406,12 @@ urlpatterns = [
     path("api/public-api/clients/", PublicApiClientsView.as_view(), name="public_api_clients"),
     path("api/ai/agents/", AIRuntimeAgentsView.as_view(), name="ai_runtime_agents"),
     path("api/ai/speech/", SpeechView.as_view(), name="ai_speech"),
+    path("api/ai/formy/inbox-schedule/", FormyInboxScheduleView.as_view(), name="formy_inbox_schedule"),
     path("api/ai/speech/session/", SpeechSessionView.as_view(), name="ai_speech_session"),
     path("api/ai/conversations/", AgentConversationListView.as_view(), name="ai_conversations"),
     path("api/ai/conversations/<uuid:conversation_id>/", AgentConversationDetailView.as_view(), name="ai_conversation"),
     path("api/ai/conversations/<uuid:conversation_id>/turns/", AgentConversationTurnsView.as_view(), name="ai_conversation_turns"),
+    path("api/ai/conversations/<uuid:conversation_id>/turns/<int:turn_id>/speech/", FormyTurnSpeechView.as_view(), name="ai_formy_turn_speech"),
     path("api/ai/conversations/<uuid:conversation_id>/reset-memory/", AgentConversationResetView.as_view(), name="ai_conversation_reset"),
     path("api/ai/conversations/<uuid:conversation_id>/turns/<int:turn_id>/cancel/", AgentTurnCancelView.as_view(), name="ai_turn_cancel"),
     path("api/ai/conversations/<uuid:conversation_id>/turns/<int:turn_id>/retry/", AgentTurnRetryView.as_view(), name="ai_turn_retry"),
@@ -405,5 +426,6 @@ urlpatterns = [
     path("api/ai/tools/suggest/", AIToolSuggestView.as_view(), name="ai_tools_suggest"),
     path("api/ai/tools/<int:log_id>/execute/", AIToolExecuteView.as_view(), name="ai_tools_execute"),
     path("api/", include("apps.support.urls")),
+    path("api/dental/colleague-data/", ColleagueDataView.as_view(), name="dental-colleague-data"),
     path("api/", include(router.urls)),
 ]

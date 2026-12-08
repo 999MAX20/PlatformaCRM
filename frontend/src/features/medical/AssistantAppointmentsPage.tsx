@@ -1,5 +1,8 @@
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
+import { getSectionErrorScene, SectionReadFailure } from "../../components/ui/SectionReadFailure";
+import { useSectionReadRetry } from "../../components/ui/useSectionReadRetry";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useBlocker } from "react-router";
+import { useBlocker, useSearchParams } from "react-router";
 import axios from "axios";
 import { medicalAssistantsApi as api, type AssistantInvitation } from "../../api/medicalAssistants";
 import { getApiErrorMessage } from "../../api/client";
@@ -20,18 +23,31 @@ export function AssistantAppointmentsPage() {
   const { business, isLoading, error } = useActiveBusiness();
   const { user } = useAuth();
   const { t } = useI18n();
+  const [params, setParams] = useSearchParams();
+  const invitation = params.get("invitation");
+  const invitationId = invitation && /^[1-9]\d*$/.test(invitation) && Number.isSafeInteger(Number(invitation)) ? Number(invitation) : null;
   const { setPageHeader } = usePageHeader();
   useEffect(() => { setPageHeader({ title: t("medical.assistants.mine") }); return () => setPageHeader(null); }, [setPageHeader, t]);
   if (!business || !user) return isLoading ? <LoadingState /> : error ? <ErrorState error={error} /> : <ForbiddenState />;
-  return <AssistantInbox key={`${business.id}:${user.id}`} businessId={Number(business.id)} />;
+  return <AssistantInbox key={`${business.id}:${user.id}:${invitationId}`} businessId={Number(business.id)} initialInvitation={invitationId}
+    clearInvitation={() => setParams(previous => {
+      const next = new URLSearchParams(previous);
+      next.delete("invitation");
+      return next;
+    }, { replace: true })} />;
 }
 
-function AssistantInbox({ businessId }: { businessId: number }) {
+function AssistantInbox({ businessId, initialInvitation, clearInvitation }: {
+  businessId: number; initialInvitation: number | null; clearInvitation: () => void;
+}) {
+  const confirmCrm = useCrmConfirm();
   const { t, language } = useI18n();
   const [rows, setRows] = useState<AssistantInvitation[]>([]);
   const [cursor, setCursor] = useState<number | null>(null);
-  const [selected, setSelected] = useState<number | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [selected, setSelected] = useState(initialInvitation);
+  const [loading, setLoading] = useState(initialInvitation === null);
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const sectionRetry = useSectionReadRetry();
   const [error, setError] = useState<unknown>(null);
   const [conflict, setConflict] = useState(false);
   const [draft, setDraft] = useState<RoleDraftState>({ dirty: false, pending: false });
@@ -43,21 +59,26 @@ function AssistantInbox({ businessId }: { businessId: number }) {
   const blocker = useBlocker(() => guard.current.dirty || guard.current.pending);
   useEffect(() => {
     if (blocker.state !== "blocked") return;
-    if (!guard.current.pending && window.confirm(t("medical.clinical.discard"))) blocker.proceed();
-    else blocker.reset();
-  }, [blocker, t]);
+    if (guard.current.pending) { blocker.reset(); return; }
+    let active = true;
+    void confirmCrm(t("medical.clinical.discard")).then(allowed => {
+      if (active) { if (allowed && !guard.current.pending) blocker.proceed(); else blocker.reset(); }
+    });
+    return () => { active = false; };
+  }, [blocker, t, confirmCrm]);
   const onDraft = useCallback((value: RoleDraftState) => { guard.current = value; setDraft(value); }, []);
   const denied = useCallback((cause: unknown) => { setRows([]); setCursor(null); setSelected(null); setError(cause); onDraft({ dirty: false, pending: false }); }, [onDraft]);
   const load = useCallback(async (before?: number) => {
     request.current?.abort(); const controller = new AbortController(); request.current = controller;
+    if (!before) setLoadError(null);
     setLoading(true); setError(null); setConflict(false);
     try {
       const page = await api.mine({ business_id: businessId, before_id: before }, controller.signal);
       if (!controller.signal.aborted) { setRows(previous => before ? [...previous, ...page.results] : page.results); setCursor(page.next_before_id); }
-    } catch (cause) { if (!controller.signal.aborted) { if (medicalRoleDenied(cause)) denied(cause); else setError(cause); } }
+    } catch (cause) { if (!controller.signal.aborted) { if (!before) setLoadError(cause); if (medicalRoleDenied(cause)) denied(cause); else setError(cause); } }
     finally { if (!controller.signal.aborted) setLoading(false); }
   }, [businessId, denied]);
-  useEffect(() => { void load(); return () => request.current?.abort(); }, [load]);
+  useEffect(() => { if (initialInvitation === null) void load(); return () => request.current?.abort(); }, [initialInvitation, load]);
   useEffect(() => {
     if (selected === null && !loading && returnFocus.current !== null) {
       document.getElementById(`assistant-invitation-${returnFocus.current}`)?.focus();
@@ -74,11 +95,17 @@ function AssistantInbox({ businessId }: { businessId: number }) {
     catch (cause) { if (medicalRoleDenied(cause)) denied(cause); else { setError(cause); setConflict(axios.isAxiosError(cause) && cause.response?.status === 409); } }
     finally { onDraft({ dirty: false, pending: false }); }
   }
-  function back() {
-    if (guard.current.pending || (guard.current.dirty && !window.confirm(t("medical.clinical.discard")))) return;
+  async function back() {
+    if (guard.current.pending || (guard.current.dirty && !(await confirmCrm(t("medical.clinical.discard"))))) return;
     returnFocus.current = selected;
     setSelected(null); onDraft({ dirty: false, pending: false });
-    void load();
+    if (initialInvitation !== null) clearInvitation();
+    else void load();
+  }
+  const sectionError = loadError || sectionRetry.retryError;
+  if (!selected && !rows.length && sectionError && getSectionErrorScene(sectionError)) {
+    return <SectionReadFailure error={sectionError} retrying={loading || Boolean(sectionRetry.retryError)}
+      retry={() => sectionRetry.retry(sectionError, () => load())} />;
   }
   return <section className="min-w-0 max-w-5xl space-y-4" data-testid="assistant-inbox">
     <h1 className="text-xl font-semibold">{t("medical.assistants.mine")}</h1>

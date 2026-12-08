@@ -7,6 +7,50 @@ import { en } from "../src/lib/i18n/en";
 const dictionaries = { ru, kk, en };
 
 for (const language of ["ru", "kk", "en"] as const) {
+  for (const form of ["signup", "reset"] as const) {
+    test(`${language}: ${form} enforces the shared password rules before sending`, async ({ page }, info) => {
+      await page.addInitScript(lang => localStorage.setItem("ai_smb_language", lang), language);
+      const requests: string[] = [];
+      await page.route(form === "signup" ? "**/api/auth/signup/owner/" : "**/api/auth/password-reset/confirm/", route => {
+        requests.push(route.request().postDataJSON().password);
+        return route.fulfill({ status: 400, json: { errors: { password: ["Synthetic server validation"] } } });
+      });
+      await page.goto(form === "signup" ? "/signup" : "/reset-password/synthetic/policy-check");
+      if (form === "signup") {
+        for (const [name, value] of Object.entries({
+          full_name: "Synthetic owner", email: "policy@example.com", business_name: "Synthetic policy business",
+        })) await page.locator(`input[name="${name}"]`).fill(value);
+      }
+      const password = page.locator('input[name="password"]');
+      const repeat = page.locator('input[name="password_confirm"]');
+      for (const [value, key] of [
+        ["Abcdef1", "signup.passwordMinCheck"],
+        ["OnlyLetters", "signup.passwordLettersNumbersCheck"],
+        ["92764183", "signup.passwordLettersNumbersCheck"],
+        [" Abcdef12", "signup.passwordNoSpacesCheck"],
+        ["Abcd ef12", "signup.passwordNoSpacesCheck"],
+        ["Abcdef12\u00a0", "signup.passwordNoSpacesCheck"],
+      ] as const) {
+        await password.fill(value);
+        await repeat.fill(value);
+        await page.locator('form button[type="submit"]').click();
+        await expect(password).toHaveAttribute("aria-invalid", "true");
+        await expect(password).toBeFocused();
+        await expect(page.getByRole("alert").filter({ hasText: dictionaries[language][key] })).toBeVisible();
+        await expect(password).toHaveValue(value);
+        expect(requests).toEqual([]);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.screenshot({ path: info.outputPath(`${language}-${form}-policy.png`), fullPage: true });
+      await password.fill("Құпиясөз7");
+      await repeat.fill("Құпиясөз7");
+      await repeat.press("Enter");
+      await expect.poll(() => requests).toEqual(["Құпиясөз7"]);
+    });
+  }
+}
+
+for (const language of ["ru", "kk", "en"] as const) {
   test(`${language}: reset eyes are independent, keyboard-operable and retain input`, async ({ page }, info) => {
     await page.addInitScript(lang => localStorage.setItem("ai_smb_language", lang), language);
     await page.goto("/login");
@@ -112,13 +156,15 @@ test("server policy error stays at the password field; corrected password resets
   test.skip(!process.env.E2E_AUTH_FORMS_FIXTURES, "Requires isolated auth-form fixture tokens");
   const fixture = JSON.parse(readFileSync(process.env.E2E_AUTH_FORMS_FIXTURES!, "utf8"))[info.project.name];
   await page.goto(fixture.path);
-  await page.locator('input[name="password"]').fill("12345678");
-  await page.locator('input[name="password_confirm"]').fill("12345678");
+  await page.locator('input[name="password"]').fill("password123");
+  await page.locator('input[name="password_confirm"]').fill("password123");
+  const policyResponse = page.waitForResponse(response => response.url().endsWith("/api/auth/password-reset/confirm/") && response.request().method() === "POST");
   await page.getByRole("button", { name: ru["passwordReset.savePassword"], exact: true }).click();
+  expect((await policyResponse).status()).toBe(400);
   await expect(page.locator('input[name="password"]')).toHaveAttribute("aria-invalid", "true");
   await expect(page.locator('input[name="password"]')).toBeFocused();
   await expect(page.getByRole("alert")).not.toContainText(ru["actions.errorValidation"]);
-  await expect(page.locator('input[name="password"]')).toHaveValue("12345678");
+  await expect(page.locator('input[name="password"]')).toHaveValue("password123");
   await page.locator('input[name="password"]').fill("CorrectedSynthetic928!");
   await page.locator('input[name="password_confirm"]').fill("CorrectedSynthetic928!");
   await page.getByRole("button", { name: ru["passwordReset.savePassword"], exact: true }).click();

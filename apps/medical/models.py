@@ -9,9 +9,11 @@ import uuid
 from apps.businesses.models import TimeStampedModel
 from .file_models import MedicalAttachment, MedicalAttachmentRevision
 from .document_artifact_models import MedicalDocumentArtifact
+from .form_057_models import (Form057CatalogRevision, Form057CourseEvent, Form057Draft,
+    Form057OrthodonticEnrollment, Form057PreventionLink)
 from .procurement_prompt import MedicalProcurementPrompt
 from .document_finalization_models import MedicalDocumentFinalization
-from .signing_models import MedicalSigningSession, MedicalSigningEvent
+from .signing_models import MedicalSigningSession, MedicalSigningEvent, MedicalPatientSigningInvite
 from .issuance_models import (MedicalDocumentGrant, MedicalDocumentGrantItem, MedicalDocumentGrantEvent,
     MedicalDocumentPortalSession, MedicalDocumentPortalAttempt)
 from .assistant_models import AppointmentAssistant
@@ -616,14 +618,16 @@ class MedicalEncounter(TimeStampedModel):
         from apps.branches.models import Branch
         from apps.businesses.models import BusinessMember
         from apps.scheduling.models import Appointment
+        from .appointment_access import appointment_service_scope
         patient = PatientProfile.objects.filter(pk=self.patient_id, business_id=self.business_id,
             client__business_id=self.business_id).values("client_id").first()
         if patient is None:
             raise ValidationError({"patient": "Select a patient of this business."})
         if not DentalMedicalRecord.objects.filter(pk=self.record_id, business_id=self.business_id, patient_id=self.patient_id).exists():
             raise ValidationError({"record": "Select this patient's medical record."})
-        if not Appointment.objects.filter(pk=self.appointment_id, business_id=self.business_id,
-                client_id=patient["client_id"], branch_id=self.branch_id, service__business_id=self.business_id).exists():
+        if not Appointment.objects.filter(appointment_service_scope(self.business_id),
+                pk=self.appointment_id, business_id=self.business_id,
+                client_id=patient["client_id"], branch_id=self.branch_id).exists():
             raise ValidationError({"appointment": "Select an appointment for this patient and branch."})
         if not Branch.objects.filter(pk=self.branch_id, business_id=self.business_id).exists():
             raise ValidationError({"branch": "Select a branch of this business."})

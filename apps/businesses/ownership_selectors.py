@@ -47,8 +47,7 @@ def platform_ownership(business, actor):
         user__role__in=["platform_admin", "platform_manager"]).select_related("user").order_by("user__email")
     return {"owner": person(business.owner), "can_prepare": is_platform_admin(actor),
             "candidates": [person(member.user) for member in candidates],
-            "employee_roles": list(BusinessRole.objects.filter(business=business, is_active=True)
-                .exclude(preset_key="owner").values("id", "name")),
+            "employee_roles": [],
             "transfers": [transfer_projection(row, actor) for row in transfer_rows().filter(business=business)[:20]]}
 
 

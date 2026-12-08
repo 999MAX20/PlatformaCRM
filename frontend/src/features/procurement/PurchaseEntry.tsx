@@ -11,12 +11,14 @@ import { useI18n } from "../../lib/i18n";
 import { useUnsavedEntryWarning } from "../auth/useUnsavedEntryWarning";
 import { MedicalRoleCommand, type RoleDraftState, type RoleFormControl } from "../medical/roles/MedicalRoleCommand";
 import { medicalRoleDenied } from "../medical/roles/useMedicalRolePage";
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
 
 const blank: PurchaseFields = { material:"", specification:"", quantity:"", unit:"piece", urgent:false, needed_by:null, comment:"" };
 const titleWrap = "[&>header]:h-auto [&>header]:min-h-16 [&>header]:py-3 [&>header>h2]:whitespace-normal";
 
 export function PurchaseEntry({ businessId }: { businessId: number }) {
   const {t} = useI18n();
+  const confirm = useCrmConfirm();
   const [context,setContext]=useState<PurchaseContext|null>(null);
   const [error,setError]=useState<unknown>(null); const [attempt,setAttempt]=useState(0);
   const [mode,setMode]=useState<"create"|"mine"|null>(null);
@@ -27,7 +29,11 @@ export function PurchaseEntry({ businessId }: { businessId: number }) {
     void api.context(businessId,controller.signal).then(value=>{if(!controller.signal.aborted)setContext(value);})
       .catch(cause=>{if(!controller.signal.aborted&&!medicalRoleDenied(cause))setError(cause);});
     return ()=>controller.abort();},[businessId,attempt]);
-  function close(){if(!guard.current.pending&&(!guard.current.dirty||window.confirm(t("medical.clinical.discard"))))setMode(null);}
+  async function close() {
+    if (guard.current.pending) return;
+    if (guard.current.dirty && !(await confirm(t("medical.clinical.discard")))) return;
+    if (!guard.current.pending) setMode(null);
+  }
   const control:RoleFormControl={guard,onDraft:setDraft,onSaved:()=>setMode(null),onDenied:denied};
   return <div data-testid="purchase-entry" className="space-y-3">
     {error?<ErrorState message={getApiErrorMessage(error)} action={<Button variant="secondary" onClick={()=>setAttempt(n=>n+1)}>{t("common.retry")}</Button>}/>:null}
@@ -44,6 +50,7 @@ export function PurchaseEntry({ businessId }: { businessId: number }) {
 }
 
 export function PurchaseForm({businessId,context,control,item,onResult}: {businessId:number;context:PurchaseContext;control:RoleFormControl;item?:PurchaseRequest;onResult?:()=>void}) {
+  const confirm = useCrmConfirm();
   const {t}=useI18n();const [fields,setFields]=useState<PurchaseFields>(item?{material:item.material,specification:item.specification,quantity:item.quantity,unit:item.unit,urgent:item.urgent,needed_by:item.needed_by,comment:item.comment}:blank);
   const [branch,setBranch]=useState(String(item?.branch_id??(context.branches.length===1?context.branches[0].id:"")));
   const [reason,setReason]=useState("");
@@ -67,7 +74,11 @@ export function PurchaseForm({businessId,context,control,item,onResult}: {busine
     </div>
     <Textarea label={t("procurement.comment")} maxLength={1000} value={fields.comment} onChange={event=>change("comment",event.target.value)}/>
     {item?<Textarea label={t("procurement.reason")} required maxLength={1000} value={reason} onChange={event=>setReason(event.target.value)}/>:null}
-    <Button type="button" variant="secondary" onClick={()=>{if(!control.guard.current.dirty||window.confirm(t("medical.clinical.discard")))control.onSaved();}}>{t("common.cancel")}</Button>
+    <Button type="button" variant="secondary" onClick={async () => {
+      if (control.guard.current.pending) return;
+      if (control.guard.current.dirty && !(await confirm(t("medical.clinical.discard")))) return;
+      if (!control.guard.current.pending) control.onSaved();
+    }}>{t("common.cancel")}</Button>
   </MedicalRoleCommand>;
 }
 

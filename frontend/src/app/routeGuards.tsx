@@ -1,9 +1,13 @@
+import { receptionPath, useReceptionAccess } from "../features/medical/useReceptionAccess";
+import { useSectionQueryFailure } from "../components/ui/SectionReadFailure";
 import { isValidElement, Suspense, useEffect, useState } from "react";
-import { Navigate, useLocation } from "react-router";
+import { Link, Navigate, useLocation } from "react-router";
+import { PageFallback, PageFallbackLayout } from "../components/ui/FallbackSurfaces";
+import { normalizeAppError } from "../api/appError";
 import { PermissionGate } from "../components/auth/PermissionGate";
 import { PageLoadingBoundary } from "../components/ui/PageLoadingBoundary";
 
-import { ForbiddenState, LoadingState } from "../components/ui/StateViews";
+import { LoadingState } from "../components/ui/StateViews";
 import { clearSessionExpiredReturnTo, getSessionExpiredReturnTo, isSafeInternalReturnPath } from "../api/client";
 import { useAuth } from "../features/auth/AuthProvider";
 
@@ -11,14 +15,12 @@ import { getAuthReturnPathFromState } from "../features/auth/authReturnPath";
 
 import { useActiveBusiness } from "../hooks/useBusiness";
 import { useI18n } from "../lib/i18n";
-import { hasPermission, permissionForbiddenMessage } from "../lib/permissions";
+import { canOpenFormy, canOpenSettings, hasPermission, permissionForbiddenMessage, stockSources } from "../lib/permissions";
 import { getUserStartPath } from "../lib/startPage";
 import { BusinessAccessRevoked } from "../features/auth/BusinessAccessRevoked";
-import { PatientWorkspaceScope } from "../features/medical/PatientWorkspaceScope";
+import { PatientWorkspaceScope, useDentalWorkspace } from "../features/medical/PatientWorkspaceScope";
 import { useTemplateAccess } from "../features/medical/templates/useTemplateAccess";
 import { useCredentialAccess } from "../features/medical/credentials/useCredentialAccess";
-import { ErrorState } from "../components/ui/StateViews";
-import { Button } from "../components/ui/Button";
 export function MerchantRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading, isMerchantUser, isPlatformUser, user } =
     useAuth();
@@ -76,6 +78,13 @@ export function PageLoader({ children }: { children: React.ReactNode }) {
     </PageLoadingBoundary>
   );
 }
+export function SectionForbidden({ message }: { message?: string }) {
+  const { t } = useI18n();
+  return <PageFallbackLayout scene="403" title={t("routeError.sectionForbidden")}
+    message={message || t("routeError.forbidden")}
+    actions={<Link to="/app" className="platforma-focus-ring inline-flex min-h-11 items-center rounded-control bg-brand-500 px-5 text-sm font-semibold text-white hover:bg-brand-600">{t("notFound.backWorkspace")}</Link>} />;
+}
+
 export function PermissionRoute({
   resource,
   action = "view",
@@ -87,39 +96,93 @@ export function PermissionRoute({
 }) {
   const { user } = useAuth();
   const { t } = useI18n();
-  const { business, isLoading } = useActiveBusiness();
+  const businessQuery = useActiveBusiness();
+  const { business, isLoading } = businessQuery;
+  const sectionFailure = useSectionQueryFailure(businessQuery);
   if (!resource) return children;
+  if (sectionFailure && !business) return sectionFailure;
   if (isLoading) return <LoadingState scope="page" />;
   if (!user || !business?.id)
     return (
-      <ForbiddenState
+      <SectionForbidden
         message={permissionForbiddenMessage(resource, action, t)}
       />
     );
   return (
-    <PermissionGate resource={resource} action={action} mode="forbidden">
+    <PermissionGate resource={resource} action={action} mode="forbidden" fallback={<SectionForbidden message={permissionForbiddenMessage(resource, action, t)} />}>
       {children}
     </PermissionGate>
   );
 }
+export function AIAgentsAccessRoute({ children }: { children: React.ReactNode }) {
+  const dental = useDentalWorkspace();
+  return dental ? <PermissionRoute resource="ai_automation">{children}</PermissionRoute> : <>{children}</>;
+}
+
+export function FormyAccessRoute({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  const businessQuery = useActiveBusiness();
+  const failure = useSectionQueryFailure(businessQuery);
+  if (failure && !businessQuery.business) return failure;
+  if (businessQuery.isLoading) return <LoadingState scope="page" />;
+  return canOpenFormy(user, businessQuery.business) ? children : <SectionForbidden />;
+}
+
+export function BusinessSettingsAccessRoute({ resource = "settings", children }: { resource?: string; children: React.ReactNode }) {
+  const dental = useDentalWorkspace();
+  return <PermissionRoute resource={resource} action={dental ? "update" : "view"}>{children}</PermissionRoute>;
+}
+
 export function UserStartRedirect() {
   const { user } = useAuth();
   const { business, isLoading } = useActiveBusiness();
+  const reception = useReceptionAccess();
   if (isLoading) return <LoadingState scope="page" />;
+  if (business?.business_type === "dentistry") {
+    if (hasPermission(user, business.id, "appointments")) return <Navigate to="/app/dashboard" replace />;
+    if (reception.isLoading) return <LoadingState scope="page" />;
+    return <Navigate to={reception.allowed ? receptionPath : "/app/account"} replace />;
+  }
+  if (reception.isLoading) return <LoadingState scope="page" />;
+  if (reception.allowed) return <Navigate to={receptionPath} replace />;
   return <Navigate to={getUserStartPath(user, business?.id)} replace />;
 }
+
+export function BusinessHomeRoute({ dentalHome, children }: { dentalHome: React.ReactNode; children: React.ReactNode }) {
+  const businessQuery = useActiveBusiness();
+  const error = useSectionQueryFailure(businessQuery);
+  if (error && !businessQuery.business) return error;
+  if (businessQuery.isLoading) return <LoadingState scope="page" />;
+  return businessQuery.business?.business_type === "dentistry"
+    ? <PermissionRoute resource="appointments">{dentalHome}</PermissionRoute>
+    : children;
+}
+
+export function StockAccessRoute({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  const businessQuery = useActiveBusiness();
+  const error = useSectionQueryFailure(businessQuery);
+  if (error && !businessQuery.business) return error;
+  if (businessQuery.isLoading) return <LoadingState scope="page" />;
+  const { internal, external } = stockSources(user, businessQuery.business?.id);
+  return internal || external ? children : <SectionForbidden />;
+}
 export function SettingsAccessRoute({ children }: { children: React.ReactNode }) {
+  const { hash } = useLocation();
+  const dental = useDentalWorkspace();
   const { user } = useAuth();
   const { business, isLoading } = useActiveBusiness();
   const templates = useTemplateAccess();
   const credentials = useCredentialAccess();
   const { t } = useI18n();
+  if (hash === "#appointment-messages") return <Navigate to="/app/outreach?tab=automation" replace />;
   if (isLoading) return <LoadingState scope="page" />;
-  if (hasPermission(user, business?.id, "settings", "update") || hasPermission(user, business?.id, "integrations", "view") || templates.allowed || credentials.allowed) return children;
+  if (dental && hash === "#business-profile" && !hasPermission(user, business?.id, "settings", "update")) return <SectionForbidden />;
+  if (canOpenSettings(user, business?.id, templates.allowed || credentials.allowed)) return children;
   if (templates.checking || credentials.checking) return <LoadingState scope="page" />;
-  if (credentials.error) return <ErrorState error={credentials.error} action={<Button onClick={() => void credentials.refetch()}>{t("common.retry")}</Button>} />;
-  if (templates.error) return <ErrorState error={templates.error} action={<Button onClick={() => void templates.refetch()}>{t("common.retry")}</Button>} />;
-  return <ForbiddenState />;
+  if (credentials.error && normalizeAppError(credentials.error).category !== "permission") return <PageFallback scene="503" title={t("routeError.sectionFailed")} error={normalizeAppError(credentials.error)} onRetry={() => credentials.refetch({ cancelRefetch: false })} retrying={credentials.isFetching} />;
+  if (templates.error && normalizeAppError(templates.error).category !== "permission") return <PageFallback scene="503" title={t("routeError.sectionFailed")} error={normalizeAppError(templates.error)} onRetry={() => templates.refetch({ cancelRefetch: false })} retrying={templates.isFetching} />;
+  return <SectionForbidden />;
 }
 
 export function IntegrationsSettingsRedirect() {
@@ -138,9 +201,20 @@ export function LegacyDashboardRedirect() {
 }
 export function BusinessRouteRedirect({ section }: { section: "services" | "resources" | "working-hours" }) {
   const location = useLocation();
+  const { user } = useAuth();
+  const { business, isLoading } = useActiveBusiness();
+  if (isLoading) return <LoadingState scope="page" />;
+  const action = business?.business_type === "dentistry" ? "update" : "view";
+  let target = section === "services" && !hasPermission(user, business?.id, "clinic_services", action)
+    && hasPermission(user, business?.id, "clinic_schedule", action) ? "working-hours" : section;
+  if (action === "update" && target === "services" && !hasPermission(user, business?.id, "clinic_services", action)
+      && hasPermission(user, business?.id, "settings", action)) target = "resources";
+  const { internal, external } = stockSources(user, business?.id);
+  const stockOnly = location.pathname === "/app/business" && target === "services"
+    && !hasPermission(user, business?.id, "clinic_services", action) && (internal || external);
   return (
     <Navigate
-      to={`/app/business/${section}${location.search}${location.hash}`}
+      to={`/app/business/${stockOnly ? "stock" : target}${location.search}${location.hash}`}
       replace
     />
   );

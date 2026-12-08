@@ -45,7 +45,8 @@ test("new agents isolate private knowledge and explicitly connect shared materia
   if (await page.getByTestId("agent-picker-trigger").count()) await page.getByTestId("agent-picker-trigger").click();
   await page.getByTestId("agent-navigation").getByRole("option", { name: /Isolated Second/ }).click();
   await openAgentSection(page, "Инструкции");
-  await expect(editor.getByRole("textbox", { name: "Главная инструкция", exact: true })).not.toHaveValue("First agent private instructions");
+  await editor.getByText("Дополнительные особенности бизнеса", { exact: true }).click();
+  await expect(editor.getByRole("textbox", { name: "Особенности бизнеса", exact: true })).toHaveValue("");
   await openAgentSection(page, "Знания");
   await expect(editor.getByText(privateTitle, { exact: true })).toHaveCount(0);
   await expect(editor.getByText(shared.title, { exact: true })).toHaveCount(0);

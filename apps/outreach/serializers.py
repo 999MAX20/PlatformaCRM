@@ -47,6 +47,8 @@ class OutreachCampaignSerializer(serializers.ModelSerializer):
     recipients_failed = serializers.IntegerField(read_only=True)
     recipients_skipped = serializers.IntegerField(read_only=True)
     audience_preview = serializers.SerializerMethodField()
+    draft_client_ids = serializers.SerializerMethodField()
+    selected_count = serializers.SerializerMethodField()
     protected_state_fields = {"status", "started_at", "finished_at"}
 
     class Meta:
@@ -78,6 +80,8 @@ class OutreachCampaignSerializer(serializers.ModelSerializer):
             "recipients_failed",
             "recipients_skipped",
             "audience_preview",
+            "draft_client_ids",
+            "selected_count",
             "created_at",
             "updated_at",
         ]
@@ -101,6 +105,20 @@ class OutreachCampaignSerializer(serializers.ModelSerializer):
         if not request or request.query_params.get("include_preview") not in {"1", "true", "yes"}:
             return None
         return preview_campaign_audience(obj, actor=reader_actor(self.context))
+
+    def get_draft_client_ids(self, obj):
+        if obj.workspace is None or obj.status != OutreachCampaign.Statuses.DRAFT:
+            return None
+        if getattr(self.context.get("view"), "action", None) == "list":
+            return None
+        from apps.outreach.workspace import visible_draft_ids
+
+        return visible_draft_ids(obj, reader_actor(self.context))
+
+    def get_selected_count(self, obj):
+        if obj.workspace is not None and obj.status == OutreachCampaign.Statuses.DRAFT:
+            return len(obj.workspace["client_ids"])
+        return getattr(obj, "recipients_total", None)
 
     def validate(self, attrs):
         attempted_state_fields = sorted(self.protected_state_fields.intersection((self.initial_data or {}).keys()))
@@ -138,6 +156,11 @@ class OutreachCampaignSerializer(serializers.ModelSerializer):
         if batch_size < 1 or batch_size > 5000:
             raise serializers.ValidationError("Batch size must be between 1 and 5000.")
         return attrs
+
+
+class ServiceCampaignSerializer(OutreachCampaignSerializer):
+    class Meta(OutreachCampaignSerializer.Meta):
+        fields = [field for field in OutreachCampaignSerializer.Meta.fields if field != "require_opt_in"]
 
 
 class OutreachRecipientSerializer(ClientProjectionMixin, serializers.ModelSerializer):
@@ -204,6 +227,8 @@ class OutreachRecipientSerializer(ClientProjectionMixin, serializers.ModelSerial
         notification = attrs.get("notification") or getattr(self.instance, "notification", None)
         if campaign and business and campaign.business_id != business.id:
             raise serializers.ValidationError("Campaign must belong to the selected business.")
+        if any(candidate and candidate.workspace is not None for candidate in (campaign, getattr(self.instance, "campaign", None))):
+            raise serializers.ValidationError("Recipients of service workspace campaigns are managed by the campaign.")
         if client and business and client.business_id != business.id:
             raise serializers.ValidationError("Client must belong to the selected business.")
         if notification and business and notification.business_id != business.id:

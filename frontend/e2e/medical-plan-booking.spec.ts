@@ -1,3 +1,4 @@
+import { withCrmConfirmation } from "./crm-confirm";
 import { openClinicalWorkspace } from "./clinical-card-navigation";
 import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
@@ -59,8 +60,8 @@ for (const language of ["ru", "kk", "en"] as const) for (const mobile of [false,
     const notes = dialog.getByRole("textbox", { name: t["appointment.notes"], exact: true });
     await expect(notes).toHaveValue("");
     await notes.fill("Synthetic administrative booking note");
-    page.once("dialog", prompt => prompt.dismiss());
-    await page.keyboard.press("Escape");
+
+    await withCrmConfirmation(page, "dismiss", () => page.keyboard.press("Escape"));
     await expect(notes).toHaveValue("Synthetic administrative booking note");
     await dialog.screenshot({ path: info.outputPath("booking-form.png") });
     expect((await new AxeBuilder({ page }).include('[data-testid="clinical-plan-booking"]').withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
@@ -74,17 +75,17 @@ for (const language of ["ru", "kk", "en"] as const) for (const mobile of [false,
       return route.fulfill({ response });
     });
     if (mobile) {
-      page.once("dialog", prompt => prompt.dismiss());
-      await dialog.getByTestId("appointment-submit").click();
+
+      await withCrmConfirmation(page, "dismiss", () => dialog.getByTestId("appointment-submit").click());
       expect(keys).toHaveLength(0);
     }
-    page.once("dialog", prompt => prompt.accept());
-    await dialog.getByTestId("appointment-submit").click();
+
+    await withCrmConfirmation(page, "accept", () => dialog.getByTestId("appointment-submit").click());
     if (language === "ru" && !mobile) {
       await expect(dialog.getByRole("alert")).toBeVisible();
       await expect(notes).toHaveValue("Synthetic administrative booking note");
-      page.once("dialog", prompt => prompt.accept());
-      await dialog.getByTestId("appointment-submit").click();
+
+      await withCrmConfirmation(page, "accept", () => dialog.getByTestId("appointment-submit").click());
     }
     await expect(dialog.getByRole("status")).toHaveText(t["medical.plan.booked"]);
     if (language === "ru" && !mobile) { expect(keys).toHaveLength(2); expect(keys[1]).toBe(keys[0]); }

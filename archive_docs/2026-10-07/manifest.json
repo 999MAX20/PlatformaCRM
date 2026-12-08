@@ -339,13 +339,6 @@
       "current": "archive_docs/APP_2_WORKBENCH_EXECUTION_ROADMAP.md"
     },
     {
-      "original": "archive_docs/APP_UI_UX_REDESIGN_TASK.md",
-      "disposition": "historical-unchanged",
-      "preservedAt": "archive_docs/APP_UI_UX_REDESIGN_TASK.md",
-      "sha256": "cbe239b1bf5d3b19c69511ce1a24ec180ac7189fa3e2a7a519ade05fc6def297",
-      "current": "archive_docs/APP_UI_UX_REDESIGN_TASK.md"
-    },
-    {
       "original": "archive_docs/BROWSER_UI_UX_REMEDIATION_2026-07-31.md",
       "disposition": "historical-unchanged",
       "preservedAt": "archive_docs/BROWSER_UI_UX_REMEDIATION_2026-07-31.md",
@@ -421,13 +414,6 @@
       "preservedAt": "archive_docs/2026-10-07/docs/README.md",
       "sha256": "1b3c49dca8c278d415f1c2485268c1ecbbeae6c2d6ee9f47083358532e9ae364",
       "current": "docs/README.md"
-    },
-    {
-      "original": "docs/WARM_PREMIUM_CRM_REDESIGN_BRIEF.md",
-      "disposition": "archived",
-      "preservedAt": "archive_docs/2026-10-07/docs/WARM_PREMIUM_CRM_REDESIGN_BRIEF.md",
-      "sha256": "09ace89959737f2009068d7ce8dd80706da4e00d7aa0cd46b4d88193bc040e89",
-      "current": "docs/current/acceptance.md"
     },
     {
       "original": "docs/ai/AI_ASSISTANT_RULES.md",
@@ -535,31 +521,10 @@
       "current": "docs/current/integrations.md"
     },
     {
-      "original": "docs/frontend/archive/APP_UI_UX_REDESIGN_TASK.md",
-      "disposition": "archived",
-      "preservedAt": "archive_docs/2026-10-07/docs/frontend/archive/APP_UI_UX_REDESIGN_TASK.md",
-      "sha256": "49def7b7dd9ca722a2dc323906ca6dbfd22b681a29922564b8fb0b47e33c345f",
-      "current": "docs/current/frontend.md"
-    },
-    {
-      "original": "docs/frontend/design-system.md",
-      "disposition": "archived",
-      "preservedAt": "archive_docs/2026-10-07/docs/frontend/design-system.md",
-      "sha256": "f2b123bfc5d0ff62e3f19a7dda79be17591446529fc6865395107e11f63f8cbf",
-      "current": "docs/current/frontend.md"
-    },
-    {
       "original": "docs/frontend/product-ui-reform.md",
       "disposition": "archived",
       "preservedAt": "archive_docs/2026-10-07/docs/frontend/product-ui-reform.md",
       "sha256": "c139e8b9353538329f1af53623818fb516d92b642b4b66aaa445ab26e86412e4",
-      "current": "docs/current/frontend.md"
-    },
-    {
-      "original": "docs/frontend/ui-ux-implementation-standard.md",
-      "disposition": "archived",
-      "preservedAt": "archive_docs/2026-10-07/docs/frontend/ui-ux-implementation-standard.md",
-      "sha256": "80f7fd2a26744445c7a0cd4fa39ac0539a84d46b8f198c458a441991465e30ba",
       "current": "docs/current/frontend.md"
     },
     {
@@ -1380,13 +1345,6 @@
       "preservedAt": "archive_docs/2026-10-07/plan/stabilization_audit_2026_06_08.md",
       "sha256": "6796d475754b03cde13f1f32a1932fe7a45510b69d7742e76825f74065c55b18",
       "current": "docs/current/acceptance.md"
-    },
-    {
-      "original": "plan/ui_ux_design_system_reform.md",
-      "disposition": "archived",
-      "preservedAt": "archive_docs/2026-10-07/plan/ui_ux_design_system_reform.md",
-      "sha256": "72db98af6d07e91685e13ba8a760fed2462eca3bf71b41406011e9be29db8b73",
-      "current": "docs/current/frontend.md"
     }
   ]
 }

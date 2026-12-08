@@ -10,7 +10,7 @@ from apps.core.domain_errors import IdempotencyConflict
 from apps.core.models import AuditLog
 from apps.notifications.models import Notification
 from apps.notifications.personal_selectors import can_manage_announcements, personal_business
-from apps.notifications.realtime import notify_announcement_change
+from apps.notifications.realtime import notify_announcement_change, notify_personal_change
 
 
 def assert_announcement_manager(*, actor, business):
@@ -63,4 +63,6 @@ def revoke_announcement(*, actor, business, notification_id):
         write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=notification,
                              metadata={"kind": "announcement_revoked"})
         notify_announcement_change(business.pk)
+        for user_id in notification.recipient_states.values_list("user_id", flat=True):
+            notify_personal_change(business.pk, user_id)
     return notification

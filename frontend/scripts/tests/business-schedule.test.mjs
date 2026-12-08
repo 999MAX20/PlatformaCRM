@@ -60,3 +60,17 @@ test("weekly versions begin on their effective date without rewriting earlier we
   assert.deepEqual(cell({ config: data, date: "2030-01-21" }).intervals, []);
   assert.deepEqual(cell({ config: data, date: "2030-01-28" }).intervals, [{ start: "10:00", end: "16:00" }]);
 });
+
+test("a weekday template resolves as of today independently of dated exceptions and absences", () => {
+  const periods = [{ start: "10:00", end: "16:00", room: 3 }];
+  const data = { ...config, days: [
+    { resource: 12, weekday: 0, date: null, effective_from: "2030-01-09", intervals: periods },
+    { resource: 12, weekday: 0, date: null, effective_from: "2030-01-28", intervals: [interval] },
+    { resource: 12, weekday: null, date: "2030-01-14", intervals: [] },
+  ], absences: [{ resource_id: 12, starts_on: "2030-01-07", ends_on: "2030-01-14" }] };
+  assert.deepEqual(cell({ config: data, date: "2030-01-09", recurringWeekday: 0 }),
+    { intervals: periods, configured: true, override: false, absent: false });
+  assert.deepEqual(cell({ config: data, date: "2030-01-14", recurringWeekday: 0 }).intervals, periods);
+  assert.equal(cell({ config: data, date: "2030-01-14" }).override, true);
+  assert.deepEqual(cell({ config: data, date: "2030-01-21" }).intervals, periods);
+});

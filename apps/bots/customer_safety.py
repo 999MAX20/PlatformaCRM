@@ -4,8 +4,7 @@ from rest_framework.exceptions import PermissionDenied
 
 from apps.bots.models import BotConversation
 from apps.bots.safety_content import obvious_risk, safety_text
-from apps.bots.safety_policy import safety_policy
-from apps.bots.safety_state import admit_message, count_off_topic, _locked, _save
+from apps.bots.safety_state import admit_message, _locked, _save
 
 
 @transaction.atomic
@@ -29,27 +28,22 @@ def before_inbound(conversation, message):
     return obvious_risk(message.text)
 
 
-def qualification_boundary(conversation, message, qualification):
+def admission_outcome(safety_reason, signals):
+    """Return the safety block and the silent-ignore reason for one turn."""
+    if safety_reason in {"", "duplicate_text", "repeated_messages", "message_burst"}:
+        handoff = next((signal for signal in signals if signal and not signal.startswith("ignored_")), "")
+        if handoff:
+            return handoff, ""
+        if all(signal.startswith("ignored_") for signal in signals):
+            return "", signals[-1]
+    return safety_reason, ""
+
+
+def qualification_boundary(qualification):
     kind = qualification.request_kind
     if kind in {"security", "private_record", "uncertain"}:
         return {"security": "security_request", "private_record": "private_record_request", "uncertain": "uncertain"}[kind]
-    abuse = abuse_boundary(conversation, qualification)
-    if abuse:
-        return abuse
-    if kind == "off_topic":
-        count = count_off_topic(conversation=conversation, message_id=message.pk)
-        policy = safety_policy(conversation.bot)
-        if count >= policy["off_topic_handoff_after"]:
-            return "off_topic"
-        return "first_off_topic" if count == 1 and policy["allow_first_off_topic"] else "boundary_reply"
     return "social_reply" if kind == "social" else ""
-
-
-def abuse_boundary(conversation, qualification):
-    if (qualification.directed_abuse and not qualification.requires_human_review
-            and qualification.intent not in {"complaint", "support", "spam"}):
-        return "directed_abuse" if safety_policy(conversation.bot)["directed_abuse_action"] == "handoff" else "abuse_boundary"
-    return ""
 
 
 def assert_customer_context(*, business, bot_id, conversation_id):
@@ -97,6 +91,7 @@ def set_customer_ai_state(*, conversation, actor, enabled):
     from apps.bots.handoff_notice import NOTICE_SOURCE
     current.metadata_json = dict(current.metadata_json or {})
     current.metadata_json.pop(NOTICE_SOURCE, None)
+    current.metadata_json.pop("customer_appointment_change", None)
     from apps.bots.handoff_recovery import cancel_recovery, RECOVERY_FIELDS
     cancel_recovery(current)
     current.save(update_fields=["bot_enabled", "handoff_required", "handoff_reason", "metadata_json", *RECOVERY_FIELDS, "updated_at"])

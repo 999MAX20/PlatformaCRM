@@ -22,7 +22,7 @@ async function setup(page: Page, locale = "en", newClient?: { business: number; 
     if (path.endsWith("/whatsapp-embedded-signup/start/")) {
       starts++;
       startPayloads.push(route.request().postDataJSON());
-      return route.fulfill({ json: { app_configured: true, config_id_configured: true, app_id: "fake-app", config_id: "fake-config", state: `state-${starts}`, redirect_uri: `${new URL(route.request().url()).origin}/app/ai-agents?zani_provider=whatsapp`, graph_api_version: "v27.0" } });
+      return route.fulfill({ json: { app_configured: true, config_id_configured: true, app_id: "fake-app", config_id: "fake-config", state: `state-${starts}`, redirect_uri: `${new URL(page.url()).origin}/app/ai-agents?zani_provider=whatsapp`, graph_api_version: "v27.0" } });
     }
     if (path.endsWith("/whatsapp-embedded-signup/complete/")) {
       completions.push(route.request().postDataJSON());
@@ -60,13 +60,16 @@ test("Business App uses coexistence callback without a phone ID or PIN and retai
   await page.getByRole("combobox").click();
   await page.getByRole("option", { name: /WhatsApp Business App/ }).click();
   const phone = page.getByLabel("WhatsApp Business app number", { exact: true });
+  const syncContacts = page.getByRole("checkbox", { name: "Sync WhatsApp Business contacts" });
   const start = page.getByRole("button", { name: "Connect", exact: true });
   await expect(page.getByLabel(/PIN/)).toHaveCount(0);
+  await expect(syncContacts).not.toBeChecked();
   await phone.fill("87010000000");
   await expect(start).toBeDisabled();
   await phone.fill("+77010000000");
+  await syncContacts.check();
   await start.click();
-  expect(startPayloads[0]).toMatchObject({ onboarding_mode: "coexistence", expected_phone: "+77010000000" });
+  expect(startPayloads[0]).toMatchObject({ onboarding_mode: "coexistence", expected_phone: "+77010000000", contacts_confirmed: true });
   expect(await page.evaluate(() => (window as unknown as { signupOptions: unknown[] }).signupOptions[0])).toMatchObject({
     extras: { featureType: "whatsapp_business_app_onboarding", sessionInfoVersion: "3" },
   });
@@ -91,6 +94,10 @@ for (const locale of ["ru", "kk", "en"]) for (const width of [390, 1440]) {
     const phone = page.locator('input[type="tel"]');
     await phone.fill("+77010000000");
     await phone.press("Tab");
+    await expect(page.getByRole("checkbox")).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(page.getByRole("checkbox")).toBeChecked();
+    await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: /^(Connect|Подключить|Қосу)$/ })).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const accessibility = await new AxeBuilder({ page }).include("main").withTags(["wcag2a", "wcag2aa"]).analyze();

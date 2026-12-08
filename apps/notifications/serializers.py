@@ -4,6 +4,7 @@ from apps.core.client_projection import ClientProjectionMixin
 from apps.notifications.models import Notification, NotificationPreference, NotificationRecipient
 from apps.notifications.personal_selectors import notification_subject
 from apps.notifications.service_messages import service_message_key
+from apps.notifications.card_events import card_event_code
 from apps.notifications.module_sources import source_projection
 
 
@@ -13,7 +14,7 @@ class NotificationSerializer(ClientProjectionMixin, serializers.ModelSerializer)
     recipient_email = serializers.EmailField(source="recipient.email", read_only=True)
     recipient_name = serializers.CharField(source="recipient.full_name", read_only=True)
     is_read = serializers.BooleanField(read_only=True)
-    protected_state_fields = {"status", "read_at", "opened_at", "acknowledged_at", "kind", "author", "revoked_at", "publication_key", "audience_fixed_at"}
+    protected_state_fields = {"event_code", "status", "read_at", "opened_at", "acknowledged_at", "kind", "author", "revoked_at", "publication_key", "audience_fixed_at"}
 
     class Meta:
         model = Notification
@@ -93,6 +94,12 @@ class NotificationSerializer(ClientProjectionMixin, serializers.ModelSerializer)
             data[field] = date.to_representation(value) if value else None
         data["is_read"] = data["read_at"] is not None
         data["kind"] = instance.kind
+        if hasattr(instance, "display_category"):
+            data["category"] = instance.display_category
+        else:
+            from .categories import category_expression
+            data["category"] = Notification.objects.filter(pk=instance.pk).annotate(
+                topic=category_expression()).values_list("topic", flat=True).get()
         data["author_name"] = instance.author.full_name if instance.author_id else ""
         # Stored work text/labels may contain fields whose rights changed later.
         # The personal feed identifies the accessible source without replaying a
@@ -111,6 +118,7 @@ class NotificationSerializer(ClientProjectionMixin, serializers.ModelSerializer)
         projection = source_projection(instance)
         if projection is not None and instance.kind != Notification.Kinds.ANNOUNCEMENT:
             data.update(projection)
+        data["event_code"] = card_event_code(instance)
         return data
 
 

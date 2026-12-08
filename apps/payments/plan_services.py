@@ -1,6 +1,7 @@
 """Financial plan effects run under the existing Business/plan transaction lock."""
 import uuid
 
+from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
@@ -8,6 +9,7 @@ from apps.businesses.access import Actions
 from apps.businesses.capabilities import assert_resource_enabled
 from apps.core.domain_errors import InvalidTransition
 from apps.scheduling.plan_access import assert_plan_change
+from .financial_events import record_plan_allocation_event, record_plan_charge_event
 from .models import Payment, PlanAllocation, PlanCreditTransfer, PlanRemainderDecision, PlanTerms
 from .plan_balances import (
     ZERO, assert_plan_money, composition, current_terms, net_allocated, plan_sources,
@@ -37,7 +39,15 @@ def require_current_terms(plan):
     return terms
 
 
-def allocate_completed(plan, actor, *, appointment=None):
+@transaction.atomic
+def post_plan_allocation(*, receipt, terms, appointment, amount, actor, reversal_of=None):
+    allocation = PlanAllocation.objects.create(receipt=receipt, terms=terms, appointment=appointment,
+        amount=amount, actor=actor, reversal_of=reversal_of)
+    record_plan_allocation_event(allocation)
+    return allocation
+
+
+def allocate_completed(plan, actor, *, appointment=None, completed_at=None):
     terms = current_terms(plan)
     if terms is None:
         return
@@ -48,6 +58,8 @@ def allocate_completed(plan, actor, *, appointment=None):
         steps = steps.filter(appointment=appointment)
     sources = list(plan_sources(plan).select_for_update(of=("self",)))
     for step in steps:
+        if completed_at is not None:
+            record_plan_charge_event(step, terms, amount=prices[step.pk], completed_at=completed_at, actor=actor)
         due = prices[step.pk] - net_allocated(PlanAllocation.objects.filter(appointment=step.appointment))
         for receipt in sources:
             if due <= 0:
@@ -62,7 +74,7 @@ def allocate_completed(plan, actor, *, appointment=None):
                     continue
             amount = min(due, available)
             if amount > 0:
-                PlanAllocation.objects.create(receipt=receipt, terms=terms, appointment=step.appointment,
+                post_plan_allocation(receipt=receipt, terms=terms, appointment=step.appointment,
                     amount=amount, actor=actor)
                 due -= amount
 

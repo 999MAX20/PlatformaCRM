@@ -103,48 +103,87 @@ export function constantApiArguments(source, { patterns = false } = {}) {
   });
   const checker = program.getTypeChecker();
   const values = new Map();
-  function resolve(node, seen = new Set()) {
+  const calls = new Map();
+  function functionDeclaration(identifier) {
+    const declaration = checker.getSymbolAtLocation(identifier)?.valueDeclaration;
+    if (declaration && ts.isFunctionDeclaration(declaration)) return declaration;
+    if (declaration && ts.isVariableDeclaration(declaration)
+        && ts.isVariableDeclarationList(declaration.parent) && (declaration.parent.flags & ts.NodeFlags.Const)
+        && declaration.initializer && ts.isArrowFunction(declaration.initializer)) return declaration.initializer;
+    return null;
+  }
+  function collectCalls(node) {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+      const declaration = functionDeclaration(node.expression);
+      if (declaration) calls.set(declaration, [...(calls.get(declaration) ?? []), node]);
+    }
+    ts.forEachChild(node, collectCalls);
+  }
+  if (patterns) collectCalls(ast);
+
+  function combine(left, right) {
+    if (!left || !right || left.length * right.length > 64) return null;
+    return [...new Set(left.flatMap(prefix => right.map(suffix => prefix + suffix)))];
+  }
+  function resolve(node, seen = new Set(), bindings = new Map()) {
     if (!node || seen.has(node)) return null;
     seen = new Set([...seen, node]);
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return [node.text];
-    if (patterns && (ts.isParenthesizedExpression(node) || ts.isAsExpression(node))) return resolve(node.expression, seen);
+    if (patterns && (ts.isParenthesizedExpression(node) || ts.isAsExpression(node))) return resolve(node.expression, seen, bindings);
     if (ts.isIdentifier(node)) {
       const declaration = checker.getSymbolAtLocation(node)?.valueDeclaration;
       if (declaration && ts.isVariableDeclaration(declaration)
           && ts.isVariableDeclarationList(declaration.parent)
           && (declaration.parent.flags & ts.NodeFlags.Const)) {
-        return resolve(declaration.initializer, seen);
+        return resolve(declaration.initializer, seen, bindings);
       }
-      if (patterns && declaration && ts.isParameter(declaration)) return [":param"];
+      if (patterns && declaration && ts.isParameter(declaration)) {
+        if (bindings.has(declaration)) return bindings.get(declaration);
+        const callers = calls.get(declaration.parent);
+        if (!callers) return [":param"];
+        const index = declaration.parent.parameters.indexOf(declaration);
+        const choices = callers.map(call => resolve(call.arguments[index] ?? declaration.initializer, seen, bindings));
+        return choices.every(Boolean) ? [...new Set(choices.flat())] : null;
+      }
+    }
+    if (patterns && ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+      return combine(resolve(node.left, seen, bindings), resolve(node.right, seen, bindings));
     }
     if (patterns && ts.isConditionalExpression(node)) {
-      const left = resolve(node.whenTrue, seen);
-      const right = resolve(node.whenFalse, seen);
+      const left = resolve(node.whenTrue, seen, bindings);
+      const right = resolve(node.whenFalse, seen, bindings);
       return left && right ? [...new Set([...left, ...right])] : null;
     }
     if (patterns && ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
-      const declaration = checker.getSymbolAtLocation(node.expression)?.valueDeclaration;
-      if (declaration && ts.isVariableDeclaration(declaration)
-          && ts.isVariableDeclarationList(declaration.parent) && (declaration.parent.flags & ts.NodeFlags.Const)
-          && declaration.initializer && ts.isArrowFunction(declaration.initializer)) {
-        return resolve(declaration.initializer.body, seen);
+      const declaration = functionDeclaration(node.expression);
+      if (declaration && ts.isArrowFunction(declaration) && !ts.isBlock(declaration.body)) {
+        const argumentsByParameter = new Map(bindings);
+        declaration.parameters.forEach((parameter, index) => {
+          argumentsByParameter.set(parameter, resolve(node.arguments[index] ?? parameter.initializer, seen, bindings));
+        });
+        return resolve(declaration.body, seen, argumentsByParameter);
+      }
+      if (node.expression.text === "encodeURIComponent" && !checker.getSymbolAtLocation(node.expression)) {
+        return resolve(node.arguments[0], seen, bindings)?.map(value =>
+          value === ":param" ? value : encodeURIComponent(value),
+        ) ?? null;
       }
     }
+    if (patterns && ts.isPropertyAccessExpression(node)) return [":param"];
     if (ts.isTemplateExpression(node)) {
       let result = [node.head.text];
       for (const span of node.templateSpans) {
-        const value = resolve(span.expression, seen)
-          ?? (patterns && ts.isPropertyAccessExpression(span.expression) ? [":param"] : null);
-        if (value === null) return null;
-        result = result.flatMap(prefix => value.map(item => prefix + item + span.literal.text));
-        if (result.length > 64) return null;
+        const value = resolve(span.expression, seen, bindings);
+        result = combine(result, value?.map(item => item + span.literal.text));
+        if (!result) return null;
       }
       return result;
     }
     return null;
   }
   function visit(node) {
-    if (ts.isCallExpression(node)) {
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
+        && /^(get|post|put|patch|delete)$/.test(node.expression.name.text)) {
       const value = resolve(node.arguments[0]);
       if (value !== null) values.set(node.expression.getStart(ast), patterns ? value : value[0]);
     }
@@ -165,10 +204,10 @@ function extractApiOperations(rootDir) {
     const moduleName = path.basename(file, ".ts");
     if (["client", "crud"].includes(moduleName)) continue;
     const source = fs.readFileSync(file, "utf8");
-    const constantArguments = constantApiArguments(source, { patterns: true });
     const relative = toPosix(path.relative(repoDir, file));
     const clients = ["apiClient", "axios", ...[...source.matchAll(/\bconst\s+(\w+)\s*=\s*axios\.create\(/g)].map(match => match[1])];
     const callPattern = new RegExp(`\\b(${clients.join("|")})\\.(get|post|put|patch|delete)\\b`, "g");
+    let constantArguments;
     for (const match of source.matchAll(callPattern)) {
       const argumentStart = firstArgumentStart(source, match.index + match[0].length);
       const quoted = argumentStart >= 0 ? readQuoted(source, argumentStart) : null;
@@ -189,6 +228,7 @@ function extractApiOperations(rootDir) {
           continue;
         }
       }
+      constantArguments ??= constantApiArguments(source, { patterns: true });
       const rawEndpoints = constantArguments.get(match.index) ?? (quoted ? [quoted.value] : []);
       const endpoints = rawEndpoints.map(normalizeEndpoint);
       if (!endpoints.length || endpoints.some(endpoint => !endpoint)) {
@@ -480,8 +520,7 @@ export function renderFallbackReport(inventory) {
     `Current regression rules are in \`actual_docs/DEFECT_KNOWLEDGE_BASE.md\`; ZD precedents are historical evidence in \`${historicalDefectSource}\`, not current task authority. Raw technical text must never reach merchant UI, recovery must appear once, cancel/focus context must remain stable, and the normal success path must remain green.\n`;
 }
 
-export function verifyFallbackInventory({ write = false } = {}) {
-  const inventory = buildFallbackInventory();
+export function verifyFallbackInventory({ write = false, inventory = buildFallbackInventory() } = {}) {
   const errors = validateInventory(inventory);
   if (errors.length) throw new Error(`Fallback inventory is invalid:\n- ${errors.join("\n- ")}`);
   const report = renderFallbackReport(inventory);

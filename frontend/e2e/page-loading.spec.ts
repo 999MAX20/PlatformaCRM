@@ -21,6 +21,10 @@ function hold() {
 test("Inbox waits once for its initial visible data and does not wait for channel readiness", async ({ page }, info) => {
   const session = await crmSession(page);
   const conversation = (await session.list<InboxConversation>("inbox/conversations"))[0];
+  // Marking the opened chat read can independently remove a priority action.
+  // Hold that summary stable while measuring the channel-readiness layout.
+  const summary = await session.read("inbox/conversations/summary");
+  await page.route("**/api/inbox/conversations/summary/**", route => route.fulfill({ json: summary }));
   const messages = hold(), context = hold(), channels = hold();
   let contextStarted = false;
   await page.route(`**/api/inbox/conversations/${conversation.id}/messages/**`, async route => { await messages.promise; await route.continue(); });
@@ -54,7 +58,7 @@ const pageCases = [
   { name: "calendar", url: "/app/calendar", api: "**/api/working-hours/**", ready: '[data-testid="calendar-workspace-ready"]' },
   { name: "account", url: "/app/account", api: "**/api/auth/sessions/**", ready: "[data-account-page]" },
   { name: "team settings", url: "/app/settings#team-access", api: "**/api/team/members/**", ready: '[data-testid="settings-workspace-ready"]' },
-  { name: "tasks", url: "/app/tasks", api: "**/api/tasks/summary/**", ready: '[data-testid="tasks-workspace-ready"]' },
+  { name: "tasks", url: "/app/tasks", api: /\/api\/tasks\/\?/, ready: '[data-testid="tasks-workspace-ready"]' },
   { name: "records", url: "/app/appointments", api: "**/api/appointments/workspace/**", ready: '[data-testid="records-workspace"]' },
   { name: "clients", url: "/app/clients", api: "**/api/clients/**", ready: '[data-workspace-content]' },
   { name: "branches", url: "/app/business/branches", api: "**/api/management/**", ready: '[data-workspace-content]' },
@@ -148,7 +152,7 @@ for (const [locale, width, url] of [["ru", 1440, "/app/tasks"], ["kk", 768, "/ta
     await page.evaluate(locale => localStorage.setItem("ai_smb_language", locale), locale);
     const waiting = hold();
     let started = false;
-    await page.route("**/api/tasks/summary/**", async route => { started = true; await waiting.promise; await route.continue(); });
+    await page.route(/\/api\/tasks\/\?/, async route => { started = true; await waiting.promise; await route.continue(); });
     try {
       await page.goto(url);
       await expect.poll(() => started).toBe(true);
@@ -184,7 +188,7 @@ test("route navigation keeps the shell and cached return never blanks the page",
   await page.goto("/app/conversations");
   await expect(page.getByTestId("inbox-action-composer")).toBeVisible();
   const waiting = hold();
-  await page.route("**/api/tasks/summary/**", async route => { await waiting.promise; await route.continue(); });
+  await page.route(/\/api\/tasks\/\?/, async route => { await waiting.promise; await route.continue(); });
   try {
     await page.locator('nav a[href="/app/tasks"]').first().click();
     await expect(page.getByTestId("page-loading").filter({ visible: true })).toHaveCount(1);

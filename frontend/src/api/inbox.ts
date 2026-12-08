@@ -28,6 +28,13 @@ export type InboxContext = {
     items: Array<{ id: number; start_at: string; end_at: string; status: string; service_name: string; resource_name: string; href: string }>;
     has_more: boolean;
   };
+  appointment_request?: {
+    kind: "reschedule" | "cancel";
+    start_at: string;
+    requested_date?: string | null;
+    requested_time?: string | null;
+    href: string;
+  } | null;
   task: { id: number; title: string; due_at: string | null; href: string } | null;
   actions: Record<"update" | "link_client" | "create_client" | "link_lead" | "create_lead" | "link_deal" | "create_deal" | "create_task" | "book", boolean>;
 };
@@ -40,11 +47,15 @@ export type InboxClientLinkPreview = {
   conflicts: Array<{ kind: "lead" | "deal"; entity: { id: number; title: string } | null }>;
 };
 
+export const inboxHandoffCategories = ["customer", "rule", "missing_data", "provider", "other"] as const;
+export type InboxHandoffCategory = typeof inboxHandoffCategories[number];
+
 export type InboxSummary = {
   total: number;
   unread: number;
   unread_messages: number;
   handoff_required: number;
+  handoff_categories?: Partial<Record<InboxHandoffCategory, number>>;
   unread_sla_overdue: number;
   handoff_sla_overdue: number;
   assigned_to_me: number;
@@ -94,6 +105,9 @@ export const inboxQueryKeys = {
 };
 
 export type InboxFilters = {
+  page?: number;
+  page_size?: number;
+  business?: Id;
   channel?: string;
   bot?: string;
   status?: string;
@@ -103,6 +117,7 @@ export type InboxFilters = {
   unread?: string;
   unanswered?: string;
   handoff_required?: string;
+  handoff_category?: InboxHandoffCategory;
   search?: string;
   q?: string;
   client_ids?: Id[] | string;
@@ -183,17 +198,18 @@ export const inboxApi = {
   async resetAIMemory(conversationId: Id) {
     return (await apiClient.post<InboxConversation>(`/api/inbox/conversations/${conversationId}/reset-ai-memory/`)).data;
   },
-  getSummary: async () => {
-    const { data } = await apiClient.get<InboxSummary>("/api/inbox/conversations/summary/");
+  getSummary: async (business?: Id) => {
+    const { data } = await apiClient.get<InboxSummary>("/api/inbox/conversations/summary/", { params: { business } });
     return data;
   },
   getAgentSummary: async (bot: Id) => {
     const { data } = await apiClient.get<InboxSummary>("/api/inbox/conversations/summary/", { params: { bot } });
     return data;
   },
-  listConversations: async (filters: InboxFilters = {}) => {
+  listConversations: async (filters: InboxFilters = {}, signal?: AbortSignal) => {
     const { data } = await apiClient.get<PaginatedResponse<InboxConversation>>("/api/inbox/conversations/", {
       params: cleanParams(filters),
+      signal,
     });
     return data;
   },
@@ -300,16 +316,13 @@ export const inboxApi = {
     });
     return data;
   },
-  createClient: async ({ conversationId, full_name, force_create }: { conversationId: Id; full_name?: string; force_create?: boolean }) => {
+  createClient: async ({ conversationId, ...details }: { conversationId: Id; full_name?: string; phone?: string; email?: string; notes?: string; force_create?: boolean }) => {
     const { data } = await apiClient.post<{
       client: Client | null;
       duplicates: DuplicateClient[];
       created: boolean;
       requires_confirmation?: boolean;
-    }>(`/api/inbox/conversations/${conversationId}/create-client/`, {
-      full_name,
-      force_create,
-    });
+    }>(`/api/inbox/conversations/${conversationId}/create-client/`, details);
     return data;
   },
   linkClient: async ({ conversationId, clientId, confirmationToken }: { conversationId: Id; clientId: Id; confirmationToken?: string }) => {

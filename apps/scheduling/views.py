@@ -13,6 +13,7 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 
 from apps.activities.serializers import NoteSerializer
+from apps.branches.access import assert_all_branch_access, has_all_branch_access
 from apps.businesses.access import Actions, Resources, assert_can, can
 from apps.core.crm_cards import appointment_crm_card
 from apps.core.domain_errors import InvalidTransition, ScheduleConflict
@@ -20,10 +21,12 @@ from apps.core.idempotency import IdempotentCRMCreateMixin, CRMCommandResult, ru
 from apps.core.permissions import user_can_access_business
 from apps.core.viewsets import TenantModelViewSet
 from apps.businesses.models import Business
+from apps.scheduling.availability import appointment_duration_minutes
 from apps.scheduling.models import Appointment, AppointmentMessageSetting, Resource, WorkingHours
 from apps.scheduling.serializers import (
     AppointmentCompleteSerializer,
     AppointmentMessageSettingSerializer,
+    AppointmentMessageDraftSerializer,
     AppointmentRescheduleSerializer,
     AppointmentSerializer,
     AppointmentStatusReasonSerializer,
@@ -121,6 +124,8 @@ class ResourceViewSet(ResourceLifecycleMixin, TenantModelViewSet):
             has_individual_schedule=Exists(individual_schedule),
         )
         params = self.request.query_params
+        if params.get("section") == "schedule" and (self.action != "list" or not params.get("branch")):
+            return queryset.none()
         business_id = params.get("business")
         if business_id:
             queryset = queryset.filter(business_id=business_id)
@@ -190,7 +195,7 @@ class ResourceViewSet(ResourceLifecycleMixin, TenantModelViewSet):
 
     def get_access_resource(self):
         if self.action in {"list", "retrieve", "options"}:
-            return Resources.APPOINTMENTS
+            return Resources.CLINIC_SCHEDULE if self.request.query_params.get("section") == "schedule" else Resources.APPOINTMENTS
         return Resources.SETTINGS
 
     def get_access_action(self):
@@ -211,17 +216,20 @@ class WorkingHoursViewSet(TenantModelViewSet):
 
     @transaction.atomic
     def perform_create(self, serializer):
-        Business.objects.select_for_update().get(pk=serializer.validated_data["business"].pk)
+        business = Business.objects.select_for_update().get(pk=serializer.validated_data["business"].pk)
+        assert_all_branch_access(self.request.user, business)
         super().perform_create(serializer)
 
     @transaction.atomic
     def perform_update(self, serializer):
-        Business.objects.select_for_update().get(pk=serializer.instance.business_id)
+        business = Business.objects.select_for_update().get(pk=serializer.instance.business_id)
+        assert_all_branch_access(self.request.user, business)
         super().perform_update(serializer)
 
     @transaction.atomic
     def destroy(self, request, *args, **kwargs):
-        Business.objects.select_for_update().get(pk=self.get_object().business_id)
+        business = Business.objects.select_for_update().get(pk=self.get_object().business_id)
+        assert_all_branch_access(request.user, business)
         return super().destroy(request, *args, **kwargs)
 
     def get_queryset(self):
@@ -236,8 +244,8 @@ class WorkingHoursViewSet(TenantModelViewSet):
 
     def get_access_resource(self):
         if self.action in {"list", "retrieve"}:
-            return Resources.APPOINTMENTS
-        return Resources.SETTINGS
+            return Resources.CLINIC_SCHEDULE if self.request.query_params.get("section") == "schedule" else Resources.APPOINTMENTS
+        return Resources.CLINIC_SCHEDULE
 
     def get_access_action(self):
         if self.action in {"list", "retrieve"}:
@@ -256,7 +264,8 @@ class WorkingHoursViewSet(TenantModelViewSet):
         business = Business.objects.filter(id=business_id).first()
         if not business or not user_can_access_business(request.user, business):
             raise ValidationError("Business is not available.")
-        assert_can(request.user, business, Resources.SETTINGS, Actions.UPDATE)
+        assert_can(request.user, business, Resources.CLINIC_SCHEDULE, Actions.UPDATE)
+        assert_all_branch_access(request.user, business)
 
         resource = None
         if resource_id:
@@ -284,7 +293,8 @@ class WorkingHoursViewSet(TenantModelViewSet):
         business = Business.objects.filter(id=business_id).first()
         if not business or not user_can_access_business(request.user, business):
             raise ValidationError("Business is not available.")
-        assert_can(request.user, business, Resources.SETTINGS, Actions.UPDATE)
+        assert_can(request.user, business, Resources.CLINIC_SCHEDULE, Actions.UPDATE)
+        assert_all_branch_access(request.user, business)
 
         resource = None
         if resource_id:
@@ -328,8 +338,17 @@ class WorkingHoursViewSet(TenantModelViewSet):
 class AppointmentMessageSettingViewSet(TenantModelViewSet):
     queryset = AppointmentMessageSetting.objects.select_related("business")
     serializer_class = AppointmentMessageSettingSerializer
-    access_resource = Resources.SETTINGS
-    http_method_names = ["get", "patch", "head", "options"]
+    access_resource = Resources.CLINIC_MESSAGES
+    http_method_names = ["get", "post", "patch", "head", "options"]
+
+    action_permission_map = {**TenantModelViewSet.action_permission_map, "create": Actions.UPDATE}
+
+    def create(self, request, *args, **kwargs):
+        serializer = AppointmentMessageDraftSerializer(data=request.data, context=self.get_serializer_context())
+        serializer.is_valid(raise_exception=True)
+        self._enforce_business_access(serializer)
+        draft = serializer.save()
+        return Response(self.get_serializer(draft).data, status=201)
 
     def perform_update(self, serializer):
         from apps.scheduling.message_settings import update_appointment_message_setting
@@ -341,15 +360,32 @@ class AppointmentMessageSettingViewSet(TenantModelViewSet):
         business = Business.objects.filter(id=business_id).first() if business_id else Business.objects.filter(owner=request.user).first()
         if not business or not user_can_access_business(request.user, business):
             raise ValidationError("Business is not available.")
-        assert_can(request.user, business, Resources.SETTINGS, Actions.VIEW)
+        assert_can(request.user, business, Resources.CLINIC_MESSAGES, Actions.VIEW)
         settings = ensure_appointment_message_settings(business)
-        serializer = self.get_serializer(settings, many=True)
+        serializer = self.get_serializer([*settings, *self.get_queryset().filter(business=business, is_custom=True).order_by("pk")], many=True)
+        if request.query_params.get("include_access") == "1":
+            can_edit = (can(request.user, business, Resources.CLINIC_MESSAGES, Actions.UPDATE).allowed
+                        and has_all_branch_access(request.user, business))
+            return Response({"results": serializer.data, "can_edit": can_edit})
         return Response(serializer.data)
 
 
 class AppointmentViewSet(IdempotentCRMCreateMixin, TenantModelViewSet):
-    queryset = Appointment.objects.select_related("business", "client", "lead", "lead__responsible_user", "service", "resource", "resource__linked_user", "responsible_user", "source_conversation")
+    queryset = Appointment.objects.select_related("business", "client", "lead", "lead__responsible_user", "service", "resource", "resource__linked_user", "responsible_user", "source_conversation", "second_resource", "second_room", "booking_assistant__user", "booking_curator__user", "booking_inviter")
     serializer_class = AppointmentSerializer
+
+    @action(detail=False, methods=["get", "post"], url_path="dental-booking-catalog")
+    def dental_booking_catalog(self, request):
+        from .dental_booking_catalog import DentalBookingCatalogRequest, booking_catalog
+
+        creating = request.method == "POST"
+        query = DentalBookingCatalogRequest(data=request.data if creating else request.query_params)
+        query.is_valid(raise_exception=True)
+        values = query.validated_data
+        if creating and ("label" not in values or "kind" not in values):
+            raise ValidationError("Provide an option type and label.")
+        return Response(booking_catalog(actor=request.user, business_id=values["business"],
+            kind=values.get("kind"), label=values["label"] if creating else None))
 
     @action(detail=False, methods=["get"], url_path="calendar-summary")
     def calendar_summary(self, request):
@@ -389,7 +425,18 @@ class AppointmentViewSet(IdempotentCRMCreateMixin, TenantModelViewSet):
 
         query = RecordWorkspaceQuery(data={key: value for key, value in request.query_params.items() if value != ""})
         query.is_valid(raise_exception=True)
-        queryset, summary = record_workspace(self.get_queryset(), actor=request.user, filters=query.validated_data)
+        scoped = self.get_queryset()
+        filters = query.validated_data
+        zone = None
+        if "from_time" in filters:
+            from apps.businesses.profiles import profile_spec
+
+            business = Business.objects.get(pk=filters["business"])
+            profile = profile_spec(business)
+            if profile is None or profile.key != "dentistry":
+                raise ValidationError({"from_time": "Time windows require the dentistry profile."})
+            zone = _business_zone(business)
+        queryset, summary = record_workspace(scoped, actor=request.user, filters=filters, zone=zone)
         paginator = RecordWorkspacePagination()
         page = paginator.paginate_queryset(queryset, request, view=self)
         response = paginator.get_paginated_response(self.get_serializer(page, many=True).data)
@@ -398,12 +445,21 @@ class AppointmentViewSet(IdempotentCRMCreateMixin, TenantModelViewSet):
 
     @action(detail=False, methods=["post"], url_path="create-record")
     def create_record(self, request):
+        return self._create_record(request)
+
+    @action(detail=False, methods=["post"], url_path="create-record-with-preparation")
+    def create_record_with_preparation(self, request):
+        return self._create_record(request, require_preparation=True)
+
+    def _create_record(self, request, *, require_preparation=False):
         from apps.businesses.capabilities import assert_resource_enabled
         from apps.scheduling.record_commands import create_record
 
         serializer = RecordCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         values = serializer.validated_data
+        if require_preparation and not values.get("booking_preparation"):
+            raise ValidationError({"booking_preparation": "Provide the visit preparation."})
         business = values["business"]
         assert_resource_enabled(business, Resources.APPOINTMENTS)
         assert_can(request.user, business, Resources.APPOINTMENTS, Actions.CREATE)
@@ -432,6 +488,49 @@ class AppointmentViewSet(IdempotentCRMCreateMixin, TenantModelViewSet):
                 else {"read_restricted": True})
         return Response(data, status=command.status_code)
 
+    @action(detail=False, methods=["get"], url_path="booking-preparation-access")
+    def booking_preparation_access(self, request):
+        from django.shortcuts import get_object_or_404
+        from apps.businesses.capabilities import assert_resource_enabled
+        from .booking_preparation_serializers import BookingPreparationAccessInput
+        from .models import AppointmentBookingPreparation
+
+        query = BookingPreparationAccessInput(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        business = get_object_or_404(Business, pk=query.validated_data["business"], business_type=Business.BusinessTypes.DENTISTRY)
+        assert_resource_enabled(business, Resources.APPOINTMENTS)
+        assert_can(request.user, business, Resources.APPOINTMENTS, Actions.CREATE)
+        # Readiness includes the additive table. An older or partially migrated server cannot accept preparations.
+        AppointmentBookingPreparation.objects.filter(appointment__business=business).exists()
+        return Response({"enabled": True})
+
+    @action(detail=False, methods=["get"], url_path="booking-preparation-templates")
+    def booking_preparation_templates(self, request):
+        from .booking_preparation import list_booking_templates
+        from .booking_preparation_serializers import BookingTemplateListInput
+
+        query = BookingTemplateListInput(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        return Response(list_booking_templates(actor=request.user, business_id=query.validated_data["business"],
+            branch_id=query.validated_data["branch"], before_id=query.validated_data.get("before_id")),
+            headers={"Cache-Control": "no-store, private"})
+
+    @action(detail=True, methods=["get"], url_path="booking-preparation")
+    def booking_preparation(self, request, pk=None):
+        from .booking_preparation import read_booking_preparation
+
+        return Response(read_booking_preparation(actor=request.user, appointment=self.get_object()))
+
+    @action(detail=True, methods=["post"], url_path="booking-preparation/discard")
+    def discard_preparation(self, request, pk=None):
+        from .booking_preparation import discard_booking_preparation
+        from .booking_preparation_serializers import DiscardBookingPreparationInput
+
+        serializer = DiscardBookingPreparationInput(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        discard_booking_preparation(actor=request.user, appointment=self.get_object(), **serializer.validated_data)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
     def get_queryset(self):
         queryset = super().get_queryset()
         if self.action in {"list", "workspace"}:
@@ -453,7 +552,8 @@ class AppointmentViewSet(IdempotentCRMCreateMixin, TenantModelViewSet):
         if service_id:
             queryset = queryset.filter(service_id=service_id)
         if resource_id:
-            queryset = queryset.filter(Q(resource_id=resource_id) | Q(reserved_resources__resource_id=resource_id)).distinct()
+            queryset = queryset.filter(Q(resource_id=resource_id) | Q(second_resource_id=resource_id) |
+                                       Q(reserved_resources__resource_id=resource_id)).distinct()
         if status:
             queryset = queryset.filter(status=status)
 
@@ -531,7 +631,7 @@ class AppointmentViewSet(IdempotentCRMCreateMixin, TenantModelViewSet):
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
         appointment = self.get_object()
-        assert_can(request.user, appointment.business, Resources.APPOINTMENTS, Actions.UPDATE, obj=appointment)
+        assert_can(request.user, appointment.business, Resources.APPOINTMENTS, Actions.CANCEL, obj=appointment)
         serializer = AppointmentStatusReasonSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
@@ -594,7 +694,7 @@ class AppointmentViewSet(IdempotentCRMCreateMixin, TenantModelViewSet):
     @action(detail=True, methods=["post"])
     def reschedule(self, request, pk=None):
         appointment = self.get_object()
-        assert_can(request.user, appointment.business, Resources.APPOINTMENTS, Actions.UPDATE, obj=appointment)
+        assert_can(request.user, appointment.business, Resources.APPOINTMENTS, Actions.RESCHEDULE, obj=appointment)
         serializer = AppointmentRescheduleSerializer(data=request.data, context={"appointment": appointment})
         serializer.is_valid(raise_exception=True)
         try:
@@ -607,6 +707,8 @@ class AppointmentViewSet(IdempotentCRMCreateMixin, TenantModelViewSet):
                 reason=serializer.validated_data.get("reason", ""),
                 request=request,
                 expected_updated_at=serializer.validated_data.get("expected_updated_at"),
+                expected_end_at=serializer.validated_data.get("expected_end_at"),
+                use_service_duration=serializer.validated_data.get("use_service_duration", False),
             )
         except ValueError as exc:
             raise ScheduleConflict(errors={"start_at": "Choose another available time."}) from exc
@@ -620,15 +722,15 @@ class AppointmentViewSet(IdempotentCRMCreateMixin, TenantModelViewSet):
         exclude_appointment_id = request.query_params.get("exclude_appointment_id")
         date_value = request.query_params.get("date")
 
-        if not business_id or not service_id or not date_value:
-            raise ValidationError("business_id, service_id and date are required.")
+        if not business_id or not date_value:
+            raise ValidationError("business_id and date are required.")
 
         business = Business.objects.filter(id=business_id).first()
         if not business or not user_can_access_business(request.user, business):
             raise ValidationError("Business is not available.")
 
-        service = Service.objects.filter(id=service_id, business=business).first()
-        if not service:
+        service = Service.objects.filter(id=service_id, business=business).first() if service_id else None
+        if service is None and (service_id or business.business_type != Business.BusinessTypes.DENTISTRY):
             raise ValidationError("Service is not available.")
 
         resource = None
@@ -644,9 +746,12 @@ class AppointmentViewSet(IdempotentCRMCreateMixin, TenantModelViewSet):
                 raise ValidationError("Appointment to exclude is not available.")
 
         service_is_current_for_reschedule = bool(
-            exclude_appointment and exclude_appointment.service_id == service.id
+            exclude_appointment and exclude_appointment.service_id == getattr(service, "pk", None)
         )
-        if (not service.is_active or service.is_archived) and not service_is_current_for_reschedule:
+        duration_mode = request.query_params.get("duration_mode", "preserve")
+        if duration_mode not in ("preserve", "service"):
+            raise ValidationError({"duration_mode": "Select preserve or service."})
+        if service is not None and (not service.is_active or service.is_archived) and not service_is_current_for_reschedule:
             raise ValidationError("Service is not available for new bookings.")
 
         try:
@@ -669,8 +774,17 @@ class AppointmentViewSet(IdempotentCRMCreateMixin, TenantModelViewSet):
         if exclude_appointment:
             assert_can(request.user, business, Resources.APPOINTMENTS, Actions.UPDATE, obj=exclude_appointment)
         assert_can(request.user, business, Resources.APPOINTMENTS, Actions.VIEW)
-        _, duration, _ = booking_terms(business, service, resource, branch, appointment=exclude_appointment)
-        slots = get_available_slots(business, service, slot_date, resource=resource, exclude_appointment=exclude_appointment, branch=branch)
+        _, duration, _ = booking_terms(business, service, resource, branch,
+                                      appointment=exclude_appointment if duration_mode == "preserve" else None)
+        if service_is_current_for_reschedule and duration_mode == "preserve":
+            duration = appointment_duration_minutes(exclude_appointment)
+        slots = get_available_slots(business, service, slot_date, resource=resource, exclude_appointment=exclude_appointment,
+                                    branch=branch, duration_minutes=duration)
+        if service is None:
+            from .availability import dental_booking_slot_options
+
+            payload = dental_booking_slot_options(business, branch, resource, slots, duration, exclude=exclude_appointment)
+            return Response(AvailableSlotSerializer(payload, many=True).data)
         payload = [
             {"start_at": slot, "end_at": slot + timedelta(minutes=duration)}
             for slot in slots

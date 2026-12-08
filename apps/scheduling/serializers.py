@@ -1,5 +1,6 @@
+from django.db import transaction
 from rest_framework import serializers
-from apps.core.client_projection import ClientProjectionMixin
+from apps.core.client_projection import ClientProjectionMixin, reader_actor, visible_client
 
 from apps.accounts.models import User
 from apps.bots.models import BotConversation
@@ -15,6 +16,8 @@ from apps.scheduling.working_hours import working_hours_write
 from apps.branches.models import Branch
 from apps.branches.schedule import appointment_snapshot, resolve_branch
 from apps.branches.access import assert_branch_access
+from .booking_preparation_serializers import BookingPreparationInput
+from .booking_profile import BookingProfileInput, booking_profile_changes, update_booking_patient_status
 
 
 class ResourceSerializer(serializers.ModelSerializer):
@@ -159,22 +162,36 @@ class ReservedResourceSerializer(serializers.ModelSerializer):
 class AppointmentListSerializer(serializers.ListSerializer):
     def to_representation(self, data):
         from django.db.models import Manager, prefetch_related_objects
+        from apps.medical.appointment_lifecycle import appointment_visit_statuses
         items = list(data.all() if isinstance(data, Manager) else data)
         prefetch_related_objects(items, "reserved_resources")
+        states = appointment_visit_statuses(items)
+        for item in items:
+            item._visit_status_for_serialization = states.get(item.pk)
         return super().to_representation(items)
 
 
 class AppointmentSerializer(ClientProjectionMixin, serializers.ModelSerializer):
+    client_private_copies = ("booking_reminder", "booking_reason", "booking_source")
+    booking_profile = BookingProfileInput(required=False, write_only=True)
     reserved_resources = ReservedResourceSerializer(many=True, read_only=True)
+    second_resource = serializers.PrimaryKeyRelatedField(read_only=True)
+    second_room = serializers.PrimaryKeyRelatedField(read_only=True)
+    second_resource_name = serializers.CharField(source="second_resource.name", read_only=True, allow_null=True)
+    second_room_name = serializers.CharField(source="second_room.name", read_only=True, allow_null=True)
+    booking_assistant = serializers.PrimaryKeyRelatedField(read_only=True)
+    booking_assistant_name = serializers.CharField(source="booking_assistant.user.full_name", read_only=True, allow_null=True)
+    booking_reminder = serializers.JSONField(read_only=True)
     client_name = serializers.CharField(source="client.full_name", read_only=True)
     client_phone = serializers.CharField(source="client.phone", read_only=True)
-    service_name = serializers.CharField(source="service.name", read_only=True)
+    service_name = serializers.CharField(source="service.name", read_only=True, allow_null=True)
     service_duration_minutes = serializers.SerializerMethodField()
     resource_name = serializers.CharField(source="resource.name", read_only=True, allow_null=True)
     resource_type = serializers.CharField(source="resource.resource_type", read_only=True, allow_null=True)
     lead_title = serializers.SerializerMethodField()
     responsible_user_name = serializers.SerializerMethodField()
     source_conversation = serializers.SerializerMethodField()
+    visit_status = serializers.SerializerMethodField()
 
     lifecycle_update_fields = {"status"}
     schedule_update_fields = {"client", "lead", "service", "resource", "start_at", "end_at", "branch"}
@@ -200,9 +217,12 @@ class AppointmentSerializer(ClientProjectionMixin, serializers.ModelSerializer):
             "resource_name",
             "resource_type",
             "reserved_resources",
+            "second_resource", "second_room", "second_resource_name", "second_room_name", "booking_reminder",
+            "booking_assistant", "booking_assistant_name", "booking_reason", "booking_source", "booking_first_visit", "booking_profile",
             "start_at",
             "end_at",
             "status",
+            "visit_status",
             "source",
             "notes",
             "is_archived",
@@ -213,10 +233,40 @@ class AppointmentSerializer(ClientProjectionMixin, serializers.ModelSerializer):
             "updated_at",
         ]
         read_only_fields = ["created_at", "updated_at", "branch_name", "branch_address", "booked_price", "booked_duration_minutes", "responsible_user", "source_conversation"]
-        extra_kwargs = {"end_at": {"required": False}}
+        extra_kwargs = {"end_at": {"required": False}, "service": {"required": True, "allow_null": False}}
 
     def get_service_duration_minutes(self, obj):
-        return obj.booked_duration_minutes or obj.service.duration_minutes
+        return obj.booked_duration_minutes or (obj.service.duration_minutes if obj.service_id else None)
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        profile = {"color": instance.booking_color}
+        if data.get("client") is not None:
+            curator = instance.booking_curator
+            inviter = visible_client(instance.booking_inviter, actor=reader_actor(self.context),
+                                     business=instance.business, context=self.context)
+            profile.update(referrer=instance.booking_referrer, patient_status=instance.client.booking_status,
+                           curator=curator.pk if curator else None,
+                           curator_name=curator.user.full_name if curator else "",
+                           inviter=inviter.pk if inviter else None, inviter_name=inviter.full_name if inviter else "")
+        data["booking_profile"] = profile
+        return data
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        profile = validated_data.pop("booking_profile", None)
+        if profile:
+            actor = self.context["request"].user
+            scope = {"actor": actor, "business": instance.business, "client": instance.client}
+            validated_data.update(booking_profile_changes(**scope, branch=instance.branch, values=profile))
+            update_booking_patient_status(**scope, values=profile)
+        return super().update(instance, validated_data)
+
+    def get_visit_status(self, obj):
+        from apps.medical.appointment_lifecycle import appointment_visit_statuses
+        if hasattr(obj, "_visit_status_for_serialization"):
+            return obj._visit_status_for_serialization
+        return appointment_visit_statuses([obj]).get(obj.pk)
 
     def get_responsible_user_name(self, obj):
         user = obj.responsible_user
@@ -237,6 +287,8 @@ class AppointmentSerializer(ClientProjectionMixin, serializers.ModelSerializer):
         return f"#{obj.lead_id}"
 
     def validate(self, attrs):
+        if "booking_profile" in attrs and self.instance is None:
+            raise serializers.ValidationError({"booking_profile": "Use the record creation endpoint."})
         attempted_archive_fields = sorted(self.archive_update_fields.intersection((self.initial_data or {}).keys()))
         if attempted_archive_fields:
             raise serializers.ValidationError(
@@ -269,6 +321,16 @@ class AppointmentSerializer(ClientProjectionMixin, serializers.ModelSerializer):
         resource = attrs.get("resource") or getattr(self.instance, "resource", None)
         start_at = attrs.get("start_at") or getattr(self.instance, "start_at", None)
         end_at = attrs.get("end_at") or getattr(self.instance, "end_at", None)
+
+        if {"booking_reason", "booking_source", "booking_first_visit"}.intersection(attrs):
+            if business.business_type != Business.BusinessTypes.DENTISTRY:
+                raise serializers.ValidationError("Booking details require a dental appointment.")
+            if client is not None and self.context.get("request"):
+                from apps.businesses.access import Actions, Resources, assert_can
+
+                assert_can(self.context["request"].user, business, Resources.CLIENTS, Actions.VIEW, obj=client)
+            if self.instance and not service and "booking_reason" in attrs and not attrs["booking_reason"]:
+                raise serializers.ValidationError({"booking_reason": "Choose the reason for the visit."})
 
         related = [client, lead, service, resource]
         if any(obj and obj.business_id != business.id for obj in related):
@@ -305,10 +367,38 @@ class AppointmentSerializer(ClientProjectionMixin, serializers.ModelSerializer):
         return attrs
 
 
+class CalendarBookingInput(serializers.Serializer):
+    room = serializers.IntegerField(min_value=1)
+    end_at = serializers.DateTimeField()
+
+
+class BookingContactInput(serializers.Serializer):
+    phone = serializers.RegexField(r"^\+?[0-9 ()-]+$", max_length=32)
+    role = serializers.ChoiceField(choices=["patient", "mother", "father", "representative", "other"])
+
+
+class BookingContactsInput(serializers.Serializer):
+    phones = BookingContactInput(many=True, max_length=8)
+    preferred_phone = serializers.CharField(max_length=32, allow_blank=True)
+    expected_updated_at = serializers.DateTimeField(required=False)
+
+
+class BookingReminderInput(serializers.Serializer):
+    phone = serializers.CharField(max_length=32)
+    channel = serializers.ChoiceField(choices=["whatsapp", "sms"])
+    template = serializers.ChoiceField(choices=["reminder", "confirmation"])
+    send_at = serializers.DateTimeField()
+
+
+class SecondAssignmentInput(serializers.Serializer):
+    doctor = serializers.IntegerField(min_value=1)
+    room = serializers.IntegerField(min_value=1)
+
+
 class RecordCreateSerializer(serializers.Serializer):
     business = serializers.PrimaryKeyRelatedField(queryset=Business.objects.all())
     client = serializers.PrimaryKeyRelatedField(queryset=Client.objects.all())
-    service = serializers.PrimaryKeyRelatedField(queryset=Service.objects.all())
+    service = serializers.PrimaryKeyRelatedField(queryset=Service.objects.all(), required=False, allow_null=True)
     resource = serializers.PrimaryKeyRelatedField(queryset=Resource.objects.all())
     branch = serializers.PrimaryKeyRelatedField(queryset=Branch.objects.all(), required=False, allow_null=True)
     responsible_user = serializers.PrimaryKeyRelatedField(queryset=User.objects.all(), required=False)
@@ -318,6 +408,18 @@ class RecordCreateSerializer(serializers.Serializer):
     notes = serializers.CharField(required=False, allow_blank=True)
     expected_price = serializers.DecimalField(max_digits=10, decimal_places=2, required=False, allow_null=True)
     expected_duration_minutes = serializers.IntegerField(min_value=1, required=False)
+    calendar_booking = CalendarBookingInput(required=False)
+    booking_contacts = BookingContactsInput(required=False)
+    booking_reminder = BookingReminderInput(required=False)
+    second_assignment = SecondAssignmentInput(required=False)
+    booking_assistant = serializers.IntegerField(min_value=1, required=False)
+    require_patient_identity = serializers.BooleanField(required=False)
+    booking_tags = serializers.ListField(child=serializers.IntegerField(min_value=1), max_length=50, required=False)
+    booking_preparation = BookingPreparationInput(required=False)
+    booking_reason = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    booking_source = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    booking_first_visit = serializers.BooleanField(required=False)
+    booking_profile = BookingProfileInput(required=False)
 
 
 class AppointmentVersionSerializer(serializers.Serializer):
@@ -330,6 +432,8 @@ class AppointmentCompleteSerializer(AppointmentVersionSerializer):
 
 class AppointmentRescheduleSerializer(AppointmentVersionSerializer):
     start_at = serializers.DateTimeField()
+    use_service_duration = serializers.BooleanField(required=False)
+    expected_end_at = serializers.DateTimeField(required=False)
     resource = serializers.PrimaryKeyRelatedField(queryset=Resource.objects.all(), required=False, allow_null=True)
     branch = serializers.PrimaryKeyRelatedField(queryset=Branch.objects.all(), required=False)
     reason = serializers.CharField(required=False, allow_blank=True, max_length=500)
@@ -371,10 +475,11 @@ class AppointmentMessageSettingSerializer(serializers.ModelSerializer):
             "channel_policy",
             "template_text",
             "available_channels",
+            "is_custom",
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["business", "scenario", "label", "created_at", "updated_at"]
+        read_only_fields = ["business", "scenario", "label", "is_custom", "created_at", "updated_at"]
 
     def validate_template_text(self, value):
         from string import Formatter
@@ -408,6 +513,21 @@ class AppointmentMessageSettingSerializer(serializers.ModelSerializer):
         return attrs
 
 
+class AppointmentMessageDraftSerializer(AppointmentMessageSettingSerializer):
+    business = serializers.PrimaryKeyRelatedField(queryset=Business.objects.all(), write_only=True)
+    scenario = serializers.ChoiceField(choices=AppointmentMessageSetting.Scenarios.choices)
+
+    class Meta(AppointmentMessageSettingSerializer.Meta):
+        validators = []
+        read_only_fields = ["is_enabled", "is_custom", "created_at", "updated_at"]
+
+    def create(self, validated_data):
+        from apps.scheduling.message_settings import create_appointment_message_draft
+        return create_appointment_message_draft(request=self.context["request"], **validated_data)
+
+
 class AvailableSlotSerializer(serializers.Serializer):
     start_at = serializers.DateTimeField()
     end_at = serializers.DateTimeField()
+    room = serializers.IntegerField(required=False)
+    room_name = serializers.CharField(required=False)

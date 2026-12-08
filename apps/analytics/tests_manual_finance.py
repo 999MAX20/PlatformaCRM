@@ -13,7 +13,7 @@ from apps.integrations.models import BusinessConnector
 from apps.payments.models import Payment
 
 
-class SelectedFinancialSourceTests(TestCase):
+class SelectedFinancialSourceFixtures:
     def setUp(self):
         fixtures.AICoreFoundationTests.setUp(self)
         self.business.financial_source_mode = "manual"
@@ -31,6 +31,8 @@ class SelectedFinancialSourceTests(TestCase):
     def report(self, actor=None):
         return financial_report(self.business, user=actor or self.owner, start_date=date(2026, 9, 1), end_date=date(2026, 9, 30))
 
+
+class SelectedFinancialSourceTests(SelectedFinancialSourceFixtures, TestCase):
     def test_manual_selection_sums_recorded_cash_without_profit_or_debt(self):
         receipt = self.payment("100.50")
         self.payment("20.25", kind="refund", original=receipt)

@@ -7,25 +7,33 @@ import { useActiveBusiness } from "../../hooks/useBusiness";
 import type { AppointmentMessageSetting } from "../../types";
 
 type Context = {
-  business: ReturnType<typeof useActiveBusiness>["business"];
-  canManageSettings: boolean;
-  activeSettingsSection: string;
+  business: NonNullable<ReturnType<typeof useActiveBusiness>["business"]>;
+  userId: number;
   queryClient: ReturnType<typeof useQueryClient>;
 };
 
-export function useSettingsMessages({ business, canManageSettings, activeSettingsSection, queryClient }: Context) {
-const [appointmentMessageDrafts, setAppointmentMessageDrafts] = useState<
+export function useSettingsMessages({ business, userId, queryClient }: Context) {
+  const queryKey = ["appointment-message-settings", business.id, userId];
+  const [appointmentMessageDrafts, setAppointmentMessageDrafts] = useState<
     Record<number, Partial<AppointmentMessageSetting>>
   >({});
 
-const appointmentMessageSettings = useQuery({
-    queryKey: ["appointment-message-settings", business?.id],
-    queryFn: () =>
-      appointmentMessageSettingsApi.list({ business: business?.id }),
-    enabled: activeSettingsSection === "appointment-messages" && Boolean(business?.id && canManageSettings),
+  const appointmentMessageSettings = useQuery({
+    queryKey,
+    queryFn: () => appointmentMessageSettingsApi.listWithAccess(business.id),
   });
 
-const appointmentMessageMutation = useMutation({
+  const createScenarioDraft = useMutation({
+    mutationFn: (draft: Pick<AppointmentMessageSetting, "label" | "scenario" | "offset_minutes" | "channel_policy" | "template_text">) =>
+      appointmentMessageSettingsApi.create({ ...draft, business: business.id }),
+    onSuccess: saved => {
+      queryClient.setQueryData(queryKey, (current: typeof appointmentMessageSettings.data) =>
+        current && { ...current, results: [...current.results, saved] });
+      void queryClient.invalidateQueries({ queryKey });
+    },
+  });
+
+  const appointmentMessageMutation = useMutation({
     mutationFn: ({
       id,
       payload,
@@ -34,7 +42,8 @@ const appointmentMessageMutation = useMutation({
       payload: Partial<AppointmentMessageSetting>;
     }) => appointmentMessageSettingsApi.update({ id, payload }),
     onSuccess: (saved, { id, payload }) => {
-      queryClient.setQueryData<AppointmentMessageSetting[]>(["appointment-message-settings", business?.id], (rows) => rows?.map((row) => Number(row.id) === id ? saved : row));
+      queryClient.setQueryData(queryKey, (current: typeof appointmentMessageSettings.data) =>
+        current && { ...current, results: current.results.map(row => Number(row.id) === id ? saved : row) });
       setAppointmentMessageDrafts((current) => {
         const remaining = { ...current[id] };
         for (const key of Object.keys(payload) as Array<keyof AppointmentMessageSetting>) {
@@ -45,15 +54,13 @@ const appointmentMessageMutation = useMutation({
         else delete next[id];
         return next;
       });
-      queryClient.invalidateQueries({
-        queryKey: ["appointment-message-settings"],
-      });
+      void queryClient.invalidateQueries({ queryKey });
     },
   });
 
-const appointmentMessages = appointmentMessageSettings.data || [];
+  const appointmentMessages = appointmentMessageSettings.data?.results || [];
 
-const appointmentMessageValue = <K extends keyof AppointmentMessageSetting>(
+  const appointmentMessageValue = <K extends keyof AppointmentMessageSetting>(
     setting: AppointmentMessageSetting,
     key: K,
   ): AppointmentMessageSetting[K] => {
@@ -62,5 +69,5 @@ const appointmentMessageValue = <K extends keyof AppointmentMessageSetting>(
         AppointmentMessageSetting[K] | undefined) ?? setting[key]
     );
   };
-return { appointmentMessageDrafts, setAppointmentMessageDrafts, appointmentMessageSettings, appointmentMessageMutation, appointmentMessages, appointmentMessageValue };
+  return { createScenarioDraft, appointmentMessageDrafts, setAppointmentMessageDrafts, appointmentMessageSettings, appointmentMessageMutation, appointmentMessages, appointmentMessageValue };
 }

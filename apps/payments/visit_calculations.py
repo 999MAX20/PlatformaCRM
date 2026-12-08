@@ -1,0 +1,175 @@
+from decimal import Decimal
+
+from django.conf import settings
+from django.db import transaction
+from django.shortcuts import get_object_or_404
+from rest_framework.exceptions import PermissionDenied, ValidationError
+
+from apps.branches.access import assert_branch_access
+from apps.businesses.access import Actions, Resources, assert_can, can, can_view_sensitive_field
+from apps.businesses.models import Business
+from apps.core.audit import write_actor_audit_log
+from apps.core.domain_errors import InvalidTransition
+from apps.core.models import AuditLog
+from apps.clients.models import Client
+from apps.medical.audit import write_patient_audit
+from apps.medical.encounter_content import read_encounter_revision
+from apps.medical.models import MedicalEncounterRevision
+from apps.scheduling.models import Appointment, VisitPlanStep
+from apps.services.models import Service
+from .financial_events import current_booking_price, record_recognized_visit_event
+from .models import FinancialEvent, Payment, VisitCalculation
+from .selectors import payment_business, payment_queryset, payment_totals, visible_entities
+
+
+def _scope(actor, business_id, appointment_id):
+    business = payment_business(actor, business_id)
+    visits = visible_entities(Appointment, actor, business, Resources.APPOINTMENTS)
+    clients = visible_entities(Client, actor, business, Resources.CLIENTS)
+    visit = get_object_or_404(visits.select_related("branch", "client"), pk=appointment_id, client__in=clients)
+    assert_branch_access(actor, business, visit.branch)
+    if not can_view_sensitive_field(actor, business, Resources.PAYMENTS, "amount"):
+        raise PermissionDenied("Financial field access is required.")
+    candidate = Payment(business=business, appointment=visit, client_id=visit.client_id, created_by=actor)
+    return business, visit, candidate
+
+
+def _eligible_visit(visit):
+    return (visit.business.business_type == "dentistry" and visit.status == Appointment.Statuses.COMPLETED
+            and not visit.is_archived and not visit.client.is_archived
+            and (visit.service_id is None) == (visit.booked_price is None)
+            and not VisitPlanStep.objects.filter(appointment=visit).exists())
+
+
+def _source(visit):
+    return MedicalEncounterRevision.objects.select_related("encounter").filter(
+        encounter__business_id=visit.business_id, encounter__appointment=visit, encounter__state="finalized",
+        encounter__branch_id=visit.branch_id, encounter__patient__client_id=visit.client_id,
+        encounter__patient__business_id=visit.business_id,
+        revision=visit.medical_encounter.revision,
+    ).first() if hasattr(visit, "medical_encounter") else None
+
+
+def _lines(source, actor):
+    encounter = source.encounter
+    write_patient_audit(actor=actor, business=encounter.business, patient=encounter.patient,
+                        action="read", encounter_version=source)
+    items = read_encounter_revision(source)["content"].get("procedure_items", ())
+    names = dict(Service.objects.filter(business_id=encounter.business_id,
+        pk__in={item["service_id"] for item in items if item.get("service_id")}).values_list("pk", "name"))
+    return [{"procedure_id": item["id"], "service_id": item["service_id"], "name": names[item["service_id"]]}
+            for item in items if item.get("service_id") in names], sum(item.get("service_id") not in names for item in items)
+
+
+def _matches_booking(visit, lines, excluded):
+    return (not settings.DENTAL_FINANCIAL_EVENTS_ENABLED and visit.service_id is not None
+            and len(lines) == 1 and not excluded and lines[0]["service_id"] == visit.service_id)
+
+
+def _booked_charge(visit):
+    if not settings.DENTAL_FINANCIAL_EVENTS_ENABLED:
+        return None
+    return FinancialEvent.objects.filter(
+        business_id=visit.business_id, booking_basis__appointment=visit,
+        kind=FinancialEvent.Kinds.BOOKED_CHARGE,
+    ).select_related("booking_basis__service").first()
+
+
+def _booking_snapshot(visit):
+    if visit.booked_price is None:
+        return None
+    currency = visit.business.currency
+    if settings.DENTAL_FINANCIAL_EVENTS_ENABLED:
+        basis = current_booking_price(visit)
+        currency = basis.currency if basis else None
+    return {"service": visit.service_id, "name": visit.service.name, "price": str(visit.booked_price), "currency": currency}
+
+
+def _money_payload(actor, business, visit, currency, total):
+    scoped = payment_queryset(actor, business).filter(appointment=visit, currency=currency)
+    full_balance_visible = not Payment.objects.filter(business=business, appointment=visit, currency=currency
+        ).exclude(pk__in=scoped.values("pk")).exists()
+    totals = payment_totals(scoped) if full_balance_visible else []
+    net = totals[0]["received"] - totals[0]["refunded"] if totals else Decimal("0.00")
+    return {"currency": currency, "total": str(total),
+            "paid": str(net) if full_balance_visible else None,
+            "remaining": str(max(Decimal("0.00"), total - net)) if full_balance_visible else None,
+            "overpaid": str(max(Decimal("0.00"), net - total)) if full_balance_visible else None}
+
+
+def _confirmed_payload(actor, business, visit, calculation):
+    return {"state": "confirmed", "source_version": calculation.source_id, "lines": calculation.lines,
+            **_money_payload(actor, business, visit, calculation.currency, calculation.total)}
+
+
+@transaction.atomic
+def read_visit_calculation(*, actor, business_id, appointment_id):
+    business, visit, candidate = _scope(actor, business_id, appointment_id)
+    existing = VisitCalculation.objects.filter(appointment=visit).first()
+    if existing:
+        return _confirmed_payload(actor, business, visit, existing)
+    if not _eligible_visit(visit):
+        return {"state": "unavailable"}
+    booked = _booked_charge(visit)
+    if booked is not None:
+        return {"state": "booked", "source_version": booked.encounter_version_id,
+                "service_name": booked.booking_basis.service.name,
+                **_money_payload(actor, business, visit, booked.currency, booked.amount)}
+    source = _source(visit)
+    if source is None:
+        return {"state": "unavailable"}
+    lines, excluded = _lines(source, actor)
+    if _matches_booking(visit, lines, excluded):
+        return {"state": "unavailable"}
+    return {"state": "pending", "source_version": source.pk, "lines": lines, "excluded": excluded,
+            "currency": business.currency, "booking": _booking_snapshot(visit),
+            "can_confirm": can(actor, business, Resources.PAYMENTS, Actions.MANAGE, obj=candidate).allowed}
+
+
+@transaction.atomic
+def confirm_visit_calculation(*, actor, business_id, appointment_id, source_version, amounts, consent, reason=""):
+    # Share the finance and appointment command lock with receipts, refunds and plan changes.
+    payment_business(actor, business_id, Actions.MANAGE)
+    Business.objects.select_for_update().only("pk").get(pk=business_id)
+    business, visit, candidate = _scope(actor, business_id, appointment_id)
+    assert_can(actor, business, Resources.PAYMENTS, Actions.MANAGE, obj=candidate)
+    if not consent:
+        raise ValidationError({"consent": "Confirm the prices agreed with the patient."})
+    prices = {str(row["procedure_id"]): row["amount"] for row in amounts}
+    if len(prices) != len(amounts):
+        raise ValidationError({"amounts": "Enter one price per performed procedure."})
+    existing = VisitCalculation.objects.filter(appointment=visit).first()
+    if existing is not None:
+        if existing.source_id != source_version or prices != {
+            row["procedure_id"]: Decimal(row["amount"]) for row in existing.lines
+        }:
+            raise InvalidTransition("A calculation has already been confirmed for this visit.")
+        return _confirmed_payload(actor, business, visit, existing)
+    if not _eligible_visit(visit) or _booked_charge(visit) is not None:
+        raise InvalidTransition("The visit already has a financial source or is not completed.")
+    source = _source(visit)
+    if source is None or source.pk != source_version:
+        raise InvalidTransition("The saved exam changed. Review the calculation again.")
+    lines, excluded = _lines(source, actor)
+    if _matches_booking(visit, lines, excluded):
+        raise InvalidTransition("Use the agreed booking price for the performed service.")
+    booking = _booking_snapshot(visit)
+    if booking and not reason.strip():
+        raise ValidationError({"reason": "Provide a reason for changing the booked calculation."})
+    if not prices or prices.keys() != {row["procedure_id"] for row in lines}:
+        raise ValidationError({"amounts": "Provide the agreed price for every listed procedure."})
+    total = sum(prices.values(), Decimal("0.00"))
+    if total > Decimal("999999999999.99"):
+        raise ValidationError({"amounts": "The total is out of range."})
+    calculation = VisitCalculation.objects.create(appointment=visit, source=source,
+        currency=business.currency, total=total, confirmed_by=actor,
+        lines=[{**row, "amount": str(prices[row["procedure_id"]])} for row in lines])
+    record_recognized_visit_event(calculation)
+    metadata = {"kind": "visit_calculation_confirmed", "appointment_id": visit.pk, "source_version": source.pk,
+                "risk_level": "high"}
+    if booking:
+        metadata.update({"booked_terms": booking, "calculated_currency": calculation.currency,
+                         "reason": reason.strip(), "consent": True})
+    write_actor_audit_log(actor=actor, action=AuditLog.Actions.CREATE, instance=calculation,
+                          business=business, metadata=metadata)
+    return _confirmed_payload(actor, business, visit, calculation)

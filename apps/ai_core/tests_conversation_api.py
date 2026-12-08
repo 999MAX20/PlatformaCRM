@@ -14,11 +14,9 @@ class ConversationAPITests(TestCase):
     setUp = fixtures.ConversationExecutionTests.setUp
 
     def test_analytics_readiness_uses_analyst_permission_and_configuration(self):
-        from apps.businesses.models import BusinessMember, BusinessRole, RolePermission
-        role = BusinessRole.objects.create(business=self.business, name="Analyst only")
-        RolePermission.objects.create(business_role=role, resource="ai_analyst", action="view", scope="business", is_allowed=True)
-        RolePermission.objects.create(business_role=role, resource="ai_assistant", action="view", scope="none", is_allowed=False)
-        BusinessMember.objects.create(business=self.business, user=self.other_owner, role="manager", business_role=role)
+        from apps.businesses.models import BusinessMember
+        BusinessMember.objects.create(business=self.business, user=self.other_owner, role="manager",
+                                      crm_access={"ai_analyst": {"view": "business"}})
         self.api.force_authenticate(self.other_owner)
         params = {"business": self.business.pk, "agent": self.agent.pk}
         self.assertEqual(self.api.get("/api/ai/assistant/status/", params).status_code, 403)

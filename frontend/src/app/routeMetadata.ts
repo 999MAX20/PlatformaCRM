@@ -11,21 +11,24 @@ type RouteDescriptor = {
 export const routeMetadata = {
   dashboard: { path: "/app/dashboard", segment: "dashboard", label: "nav.dashboard" },
   appointments: { path: "/app/appointments", segment: "appointments", label: "appointments.title", resource: "appointments" },
+  colleagueData: { path: "/app/colleague-data", segment: "colleague-data", label: "medical.colleagues.title" },
   leads: { path: "/app/leads", segment: "leads", label: "records.legacyTitle", resource: "leads" },
   deals: { path: "/app/deals", segment: "deals", label: "records.legacyTitle", resource: "deals" },
   payments: { path: "/app/payments", segment: "payments", label: "payments.title", resource: "payments" },
   clients: { path: "/app/clients", segment: "clients", label: "nav.clients", resource: "clients" },
+  documents: { path: "/app/documents", segment: "documents", label: "medical.documents.title", resource: "clients", action: "view" },
   tasks: { path: "/app/tasks", segment: "tasks", label: "nav.tasks", resource: "tasks" },
   calendar: { path: "/app/calendar", segment: "calendar", label: "nav.calendar", resource: "appointments" },
   conversations: { path: "/app/conversations", segment: "conversations", label: "nav.conversations", resource: "conversations" },
+  outreach: { path: "/app/outreach", segment: "outreach", label: "nav.outreach", resource: "clinic_messages" },
   aiAgents: { path: "/app/ai-agents", segment: "ai-agents", label: "nav.aiAgents", menuResource: "ai_automation" },
   bots: { path: "/app/bots", segment: "bots", label: "bots.title" },
   automations: { path: "/app/automations", segment: "automations", label: "automations.title" },
   integrations: { path: "/app/integrations", segment: "integrations", label: "nav.integrations", resource: "integrations" },
   business: { path: "/app/business", segment: "business", label: "nav.business", resource: "settings" },
-  services: { path: "/app/business/services", segment: "business/services", label: "nav.services", resource: "settings" },
+  services: { path: "/app/business/services", segment: "business/services", label: "nav.services", resource: "clinic_services" },
   resources: { path: "/app/business/resources", segment: "business/resources", label: "nav.resources", resource: "settings" },
-  workingHours: { path: "/app/business/working-hours", segment: "business/working-hours", label: "nav.workingHours", resource: "settings" },
+  workingHours: { path: "/app/business/working-hours", segment: "business/working-hours", label: "nav.workingHours", resource: "clinic_schedule" },
   analytics: { path: "/app/analytics", segment: "analytics", label: "nav.analytics", resource: "analytics" },
   timeline: { path: "/app/timeline", segment: "timeline", label: "nav.timeline", resource: "analytics" },
   settings: { path: "/app/settings", segment: "settings", label: "nav.settings", resource: "settings", action: "update" },
@@ -46,7 +49,7 @@ export function merchantNavigationItem<Icon>(id: MerchantRouteId, icon: Icon) {
 }
 
 // Preserve the existing title precedence and legacy display aliases.
-const headerIds: MerchantRouteId[] = ["appointments", "clients", "payments", "deals", "leads", "tasks", "calendar", "conversations", "services", "resources", "workingHours", "analytics", "timeline", "aiAgents", "bots", "automations", "integrations", "settings", "account", "support"];
+const headerIds: MerchantRouteId[] = ["appointments", "colleagueData", "clients", "documents", "payments", "deals", "leads", "tasks", "calendar", "conversations", "outreach", "services", "resources", "workingHours", "analytics", "timeline", "aiAgents", "bots", "automations", "integrations", "settings", "account", "support"];
 const legacyHeaderAliases: Array<[string, MerchantRouteId]> = [["/app/patients", "clients"], ["/app/services", "services"], ["/app/resources", "resources"], ["/app/working-hours", "workingHours"]];
 export function getRouteTitle(pathname: string, t: (key: string) => string) {
   const match = headerIds.find(id => pathname === routeMetadata[id].path || pathname.startsWith(`${routeMetadata[id].path}/`));

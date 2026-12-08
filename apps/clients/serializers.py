@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from apps.businesses.access import Resources, can_view_sensitive_field
+from apps.businesses.access import Actions, Resources, assert_can, can_edit_client_notes, can_view_sensitive_field
 from apps.clients.models import Client
 from apps.clients.field_policy import validate_client_write_fields
 from apps.clients.duplicate_visibility import project_duplicate_rows, readable_duplicate_ids
@@ -10,6 +10,8 @@ from apps.core.permissions import accessible_businesses
 
 class ClientSerializer(serializers.ModelSerializer):
     manager_user_id = serializers.IntegerField(read_only=True, allow_null=True)
+    booking_contacts = serializers.JSONField(read_only=True)
+    booking_status = serializers.CharField(read_only=True)
     manager_name = serializers.CharField(read_only=True, allow_null=True, allow_blank=True)
     is_active = serializers.BooleanField(read_only=True)
     has_no_reply = serializers.BooleanField(read_only=True)
@@ -32,6 +34,8 @@ class ClientSerializer(serializers.ModelSerializer):
             "business",
             "full_name",
             "phone",
+            "booking_contacts",
+            "booking_status",
             "email",
             "whatsapp_id",
             "telegram_id",
@@ -86,7 +90,8 @@ class ClientSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         attrs = super().validate(attrs)
         business = attrs.get("business", getattr(self.instance, "business", None))
-        return validate_client_write_fields(attrs, notes_allowed=self.notes_visible(business)) if business else attrs
+        actor = getattr(self.context.get("request"), "user", None) or self.context.get("actor")
+        return validate_client_write_fields(attrs, notes_allowed=bool(actor and can_edit_client_notes(actor, business))) if business else attrs
 
 
 class ClientUpdateSerializer(ClientSerializer):
@@ -162,11 +167,14 @@ class ClientMergeSerializer(serializers.Serializer):
 
     def validate_duplicate_client_id(self, value):
         target_client = self.context["target_client"]
-        duplicate = Client.objects.filter(id=value, business=target_client.business).first()
-        if duplicate is None:
+        business = target_client.business
+        actor = self.context["request"].user
+        duplicate = Client.objects.filter(id=value, business=business, is_archived=False).first()
+        if duplicate is None or duplicate.pk not in readable_duplicate_ids([duplicate.pk], actor=actor, business=business):
             raise serializers.ValidationError("Duplicate client was not found in this business.")
         if duplicate.id == target_client.id:
             raise serializers.ValidationError("Cannot merge client into itself.")
+        assert_can(actor, business, Resources.CLIENTS, Actions.DELETE, obj=duplicate)
         return duplicate
 
     def save(self, **kwargs):

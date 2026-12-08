@@ -5,6 +5,11 @@ export type CrmFilterKind = "clients" | "leads" | "deals";
 export type CrmFilterValues = Record<string, string>;
 export const crmFilterKeys = ["search", "quick", "scope", "statuses", "source", "assignees", "tag", "tag_mode", "segment", "created_from", "created_to", "expected_close_from", "expected_close_to", "amount_min", "amount_max", "attention_reason", "archive", "handoff", "stage", "pipeline"] as const;
 const clientFilterKeys = ["search", "quick", "source", "tag", "tag_mode", "created_from", "created_to", "archive", "appointment", "appointment_from", "appointment_to", "task", "contact", "custom_field", "custom_operator", "custom_value"] as const;
+export const privateClientFilterKeys = ["search", "custom_field", "custom_operator", "custom_value"] as const;
+type PrivateFilters = {
+  values: CrmFilterValues;
+  setValues: (values: CrmFilterValues) => void;
+};
 export const crmFilterKeysFor = (kind: CrmFilterKind): readonly string[] => kind === "clients" ? clientFilterKeys : crmFilterKeys;
 export function crmFilterDefaults(kind: CrmFilterKind): CrmFilterValues {
   return { ...Object.fromEntries(crmFilterKeysFor(kind).map(key => [key, ""])), quick: "all", scope: "all", archive: "active", tag_mode: "any", statuses: kind === "leads" ? "new,contacted,in_progress" : kind === "deals" ? "open" : "" };
@@ -21,6 +26,7 @@ function normalize(kind: CrmFilterKind, next: CrmFilterValues, patch: CrmFilterV
   if (patch.scope === "mine") next.assignees = "";
   if (patch.assignees) next.scope = "all";
   if (kind === "clients") {
+    if (next.custom_field && next.custom_operator !== "is_empty" && !next.custom_value?.trim()) next.custom_field = "";
     if (!next.custom_field) { next.custom_operator = ""; next.custom_value = ""; }
     if (next.custom_operator === "is_empty") next.custom_value = "";
     for (const key of crmFilterKeys) if (!(clientFilterKeys as readonly string[]).includes(key)) delete next[key];
@@ -29,8 +35,8 @@ function normalize(kind: CrmFilterKind, next: CrmFilterValues, patch: CrmFilterV
   return next;
 }
 
-/** URL is the source of truth, including browser Back/Forward and exact entity returns. */
-export function useCrmFilters(kind: CrmFilterKind) {
+/** Shareable filters use the URL. The client list keeps free-text values in memory. */
+export function useCrmFilters(kind: CrmFilterKind, privateFilters?: PrivateFilters) {
   const [params, setParams] = useSearchParams();
   const serialized = params.toString();
   const state = useMemo(() => {
@@ -45,24 +51,27 @@ export function useCrmFilters(kind: CrmFilterKind) {
     if (!query.has("assignees") && query.has("owner")) result.assignees = query.get("owner") || "";
     for (const [oldKey, newKey] of [["from", "created_from"], ["to", "created_to"], ["min", "amount_min"], ["max", "amount_max"]]) if (!query.has(newKey) && query.has(oldKey)) result[newKey] = query.get(oldKey) || "";
     if (kind !== "clients" && (result.statuses !== crmFilterDefaults(kind).statuses || result.archive !== "active")) result.quick = "all";
-    return normalize(kind, result, {});
-  }, [serialized, kind]);
+    return normalize(kind, { ...result, ...privateFilters?.values }, {});
+  }, [serialized, kind, privateFilters?.values]);
   const update = useCallback((patch: CrmFilterValues, replace = false) => {
     const defaults = crmFilterDefaults(kind);
     const next = normalize(kind, { ...state, ...patch }, patch);
-    setParams(current => {
-      const query = new URLSearchParams(current);
-      for (const key of ["filter", "status", "owner", "from", "to", "min", "max"]) query.delete(key);
-      if (kind === "clients") for (const key of [...crmFilterKeys, "custom_field", "custom_operator", "custom_value"]) {
-        if (!(clientFilterKeys as readonly string[]).includes(key)) query.delete(key);
-      }
-      for (const key of crmFilterKeysFor(kind)) {
-        if (next[key] && next[key] !== defaults[key]) query.set(key, next[key]); else query.delete(key);
-      }
-      query.delete("page");
-      return query;
-    }, { replace });
-  }, [kind, state, setParams]);
+    if (privateFilters) {
+      const values = Object.fromEntries(privateClientFilterKeys.map(key => [key, next[key]]));
+      if (privateClientFilterKeys.some(key => values[key] !== privateFilters.values[key])) privateFilters.setValues(values);
+    }
+    const query = new URLSearchParams(serialized);
+    for (const key of ["filter", "status", "owner", "from", "to", "min", "max"]) query.delete(key);
+    if (kind === "clients") for (const key of crmFilterKeys) {
+      if (!(clientFilterKeys as readonly string[]).includes(key)) query.delete(key);
+    }
+    for (const key of crmFilterKeysFor(kind)) {
+      if (privateFilters && (privateClientFilterKeys as readonly string[]).includes(key)) query.delete(key);
+      else if (next[key] && next[key] !== defaults[key]) query.set(key, next[key]); else query.delete(key);
+    }
+    query.delete("page");
+    if (!privateFilters || query.toString() !== serialized) setParams(query, { replace });
+  }, [kind, state, setParams, serialized, privateFilters]);
   const reset = () => update({ ...crmFilterDefaults(kind), pipeline: state.pipeline });
   const defaults = crmFilterDefaults(kind);
   const hasFilters = crmFilterKeysFor(kind).some(key => key !== "pipeline" && Boolean(state[key]) && state[key] !== defaults[key]);

@@ -10,8 +10,8 @@ const reuseExistingServer =
 
 export default defineConfig({
   testDir: "./e2e",
-  // Medical suites require the disposable medical/clinical fixture configurations.
-  testIgnore: "**/medical-*.spec.ts",
+  // Medical and import suites use their own fixture runners.
+  testIgnore: ["**/medical-*.spec.ts", "**/import-workspace.spec.cjs", "**/import-file-picker.spec.cjs"],
   timeout: 30_000,
   workers: 1,
   expect: {

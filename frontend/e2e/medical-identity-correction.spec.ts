@@ -1,3 +1,4 @@
+import { withCrmConfirmation } from "./crm-confirm";
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { ru } from "../src/lib/i18n/ru";
@@ -102,8 +103,8 @@ for (const language of ["ru", "kk", "en"] as const) {
       await dialog.getByRole("textbox", { name: t["medical.reason"], exact: true }).fill("Synthetic correction reason");
       await dialog.getByRole("textbox", { name: language === "ru" ? "Учебное основание" : language === "kk" ? "Оқу негіздемесі" : "Synthetic basis", exact: true }).fill("Synthetic repeat check");
       if (language === "ru" && width === 1440) {
-        page.once("dialog", message => message.dismiss());
-        await page.keyboard.press("Escape"); await expect(dialog).toBeVisible();
+
+        await withCrmConfirmation(page, "dismiss", () => page.keyboard.press("Escape")); await expect(dialog).toBeVisible();
         let fail = true;
         await page.route("**/api/medical/patients/*/iin-correction/", async route => {
           if (fail) { fail = false; return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ code: "service_unavailable" }) }); }

@@ -1,3 +1,4 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { useQuery } from "@tanstack/react-query";
 import { analyticsApi } from "../../api/analytics";
 import { workQueuesQuery } from "./dashboardQueries";
@@ -31,6 +32,8 @@ export function DashboardPage() {
   });
 
   usePageLoading(businessLoading || workQueues.isLoading || metrics.isLoading);
+  const sectionFailure = useSectionQueryFailure(workQueues);
+  if (sectionFailure) return sectionFailure;
   if (businessLoading) return <PageSkeleton />;
   if (!business) return <ErrorState message={t("dashboard.noBusiness")} />;
   return <div className="space-y-4 pb-8" data-testid="dashboard-workspace-ready">

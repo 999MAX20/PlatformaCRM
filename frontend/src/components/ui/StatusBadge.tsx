@@ -11,6 +11,7 @@ const statusTones: Record<string, StatusTone> = {
   connected: "success",
   done: "success",
   completed: "success",
+  visit_completed: "success",
   sales: "success",
   sent: "success",
 
@@ -24,6 +25,7 @@ const statusTones: Record<string, StatusTone> = {
 
   high: "warning",
   in_progress: "info",
+  visit_in_progress: "info",
   needs_attention: "warning",
   no_show: "warning",
   paused: "warning",

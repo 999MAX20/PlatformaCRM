@@ -3,6 +3,9 @@ import test from "node:test";
 
 import { buildFallbackInventory, constantApiArguments, verifyFallbackInventory } from "../check-fallback-inventory.mjs";
 
+let scanned;
+const inventoryForRun = () => scanned ??= buildFallbackInventory();
+
 test("constant API paths resolve lexically without executing or guessing dynamic values", () => {
   const source = [
     'const path = "/api/client-payments/";',
@@ -21,7 +24,7 @@ test("constant API paths resolve lexically without executing or guessing dynamic
 });
 
 test("fallback registry covers routes, API operations, jobs and provider states", () => {
-  const inventory = buildFallbackInventory();
+  const inventory = inventoryForRun();
   assert.ok(inventory.routes.length > 0);
   assert.ok(inventory.apiOperations.some((operation) => operation.kind === "query"));
   assert.ok(inventory.apiOperations.some((operation) => operation.kind === "mutation"));
@@ -40,7 +43,7 @@ test("fallback registry covers routes, API operations, jobs and provider states"
 test("API wrapper inventory expands static branches and preserves unknown boundaries", () => {
   const source = [
     'const root = (id: string, platform: boolean) => platform ? `/api/platform/${id}/` : `/api/support/${id}/`;',
-    'apiClient.get(`${root(id, platform)}messages/`);',
+    'function messages(id: string, platform: boolean) { apiClient.get(`${root(id, platform)}messages/`); }',
     'function shadow(root: unknown) { apiClient.get(root(id)); }',
     'const unsafe = (id: string) => lookup(id); apiClient.post(unsafe(id));',
     'let mutable = () => "/api/old/"; apiClient.post(mutable());',
@@ -52,8 +55,26 @@ test("API wrapper inventory expands static branches and preserves unknown bounda
   }
 });
 
+test("local wrappers inventory all concrete caller routes and flag unknown callers", () => {
+  const source = [
+    'const root = "/api/medical/documents/";',
+    'function read(path = "") { apiClient.get(root + path); }',
+    'read(); read("workspace/");',
+    'function update(path: string) { apiClient.post(path); }',
+    'update(root + "save/"); update(dynamic());',
+    'const portal = (slug: string) => `/api/public/${encodeURIComponent(slug)}/`;',
+    'function file(slug: string) { apiClient.get(`${portal(slug)}archive/`); }',
+  ].join("\n");
+  const values = constantApiArguments(source, { patterns: true });
+  assert.deepEqual(values.get(source.indexOf("apiClient.get(root")), [
+    "/api/medical/documents/", "/api/medical/documents/workspace/",
+  ]);
+  assert.equal(values.has(source.indexOf("apiClient.post(path)")), false);
+  assert.deepEqual(values.get(source.indexOf('apiClient.get(`${portal')), ["/api/public/:param/archive/"]);
+});
+
 test("generated fallback report is current", () => {
-  const result = verifyFallbackInventory();
+  const result = verifyFallbackInventory({ inventory: inventoryForRun() });
   assert.ok(result.routes > 0);
   assert.ok(result.errorCodes > 0);
 });

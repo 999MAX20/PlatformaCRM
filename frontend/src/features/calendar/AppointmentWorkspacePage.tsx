@@ -1,19 +1,30 @@
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ChevronDown, CalendarClock, CalendarDays, Check, RotateCcw, X, Stethoscope, UserRound, MapPin } from "lucide-react";
+import { ArrowLeft, ChevronDown, CalendarClock, CalendarDays, Check, RotateCcw, X, Stethoscope, UserRound, FolderOpen, DoorOpen, Armchair, FilePenLine } from "lucide-react";
 import type { ReactNode } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Link, useBlocker, useLocation, useNavigate, useParams } from "react-router";
 import { ClinicalAppointmentEntry, type ClinicalEntryHandle } from "../medical/ClinicalAppointmentEntry";
+import { CompletedVisitFollowUp } from "../medical/CompletedVisitFollowUp";
+import { CompletedVisitDocuments } from "../medical/documents/CompletedVisitDocuments";
+import { AppointmentExamHistory } from "../medical/ClinicalHistory";
+import { CorrectionAccessPanel } from "../medical/CorrectionAccessPanel";
+import type { RoleDraftState } from "../medical/roles/MedicalRoleCommand";
 import { Tabs } from "../../components/ui/Tabs";
 import "../medical/entityPages.css";
 import { EntityAttachmentsPanel } from "../../components/crm/drawers/EntityAttachmentsPanel";
 import { EntityNotesPanel } from "../../components/crm/drawers/EntityNotesPanel";
+import { AppointmentNotesEditor } from "../../components/crm/appointment-card/AppointmentCardOverview";
+import { VisitStockPanel } from "../management/VisitStockPanel";
 
 import {
   appointmentsApi,
   type AppointmentReschedulePayload,
 } from "../../api/appointments";
 import { crmCardsApi } from "../../api/crmCards";
+import { branchesApi } from "../../api/branches";
+import { medicalClinicalApi } from "../../api/medicalClinical";
 import { normalizeAppError } from "../../api/appError";
 import { useActionConfirm } from "../../components/actions/ActionConfirmProvider";
 import { useActionFeedback } from "../../components/actions/useActionFeedback";
@@ -26,10 +37,11 @@ import { AppointmentRescheduleForm } from "../../components/forms/AppointmentRes
 import { formatTimelineEventText } from "../../components/crm/drawers/timelineHelpers";
 import { Button } from "../../components/ui/Button";
 import { StatusBadge } from "../../components/ui/StatusBadge";
-import { ErrorState } from "../../components/ui/StateViews";
+import { ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { Modal } from "../../components/ui/Modal";
 import { dateInTimeZone, formatDateTime } from "../../lib/format";
 import { refreshAppointmentQueries } from "../../lib/appointmentCache";
+import { appointmentDisplayStatus, hasClinicalAppointmentEntry } from "./appointmentDisplayStatus";
 import { useI18n } from "../../lib/i18n";
 import { useActiveBusiness } from "../../hooks/useBusiness";
 import { useEntityData } from "../../hooks/useEntityData";
@@ -37,7 +49,7 @@ import type { ActivityEvent, Appointment, Task } from "../../types";
 import { useAuth } from "../auth/AuthProvider";
 import { recordReturnPath } from "./recordFilters";
 import { usePatientRoute } from "../medical/PatientWorkspaceScope";
-import { hasPermission } from "../../lib/permissions";
+import { canViewVisitPlans, hasPermission } from "../../lib/permissions";
 import { TaskEditor } from "../tasks/components/TaskEditor";
 import { useUnsavedEntryWarning } from "../auth/useUnsavedEntryWarning";
 import { ClinicalPageSlots } from "../medical/clinicalPageSlots";
@@ -49,6 +61,12 @@ function asNumericId(value: string | undefined): number | null {
   return Number.isFinite(id) && id > 0 ? id : null;
 }
 
+function appointmentTab(search: string) {
+  return ({ timeline: "history", documents: "documents", "document-new": "document-new", files: "files", tasks: "tasks" }[
+    new URLSearchParams(search).get("tab") || ""
+  ] || "visit");
+}
+
 function getAllowedStatusActions(appointment: Appointment) {
   if (appointment.status === "created" || appointment.status === "rescheduled")
     return ["confirmed", "completed", "cancelled", "no_show"] as Appointment["status"][];
@@ -57,7 +75,16 @@ function getAllowedStatusActions(appointment: Appointment) {
   return [] as Appointment["status"][];
 }
 
+const statusActivityLabels = new Map([
+  ["appointment_confirmed", "status.confirmed"],
+  ["appointment_completed", "records.completed"],
+  ["appointment_cancelled", "records.cancelled"],
+  ["appointment_no_show", "records.no_show"],
+  ["appointment_rescheduled", "appointments.rescheduledNotice"],
+]);
+
 export function AppointmentWorkspacePage() {
+  const confirmCrm = useCrmConfirm();
   const { t, language } = useI18n();
   const patientPath = usePatientRoute();
   const navigate = useNavigate();
@@ -72,18 +99,44 @@ export function AppointmentWorkspacePage() {
   const appointmentId = asNumericId(routeId);
   const reschedulePending = useRef(false);
   const [rescheduleOpen, setRescheduleOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [handledForm, setHandledForm] = useState("");
+  const handledCancellation = useRef("");
   const [taskOpen, setTaskOpen] = useState(false);
-  const [tab, setTab] = useState(() => ({ timeline: "history", files: "files", tasks: "tasks" }[new URLSearchParams(location.search).get("tab") || ""] || "visit"));
+  const [tab, setTab] = useState(() => appointmentTab(location.search));
+  const ownerClinicalRead = user?.capabilities?.[String(business?.id)]?.medical_workspace?.owner_read_only === true;
+  const documentPage = tab === "document-new" && !ownerClinicalRead;
+  const openDocumentPage = (next: "document-new" | "documents" | "visit") => {
+    const params = new URLSearchParams(location.search);
+    params.delete("form");
+    if (next === "visit") params.delete("tab");
+    else params.set("tab", next);
+    const search = params.toString();
+    navigate({ pathname: location.pathname, search: search ? `?${search}` : "" },
+      { replace: next !== "document-new" });
+  };
+  useEffect(() => {
+    const next = appointmentTab(location.search);
+    setTab(ownerClinicalRead && next === "document-new" ? "documents" : next);
+  }, [appointmentId, location.key, location.search, ownerClinicalRead]);
+  const [createDocument, setCreateDocument] = useState<number | false>(false);
+  const [requiredDocument, setRequiredDocument] = useState<{ scope: string; version: number } | null>(null);
+  const clearCreateDocument = useCallback(() => setCreateDocument(false), []);
   const [rescheduleDirty, setRescheduleDirty] = useState(false);
   useUnsavedEntryWarning(rescheduleDirty);
-  const closeReschedule = () => { if (!reschedulePending.current && (!rescheduleDirty || window.confirm(t("medical.clinical.discard")))) setRescheduleOpen(false); };
+  const closeReschedule = async () => { if (!reschedulePending.current && (!rescheduleDirty || (await confirmCrm(t("medical.clinical.discard"))))) setRescheduleOpen(false); };
   const [clinicalDirty, setClinicalDirty] = useState(false);
   const [clinicalEpoch, setClinicalEpoch] = useState(0);
   const [saveSlot, setSaveSlot] = useState<HTMLDivElement | null>(null);
   const [completionSlot, setCompletionSlot] = useState<HTMLDivElement | null>(null);
+  const [warningsSlot, setWarningsSlot] = useState<HTMLDivElement | null>(null);
   const [contextSlot, setContextSlot] = useState<HTMLDivElement | null>(null);
   const [panelDirty, setPanelDirty] = useState(false);
   const [panelPending, setPanelPending] = useState(false);
+  const onCorrectionDraft = useCallback(({ dirty, pending }: RoleDraftState) => {
+    setPanelDirty(dirty);
+    setPanelPending(pending);
+  }, []);
   useUnsavedEntryWarning(panelDirty || panelPending);
   const clinical = useRef<ClinicalEntryHandle>(null);
   const medical = user?.capabilities?.[String(business?.id)]?.modules?.medical_records === true;
@@ -95,22 +148,36 @@ export function AppointmentWorkspacePage() {
   useEffect(() => {
     if (blocker.state !== "blocked") return;
     if (reschedulePending.current || panelPending) { blocker.reset(); return; }
-    if (panelDirty && !window.confirm(t("medical.clinical.discard"))) { blocker.reset(); return; }
-    if (rescheduleDirty && !window.confirm(t("medical.clinical.discard"))) { blocker.reset(); return; }
     let active = true;
-    void (clinical.current?.beforeLeave() ?? Promise.resolve(true)).then(allowed => {
+    void (async () => {
+      if ((panelDirty || rescheduleDirty) && !(await confirmCrm(t("medical.clinical.discard")))) return false;
+      if (!active || reschedulePending.current) return false;
+      return clinical.current?.beforeLeave() ?? true;
+    })().then(allowed => {
       if (active) { if (allowed) blocker.proceed(); else blocker.reset(); }
     });
     return () => { active = false; };
-  }, [blocker, rescheduleDirty, panelDirty, panelPending, t]);
-  async function selectTab(next: string) {
-    if (panelPending || (panelDirty && !window.confirm(t("medical.clinical.discard")))) return;
+  }, [blocker, rescheduleDirty, panelDirty, panelPending, t, confirmCrm]);
+  async function selectTab(next: string, create: number | false = false) {
+    if (panelPending || (panelDirty && !(await confirmCrm(t("medical.clinical.discard"))))) return;
     setPanelDirty(false);
     if (!clinicalDirty || await clinical.current?.beforeLeave()) {
       if (clinicalDirty) setClinicalEpoch(value => value + 1);
-      setClinicalDirty(false); setTab(next);
+      setClinicalDirty(false); setCreateDocument(create); setTab(next);
     }
   }
+  useEffect(() => {
+    if (!requiredDocument) return;
+    if (requiredDocument.scope !== scope || !clinicalEnabled) {
+      setRequiredDocument(null);
+      return;
+    }
+    if (clinicalDirty || panelDirty || panelPending || rescheduleDirty) return;
+    setCreateDocument(requiredDocument.version);
+    setTab("documents");
+    setRequiredDocument(null);
+    document.getElementById("appointment-page-tab-documents")?.focus();
+  }, [requiredDocument, scope, clinicalEnabled, clinicalDirty, panelDirty, panelPending, rescheduleDirty]);
 
   const cardQuery = useQuery({
     queryKey: ["crm-card", "appointment", appointmentId, business?.id, user?.id],
@@ -121,21 +188,59 @@ export function AppointmentWorkspacePage() {
 
   const appointment = cardQuery.data?.appointment || null;
   const client = cardQuery.data?.client || null;
+  const reservations = appointment?.reserved_resources || [];
+  const visitCatalog = useQuery({
+    queryKey: ["branch-catalog", appointment?.branch, business?.id, user?.id],
+    queryFn: () => branchesApi.catalog(appointment!.branch!),
+    enabled: medical && tab === "visit" && Boolean(appointment?.branch && reservations.length),
+    retry: false,
+  });
+  const checkPreparation = Boolean(medical && !ownerClinicalRead && appointment && client && hasClinicalAppointmentEntry(appointment) &&
+    appointment.visit_status !== "in_progress" &&
+    tab === "visit" && user?.capabilities?.[String(appointment.business)]?.medical_workspace?.patient_data);
+  const preparationQuery = useQuery({
+    queryKey: ["appointment-patient-preparation", appointment?.business, appointment?.id, appointment?.updated_at, user?.id],
+    queryFn: ({ signal }) => medicalClinicalApi.appointmentPreparation({ business_id: appointment!.business, appointment_id: appointment!.id }, signal),
+    enabled: checkPreparation,
+    refetchOnMount: "always",
+    retry: false,
+  });
+  const preparation = checkPreparation && !preparationQuery.error ? preparationQuery.data : null;
+  const canViewClinicalWorkspace = user?.capabilities?.[String(appointment?.business)]?.medical_workspace?.record_registry === true;
+  const showPreparation = preparation && (preparation.state !== "identity_ready" || !clinicalEnabled || !canViewClinicalWorkspace);
+  const preparationFailed = checkPreparation && preparationQuery.error &&
+    normalizeAppError(preparationQuery.error).category !== "permission";
+  const returnPath = recordReturnPath(location.state?.recordReturnTo);
+  const calendarReturn = medical && /^\/app\/(calendar|dashboard)(\?|$)/.test(returnPath);
   const lead = cardQuery.data?.lead || null;
   const tasks = cardQuery.data?.tasks || [];
   const timeline = cardQuery.data?.timeline || [];
+  const statusHistory = medical && tab === "history" ? timeline.filter(event =>
+    event.entity_type === "Appointment" && event.entity_id === String(appointmentId) && statusActivityLabels.has(event.event_type)) : [];
   const canUpdateAppointment = !!appointment && !appointment.is_archived &&
     cardQuery.data?.available_action_details?.some(action =>
       action.resource === "appointments" && action.action === "update" && action.allowed) === true;
   const canAddNote = !!appointment && !appointment.is_archived && cardQuery.data?.available_action_details?.some(action => action.id === "add_note" && action.allowed) === true;
   const statusActions =
     appointment && canUpdateAppointment
-      ? getAllowedStatusActions(appointment)
+      ? getAllowedStatusActions(appointment).filter(status => status !== "cancelled"
+          || cardQuery.data?.available_action_details?.some(action => action.id === "cancel" && action.allowed))
       : [];
   const canReschedule =
     appointment && canUpdateAppointment
-      ? !["completed", "cancelled", "no_show"].includes(appointment.status)
+      ? cardQuery.data?.available_action_details?.some(action => action.id === "reschedule" && action.allowed) === true
       : false;
+  const formParams = new URLSearchParams(location.search);
+  const requestedForm = formParams.get("form");
+  const requestedDate = formParams.get("date") || "";
+  const requestedTime = formParams.get("time") || "";
+  const pendingForm = appointment && handledForm !== location.key ? requestedForm : null;
+  useEffect(() => {
+    if (pendingForm !== "edit" && pendingForm !== "reschedule") return;
+    setHandledForm(location.key);
+    setEditOpen(pendingForm === "edit");
+    setRescheduleOpen(pendingForm === "reschedule" && canReschedule);
+  }, [location.key, pendingForm, canReschedule]);
 
   const invalidateAppointment = async (updated?: Appointment) => {
     await refreshAppointmentQueries(queryClient, updated);
@@ -206,6 +311,19 @@ export function AppointmentWorkspacePage() {
     statusMutation.mutate({ status, reason: result.reason, expected_updated_at });
   }
 
+  const openCancellation = useEffectEvent(() => {
+    if (statusActions.includes("cancelled") && !clinicalDirty && !panelDirty && !panelPending) {
+      void requestReasonAction("cancelled");
+    }
+  });
+  useEffect(() => {
+    if (pendingForm !== "cancel" || handledCancellation.current === location.key) return;
+    handledCancellation.current = location.key;
+    openCancellation();
+  }, [location.key, pendingForm]);
+
+  const sectionFailure = useSectionQueryFailure(cardQuery);
+  if (sectionFailure) return <EntityWorkspaceRoot>{sectionFailure}</EntityWorkspaceRoot>;
   if (!appointmentId)
     return <EntityWorkspaceEmptyState title={t("records.legacyUnavailable")} />;
   if (cardQuery.isLoading || resources.isLoading)
@@ -228,13 +346,22 @@ export function AppointmentWorkspacePage() {
 
   const title =
     client?.full_name || appointment.client_name || t("common.client");
-  const subtitle = [
-    appointment.service_name || t("common.service"),
-    `${formatDateTime(appointment.start_at, business?.timezone, true, language)}–${new Intl.DateTimeFormat(language, { hour: "2-digit", minute: "2-digit", timeZone: business?.timezone || "UTC" }).format(new Date(appointment.end_at))}`,
-    appointment.resource_name || t("appointment.noResource"),
-  ]
-    .filter(Boolean)
-    .join(" / ");
+  if (medical && canViewClinicalWorkspace && appointmentTab(location.search) === "history"
+    && new URLSearchParams(location.search).has("exam")) {
+    return <EntityWorkspaceRoot>
+      <header className="entity-identity"><div className="entity-heading"><h1>{title}</h1></div></header>
+      <AppointmentExamHistory key={scope} businessId={appointment.business} clientId={appointment.client ?? undefined}
+        appointmentId={appointment.id} userId={user?.id} />
+    </EntityWorkspaceRoot>;
+  }
+  const resourceTypes = new Map([...(resources.data || []), ...(visitCatalog.data?.physical_resources || [])]
+    .map(resource => [resource.id, resource.resource_type]));
+  const equipmentNames = reservations.filter(reservation => resourceTypes.get(reservation.resource) === "equipment")
+    .map(reservation => reservation.resource_name);
+  const roomNames = reservations.filter(reservation => resourceTypes.get(reservation.resource) === "room")
+    .map(reservation => reservation.resource_name);
+  const roomLabel = roomNames.join(", ") || (reservations.some(reservation => !resourceTypes.has(reservation.resource))
+    ? t(visitCatalog.isFetching ? "common.loadingData" : "medical.page.roomUnavailable") : t("plans.notAssigned"));
 
   const transitionItems: ActionMenuItem[] = statusActions.filter(status => !medical || status !== "completed").map(status => ({
     key: status, label: getAppointmentActionLabel(status, t), icon: status === "confirmed" ? Check : X,
@@ -246,7 +373,11 @@ export function AppointmentWorkspacePage() {
   }));
   const menuItems: ActionMenuItem[] = [];
   menuItems.push({ key: "calendar", label: t("nav.calendar"), icon: CalendarClock, onSelect: () => navigate(`/app/calendar?date=${dateInTimeZone(appointment.start_at, business?.timezone || "UTC")}`) });
-  if (appointment.visit_plan) menuItems.push({ key: "plan", label: t("plans.plan"), icon: CalendarClock, onSelect: () => navigate(`/app/appointments?view=plans&plan=${appointment.visit_plan}`) });
+  if (appointment.visit_plan && canViewVisitPlans(user, appointment.business)) menuItems.push({ key: "plan", label: t("plans.plan"), icon: CalendarClock, onSelect: () => navigate(`/app/appointments?view=plans&plan=${appointment.visit_plan}`) });
+  const correctionScope = medical && appointment.status === "completed" && appointment.branch && appointment.client && canViewClinicalWorkspace
+    ? { business_id: appointment.business, branch_id: appointment.branch, client_id: appointment.client } : null;
+  if (correctionScope) menuItems.push({ key: "correction", label: t("medical.correctionAccess.title"), icon: FilePenLine,
+    onSelect: () => void selectTab("history") });
   if (hasPermission(user, business?.id, "appointments", "create") && client) menuItems.push({ key: "repeat", label: t("appointments.repeatBooking"), icon: CalendarClock, onSelect: () => navigate(`/app/appointments?create=1&client=${client.id}&service=${appointment.service || ""}&resource=${appointment.resource || ""}&branch=${appointment.branch || ""}`) });
   if (hasPermission(user, business?.id, "tasks", "create")) menuItems.push({ key: "new-task", label: t("taskWorkspace.create"), icon: CalendarClock, onSelect: () => setTaskOpen(true) });
   for (const [key, label] of [["notes", t("crmCard.notes")], ["files", t("crmCard.attachments")], ["tasks", t("nav.tasks")]]) {
@@ -255,32 +386,80 @@ export function AppointmentWorkspacePage() {
 
   return (
     <>
-      <ClinicalPageSlots.Provider value={{ save: saveSlot, completion: completionSlot, context: contextSlot }}><article className="entity-reference-page appointment-reference-page" data-testid="appointment-reference-page">
-        <nav className="entity-breadcrumb" aria-label={t("common.back")}><Link to={patientPath(recordReturnPath(location.state?.recordReturnTo))}>{t("appointments.title")}</Link><span aria-hidden>/</span><span>{title}</span></nav>
-        <Link className="entity-back platforma-focus-ring" to={patientPath(recordReturnPath(location.state?.recordReturnTo))}><ArrowLeft size={18} />{t("common.back")}</Link>
+      <ClinicalPageSlots.Provider value={{ save: saveSlot, completion: completionSlot, context: contextSlot, warnings: warningsSlot }}><article className="entity-reference-page appointment-reference-page" data-testid="appointment-reference-page">
+        {!documentPage && <nav aria-label={t("common.back")}>
+          <Link className="entity-back platforma-focus-ring" to={patientPath(returnPath)}><ArrowLeft size={18} />{t(calendarReturn ? "calendar.card.backToSchedule" : "medical.page.toAppointments")}</Link>
+        </nav>}
         <header className="entity-identity">
-          <div className="entity-heading"><div className="appointment-title-row"><h1>{title}</h1>{client && <Link className="entity-text-link" to={patientPath(`/app/clients/${client.id}`)}>{t("leads.openClient")}</Link>}</div><p>{subtitle}</p></div>
-          <div className="entity-header-actions">
+          {client && !documentPage && <span className="entity-avatar" aria-hidden><UserRound size={22} strokeWidth={1.7} /></span>}
+          <div className={medical && !documentPage ? "entity-heading appointment-visit-identity" : "entity-heading"}>
+            <h1>{title}</h1>
+            {documentPage && <p className="text-sm text-platforma-subtle">{formatDateTime(appointment.start_at, business?.timezone, true, language)}</p>}
+            {client && <Link className="entity-text-link appointment-patient-link" to={patientPath(`/app/clients/${client.id}`)}><FolderOpen size={16} aria-hidden />{t(medical ? "medical.page.patientCard" : "leads.openClient")}</Link>}
+          </div>
+          {!documentPage && <div className="entity-header-actions">
             {transitionItems.length ? <ActionMenu label={t("medical.page.status")} items={transitionItems}
-              triggerClassName="appointment-status-trigger" triggerContent={<><StatusBadge status={appointment.status} /><ChevronDown size={16} /></>} /> : <StatusBadge status={appointment.status} />}
+              triggerClassName="appointment-status-trigger" triggerContent={<><span>{t(`status.${appointmentDisplayStatus(appointment)}`)}</span><ChevronDown size={16} /></>} /> : <StatusBadge status={appointmentDisplayStatus(appointment)} />}
             {canReschedule && <Button variant="secondary" disabled={clinicalDirty || panelDirty || panelPending} onClick={() => setRescheduleOpen(true)}><RotateCcw size={16} />{t("appointments.reschedule")}</Button>}
             <ActionMenu label={t("appointments.actions")} items={menuItems} />
-            <div ref={setSaveSlot} hidden={tab !== "visit"} />
-          </div>
+            <div ref={setSaveSlot} className="appointment-save-slot" hidden={tab !== "visit"} />
+          </div>}
         </header>
-        <Tabs value={tab === "history" ? "history" : "visit"} onChange={next => void selectTab(next)} appearance="underline" idPrefix="appointment-page" className="entity-page-tabs" ariaLabel={title}
-          options={[{ value: "visit", label: t("calendar.visit") }, { value: "history", label: t("tasks.history") }]} />
-        {pageError && <ErrorState error={pageError} action={<Button variant="secondary" onClick={() => void cardQuery.refetch()}>{t("common.retry")}</Button>} />}
-        <div className="entity-page-columns">
+        {!documentPage && <Tabs value={tab === "history" || tab === "documents" ? tab : "visit"} onChange={next => void selectTab(next)} appearance="underline" idPrefix="appointment-page" className="entity-page-tabs" ariaLabel={title}
+          options={[{ value: "visit", label: t(medical ? "medical.page.encounter" : "calendar.visit") }, ...(medical ? [{ value: "documents", label: t("medical.documents.title") }] : []), { value: "history", label: t("tasks.history") }]} />}
+        {pageError && <ErrorState error={pageError} onReadRetry={() => cardQuery.refetch({ cancelRefetch: false })} retrying={cardQuery.isFetching} />}
+        <div className={medical && (tab === "history" || tab === "documents" || documentPage) ? undefined : "entity-page-columns"}>
           <div className="entity-page-main">
-            <section role="tabpanel" id={`appointment-page-panel-${tab === "history" ? "history" : "visit"}`} aria-labelledby={`appointment-page-tab-${tab === "history" ? "history" : "visit"}`}>
-              {clinicalEnabled ? <ClinicalAppointmentEntry key={`${scope}:${clinicalEpoch}`} businessId={appointment.business} appointmentId={appointment.id} embedded pageLayout
-                initialTab="encounter" externalTab={tab === "history" ? "history" : "encounter"} navigationRef={clinical} onDirtyChange={setClinicalDirty} onInitialAccessDenied={denied} /> :
+            <section role={documentPage ? undefined : "tabpanel"} id={`appointment-page-panel-${tab === "history" || tab === "documents" ? tab : "visit"}`} aria-labelledby={documentPage ? undefined : `appointment-page-tab-${tab === "history" || tab === "documents" ? tab : "visit"}`}>
+              {medical && tab === "history" ? <div className="space-y-4">
+                {statusHistory.length > 0 && <AppointmentSection title={t("appointments.statusHistory")}>
+                  <div className="space-y-2">{statusHistory.map(event => <ActivityRow key={event.id} event={event} />)}</div>
+                </AppointmentSection>}
+                {canViewClinicalWorkspace && <AppointmentExamHistory key={scope} businessId={appointment.business} clientId={appointment.client ?? undefined}
+                  appointmentId={appointment.id} userId={user?.id} />}
+                {!canViewClinicalWorkspace && !statusHistory.length && <p className="entity-empty">{t("tasks.noHistory")}</p>}
+                {correctionScope && <CorrectionAccessPanel key={scope} scope={correctionScope} onState={onCorrectionDraft} />}
+              </div> :
+                medical && !ownerClinicalRead && appointment.status === "completed" && appointment.branch && (tab === "documents" || documentPage) ?
+                <CompletedVisitDocuments key={scope} businessId={appointment.business} clientId={appointment.client}
+                  branchId={appointment.branch} appointmentId={appointment.id} userId={user?.id} onIssuanceOpen={setPanelDirty} /> :
+                checkPreparation && preparationQuery.isLoading ? <LoadingState /> :
+                preparationFailed ? <ErrorState error={preparationQuery.error} onReadRetry={() => preparationQuery.refetch()} /> :
+                showPreparation && client ? <section className="appointment-summary-card space-y-3" data-testid="appointment-patient-preparation">
+                  <h2>{t("medical.preparation.title")}</h2>
+                  <p role="status" className="entity-note">{t(preparation.state === "identity_ready" ? "medical.preparation.waitForClinician" : preparation.state === "profile_required"
+                    ? preparation.can_prepare ? "medical.preparation.profile" : "medical.preparation.waitForProfile"
+                    : preparation.can_prepare && !canViewClinicalWorkspace ? "medical.clinical.verifyFirst" : "medical.preparation.waitForIdentity")}</p>
+                  {preparation.can_prepare && <Link className="entity-text-link platforma-focus-ring"
+                    to={patientPath(`/app/clients/${client.id}/patient-data?branch=${appointment.branch}`)}
+                    state={{ patientPreparationAppointment: appointment.id }}>{t(preparation.state === "profile_required" ? "medical.preparation.enterData" : "medical.pagePatientData")}</Link>}
+                  {canViewClinicalWorkspace && preparation.state !== "identity_ready" && <Button type="button" variant="secondary"
+                    isLoading={preparationQuery.isFetching} onClick={() => void preparationQuery.refetch()}>{t("common.refresh")}</Button>}
+                </section> : clinicalEnabled ? <ClinicalAppointmentEntry key={`${scope}:${clinicalEpoch}`} businessId={appointment.business} appointmentId={appointment.id} embedded pageLayout
+                appointmentCompleted={appointment.status === "completed" && !ownerClinicalRead}
+                initialTab="encounter" externalTab={tab === "documents" ? tab : "encounter"} navigationRef={clinical} onDirtyChange={setClinicalDirty} onInitialAccessDenied={denied}
+                createDocument={createDocument} onCreateDocumentHandled={clearCreateDocument}
+                documentCreation={documentPage ? { onBack: () => openDocumentPage("visit"), onSaved: () => openDocumentPage("documents") } : undefined}
+                onOpenDocuments={create => {
+                  if (create === true) {
+                    openDocumentPage("document-new");
+                    return;
+                  }
+                  if (typeof create === "number") {
+                    setRequiredDocument({ scope, version: create });
+                    return;
+                  }
+                  void selectTab("documents").then(() => document.getElementById("appointment-page-tab-documents")?.focus());
+                }} /> :
                 <section className="entity-page-section"><h2>{appointment.service_name || t("calendar.visit")}</h2><p className="entity-note">{appointment.notes || t("crmCard.noNotes")}</p></section>}
-              {lead && <Link className="entity-text-link" to={`/app/leads/${lead.id}`}>{t("crmCard.leadNumber", { id: lead.id })}</Link>}
-              {appointment.source_conversation && <Link className="entity-text-link" to={`/app/conversations/${appointment.source_conversation}`}>{t("nav.conversations")}</Link>}
+              {!documentPage && (!medical || (tab !== "history" && tab !== "documents")) && <>
+                {lead && <Link className="entity-text-link" to={`/app/leads/${lead.id}`}>{t("crmCard.leadNumber", { id: lead.id })}</Link>}
+                {appointment.source_conversation && <Link className="entity-text-link" to={`/app/conversations/${appointment.source_conversation}`}>{t("nav.conversations")}</Link>}
+              </>}
+              {!documentPage && tab === "visit" && appointment.branch && <VisitStockPanel key={scope} business={appointment.business}
+                appointment={appointment.id} timezone={business?.timezone} onDirtyChange={setPanelDirty} onPendingChange={setPanelPending} />}
             </section>
-            <section hidden={tab !== "history"}>
+            <section hidden={tab !== "history" || medical}>
               <AppointmentSection
               title={t("tasks.history")}
               className="lg:col-span-2"
@@ -324,19 +503,20 @@ export function AppointmentWorkspacePage() {
               {tab === "notes" && cardQuery.data && <EntityNotesPanel data={cardQuery.data} entity={{ type: "appointment", id: appointment.id }} readOnly={!canAddNote || !!pageError} onDirtyChange={setPanelDirty} onPendingChange={setPanelPending} locale={language} timeZone={business?.timezone || "UTC"} />}
             </Modal>
           </div>
-          <aside className="appointment-context"><div className="entity-context-panel">{deniedScope === scope && <p role="status" className="appointment-access-notice">{t("medical.page.accessDenied")}</p>}<AppointmentSection title={t("calendar.visit")}>
+          <aside className="appointment-context" hidden={medical && (tab === "history" || tab === "documents" || documentPage)}><div className="entity-context-panel">{deniedScope === scope && <p role="status" className="appointment-access-notice">{t("medical.page.accessDenied")}</p>}<AppointmentSection title={t("calendar.visit")}>
+              <div ref={setWarningsSlot} />
               <div className="appointment-visit-meta">
                 <MetaRow icon={<Stethoscope size={22} />} label={t("appointment.service")} value={appointment.service_name || t("common.service")} />
                 <MetaRow icon={<UserRound size={22} />} label={t("appointment.resource")} value={appointment.resource_name || t("appointment.noResource")} />
-                {appointment.responsible_user_name && <MetaRow label={t("appointment.responsible")} value={appointment.responsible_user_name} />}
-                {appointment.branch_name && <MetaRow icon={<MapPin size={22} />} label={t("branches.branch")} value={appointment.branch_name} />}
+                {medical && <MetaRow icon={<DoorOpen size={22} />} label={t("medical.page.room")} value={roomLabel} />}
+                {medical && equipmentNames.length > 0 && <MetaRow icon={<Armchair size={22} />} label={t("medical.page.visitEquipment")} value={equipmentNames.join(", ")} />}
                 <MetaRow
                   icon={<CalendarDays size={22} />}
-                  label={t("tasks.dueAt")}
+                  label={t("medical.page.appointmentTime")}
                   value={formatDateTime(appointment.start_at, business?.timezone, true, language)}
                 />
                 {appointment.notes ? (
-                  <p className="rounded-control bg-surface-subtle p-3 leading-6">
+                  <p id="appointment-booking-note" className="rounded-control bg-surface-subtle p-3 leading-6">
                     {appointment.notes}
                   </p>
                 ) : null}
@@ -345,17 +525,25 @@ export function AppointmentWorkspacePage() {
             <div ref={setContextSlot} />
             </div>
             {appointment.status === "completed" && hasPermission(user, business?.id, "appointments", "create") && client && <Button variant="primary" onClick={() => navigate(`/app/appointments?create=1&client=${client.id}&service=${appointment.service || ""}&resource=${appointment.resource || ""}&branch=${appointment.branch || ""}`)}>{t("appointments.repeatBooking")}</Button>}
+            {medical && tab === "visit" && appointment.status === "completed" && !appointment.is_archived &&
+              <CompletedVisitFollowUp key={scope} businessId={appointment.business} appointmentId={appointment.id} userId={user?.id} />}
             <div ref={setCompletionSlot} className="appointment-clinical-actions" hidden={tab !== "visit"} />
 </aside>
         </div>
       </article></ClinicalPageSlots.Provider>
 
+      <Modal open={editOpen} title={t("appointment.notes")} closeOnBackdrop={false}
+        onClose={async () => { if (!panelPending && (!panelDirty || (await confirmCrm(t("medical.clinical.discard"))))) setEditOpen(false); }}>
+        {editOpen && (canUpdateAppointment
+          ? <AppointmentNotesEditor key={appointment.id} appointment={appointment} canEdit onDirtyChange={setPanelDirty} onPendingChange={setPanelPending} />
+          : <p role="status">{t("voice.command.denied")}</p>)}
+      </Modal>
       <Modal
         title={t("appointments.rescheduleTitle")}
         open={rescheduleOpen}
         onClose={closeReschedule}
       >
-        <AppointmentRescheduleForm
+        {!canReschedule ? <p role="status">{t("voice.command.denied")}</p> : <AppointmentRescheduleForm
           appointment={appointment}
           businessId={appointment.business}
           resources={resources.data || []}
@@ -364,7 +552,9 @@ export function AppointmentWorkspacePage() {
           onSubmit={(payload) => rescheduleMutation.mutateAsync(payload)}
           isSubmitting={rescheduleMutation.isPending}
           timeZone={business?.timezone || "Asia/Almaty"}
-        />
+          requestedDate={requestedForm === "reschedule" && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) ? requestedDate : undefined}
+          requestedTime={requestedForm === "reschedule" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(requestedTime) ? requestedTime : undefined}
+        />}
       </Modal>
       {taskOpen ? <TaskEditor business={appointment.business} zone={business?.timezone || "UTC"} initialClient={client?.id} initialAppointment={appointment.id} onClose={() => setTaskOpen(false)} onSaved={async () => { setTaskOpen(false); await invalidateAppointment(); }} /> : null}
     </>
@@ -436,11 +626,7 @@ function TaskRow({ task, onOpen }: { task: Task; onOpen: () => void }) {
 
 function ActivityRow({ event }: { event: ActivityEvent }) {
   const { t, language } = useI18n();
-  const labels: Record<string, string> = {
-    appointment_confirmed: "status.confirmed", appointment_completed: "records.completed",
-    appointment_cancelled: "records.cancelled", appointment_no_show: "records.no_show",
-    appointment_rescheduled: "appointments.rescheduledNotice",
-  };
+  const label = statusActivityLabels.get(event.event_type);
   const previousTime = event.metadata?.previous_start_at;
   const currentTime = event.metadata?.start_at;
   return (
@@ -450,12 +636,12 @@ function ActivityRow({ event }: { event: ActivityEvent }) {
       </span>
       <div className="min-w-0">
         <p className="text-sm font-semibold text-platforma-text">
-          {labels[event.event_type] ? t(labels[event.event_type]) : formatTimelineEventText(event, t)}
+          {label ? t(label) : formatTimelineEventText(event, t)}
         </p>
         {typeof previousTime === "string" && typeof currentTime === "string" ? <p className="mt-1 text-sm text-platforma-subtle">{formatDateTime(previousTime, undefined, false, language)} → {formatDateTime(currentTime, undefined, false, language)}</p> : null}
         {typeof event.metadata?.reason === "string" && event.metadata.reason ? <p className="mt-1 whitespace-pre-wrap break-words text-sm text-platforma-subtle">{t("crmCard.timelineFieldReason")}: {event.metadata.reason}</p> : null}
         <p className="mt-1 text-xs font-semibold text-platforma-muted">
-          {formatDateTime(event.created_at, undefined, false, language)}
+          {formatDateTime(event.created_at, undefined, false, language)}{event.actor_name ? ` · ${event.actor_name}` : ""}
         </p>
       </div>
     </div>

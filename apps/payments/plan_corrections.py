@@ -9,8 +9,10 @@ from apps.businesses.access import Actions, Resources, assert_can, user_is_busin
 from apps.core.domain_errors import InvalidTransition
 from apps.core.idempotency import canonical_request_hash
 from apps.scheduling.plan_access import assert_plan_change
+from .financial_events import reverse_plan_charge_event
 from .models import Payment, PlanAllocation, PlanCompletionCorrection, PlanLegacyAttachment, PlanRemainderDecision, PlanTerms
 from .plan_balances import ZERO, assert_plan_money, composition, current_terms, net_allocated, plan_money_projection, plan_sources, source_balance, retained_balance, receipt_plan
+from .plan_services import post_plan_allocation
 from .selectors import payment_queryset
 
 
@@ -116,7 +118,7 @@ def annul_completion(plan, actor, data):
                 choice="retain", reason=data["reason"].strip(), consent=True, actor=actor)
     allocations = PlanAllocation.objects.filter(appointment=appointment, reversal_of__isnull=True, reversal__isnull=True)
     for original in allocations:
-        PlanAllocation.objects.create(receipt=original.receipt, terms=original.terms,
+        post_plan_allocation(receipt=original.receipt, terms=original.terms,
             appointment=appointment, amount=original.amount, reversal_of=original, actor=actor)
         PlanRemainderDecision.objects.create(plan=plan, receipt=original.receipt, amount=original.amount,
             choice="retain", reason=data["reason"].strip(), consent=True, actor=actor)
@@ -126,8 +128,9 @@ def annul_completion(plan, actor, data):
         mode=terms.mode, currency=terms.currency, total=terms.total - price,
         lines=[line for line in terms.lines if line["step"] != step.pk], composition=composition(plan),
         reason=data["reason"].strip(), consent=True, actor=actor)
-    PlanCompletionCorrection.objects.create(step=step, terms=corrected, removed_price=price,
+    correction = PlanCompletionCorrection.objects.create(step=step, terms=corrected, removed_price=price,
         released_amount=preview["released"], reason=data["reason"].strip(), actor=actor)
+    reverse_plan_charge_event(correction)
     from apps.scheduling.services import cancel_appointment_followups, create_appointment_activity
     appointment.status = "cancelled"
     appointment.save(update_fields=["status", "updated_at"])

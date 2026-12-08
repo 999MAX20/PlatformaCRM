@@ -1,3 +1,4 @@
+import { withCrmConfirmation } from "./crm-confirm";
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { execFileSync } from "node:child_process";
@@ -52,8 +53,8 @@ for (const language of ["ru", "kk", "en"] as const) for (const mobile of [false,
     await expect(form.getByLabel(t["medical.participation.plannedWorkDate"], { exact: true })).toHaveValue("2026-12-02");
     await expect(calendar).toHaveCount(0);
     await form.screenshot({ path: info.outputPath("invitation-form.png") });
-    page.once("dialog", dialog => dialog.dismiss());
-    await page.keyboard.press("Escape");
+
+    await withCrmConfirmation(page, "dismiss", () => page.keyboard.press("Escape"));
     await expect(form.getByRole("textbox", { name: t["medical.participation.reason"], exact: true })).toHaveValue("Synthetic referral reason");
     const created = page.waitForResponse(r => r.url().endsWith("/api/medical/participations/") && r.request().method() === "POST");
     await form.getByRole("button", { name: t["medical.participation.invite"], exact: true }).click();
@@ -258,11 +259,11 @@ test("participation mobile: decline, withdraw, concurrent end and current role r
     await expect(reason).toHaveAttribute("readonly", "");
     await expect(form.getByRole("button", { name: t["medical.participation.end"], exact: true })).toBeDisabled();
     await page.getByRole("dialog").screenshot({ path: info.outputPath("conflict.png") });
-    page.once("dialog", dialog => dialog.dismiss());
-    await form.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).click();
+
+    await withCrmConfirmation(page, "dismiss", () => form.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).click());
     await expect(reason).toHaveValue("Synthetic preserved conflict reason");
-    page.once("dialog", dialog => dialog.accept());
-    await form.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).click();
+
+    await withCrmConfirmation(page, "accept", () => form.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).click());
     await expect(thirdRow).toContainText(t["medical.participation.state.ended"]);
     execFileSync(process.env.E2E_PYTHON!, ["e2e/clinical-runtime.py", "revoke"], { env: process.env, windowsHide: true, stdio: "pipe" });
     await workspace.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).click();

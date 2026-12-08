@@ -26,7 +26,7 @@ PLAN_CONTRACT = (
     ' If notes were not requested, omit notes entirely; if requested, put them inside values. Never add notes:null to arguments.'
     ' Use null only when the user explicitly requests clearing a nullable field. Use the supplied field schema.'
     ' For crm_transition add action using an exact transitions value. For start/contact/close/lose/reopen/win/complete/cancel/no_show/confirm use values:{}; never put status or stage into values.'
-    ' Only assign uses values:{"user_id":ID}; stage uses values:{"stage_id":ID}; reschedule uses values:{"start_at":"ISO8601","resource":ID}.'
+    ' Only assign uses values:{"user_id":ID}; stage uses values:{"stage_id":ID}.'
     ' Add reason only when required or supplied; never copy schema descriptions as literal reasons or action values.'
     ' Put a supplied cancellation/reschedule reason in arguments.reason. Never put a reason or action summary in question.'
     ' When the command is fully specified, question must be an empty string. A nonempty question is only a genuine request for missing information.'
@@ -75,19 +75,32 @@ def clarification(*, request_log, language, fields=(), question=""):
             "missing_fields": list(fields)}
 
 
-def plan_response_contract(entity, target, available_tools):
+def plan_response_contract(entity, target, available_tools, *, voice_appointment=False):
     shapes = [{"tool": "crm_create", "arguments": {"entity": entity, "values": "requested create fields"}, "question": ""}]
     if target:
         for tool in ("crm_update", "crm_archive", "crm_restore", "crm_transition"):
             arguments = {"entity": entity, "entity_id": target.pk, "values": "requested update fields" if tool == "crm_update" else {}}
             if tool == "crm_transition":
-                arguments["action"] = "one exact transition: " + ", ".join(TRANSITIONS.get(entity, ()))
+                transitions = TRANSITIONS.get(entity, ())
+                if voice_appointment and "reschedule" in transitions:
+                    # A move requires values even when the other transitions do not.
+                    shapes.append({"tool": tool, "arguments": {"entity": entity, "entity_id": target.pk,
+                        "action": "reschedule", "values": {"date": "employee date as YYYY-MM-DD",
+                            "time": "employee time as 24-hour HH:MM", "time_text": "exact phrase from the employee",
+                            "time_basis": "business or utc"}}, "question": ""})
+                    transitions = [action for action in transitions if action != "reschedule"]
+                arguments["action"] = "one exact transition: " + ", ".join(transitions)
                 arguments["reason"] = "employee supplied reason, omit when neither required nor supplied"
             if tool == "crm_archive":
                 arguments["reason"] = "reason supplied by the employee"
             shapes.append({"tool": tool, "arguments": arguments, "question": ""})
     shapes = [shape for shape in shapes if shape["tool"] in available_tools]
-    return PLAN_CONTRACT + " Output shapes (values must be an object, descriptions are not literal field values): " + json.dumps(shapes)
+    reschedule_contract = ' Reschedule uses values:{"start_at":"ISO8601","resource":ID}.'
+    if voice_appointment:
+        from apps.ai_core.voice_reschedule import RESCHEDULE_CONTRACT
+        reschedule_contract = RESCHEDULE_CONTRACT
+    return (PLAN_CONTRACT + reschedule_contract
+            + " Output shapes (values must be an object, descriptions are not literal field values): " + json.dumps(shapes))
 
 
 def reference_choices(business, user, entity):
@@ -143,13 +156,27 @@ def preserve_task_title_prefix(values, message, memory):
         values["title"] = message
 
 
-def plan_command(*, business, user, entity, message, entity_id=None, conversation_memory=None, persist=True, expected_tool=None, source_message=None):
+def plan_command(*, business, user, entity, message, entity_id=None, conversation_memory=None, persist=True, expected_tool=None, source_message=None, source_context=None):
     config = assert_workflow_enabled(business, "employee")
     spec = ENTITIES[entity]
     scoped_entities(business, user, entity)
     target = target_for_command(business, user, entity, entity_id) if entity_id else None
     target_version = target_fingerprint(target) if target else None
     choices = reference_choices(business, user, entity)
+    voice_appointment = entity == "appointments" and (source_context or {}).get("origin") == "voice"
+    language = (getattr(getattr(user, "preferences", None), "language", "ru") if voice_appointment
+                else config.get("language"))
+    voice_task = entity == "tasks" and target is None and (source_context or {}).get("origin") == "voice"
+    task_year, client_requested = None, False
+    if voice_task:
+        from apps.ai_core.task_plan_grounding import explicit_task_year, pending_task_request, task_clients
+        original = source_message if source_message is not None else message
+        grounding = pending_task_request(original, conversation_memory)
+        clients, client_requested = task_clients(choices.get("client", []), original, source_context.get("current_entity"))
+        if not client_requested and grounding != original:
+            clients, client_requested = task_clients(choices.get("client", []), grounding, None)
+        choices["client"] = clients
+        task_year = explicit_task_year(original) or explicit_task_year(grounding)
     from django.utils import timezone
     from apps.scheduling.availability import business_zone
     context = {"entity": entity, "fields": spec.fields, "transitions": TRANSITIONS.get(entity, ()),
@@ -157,6 +184,9 @@ def plan_command(*, business, user, entity, message, entity_id=None, conversatio
         "selected_record": serialize_record(spec, target, user) if target else None,
         "references": choices, "reference_lists_are_bounded": True, "timezone": business.timezone,
         "local_now": timezone.localtime(timezone.now(), business_zone(business)).isoformat()}
+    if voice_task:
+        context["task_grounding"] = {"client_link_requested": client_requested, "explicit_calendar_year": task_year,
+            "rule": "Omit client unless explicitly requested and present in references.client. Preserve the explicit calendar year in task dates; do not substitute local_now.year."}
     if expected_tool is not None:
         context["available_tools"] = [tool for tool in context["available_tools"] if tool == expected_tool]
     if source_message is not None:
@@ -171,7 +201,8 @@ def plan_command(*, business, user, entity, message, entity_id=None, conversatio
     result, request_log = run_ai_request(business=business, user=user, prompt_type="crm_action_plan",
         user_input=message,
         input_json={"command_context": context, **({"conversation_memory": conversation_memory} if conversation_memory else {})},
-        response_contract=plan_response_contract(entity, target, context["available_tools"]))
+        **({"response_language": language} if voice_appointment else {}),
+        response_contract=plan_response_contract(entity, target, context["available_tools"], voice_appointment=voice_appointment))
     if result.is_mock:
         raise AIClientError("A live AI provider is required to interpret an action request.", code="planner_unavailable", retryable=False)
     try:
@@ -184,7 +215,7 @@ def plan_command(*, business, user, entity, message, entity_id=None, conversatio
             question = payload.get("question")
             if not isinstance(question, str) or not question.strip() or len(question) > 1000:
                 raise ValueError
-            return clarification(request_log=request_log, language=config.get("language"), question=question.strip())
+            return clarification(request_log=request_log, language=language, question=question.strip())
         arguments = payload["arguments"]
         if not isinstance(arguments, dict) or arguments.get("entity") != entity:
             raise ValueError
@@ -194,7 +225,7 @@ def plan_command(*, business, user, entity, message, entity_id=None, conversatio
         if not isinstance(question, str) or len(question) > 1000:
             raise ValueError
         if question.strip():
-            return clarification(request_log=request_log, language=config.get("language"), question=question.strip())
+            return clarification(request_log=request_log, language=language, question=question.strip())
         arguments = {key: value for key, value in arguments.items() if key != "question"}
         if set(arguments) - {"entity", "entity_id", "values", "action", "reason"}:
             raise ValueError
@@ -208,10 +239,26 @@ def plan_command(*, business, user, entity, message, entity_id=None, conversatio
         values = arguments.get("values", {})
         if not isinstance(values, dict):
             raise ValueError
+        grounded_move = False
+        if voice_appointment:
+            from apps.ai_core.voice_reschedule import is_reschedule, resolve_reschedule
+            if is_reschedule(tool, arguments):
+                try:
+                    values = resolve_reschedule(values, message=source_message if source_message is not None else message,
+                                                memory=conversation_memory, target_id=target.pk, business=business)
+                except ValueError:
+                    return clarification(request_log=request_log, language=language, fields=("start_at",))
+                arguments["values"] = values
+                grounded_move = True
         if tool in {"crm_create", "crm_update"} and set(values) - set(spec.fields):
             raise ValueError
         if tool == "crm_create" and entity == "tasks":
             preserve_task_title_prefix(values, (source_message if source_message is not None else message).strip(), conversation_memory)
+            if voice_task:
+                from apps.ai_core.task_plan_grounding import preserve_task_year
+                if not client_requested:
+                    values.pop("client", None)
+                preserve_task_year(values, task_year, business)
         if tool == "crm_create":
             # A new record has nothing to clear. Omit only optional, nonnullable
             # null placeholders; updates and required/unknown fields stay strict.
@@ -232,7 +279,10 @@ def plan_command(*, business, user, entity, message, entity_id=None, conversatio
         # User input was valid; the proposed action needs clarification. Domain
         # validation remains authoritative and no tool/approval is created.
         fields = sorted(set(exc.detail).intersection(spec.fields)) if isinstance(exc.detail, dict) else []
-        return clarification(request_log=request_log, language=config.get("language"), fields=fields)
+        return clarification(request_log=request_log, language=language, fields=fields)
+    if grounded_move:
+        from apps.ai_core.voice_reschedule import TIME_PROOF
+        prepared[TIME_PROOF] = business.timezone
     if not persist:
         return {"question": "", "suggested_actions": [], "request_log_id": request_log.pk,
                 "prepared_command": {"tool": tool, "payload": bind_command(business, prepared)}}

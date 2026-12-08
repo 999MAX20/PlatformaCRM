@@ -1,3 +1,4 @@
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import { medicalParticipationApi as api, type Participation, type ParticipationPage, type ParticipationSource, type ProposalSourceScope } from "../../api/medicalParticipation";
@@ -13,6 +14,7 @@ import { ParticipationInvitationDetails } from "./ParticipationInvitationDetails
 type Guard = { current: { dirty: boolean; pending: boolean } };
 
 export function SourceProposalEntry({ scope }: { scope: ProposalSourceScope }) {
+  const confirmCrm = useCrmConfirm();
   const { t } = useI18n();
   const [admitted, setAdmitted] = useState(false);
   const [open, setOpen] = useState(false);
@@ -42,7 +44,7 @@ export function SourceProposalEntry({ scope }: { scope: ProposalSourceScope }) {
     {admitted ? <Button id={focusId} size="lg" variant="secondary" onClick={() => setOpen(true)}>{t("medical.participation.proposals")}</Button> : null}
     {error && !forbidden && !open ? <ErrorState message={getApiErrorMessage(error)} action={<Button variant="secondary" onClick={() => setAttempt(x => x + 1)}>{t("common.retry")}</Button>} /> : null}
     <Modal open={open} title={t("medical.participation.proposals")} size="xl" closeOnBackdrop={false} focusReturnId={focusId}
-      onClose={() => { if (!guard.current.pending && (!guard.current.dirty || window.confirm(t("medical.clinical.discard")))) { guard.current.dirty = false; setOpen(false); } }}>
+      onClose={async () => { if (!guard.current.pending && (!guard.current.dirty || (await confirmCrm(t("medical.clinical.discard"))))) { guard.current.dirty = false; setOpen(false); } }}>
       {error ? <ErrorState message={forbidden ? t("medical.denied") : getApiErrorMessage(error)} action={<Button variant="secondary" onClick={() => setAttempt(x => x + 1)}>{t("common.retry")}</Button>} /> :
         <SourceProposalWorkspace scope={stableScope} guard={guard} onDenied={denied} />}
     </Modal>
@@ -52,6 +54,7 @@ export function SourceProposalEntry({ scope }: { scope: ProposalSourceScope }) {
 export function SourceProposalWorkspace({ scope, guard, onDenied, onBack }: {
   scope: ProposalSourceScope; guard: Guard; onDenied: (cause: unknown) => void; onBack?: () => void;
 }) {
+  const confirmCrm = useCrmConfirm();
   const { t } = useI18n();
   const [branches, setBranches] = useState<Array<{ id: number; name: string }> | null>(null);
   const [page, setPage] = useState<ParticipationPage | null>(null);
@@ -120,11 +123,11 @@ export function SourceProposalWorkspace({ scope, guard, onDenied, onBack }: {
     {creating ? <>
       <Select label={t("medical.branch")} value={branch} disabled={formState.pending} options={[
         { value: "", label: t("medical.selectBranch") }, ...(branches ?? []).map(row => ({ value: row.id, label: row.name }))]}
-        onChange={event => { if (!guard.current.pending && (!guard.current.dirty || window.confirm(t("medical.clinical.discard")))) setBranch(event.target.value); }} />
+        onChange={async event => { const next = event.target.value; if (!guard.current.pending && (!guard.current.dirty || (await confirmCrm(t("medical.clinical.discard"))))) setBranch(next); }} />
       {branch ? <ParticipationCommandForm key={branch} scope={formScope} guard={guard} onStateChange={setFormState} onDenied={onDenied}
         onSaved={() => { focusTarget.current = "new"; refresh(); }} /> : null}
-      <Button variant="secondary" disabled={formState.pending} onClick={() => {
-        if (!guard.current.pending && (!guard.current.dirty || window.confirm(t("medical.clinical.discard")))) { focusTarget.current = "new"; refresh(); }
+      <Button variant="secondary" disabled={formState.pending} onClick={async () => {
+        if (!guard.current.pending && (!guard.current.dirty || (await confirmCrm(t("medical.clinical.discard"))))) { focusTarget.current = "new"; refresh(); }
       }}>{t("common.cancel")}</Button>
     </> : <>
       <div className="flex flex-wrap gap-2">
@@ -147,8 +150,8 @@ export function SourceProposalWorkspace({ scope, guard, onDenied, onBack }: {
         {page?.next_before_id != null ? <Button variant="secondary" disabled={pending} onClick={() => setCursor(page.next_before_id!)}>{t("medical.participation.more")}</Button> : null}
       </div>
     </>}
-    {onBack ? <Button variant="secondary" disabled={pending || formState.pending} onClick={() => {
-      if (!guard.current.pending && (!guard.current.dirty || window.confirm(t("medical.clinical.discard")))) { guard.current.dirty = false; onBack(); }
+    {onBack ? <Button variant="secondary" disabled={pending || formState.pending} onClick={async () => {
+      if (!guard.current.pending && (!guard.current.dirty || (await confirmCrm(t("medical.clinical.discard"))))) { guard.current.dirty = false; onBack(); }
     }}>{t("common.back")}</Button> : null}
   </section>;
 }

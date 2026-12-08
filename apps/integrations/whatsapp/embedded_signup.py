@@ -15,6 +15,9 @@ from django.utils import timezone
 from apps.bots.models import Bot, BotChannel
 from apps.bots.lifecycle import ensure_bot_channel
 from apps.businesses.access import Actions, Resources, assert_can
+from apps.branches.access import assert_all_branch_access
+from apps.core.audit import write_actor_audit_log
+from apps.core.models import AuditLog
 from apps.core.production_rules import is_safe_public_https_url
 from apps.integrations.models import BusinessConnector, WhatsAppSignupAttempt
 from apps.integrations.channel_boundary import current_channel_setup, lock_channel_for_setup
@@ -26,11 +29,15 @@ from apps.integrations.whatsapp_credentials import get_whatsapp_connector, store
 SIGNING_SALT = "zani.whatsapp.embedded-signup"
 
 
-def build_embedded_signup_state(*, business, user, redirect_uri, bot_channel=None, onboarding_mode="cloud", expected_phone=""):
+def build_embedded_signup_state(*, business, user, redirect_uri, bot_channel=None, onboarding_mode="cloud",
+                                expected_phone="", contacts_confirmed=False):
     if onboarding_mode not in {"cloud", "coexistence"}:
         raise ValueError("Unsupported WhatsApp onboarding mode.")
     if onboarding_mode == "coexistence" and not re.fullmatch(r"\+[1-9][0-9]{7,14}", expected_phone):
         raise ValueError("An international Business App number is required.")
+    contacts_confirmed = onboarding_mode == "coexistence" and contacts_confirmed is True
+    if contacts_confirmed:
+        assert_all_branch_access(user, business)
     channel = resolve_embedded_signup_channel(business=business, state_payload={"bot_channel_id": bot_channel.pk if bot_channel else None})
     with transaction.atomic():
         channel = lock_channel_for_setup(channel)
@@ -47,6 +54,7 @@ def build_embedded_signup_state(*, business, user, redirect_uri, bot_channel=Non
             "bot_channel_id": channel.pk,
             "attempt_id": str(attempt.pk),
             "onboarding_mode": onboarding_mode,
+            "contacts_confirmed": contacts_confirmed,
             "expected_phone": expected_phone if onboarding_mode == "coexistence" else "",
             "iat": timezone.now().isoformat(),
         },
@@ -61,9 +69,11 @@ def load_embedded_signup_state(state, max_age=1800):
         raise ValueError("WhatsApp signup state is invalid or expired.") from exc
 
 
-def build_embedded_signup_url(*, business, user, redirect_uri, bot_channel=None, onboarding_mode="cloud", expected_phone=""):
+def build_embedded_signup_url(*, business, user, redirect_uri, bot_channel=None, onboarding_mode="cloud",
+                              expected_phone="", contacts_confirmed=False):
     state = build_embedded_signup_state(business=business, user=user, redirect_uri=redirect_uri, bot_channel=bot_channel,
-                                       onboarding_mode=onboarding_mode, expected_phone=expected_phone)
+                                       onboarding_mode=onboarding_mode, expected_phone=expected_phone,
+                                       contacts_confirmed=contacts_confirmed)
     params = {
         "client_id": settings.META_APP_ID,
         "redirect_uri": redirect_uri,
@@ -120,6 +130,9 @@ def complete_embedded_signup(*, business, user, code, state, redirect_uri, phone
     if state_payload.get("redirect_uri") != redirect_uri:
         raise ValueError("WhatsApp embedded signup redirect_uri mismatch.")
     coexistence = state_payload.get("onboarding_mode") == "coexistence"
+    contacts_confirmed = coexistence and state_payload.get("contacts_confirmed") is True
+    if contacts_confirmed:
+        assert_all_branch_access(user, business)
     if not waba_id or (not coexistence and (not phone_number_id or len(registration_pin) != 6 or not registration_pin.isascii() or not registration_pin.isdigit())):
         raise ValueError("A phone number, WhatsApp account and six-digit PIN are required.")
     channel = resolve_embedded_signup_channel(business=business, state_payload=state_payload)
@@ -138,7 +151,7 @@ def complete_embedded_signup(*, business, user, code, state, redirect_uri, phone
         _reserve_phone(channel, attempt, phone_number_id)
         activate_signup_number(access_token, phone_number_id, waba_id, registration_pin, coexistence=coexistence)
         return _save_connection(channel, attempt, user, access_token, expires_at, phone_number_id, waba_id, phone["display_phone_number"],
-                                registration_pin, coexistence=coexistence)
+                                registration_pin, coexistence=coexistence, contacts_confirmed=contacts_confirmed)
     except (URLError, OSError, TypeError, KeyError, AttributeError) as exc:
         raise ValueError("WhatsApp connection could not be completed. Restart setup.") from exc
     finally:
@@ -178,13 +191,16 @@ def _reserve_phone(channel, attempt, phone_number_id):
         raise ValueError("This phone number is already being connected.") from exc
 
 
-def _save_connection(channel, attempt, user, access_token, expires_at, phone_number_id, waba_id, display_phone_number, registration_pin, *, coexistence=False):
+def _save_connection(channel, attempt, user, access_token, expires_at, phone_number_id, waba_id, display_phone_number,
+                     registration_pin, *, coexistence=False, contacts_confirmed=False):
     with current_channel_setup(channel) as channel:
         _assert_attempt_running(attempt, channel)
         user.refresh_from_db()
         if not user.is_active:
             raise ValueError("The account is no longer active.")
         assert_can(user, channel.bot.business, Resources.INTEGRATIONS, Actions.MANAGE)
+        if contacts_confirmed:
+            assert_all_branch_access(user, channel.bot.business)
         channel.status = BotChannel.Statuses.ACTIVE
         channel.external_id = phone_number_id
         channel.config_json = {
@@ -230,7 +246,11 @@ def _save_connection(channel, attempt, user, access_token, expires_at, phone_num
             from apps.integrations.models import WhatsAppCoexistenceSync
             from apps.integrations.tasks import start_whatsapp_coexistence_sync
             sync = WhatsAppCoexistenceSync.objects.create(channel=channel, setup_revision=channel.config_json["setup_revision"],
-                                                         phone_number_id=phone_number_id, waba_id=waba_id)
+                                                         phone_number_id=phone_number_id, waba_id=waba_id,
+                                                         contacts_confirmed=contacts_confirmed)
+            if contacts_confirmed:
+                write_actor_audit_log(actor=user, action=AuditLog.Actions.UPDATE, instance=channel,
+                    business=channel.bot.business, metadata={"event": "whatsapp_contacts_confirmed", "provider": "meta_cloud"})
             transaction.on_commit(lambda: start_whatsapp_coexistence_sync.delay(sync.pk))
         return channel, connector
 

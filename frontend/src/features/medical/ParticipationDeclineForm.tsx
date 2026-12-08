@@ -1,3 +1,4 @@
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
 import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { medicalParticipationApi as api, type Participation } from "../../api/medicalParticipation";
@@ -11,6 +12,7 @@ export function ParticipationDeclineForm({ businessId, item, guard, onSaved, onC
   businessId: number; item: Participation; guard: { current: { dirty: boolean; pending: boolean } };
   onSaved: () => void; onCancel: () => void; onDenied: (cause: unknown) => void;
 }) {
+  const confirmCrm = useCrmConfirm();
   const { t } = useI18n();
   const [reason, setReason] = useState("");
   const [pending, setPending] = useState(false);
@@ -25,8 +27,8 @@ export function ParticipationDeclineForm({ businessId, item, guard, onSaved, onC
     window.addEventListener("beforeunload", warn);
     return () => { window.removeEventListener("beforeunload", warn); guard.current = { dirty: false, pending: false }; };
   }, [guard]);
-  function close(callback: () => void) {
-    if (!guard.current.pending && (!guard.current.dirty || window.confirm(t("medical.clinical.discard")))) {
+  async function close(callback: () => void) {
+    if (!guard.current.pending && (!guard.current.dirty || (await confirmCrm(t("medical.clinical.discard"))))) {
       guard.current.dirty = false; callback();
     }
   }

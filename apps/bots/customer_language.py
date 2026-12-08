@@ -96,10 +96,11 @@ def customer_reply_language(conversation, *, messages=None):
         # Read the actual dialogue, not the model's truncated memory or outbound text.
         inbound = query.order_by("-created_at", "-pk").values("id", "text").iterator(chunk_size=100)
     else:
-        inbound = reversed([item for item in messages or [] if item.get("direction") == "inbound"])
+        history = getattr(conversation, "_preview_messages", messages)
+        inbound = reversed([item for item in history or [] if item.get("direction") == "inbound"])
         preview = getattr(conversation, "_preview_language", None)
-        if preview and preview[0] == len(messages or []):
-            return preview[1]
+        if preview:
+            return preview
     for item in inbound:
         if saved.get("message_id") == item.get("id") and saved.get("language") in LANGUAGES:
             return saved["language"]
@@ -121,7 +122,7 @@ def remember_customer_language(conversation, messages, language):
     if _context_only(latest.get("text", "")):
         language = customer_reply_language(conversation, messages=messages)
     if conversation.pk is None:
-        conversation._preview_language = (len(messages), language)
+        conversation._preview_language = language
         return language
     current = BotConversation.objects.select_for_update().get(pk=conversation.pk,
         business_id=conversation.business_id, bot_id=conversation.bot_id)

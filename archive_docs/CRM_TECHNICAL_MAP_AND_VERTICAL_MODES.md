@@ -105,7 +105,6 @@ The profile layer is valuable now because dentistry is the first launch vertical
 
 This document defines what the CRM must do and which logic matters first.
 
-`actual_docs/APP_UI_UX_REDESIGN_TASK.md` defines how the authenticated app should look, feel and behave as a premium SaaS interface.
 
 The two plans should be executed in this order:
 
@@ -1360,7 +1359,6 @@ Acceptance:
 
 Goal:
 
-Execute `actual_docs/APP_UI_UX_REDESIGN_TASK.md`.
 
 Deliverables:
 

@@ -1,7 +1,7 @@
 import { apiClient } from "./client";
 import type { ClinicalReadScope, ClinicalScope, EncounterState } from "./medicalClinical";
 
-export const toothStatuses = ["not_examined", "no_findings", "observation", "absent"] as const;
+export const toothStatuses = ["not_examined", "no_findings", "caries", "treated", "filling", "crown", "implant", "absent", "observation"] as const;
 export type ToothStatus = typeof toothStatuses[number];
 
 export type ToothObservation = {
@@ -19,6 +19,7 @@ export type ToothObservation = {
   observation: string;
   reason: string;
   tooth_status?: ToothStatus;
+  diagnosis?: string;
   surface_protocol?: { reference: string; approval_reference: string };
 };
 export type ToothSnapshot = {
@@ -28,6 +29,7 @@ export type ToothSnapshot = {
 };
 export type ToothSnapshotScope = ClinicalReadScope & {
   as_of?: string;
+  completed_only?: boolean;
   after_state_id?: number;
   limit?: number;
 };
@@ -46,6 +48,7 @@ export type ToothHistoryScope = ClinicalReadScope & {
   limit?: number;
 };
 export type ToothSaveRequest = ClinicalScope & {
+  diagnosis?: string;
   encounter_id: number;
   tooth: number;
   surface?: string;

@@ -32,13 +32,6 @@ For current backend/pilot readiness:
 ../actual_docs/APP_FUNCTIONAL_CERTIFICATION.md
 ```
 
-For frontend UI/design work:
-
-```text
-../docs/frontend/design-system.md
-ui_ux_design_system_reform.md
-```
-
 For production infrastructure and deployment:
 
 ```text
@@ -78,14 +71,6 @@ current CRM production contract; it is not an authorized pilot backlog.
 See the [documentation audit](../docs/operations/technical-documentation-audit.md)
 for every classification and replacement.
 
-### UI / UX Reform
-
-```text
-ui_ux_design_system_reform.md
-```
-
-Use for frontend structure, CRM UI consistency, component reuse and visual cleanup direction.
-
 ### Clean Code Rules
 
 ```text
@@ -119,7 +104,6 @@ plan/role_permissions_production_plan.md
 Their current replacements are:
 
 - CRM business logic: `../docs/crm/CRM_PRODUCTION_LAYER_PLAN.md`
-- UI/design system: `../docs/frontend/design-system.md` and `ui_ux_design_system_reform.md`
 - production/deployment: `../docs/production/production-readiness.md`, `../docs/production/deployment.md`, `../docs/production/paid-beta-gate.md`
 - permissions: `../docs/security/PERMISSION_MATRIX.md`
 

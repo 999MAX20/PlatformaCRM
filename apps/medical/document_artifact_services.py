@@ -22,8 +22,9 @@ from .document_docx import render_draft_docx
 from .document_logo import DocumentLogoUnavailable, capture_document_logo
 from .document_print_snapshot import draft_print_snapshot
 from .file_services import MedicalFileStorageUnavailable
-from .models import MedicalDocumentArtifact
+from .models import MedicalDocumentArtifact, MedicalDocumentFinalization
 from .identity_crypto import MedicalDataUnavailable
+from .form_058 import FORM_058_CODE
 
 
 class DocumentPDFUnavailable(DomainAPIException):
@@ -113,6 +114,8 @@ def _prepare_document_draft(*, actor, business_id, patient_id, version_id, langu
             if context.version.document.state not in {"draft", "ready_for_review", "reviewed"}:
                 raise InvalidTransition("Select an unsigned document for this operation.")
             item = MedicalDocumentArtifact.objects.filter(version=context.version, format=format, language=language, rendition=rendition).first()
+            if context.version.document.template_code == FORM_058_CODE and item is None:
+                raise InvalidTransition("Open the existing 058/u file from the record registry.")
             replayed = item is not None
             if item is not None:
                 read_document_artifact_manifest(item)
@@ -126,32 +129,43 @@ def _prepare_document_draft(*, actor, business_id, patient_id, version_id, langu
                         render_draft_docx(data) if format == "docx" else render_draft_pdf(data))
                 except (DocumentRenderUnavailable, DocumentLogoUnavailable):
                     raise DocumentPDFUnavailable() from None
-                limit = get_storage_limit_mb(context.business)
-                if limit is not None and get_storage_usage_bytes(context.business) + len(body) > limit * 1024 * 1024:
-                    raise ValidationError({"file": "Storage limit exceeded."})
-                filename = f"document.{format}"
-                blob = FileAttachment(business=context.business, uploaded_by=actor, original_name=filename,
-                    content_type=DOCX_CONTENT_TYPE if format == "docx" else "application/pdf", size=len(body), entity_type="medical_document_artifact",
-                    entity_id=str(context.version.pk))
-                try:
-                    blob.file.save(filename, ContentFile(body), save=False)
-                except Exception:
-                    raise MedicalFileStorageUnavailable() from None
-                stored.append((blob.file.storage, blob.file.name))
-                blob.save(force_insert=True)
-                item = register_document_artifact(version=context.version, attachment=blob, format=format,
-                    language=language, sha256=hashlib.sha256(body).hexdigest(), renderer=f"{rendition}-{format}-v1", captured_logo=logo,
-                    rendition=rendition)
+                item = store_document_artifact(context.version, actor=actor, body=body, format=format,
+                    language=language, renderer=f"{rendition}-{format}-v1", logo=logo,
+                    rendition=rendition, stored=stored)
             write_patient_audit(actor=actor, business=context.business, patient=context.patient, action="read",
                 document_version=context.version, correction_access=context.correction)
         return item, replayed
     except Exception:
-        for storage, name in stored:
-            try:
-                storage.delete(name)
-            except Exception:
-                logging.getLogger(__name__).error("medical_document_rollback_cleanup_unavailable")
+        clean_up_document_artifacts(stored)
         raise
+
+
+def store_document_artifact(version, *, actor, body, format, language, renderer, logo, stored, rendition="draft"):
+    business = version.document.business
+    limit = get_storage_limit_mb(business)
+    if limit is not None and get_storage_usage_bytes(business) + len(body) > limit * 1024 * 1024:
+        raise ValidationError({"file": "Storage limit exceeded."})
+    filename = f"document.{format}"
+    blob = FileAttachment(business=business, uploaded_by=actor, original_name=filename,
+        content_type=DOCX_CONTENT_TYPE if format == "docx" else "application/pdf", size=len(body),
+        entity_type="medical_document_artifact", entity_id=str(version.pk))
+    try:
+        blob.file.save(filename, ContentFile(body), save=False)
+    except Exception:
+        raise MedicalFileStorageUnavailable() from None
+    stored.append((blob.file.storage, blob.file.name))
+    blob.save(force_insert=True)
+    return register_document_artifact(version=version, attachment=blob, format=format,
+        language=language, sha256=hashlib.sha256(body).hexdigest(), renderer=renderer,
+        captured_logo=logo, rendition=rendition)
+
+
+def clean_up_document_artifacts(stored):
+    for storage, name in stored:
+        try:
+            storage.delete(name)
+        except Exception:
+            logging.getLogger(__name__).error("medical_document_rollback_cleanup_unavailable")
 
 
 def read_document_draft_pdf(**scope):
@@ -162,21 +176,36 @@ def read_document_draft_docx(**scope):
     return _read_document_draft(format="docx", purpose="download", **scope)
 
 
-def _read_document_draft(*, actor, business_id, patient_id, version_id, language, format, purpose="preview", **basis):
+def _read_document_draft(*, actor, business_id, patient_id, version_id, language, format, purpose="preview", signed=False, **basis):
     """Preview or staff export of exact bytes; never a patient delivery operation."""
     if purpose not in {"preview", "download", "print"}:
         raise ValidationError({"purpose": "Select a supported document operation."})
+    if signed and (format != "pdf" or purpose == "preview"):
+        raise ValidationError({"signed": "Select a signed PDF export operation."})
     if not isinstance(language, str) or language not in {"ru", "kk", "en"}:
         raise ValidationError({"language": "Select a supported document language."})
     source = None
     try:
         with transaction.atomic(durable=True):
+            action = "view" if purpose == "preview" else "export"
+            if purpose == "print" and not signed:
+                action = "print"
             context = document_artifact_access(actor=actor, business_id=business_id, patient_id=patient_id,
-                version_id=version_id, action="view" if purpose == "preview" else "export", **basis)
+                version_id=version_id, action=action, **basis)
             if format == "docx":
                 assert_editable_docx(context)
-            item = MedicalDocumentArtifact.objects.select_related("attachment").filter(
-                version=context.version, format=format, language=language, rendition="draft").first()
+            if signed:
+                from .document_finalization_services import finalization_evidence
+
+                finalization = MedicalDocumentFinalization.objects.select_related("artifact__attachment").filter(
+                    version=context.version, artifact__format="pdf", artifact__rendition__in=("signing", "signed")).first()
+                if finalization is None:
+                    raise NotFound()
+                finalization_evidence(finalization)
+                item = finalization.artifact
+            else:
+                item = MedicalDocumentArtifact.objects.select_related("attachment").filter(
+                    version=context.version, format=format, language=language, rendition="draft").first()
             if item is None:
                 raise NotFound()
             read_document_artifact_manifest(item)

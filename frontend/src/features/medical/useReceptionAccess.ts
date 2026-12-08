@@ -3,6 +3,8 @@ import { medicalPatientsApi } from "../../api/medicalPatients";
 import { useActiveBusiness } from "../../hooks/useBusiness";
 import { useAuth } from "../auth/AuthProvider";
 
+export const receptionPath = "/app/medical/reception";
+
 export function useReceptionAccess() {
   const { user } = useAuth();
   const { business } = useActiveBusiness();

@@ -151,13 +151,12 @@ class AnalyticsRoutingTests(TestCase):
 
     def test_totals_follow_the_requesting_users_own_scope(self):
         from apps.accounts.models import User
-        from apps.businesses.models import BusinessMember, BusinessRole, RolePermission
+        from apps.businesses.models import BusinessMember
         from apps.ai_core.conversation_access import create_staff_conversation
         actor = User.objects.create_user(username="analytics-own", password="test")
-        role = BusinessRole.objects.create(business=self.business, name="Own tasks analyst")
-        RolePermission.objects.create(business_role=role, resource="tasks", action="view", scope="own", is_allowed=True)
-        RolePermission.objects.create(business_role=role, resource="ai_analyst", action="view", scope="business", is_allowed=True)
-        BusinessMember.objects.create(business=self.business, user=actor, role="manager", business_role=role)
+        BusinessMember.objects.create(business=self.business, user=actor, role="manager", crm_access={
+            "tasks": {"view": "own"}, "ai_analyst": {"view": "business"},
+        })
         self.match.assignee = actor
         self.match.save()
         Task.objects.create(business=self.business, assignee=actor, title="Own second task")
@@ -188,13 +187,12 @@ class AnalyticsRoutingTests(TestCase):
 
     def test_denied_sources_complete_without_provider_or_false_interruption(self):
         from apps.accounts.models import User
-        from apps.businesses.models import BusinessMember, BusinessRole, RolePermission
+        from apps.businesses.models import BusinessMember
         from apps.ai_core.conversation_access import create_staff_conversation
         actor = User.objects.create_user(username="analytics-no-tasks")
-        role = BusinessRole.objects.create(business=self.business, name="No task sources")
-        RolePermission.objects.create(business_role=role, resource="tasks", action="view", is_allowed=False)
-        RolePermission.objects.create(business_role=role, resource="ai_analyst", action="view", scope="business", is_allowed=True)
-        BusinessMember.objects.create(business=self.business, user=actor, role="manager", business_role=role)
+        BusinessMember.objects.create(business=self.business, user=actor, role="manager", crm_access={
+            "tasks": {"view": "none"}, "ai_analyst": {"view": "business"},
+        })
         self.owner = actor
         self.thread = create_staff_conversation(business=self.business, agent_id=self.agent.pk, user=actor, mode="analytics")
         turn, _, generate = self.prepare([])

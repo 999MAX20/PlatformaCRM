@@ -1,3 +1,4 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { LeadOfflineQueueStatus } from "./components/LeadOfflineQueueStatus";
 import { useCallback, useEffect, useState } from "react";
 import { Navigate, useSearchParams } from "react-router";
@@ -110,6 +111,7 @@ export function LeadsPage() {
     clients,
     services,
     tasks,
+    leadsQuery,
     pageError,
     retryWorkspace,
     pageErrorMessage,
@@ -214,11 +216,13 @@ export function LeadsPage() {
 
   useLeadsPageHeader({ t, onCreateLead: openCreateLead });
   const createContext = useClientCreateIntent({ businessId: business?.id, allowed: hasPermission(user, business?.id, "leads", "create"), onOpen: openLinkedLead });
+  const sectionFailure = useSectionQueryFailure(leadsQuery);
   const legacyLeadId = Number(searchParams.get("lead") || "");
   if (Number.isFinite(legacyLeadId) && legacyLeadId > 0) {
     return <Navigate to={`/app/leads/${legacyLeadId}`} replace />;
   }
 
+  if (sectionFailure && isOnline) return sectionFailure;
   if (!business) return <ErrorState message={t("leads.noBusiness")} />;
   if (createContext.error) return <ErrorState message={createContext.error} />;
   if (createContext.isLoading) return <PageSkeleton />;

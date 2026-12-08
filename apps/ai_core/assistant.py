@@ -14,6 +14,11 @@ import json
 from apps.scheduling.availability import business_zone
 
 
+def scoped_service_prices(business, user):
+    services = Service.objects.filter(business=business, is_active=True, is_archived=False)
+    return _scoped_queryset(services, user=user, business=business, resource=Resources.APPOINTMENTS).values("id", "name", "price_from")
+
+
 def build_crm_context(business, user=None):
     from apps.ai_core.workflows import assert_workflow_enabled
     config = assert_workflow_enabled(business, "employee")
@@ -56,10 +61,11 @@ def build_crm_context(business, user=None):
         "timezone": business.timezone,
         "coverage": "Permission-scoped summary and up to 8 records per category; not a complete history. Financial receipts/refunds are not supplied.",
         "workflow": "New scheduled work uses Appointment. Lead/Deal samples are historical context, not required pipeline steps.",
-        "services": list(_scoped_queryset(Service.objects.filter(business=business, is_active=True), user=user, business=business, resource=Resources.APPOINTMENTS).order_by("name").values("id", "name", "price_from")[:8]),
+        "services": list(scoped_service_prices(business, user).order_by("name")[:8]),
         "tasks": list(tasks_queryset.order_by("due_at").values("id", "title", "status", "due_at")[:8]),
         "deals": list(_scoped_queryset(Deal.objects.filter(business=business), user=user, business=business, resource=Resources.DEALS).order_by("-created_at").values("id", "title", "status")[:8]),
-        "business": {"id": business.id, "name": business.name, "type": business.business_type, "city": business.city},
+        "business": {"id": business.id, "name": business.name, "type": business.business_type,
+                     "city": business.city, "currency": business.currency},
         "summary": {
             "clients_count": clients_count,
             "new_leads_count": new_leads_count,
@@ -83,7 +89,7 @@ def build_crm_context(business, user=None):
             {
                 "id": appointment.id,
                 "client": client_label(appointment.client, actor=user, business=business),
-                "service": appointment.service.name,
+                "service": appointment.service.name if appointment.service_id else None,
                 "resource": appointment.resource.name if appointment.resource else None,
                 "status": appointment.status,
                 "start_at": timezone.localtime(appointment.start_at, zone).isoformat(),

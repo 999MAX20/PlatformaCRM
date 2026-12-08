@@ -1,7 +1,7 @@
 from datetime import timedelta
 from unittest.mock import patch
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
@@ -105,6 +105,27 @@ class CustomerSafetyStateTests(TestCase):
         reserve_call(conversation=self.conversation, stage="reply")
         with self.assertRaises(ValidationError):
             reset_behavior_for_staff(conversation=self.conversation, actor=self.business.owner)
+
+    def test_unlimited_environment_allows_staff_resume_after_exhaustion(self):
+        from apps.bots.customer_safety import set_customer_ai_state
+
+        self.bot.settings_json["customer_safety"] = {"calls_per_24h": 1}
+        self.bot.save()
+        self.assertTrue(reserve_call(conversation=self.conversation, stage="reply"))
+        self.assertFalse(reserve_call(conversation=self.conversation, stage="reply"))
+        self.conversation.refresh_from_db()
+        self.conversation.bot_enabled = False
+        self.conversation.handoff_required = True
+        self.conversation.save(update_fields=["bot_enabled", "handoff_required"])
+
+        with override_settings(AI_USAGE_LIMITS_ENABLED=False):
+            for _ in range(3):
+                self.assertTrue(reserve_call(conversation=self.conversation, stage="reply"))
+            resumed = set_customer_ai_state(conversation=self.conversation, actor=self.business.owner, enabled=True)
+            self.assertTrue(resumed.bot_enabled)
+            self.assertFalse(resumed.handoff_required)
+            self.assertEqual(usage(resumed), {"calls_used": 1, "calls_limit": None, "calls_remaining": None,
+                                             "next_call_available_at": None})
 
     def test_lowered_limit_reports_time_when_enough_calls_actually_expire(self):
         instant = timezone.now()

@@ -5,8 +5,8 @@ import vm from "node:vm";
 import test from "node:test";
 
 const source = fs.readFileSync(new URL("../../src/features/calendar/recordFilters.ts", import.meta.url), "utf8");
-const { recordWorkspaceParams, nextRecordDay, patchRecordFilters, resetRecordFilters, savedRecordPeriod, recordReturnPath } = vm.runInNewContext(
-  stripTypeScriptTypes(source).replaceAll("export ", "") + "\n({ recordWorkspaceParams, nextRecordDay, patchRecordFilters, resetRecordFilters, savedRecordPeriod, recordReturnPath })", { URLSearchParams });
+const { recordWorkspaceParams, nextRecordDay, patchRecordFilters, resetRecordFilters, recordReturnPath } = vm.runInNewContext(
+  stripTypeScriptTypes(source).replaceAll("export ", "") + "\n({ recordWorkspaceParams, nextRecordDay, patchRecordFilters, resetRecordFilters, recordReturnPath })", { URLSearchParams });
 
 test("ordinary list uses a business day with an exclusive end", () => {
   const query = recordWorkspaceParams(new URLSearchParams(), "2026-12-31", 7);
@@ -66,12 +66,10 @@ test("reset removes all filter conditions while preserving unrelated action cont
 });
 
 
-test("remembered period excludes client and other context and rejects invalid ranges", () => {
-  assert.equal(savedRecordPeriod("from=2026-11-04&to=2026-11-05&client=42&workflow=completed").toString(), "from=2026-11-04&to=2026-11-05");
-  assert.equal(savedRecordPeriod("from=2026-11-04").get("to"), "2026-11-04");
-  assert.equal(savedRecordPeriod("from=2026-11-05&to=2026-11-04"), null);
-  assert.equal(savedRecordPeriod("from=2026-02-30"), null);
-  assert.equal(savedRecordPeriod(null), null);
+test("an explicit date range is local to its URL", () => {
+  const historical = new URLSearchParams("from=2026-11-04&to=2026-11-05");
+  assert.equal(recordWorkspaceParams(historical, "2026-12-05", 7).start_to, "2026-11-06");
+  assert.equal(recordWorkspaceParams(new URLSearchParams(), "2026-12-05", 7).start_from, "2026-12-05");
 });
 
 

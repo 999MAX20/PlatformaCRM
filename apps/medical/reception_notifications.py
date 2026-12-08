@@ -43,16 +43,18 @@ def notice_access(actor, item):
     return "reception"
 
 
-def notify_reception(item, kind, recipients=None):
+def notify_reception(item, kind, recipients=None, *, event_code=""):
     from .participation_notifications import MedicalNotificationUnavailable
     try:
-        return _notify_reception(item, kind, recipients)
+        return _notify_reception(item, kind, recipients, event_code=event_code)
     except DatabaseError:
         raise MedicalNotificationUnavailable() from None
 
 
 @transaction.atomic
-def _notify_reception(item, kind, recipients=None):
+def _notify_reception(item, kind, recipients=None, *, event_code=""):
+    event_code = ({"new": "reception-onsite" if item.patient_in_clinic else "reception-new",
+                   "escalated": "reception-overdue"}.get(kind) or event_code)
     if recipients is None:
         if kind == "new":
             recipients = [row.user for row in BusinessMember.objects.select_related("user").filter(
@@ -65,9 +67,9 @@ def _notify_reception(item, kind, recipients=None):
         except (PermissionDenied, ModuleDisabled): continue
         if ReceptionNotice.objects.filter(request=item, revision=item.revision, kind=kind, recipient=recipient).exists(): continue
         priority = Notification.Priorities.HIGH if kind == "escalated" else Notification.Priorities.NORMAL
-        if not filter_notification_recipients(business=item.business, users=[recipient], category="system", priority=priority): continue
+        if not filter_notification_recipients(business=item.business, users=[recipient], category="reception", priority=priority): continue
         notice = Notification.objects.create(business=item.business, recipient=recipient, channel="system",
-            category="system", kind="work", priority=priority, text="", send_at=timezone.now(),
+            category="reception", kind="work", priority=priority, text="", event_code=event_code, send_at=timezone.now(),
             status="sent", action_url=ROUTE, publication_key=uuid4())
         ReceptionNotice.objects.create(request=item, revision=item.revision, kind=kind,
             recipient=recipient, notification=notice)

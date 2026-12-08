@@ -121,7 +121,6 @@ For defect fixes, UI/UX audits or functional certification read
 | Pre-pilot order / backend gaps | `docs/pilot/local-crm-completion.md` (current pilot plan), `actual_docs/PRE_PILOT_CODE_READINESS_MASTER.md`, `docs/pilot/backend-open-logic-register.md` |
 | Functional / recovery acceptance | `actual_docs/APP_FUNCTIONAL_CERTIFICATION.md`, `actual_docs/UNIFIED_FALLBACK_EXPERIENCE_PLAN.md` |
 | CRM behavior | `docs/crm/CRM_PRODUCTION_LAYER_PLAN.md`, `docs/security/PERMISSION_MATRIX.md`, `docs/ai/AI_ASSISTANT_RULES.md`, `docs/automation/automation-runtime.md`, `docs/billing/entitlements.md` |
-| Frontend | `docs/frontend/design-system.md`, `plan/ui_ux_design_system_reform.md` |
 | Integrations | `docs/integrations/CONNECTOR_BLUEPRINT.md`, `docs/integrations/integrations.md`, `docs/integrations/provider-rollout.md` |
 | Infrastructure | `docs/production/production-readiness.md`, `docs/production/production-readiness-10000-audit.md`, `docs/production/deployment.md`, `docs/production/paid-beta-gate.md` |
 | Verification | `docs/testing/testing.md`, `docs/testing/CODEX_TASK_TEMPLATE.md` |

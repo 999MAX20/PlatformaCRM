@@ -6,7 +6,8 @@ const params = (scope: SupportScope, extra: SupportFilters = {}) => ({ ...extra,
 const keyed = (scope: SupportScope, key: string) => ({ params: params(scope), headers: { "Idempotency-Key": key } });
 
 export const supportApi = {
-  list: async (scope: SupportScope, filters: SupportFilters) => (await apiClient.get<SupportPage<SupportCase>>(root(scope), { params: params(scope, filters) })).data,
+  list: async (scope: SupportScope, filters: SupportFilters, signal?: AbortSignal) =>
+    (await apiClient.get<SupportPage<SupportCase>>(root(scope), { params: params(scope, filters), signal })).data,
   detail: async (scope: SupportScope, id: number) => (await apiClient.get<SupportCase>(`${root(scope)}${id}/`, { params: params(scope) })).data,
   create: async (scope: SupportScope, payload: { subject: string; text: string; business?: number; incident?: SupportIncidentRef; requester_id?: number }, key: string) => (await apiClient.post<SupportCase>(root(scope), payload, keyed(scope, key))).data,
   incident: async (business: number, incident: SupportIncidentRef, page = 1) => (await apiClient.get<SupportPage<SupportCase> & { incident: SupportIncident }>("/api/platform/support-incidents/", { params: { business, ...incident, page, page_size: 10 } })).data,

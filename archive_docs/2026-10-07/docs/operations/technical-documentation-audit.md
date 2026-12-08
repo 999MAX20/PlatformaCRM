@@ -121,7 +121,6 @@ Backend/permissions/fallback/security/production источники сопост
 | [actual_docs/UNIFIED_FALLBACK_EXPERIENCE_PLAN.md](../../actual_docs/UNIFIED_FALLBACK_EXPERIENCE_PLAN.md) | `ACTIVE_PARTIAL` | FB-008 live и FB-009 manual evidence остаются открытыми. |
 | [actual_docs/UNIFIED_FALLBACK_INVENTORY.generated.md](../../actual_docs/UNIFIED_FALLBACK_INVENTORY.generated.md) | `GENERATED` | Только регенерация после фиксации исходников; не hand-edit и не PASS proof. |
 | [docs/README.md](../README.md) | `INDEX` | Навигация, не отдельная очередь задач. |
-| [docs/WARM_PREMIUM_CRM_REDESIGN_BRIEF.md](../WARM_PREMIUM_CRM_REDESIGN_BRIEF.md) | `REFERENCE_UI` | Оставлен для UI-владельца; не backend backlog. Полная UI-certification вне этого аудита. |
 | [docs/ai/AI_ASSISTANT_RULES.md](../ai/AI_ASSISTANT_RULES.md) | `ACTIVE_REFERENCE` | Предметный контракт/граница продукта; реализованные части не архивируются как правила. |
 | [docs/analytics/analytics-reporting.md](../analytics/analytics-reporting.md) | `ACTIVE_REFERENCE` | Предметный контракт/граница продукта; реализованные части не архивируются как правила. |
 | [docs/api/API_ACTION_CONTRACT.md](../api/API_ACTION_CONTRACT.md) | `ACTIVE_REFERENCE` | Предметный контракт/граница продукта; реализованные части не архивируются как правила. |
@@ -133,10 +132,7 @@ Backend/permissions/fallback/security/production источники сопост
 | [docs/crm/CRM_IMPLEMENTATION_TASKS.md](../../archive_docs/2026-09-14/docs/crm/CRM_IMPLEMENTATION_TASKS.md) | `CLOSED` | Архив; замена: `docs/crm/CRM_PRODUCTION_LAYER_PLAN.md` |
 | [docs/crm/CRM_PRODUCTION_LAYER_PLAN.md](../crm/CRM_PRODUCTION_LAYER_PLAN.md) | `ACTIVE_CONTRACT` | CRM strategy/invariants; завершённые checkpoints — evidence, не повторный backlog. |
 | [docs/data-exports.md](../data-exports.md) | `ACTIVE_REFERENCE` | Предметный контракт/граница продукта; реализованные части не архивируются как правила. |
-| [docs/frontend/archive/APP_UI_UX_REDESIGN_TASK.md](../frontend/archive/APP_UI_UX_REDESIGN_TASK.md) | `ALREADY_ARCHIVED` | Уже historical; не перемещать повторно и не открывать как новую задачу. |
-| [docs/frontend/design-system.md](../frontend/design-system.md) | `REFERENCE_UI` | Оставлен для UI-владельца; не backend backlog. Полная UI-certification вне этого аудита. |
 | [docs/frontend/product-ui-reform.md](../frontend/product-ui-reform.md) | `REFERENCE_UI` | Оставлен для UI-владельца; не backend backlog. Полная UI-certification вне этого аудита. |
-| [docs/frontend/ui-ux-implementation-standard.md](../frontend/ui-ux-implementation-standard.md) | `REFERENCE_UI` | Оставлен для UI-владельца; не backend backlog. Полная UI-certification вне этого аудита. |
 | [docs/frontend/ui-ux-polish-phase-10.md](../../archive_docs/2026-09-14/docs/frontend/ui-ux-polish-phase-10.md) | `HISTORICAL_DELIVERY` | Архив; замена: `actual_docs/CRM_WORKSPACE_UX_REFORM.md` |
 | [docs/integrations/CONNECTOR_BLUEPRINT.md](../integrations/CONNECTOR_BLUEPRINT.md) | `ACTIVE_CONTRACT_RUNBOOK` | Текущий provider/import contract; live availability отдельно в provider-rollout; WIP учитывать при интеграции. |
 | [docs/integrations/README.md](../integrations/README.md) | `INDEX` | Навигация, не отдельная очередь задач. |
@@ -214,7 +210,6 @@ Backend/permissions/fallback/security/production источники сопост
 | [plan/production_qa_2026_06_09.md](../../archive_docs/2026-09-14/plan/production_qa_2026_06_09.md) | `CLOSED_HISTORICAL` | Архив; замена: `actual_docs/APP_FUNCTIONAL_CERTIFICATION.md` |
 | [plan/readiness_plan.md](../../archive_docs/2026-09-14/plan/readiness_plan.md) | `SUPERSEDED` | Архив; замена: `docs/pilot/backend-open-logic-register.md` |
 | [plan/stabilization_audit_2026_06_08.md](../../archive_docs/2026-09-14/plan/stabilization_audit_2026_06_08.md) | `SUPERSEDED` | Архив; замена: `actual_docs/PRE_PILOT_CODE_READINESS_MASTER.md` |
-| [plan/ui_ux_design_system_reform.md](../../plan/ui_ux_design_system_reform.md) | `REFERENCE_UI` | Оставлен для UI-владельца; не backend backlog. Полная UI-certification вне этого аудита. |
 
 ## Правило поддержки после аудита
 

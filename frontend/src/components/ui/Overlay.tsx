@@ -290,7 +290,7 @@ export function Dialog({
           </h2>
           <div className="flex shrink-0 items-center gap-3">{headerActions}<CloseButton onClose={onClose} /></div>
         </header>
-        <div className={cn("min-h-0 flex-1", presentation === "entity" ? "flex flex-col overflow-y-auto bg-surface-card md:overflow-hidden" : "overflow-auto bg-surface-warm p-4 sm:p-5", bodyClassName)}>{children}</div>
+        <div className={cn("min-h-0 flex-1 bg-surface-card", presentation === "entity" ? "flex flex-col overflow-y-auto md:overflow-hidden" : "overflow-auto p-4 sm:p-5", bodyClassName)}>{children}</div>
         {footer ? <footer className="shrink-0 border-t border-platforma-border bg-surface-card px-4 py-3 sm:px-6">{footer}</footer> : null}
       </section>
     </div>,

@@ -24,7 +24,7 @@ class InvitationDeliveryTests(TestCase):
     def create(self, **values):
         with self.captureOnCommitCallbacks(execute=True):
             response = self.api.post(self.url, {"business": self.business.pk, "email": "invitee@example.invalid",
-                "role": "specialist", "delivery_channel": "email", **values}, format="json")
+                "access_cells": [], "delivery_channel": "email", **values}, format="json")
         self.assertEqual(response.status_code, 201, response.data)
         return BusinessInvitation.objects.get(pk=response.data["id"])
 
@@ -54,7 +54,8 @@ class InvitationDeliveryTests(TestCase):
         row.delivery_attempted_at -= timedelta(seconds=61)
         row.save(update_fields=["delivery_attempted_at"])
         revision = row.updated_at.isoformat()
-        response = self.resend(row)
+        with patch("apps.businesses.invitations.timezone.now", return_value=row.updated_at):
+            response = self.resend(row)
         self.assertEqual(response.status_code, 200, response.data)
         row.refresh_from_db()
         self.assertNotEqual(row.token, old_token)
@@ -115,7 +116,7 @@ class InvitationDeliveryTests(TestCase):
         with patch("apps.businesses.invitations.write_audit_log", side_effect=RuntimeError("audit failed")):
             with self.captureOnCommitCallbacks(execute=True):
                 response = self.api.post(self.url, {"business": self.business.pk, "email": "rollback@example.invalid",
-                    "role": "specialist", "delivery_channel": "email"}, format="json")
+                    "access_cells": [], "delivery_channel": "email"}, format="json")
                 self.assertEqual(response.status_code, 500)
         self.assertFalse(BusinessInvitation.objects.exists())
         row = self.create(delivery_channel="manual")

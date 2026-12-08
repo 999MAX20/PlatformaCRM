@@ -44,6 +44,10 @@ class Notification(SanitizedErrorFieldsMixin, TimeStampedModel):
         AI_ALERTS = "ai_alerts", "AI alerts"
         OUTREACH = "outreach", "Outreach"
         TASKS = "tasks", "Tasks"
+        APPOINTMENTS = "appointments", "Appointments"
+        RECEPTION = "reception", "Reception requests"
+        PARTICIPATION = "participation", "Treatment team"
+        MESSAGES = "messages", "Messages"
 
     class Priorities(models.TextChoices):
         LOW = "low", "Low"
@@ -71,6 +75,7 @@ class Notification(SanitizedErrorFieldsMixin, TimeStampedModel):
     channel = models.CharField(max_length=32, choices=Channels.choices, default=Channels.SYSTEM)
     category = models.CharField(max_length=32, choices=Categories.choices, default=Categories.SYSTEM)
     priority = models.CharField(max_length=32, choices=Priorities.choices, default=Priorities.NORMAL)
+    event_code = models.CharField(max_length=64, blank=True, default="", editable=False)
     text = models.TextField()
     send_at = models.DateTimeField()
     status = models.CharField(max_length=32, choices=Statuses.choices, default=Statuses.PENDING)

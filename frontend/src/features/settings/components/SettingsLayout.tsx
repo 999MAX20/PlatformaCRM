@@ -4,11 +4,15 @@ import { Card } from "../../../components/ui/Card";
 import { Drawer } from "../../../components/ui/Overlay";
 import { ErrorState } from "../../../components/ui/StateViews";
 import { PageLoadingScope } from "../../../components/ui/PageLoadingBoundary";
+import { cn } from "../../../lib/cn";
 import { useI18n } from "../../../lib/i18n";
 
-export function SettingsSection({ id, active, title, actions, children }: { id: string; active: string; title: string; actions?: ReactNode; children: ReactNode; }) {
-  return <Card id={id} hidden={active !== id} className="min-w-0 scroll-mt-20 shadow-none">
-    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-platforma-border p-4 sm:px-5 sm:py-5">
+export function SettingsSection({ id, active, title, actions, children, singleLineHeader = false, fillViewport = false }: {
+  id: string; active: string; title: string; actions?: ReactNode; children: ReactNode; singleLineHeader?: boolean; fillViewport?: boolean;
+}) {
+  return <Card id={id} hidden={active !== id} className={cn("min-w-0 scroll-mt-20 shadow-none", fillViewport && active === id && "flex h-full min-h-0 flex-col")}>
+    <header className={cn("flex shrink-0 items-center justify-between border-b border-platforma-border sm:px-5 sm:py-5",
+      singleLineHeader ? "gap-2 px-3 py-4" : "flex-wrap gap-3 p-4")}>
       <h1 className="text-[22px] font-bold leading-[30px] text-platforma-text">{title}</h1>
       {actions}
     </header>

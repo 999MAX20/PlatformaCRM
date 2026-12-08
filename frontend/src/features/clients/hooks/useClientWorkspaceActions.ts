@@ -55,6 +55,31 @@ export function useClientWorkspaceActions(clientId: Id | null) {
     },
   });
 
+  const previewMerge = useMutation({
+    mutationFn: (duplicateId: Id) => clientsApi.mergeDryRun({ id: clientId as Id, duplicate_client_id: duplicateId }),
+    onError: (error) => notifyError(error),
+  });
+
+  const mergeClient = useMutation({
+    mutationFn: (duplicateId: Id) => clientsApi.merge({ id: clientId as Id, duplicate_client_id: duplicateId }),
+    onSuccess: async (result) => {
+      previewMerge.reset();
+      setEditOpen(false);
+      await Promise.all([
+        invalidateClient(),
+        queryClient.invalidateQueries({ queryKey: ["crm-card", "client", result.deleted_duplicate.id] }),
+        queryClient.invalidateQueries({ queryKey: ["appointments"] }),
+        queryClient.invalidateQueries({ queryKey: ["client-payments"] }),
+        queryClient.invalidateQueries({ queryKey: ["visit-plans"] }),
+      ]);
+      notifySuccess(t("common.saved"));
+    },
+    onError: (error) => {
+      if (["permission", "validation", "not_found", "conflict"].includes(normalizeAppError(error).category)) previewMerge.reset();
+      notifyError(error);
+    },
+  });
+
   const addTagMutation = useMutation({
     mutationFn: async ({ tagName }: { tagName: string }) => {
       if (!business?.id || !clientId)
@@ -131,6 +156,8 @@ export function useClientWorkspaceActions(clientId: Id | null) {
     archiveMutation,
     business,
     editOpen,
+    mergeClient,
+    previewMerge,
     requestArchiveClient,
     saveClientMutation,
     setEditOpen,

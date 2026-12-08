@@ -40,7 +40,7 @@ export function LeadCaptureFormsModal({ business, onClose }: { business: Id; onC
   const back = () => { setEditing(null); setRemoving(null); setFormId(null); remove.reset(); };
   return <Modal open title={t("settings.leadFormsTitle")} onClose={() => { if (!savingField && !create.isPending && !remove.isPending) onClose(); }} size="lg" testId="lead-capture-forms">
     {formId === null ? <div className="space-y-4">
-      {forms.isPending ? <LoadingState /> : forms.isError ? <ErrorState error={forms.error} action={<Button onClick={() => void forms.refetch()}>{t("common.retry")}</Button>} /> : <>
+      {forms.isPending ? <LoadingState /> : forms.isError ? <ErrorState error={forms.error} onReadRetry={() => forms.refetch({ cancelRefetch: false })} retrying={forms.isFetching} /> : <>
         {forms.data.results.map(row => <Button key={row.id} variant="secondary" className="w-full justify-start" onClick={() => setFormId(row.id)}>{row.name}</Button>)}
         {!forms.data.results.length && <EmptyState title={t("settings.noLeadFormsTitle")} />}
         {(forms.data.previous || forms.data.next) && <nav className="flex justify-between" aria-label={t("captureFields.pages")}>
@@ -56,10 +56,10 @@ export function LeadCaptureFormsModal({ business, onClose }: { business: Id; onC
       </>}
     </div> : <div className="space-y-4">
       <Button variant="secondary" onClick={back} disabled={remove.isPending || savingField}>{t("common.back")}</Button>
-      {form.isPending ? <LoadingState /> : form.isError ? <ErrorState error={form.error} action={<Button onClick={() => void form.refetch()}>{t("common.retry")}</Button>} /> : String(form.data.business) !== String(business) ? <ForbiddenState /> : <>
+      {form.isPending ? <LoadingState /> : form.isError ? <ErrorState error={form.error} onReadRetry={() => form.refetch({ cancelRefetch: false })} retrying={form.isFetching} /> : String(form.data.business) !== String(business) ? <ForbiddenState /> : <>
         <h3 className="text-base font-semibold text-platforma-ink">{form.data.name}</h3>
         {editing !== null ? editing === "new" ? <LeadCaptureFieldsEditor key="new" form={formId} onSaved={saved} onCancel={() => setEditing(null)} onBusyChange={setSavingField} />
-          : field.isPending ? <LoadingState /> : field.isError ? <ErrorState error={field.error} action={<Button onClick={() => void field.refetch()}>{t("common.retry")}</Button>} />
+          : field.isPending ? <LoadingState /> : field.isError ? <ErrorState error={field.error} onReadRetry={() => field.refetch({ cancelRefetch: false })} retrying={field.isFetching} />
           : String(field.data.form) === String(formId) ? <LeadCaptureFieldsEditor key={field.data.id} form={formId} initial={field.data} onSaved={saved} onCancel={() => setEditing(null)} onBusyChange={setSavingField} /> : <ForbiddenState />
         : removing ? <div className="space-y-3">
           <p>{t("captureFields.deleteConfirm", { label: removing.label })}</p>

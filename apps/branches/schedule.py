@@ -9,6 +9,8 @@ from apps.core.domain_errors import ScheduleConflict
 from apps.scheduling.models import Appointment
 from .models import Branch, BranchService, BranchTravelTime, ScheduleDay, SpecialistAbsence, SpecialistBranch
 
+UNSPECIFIED_VISIT_MINUTES = 30
+
 
 def resolve_branch(business, branch=None):
     if branch is not None:
@@ -28,6 +30,11 @@ def resolve_branch(business, branch=None):
 
 def booking_terms(business, service, resource, branch=None, *, appointment=None):
     branch = resolve_branch(business, branch)
+    if service is None:
+        if not branch or (resource and not branch.specialist_assignments.filter(resource=resource, is_active=True).exists()):
+            raise ValidationError({"resource": "Select a specialist assigned to the dental branch."})
+        duration = appointment.booked_duration_minutes if appointment else None
+        return branch, duration or UNSPECIFIED_VISIT_MINUTES, None
     if branch is None or branch.uses_business_defaults:
         if branch and appointment and appointment.branch_id == branch.pk and appointment.booked_duration_minutes:
             return branch, appointment.booked_duration_minutes, appointment.booked_price
@@ -63,7 +70,12 @@ def normalize_intervals(intervals):
             raise ValidationError({"intervals": "Use start/end times in HH:MM format."})
         if start >= end:
             raise ValidationError({"intervals": "Start must precede end; split overnight work into separate dates."})
-        result.append({"start": start.strftime("%H:%M"), "end": end.strftime("%H:%M")})
+        interval = {"start": start.strftime("%H:%M"), "end": end.strftime("%H:%M")}
+        if item.get("room") is not None:
+            if type(item["room"]) is not int or item["room"] < 1:
+                raise ValidationError({"intervals": "Select a valid room."})
+            interval["room"] = item["room"]
+        result.append(interval)
     result.sort(key=lambda item: item["start"])
     if any(left["end"] > right["start"] for left, right in zip(result, result[1:])):
         raise ValidationError({"intervals": "Working intervals must not overlap."})
@@ -77,6 +89,78 @@ def day_intervals(branch, resource, *, date=None, weekday=None):
         row = query.filter(date__isnull=True, weekday=date.weekday() if date else weekday,
                            effective_from__lte=date or timezone.localdate()).order_by("-effective_from").first()
     return row.intervals if row else []
+
+
+def branch_opening_hours(branch, date):
+    if not branch.uses_business_defaults:
+        return day_intervals(branch, None, date=date)
+    from apps.scheduling.availability import _working_hours_for
+
+    opening = _working_hours_for(branch.business, date.weekday())
+    if opening is None or opening.is_day_off:
+        return []
+    return [{"start": f"{opening.start_time:%H:%M}", "end": f"{opening.end_time:%H:%M}"}]
+
+
+def room_shift_matches(branch, resource, room_id, date, start, end):
+    """Check who works in this room for the entire interval, including dated changes."""
+    available_staff = branch.specialist_assignments.filter(is_active=True, resource__is_active=True,
+        resource__retired_at__isnull=True).values_list("resource_id", flat=True)
+    absent = set(SpecialistAbsence.objects.filter(business=branch.business, resource_id__in=available_staff,
+        starts_on__lte=date, ends_on__gte=date).filter(Q(branch=branch) | Q(branch__isnull=True))
+        .values_list("resource_id", flat=True))
+    rows = ScheduleDay.objects.filter(branch=branch, resource_id__in=available_staff).filter(
+        Q(date=date) | Q(date__isnull=True, weekday=date.weekday(), effective_from__lte=date))
+    schedules = {}
+    for row in rows.order_by("date", "effective_from"):
+        if row.resource_id not in absent:
+            schedules[(row.resource_id, row.date)] = row.intervals
+    has_shift = False
+    for staff_id in {identifier for identifier, _date in schedules}:
+        for interval in schedules.get((staff_id, date), schedules.get((staff_id, None), [])):
+            if interval.get("room") != room_id:
+                continue
+            if staff_id == resource.pk:
+                has_shift |= interval["start"] <= start and end <= interval["end"]
+            elif interval["start"] < end and start < interval["end"]:
+                return False
+    return has_shift
+
+
+def dental_slot_room(branch, resource, start, end):
+    from apps.scheduling.availability import business_zone
+
+    zone = business_zone(branch.business)
+    start, end = start.astimezone(zone), end.astimezone(zone)
+    if start.date() == end.date():
+        for shift in day_intervals(branch, resource, date=start.date()):
+            if shift.get("room") and shift["start"] <= f"{start:%H:%M}" and f"{end:%H:%M}" <= shift["end"]:
+                return shift["room"]
+    if not branch.uses_business_defaults:
+        raise ScheduleConflict(errors={"start_at": "Select an interval with a specialist and an assigned room."})
+    return None
+
+
+def validate_room_schedule(branch, resource, *, weekday, date, effective_from):
+    """A room assignment must be unambiguous on the affected dates."""
+    active = branch.specialist_assignments.filter(is_active=True, resource__is_active=True,
+        resource__retired_at__isnull=True).values_list("resource_id", flat=True)
+    rows = list(ScheduleDay.objects.filter(branch=branch, resource_id__in=active).order_by("effective_from"))
+    if date:
+        affected = {date}
+    else:
+        changes = {effective_from}
+        changes.update(row.effective_from for row in rows if row.weekday == weekday and row.effective_from >= effective_from)
+        affected = {value + timedelta(days=(weekday - value.weekday()) % 7) for value in changes}
+        affected.update(row.date for row in rows if row.date and row.date >= effective_from and row.date.weekday() == weekday)
+    for value in affected:
+        weekly = {row.resource_id: row.intervals for row in rows if row.weekday == value.weekday() and row.effective_from <= value}
+        weekly.update({row.resource_id: row.intervals for row in rows if row.date == value})
+        own = [interval for interval in weekly.pop(resource.pk, []) if interval.get("room")]
+        for intervals in weekly.values():
+            if any(left["room"] == right.get("room") and left["start"] < right["end"] and right["start"] < left["end"]
+                   for left in own for right in intervals):
+                raise ScheduleConflict(errors={"intervals": "This room is already assigned to another specialist during this shift."})
 
 
 def travel_minutes(business, left_id, right_id):
@@ -140,9 +224,25 @@ def _windows(branch, resource, date):
     return sorted(windows)
 
 
+def staff_shift_windows(branch, resource, date):
+    if not branch.uses_business_defaults:
+        return _windows(branch, resource, date)
+    from apps.scheduling.availability import _working_window, business_zone
+
+    if resource_absent(resource, date, branch):
+        return []
+    window = _working_window(branch.business, date, resource, branch)
+    if window is None:
+        return []
+    zone = business_zone(branch.business)
+    start, end = window
+    return [(timezone.make_aware(datetime.combine(date, start), zone),
+             timezone.make_aware(datetime.combine(date, end), zone))]
+
+
 def _conflicts(business, branch, resource, start, end, *, exclude=None):
-    from apps.scheduling.availability import business_zone
-    visits = Appointment.objects.filter(business=business, resource=resource)
+    from apps.scheduling.availability import business_zone, scheduled_staff_assignment
+    visits = Appointment.objects.filter(scheduled_staff_assignment(resource), business=business)
     visits = visits.exclude(status__in=[Appointment.Statuses.CANCELLED, Appointment.Statuses.RESCHEDULED])
     if exclude:
         visits = visits.exclude(pk=exclude.pk)
@@ -163,9 +263,11 @@ def _conflicts(business, branch, resource, start, end, *, exclude=None):
     return False
 
 
-def branch_available_slots(business, service, date, *, resource, branch, after_time=None, exclude_appointment=None):
+def branch_available_slots(business, service, date, *, resource, branch, after_time=None, exclude_appointment=None,
+                           duration_minutes=None):
     from apps.scheduling.availability import SLOT_STEP_MINUTES, business_zone
-    branch, duration, _ = booking_terms(business, service, resource, branch, appointment=exclude_appointment)
+    branch, booked_minutes, _ = booking_terms(business, service, resource, branch, appointment=exclude_appointment)
+    duration = timedelta(minutes=booked_minutes if duration_minutes is None else duration_minutes)
     result = []
     for start, end in _windows(branch, resource, date):
         current = start
@@ -175,21 +277,21 @@ def branch_available_slots(business, service, date, *, resource, branch, after_t
                 threshold = timezone.make_aware(threshold, business_zone(business))
             while current < threshold:
                 current += timedelta(minutes=SLOT_STEP_MINUTES)
-        while current + timedelta(minutes=duration) <= end:
-            finish = current + timedelta(minutes=duration)
+        while current + duration <= end:
+            finish = current + duration
             if not _conflicts(business, branch, resource, current, finish, exclude=exclude_appointment):
                 result.append(current)
             current += timedelta(minutes=SLOT_STEP_MINUTES)
     return sorted(set(result))
 
 
-def validate_branch_slot(business, service, start, *, resource, branch, exclude_appointment=None):
+def validate_branch_slot(business, service, start, *, resource, branch, exclude_appointment=None, duration_minutes=None):
     from apps.scheduling.availability import business_zone
     branch, duration, _ = booking_terms(business, service, resource, branch, appointment=exclude_appointment)
     zone = business_zone(business)
     if timezone.is_naive(start):
         start = timezone.make_aware(start, zone)
-    end = start + timedelta(minutes=duration)
+    end = start + timedelta(minutes=duration if duration_minutes is None else duration_minutes)
     windows = _windows(branch, resource, start.astimezone(zone).date())
     if not any(start >= lower and end <= upper for lower, upper in windows):
         raise ScheduleConflict(errors={"start_at": "Select a time inside branch and specialist working hours."})

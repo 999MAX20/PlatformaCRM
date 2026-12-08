@@ -16,7 +16,7 @@ function evaluate(source, bindings = {}) {
   return exports;
 }
 
-const { hasPermission } = evaluate(await read("lib/permissions.ts"));
+const { canOpenAIAgents, hasPermission } = evaluate(await read("lib/permissions.ts"));
 const { merchantNavigationItem } = evaluate(await read("app/routeMetadata.ts"));
 const sidebarSource = await read("components/layout/Sidebar.tsx");
 const syntax = ts.createSourceFile("Sidebar.tsx", sidebarSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -32,7 +32,7 @@ const icons = Object.fromEntries(iconImport.importClause.namedBindings.elements.
 const navigation = evaluate(
   declarations.map((node) => node.getText(syntax)).join("\n") +
     "\nexport { desktopSections, mobileDrawerSections, filterSidebarItem, isItemActive };",
-  { hasPermission, merchantNavigationItem, ...icons },
+  { canOpenAIAgents, hasPermission, merchantNavigationItem, ...icons },
 );
 
 function member({ grants = true, enabled = true } = {}) {
@@ -64,6 +64,12 @@ for (const layout of ["desktopSections", "mobileDrawerSections"]) {
     assert.equal(navigation.filterSidebarItem(agent, member({ grants: false }), 1), null);
     assert.equal(navigation.filterSidebarItem(agent, member({ enabled: false }), 1), null);
     assert.equal(navigation.filterSidebarItem(agent, member(), 2), null);
+  });
+  test(`${layout}: dental memberships require automation permission for agents`, () => {
+    const user = member();
+    assert.equal(navigation.filterSidebarItem(agent, user, 1, false, true), null);
+    user.effective_permissions["1"] = [{ resource: "ai_automation", action: "view" }];
+    assert.ok(navigation.filterSidebarItem(agent, user, 1, false, true));
   });
 }
 

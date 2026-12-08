@@ -16,8 +16,10 @@ from .clinical_identity import assert_verified_clinical_identity
 from .common_template_services import read_approved_template_version
 from .document_content import append_document_revision, read_document_revision, validate_document_template
 from .document_rendering import document_snapshot_context, document_source_context, document_source_digest
+from .form_058 import FORM_058_CODE
 from .identity_crypto import MedicalDataUnavailable, medical_request_digest
 from .models import MedicalDocument, MedicalDocumentRevision, MedicalEncounter, MedicalEncounterRevision, MedicalTemplateReview, PatientProfile
+from .owner_reads import can_read_medical_as_owner, owner_medical_appointment
 from .participation_access import assert_treatment_medical_basis
 from .role_access import assert_medical_branch_permission, assert_medical_role_permission
 
@@ -28,7 +30,7 @@ def save_primary_document_draft(*, actor, business_id, patient_id, encounter_id,
                                 idempotency_key, template=None, document_id=None,
                                 expected_document_revision=None, participation_id=None, reason="",
                                 template_version_id=None, document_text=None, expected_source_digest=None,
-                                assistant_invitation_id=None):
+                                assistant_invitation_id=None, preparation_token=None):
     """Save a clinician's draft or an explicitly assigned assistant's preparation."""
     identifiers = [business_id, patient_id, encounter_id, expected_encounter_revision, expected_patient_revision]
     if document_id is not None:
@@ -41,6 +43,8 @@ def save_primary_document_draft(*, actor, business_id, patient_id, encounter_id,
         identifiers.append(assistant_invitation_id)
         if participation_id is not None:
             raise ValidationError({"basis": "Select one appointment access basis."})
+    if preparation_token and (document_id is not None or template_version_id is None):
+        raise ValidationError({"preparation_token": "Use this preparation for a new approved-template draft."})
     if any(type(value) is not int or value <= 0 for value in identifiers):
         raise ValidationError({"document": "Provide valid identifiers and revisions."})
     if not isinstance(idempotency_key, str) or not idempotency_key.strip() or len(idempotency_key) > 128:
@@ -104,6 +108,8 @@ def save_primary_document_draft(*, actor, business_id, patient_id, encounter_id,
         template_source = {"template_id": approved["template_id"], "version_id": template_version_id,
             "revision": approved["revision"], "review_id": review.pk,
             "approved_by": review.decided_by_id, "approved_at": review.decided_at.isoformat()}
+    if template["code"] == FORM_058_CODE:
+        raise ValidationError({"template": "Use the 058/u form from the finalized encounter."})
     document = None
     if document_id is not None:
         document = MedicalDocument.objects.select_for_update().filter(pk=document_id,
@@ -126,6 +132,11 @@ def save_primary_document_draft(*, actor, business_id, patient_id, encounter_id,
         source = MedicalEncounterRevision.objects.filter(encounter=encounter, revision=encounter.revision).first()
         if source is None:
             raise MedicalDataUnavailable()
+        if preparation_token:
+            from apps.scheduling.booking_preparation import Kind, consume_booking_preparation
+
+            consume_booking_preparation(actor=actor, appointment=encounter.appointment, token=preparation_token,
+                                        kind=Kind.TEMPLATE, template_version=template_version_id)
         if expected_source_digest is not None:
             current_source = document_source_context(business=business, encounter=encounter, source=source)
             actual_digest = document_source_digest(context=current_source, business_id=business_id,
@@ -153,6 +164,8 @@ def save_primary_document_draft(*, actor, business_id, patient_id, encounter_id,
         content.update(template_source=template_source, document_text=document_text)
     if expected_source_digest is not None:
         content["expected_source_digest"] = expected_source_digest
+    if preparation_token:
+        content["preparation_token"] = str(preparation_token)
     result = run_idempotent_crm_command(business=business, actor=actor, action="medical.document." + action,
         idempotency_key=medical_request_digest({"key": idempotency_key}, business_id=business_id),
         payload={"patient": patient_id, "encounter": encounter_id, "document": document_id,
@@ -173,9 +186,12 @@ def read_document_for_treating_clinician(*, actor, business_id, patient_id, vers
         raise ValidationError({"document": "Provide valid identifiers."})
     business, patient = document_read_context(actor=actor, business_id=business_id, patient_id=patient_id,
         appointment_id=appointment_id, participation_id=participation_id, head_branch_id=head_branch_id)
-    version = MedicalDocumentRevision.objects.select_related("document").filter(pk=version_id,
+    versions = MedicalDocumentRevision.objects.select_related("document").filter(pk=version_id,
         document__business=business, document__encounter__business=business,
-        document__encounter__patient=patient).first()
+        document__encounter__patient=patient)
+    if not can_read_medical_as_owner(actor, business):
+        versions = versions.exclude(document__template_code=FORM_058_CODE)
+    version = versions.first()
     if version is None or (head_branch_id is not None and version.document.encounter.branch_id != head_branch_id):
         raise PermissionDenied()
     return document_version_payload(actor=actor, business=business, patient=patient, version=version)
@@ -192,12 +208,15 @@ def document_read_context(*, actor, business_id, patient_id, appointment_id=None
     business = Business.objects.select_for_update().filter(pk=business_id).first()
     if business is None:
         raise NotFound()
-    role = assert_medical_role_permission(actor, business, "medical_documents", "view")
+    owner_read = appointment_id is not None and can_read_medical_as_owner(actor, business)
+    role = None if owner_read else assert_medical_role_permission(actor, business, "medical_documents", "view")
     patient = PatientProfile.objects.select_for_update().filter(pk=patient_id,
         business=business, client__business_id=business_id).first()
     if patient is None:
         raise NotFound()
-    if appointment_id is not None:
+    if owner_read:
+        owner_medical_appointment(business, appointment_id, patient=patient)
+    elif appointment_id is not None:
         assert_appointment_medical_basis(actor=actor, business=business, patient_id=patient_id,
             appointment_id=appointment_id, resource="medical_documents")
     elif participation_id is not None:

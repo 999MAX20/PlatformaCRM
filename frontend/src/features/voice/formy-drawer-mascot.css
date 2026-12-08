@@ -1,0 +1,103 @@
+.formy-drawer-mascot {
+  position: fixed;
+  top: calc(var(--formy-drawer-top) + var(--formy-drawer-height) / 2);
+  /* The sprites have transparent margins around the character. */
+  right: calc(var(--formy-drawer-width) - 14px);
+  width: 134px;
+  height: 119px;
+  translate: 0 -50%;
+  pointer-events: none;
+}
+
+.formy-drawer-mascot-body {
+  position: absolute;
+  inset: 0;
+  rotate: 3deg;
+  transform-origin: 50% 70%;
+  background: url("./assets/formy-head-front.png") center / contain no-repeat;
+}
+
+.formy-drawer-mascot-eyes {
+  position: absolute;
+  inset: 0;
+  translate: 2px 0;
+}
+
+.formy-drawer-mascot-eyes::before,
+.formy-drawer-mascot-eyes::after {
+  content: "";
+  position: absolute;
+  top: 54px;
+  width: 7px;
+  height: 14px;
+  border-radius: 6px;
+  background: #fff5dc;
+}
+
+.formy-drawer-mascot-eyes::before { left: 65px; }
+.formy-drawer-mascot-eyes::after { left: 85px; }
+.formy-drawer-mascot[data-attention="composer"] .formy-drawer-mascot-body { rotate: 6deg; }
+.formy-drawer-mascot[data-attention="composer"] .formy-drawer-mascot-eyes { translate: 4px 4px; }
+.formy-drawer-mascot[data-attention="thread"] .formy-drawer-mascot-eyes { translate: 5px -3px; }
+.formy-drawer-mascot[data-attention="pointer"] .formy-drawer-mascot-eyes {
+  translate: var(--formy-pointer-x, 0) var(--formy-pointer-y, 0);
+}
+.formy-drawer-mascot[data-pose] .formy-drawer-mascot-eyes { visibility: hidden; }
+.formy-drawer-mascot[data-pose="listening"] .formy-drawer-mascot-body {
+  rotate: 0deg;
+  background-image: url("./assets/formy-dock-listen.png");
+}
+.formy-drawer-mascot[data-pose="thinking"] .formy-drawer-mascot-body {
+  rotate: -5deg;
+  background-image: url("./assets/formy-dock-think.png");
+}
+.formy-drawer-mascot[data-pose="ready"] { right: calc(var(--formy-drawer-width) + 4px); }
+.formy-drawer-mascot[data-pose="ready"] .formy-drawer-mascot-body {
+  rotate: 5deg;
+  background-image: url("./assets/formy-dock-ready.png");
+}
+
+@media (max-width: 559px) {
+  .formy-drawer-mascot { display: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .formy-drawer-mascot {
+    transition: top 240ms ease-out;
+    animation: formy-drawer-arrive 350ms ease-out;
+  }
+  .formy-drawer-mascot-body { transition: rotate 220ms ease-out; }
+  .formy-drawer-mascot-eyes { transition: translate 200ms ease-out; }
+  .formy-drawer-mascot:not([data-attention], [data-pose]) .formy-drawer-mascot-eyes {
+    animation: formy-drawer-glance 9s ease-in-out infinite;
+  }
+  .formy-drawer-mascot:not([data-pose]) .formy-drawer-mascot-eyes::before,
+  .formy-drawer-mascot:not([data-pose]) .formy-drawer-mascot-eyes::after {
+    animation: formy-drawer-blink 6s ease-in-out infinite;
+  }
+  .formy-drawer-mascot:not([data-pose], [data-attention="composer"]) .formy-drawer-mascot-body {
+    animation: formy-drawer-idle 8s ease-in-out infinite;
+  }
+  .formy-drawer-mascot[data-pose="listening"] .formy-drawer-mascot-body { animation: formy-drawer-listen 440ms ease-out; }
+  .formy-drawer-mascot[data-pose="thinking"] .formy-drawer-mascot-body { animation: formy-drawer-think 1.7s ease-in-out infinite; }
+  .formy-drawer-mascot[data-pose="ready"] .formy-drawer-mascot-body { animation: formy-drawer-reply 620ms ease-out; }
+
+  @keyframes formy-drawer-arrive { from { transform: translateX(-8px); } }
+  @keyframes formy-drawer-idle {
+    0%, 24%, 52%, 100% { translate: 0; }
+    36% { translate: 2px -2px; }
+    73% { translate: -2px -2px; }
+  }
+  @keyframes formy-drawer-glance {
+    0%, 25%, 85%, 100% { translate: 2px 0; }
+    34%, 49% { translate: 5px -3px; }
+    58%, 70% { translate: 4px 4px; }
+  }
+  @keyframes formy-drawer-blink {
+    0%, 31%, 35%, 81%, 85%, 100% { scale: 1; }
+    33%, 83% { scale: 1 .14; }
+  }
+  @keyframes formy-drawer-listen { 45% { translate: 3px -4px; } }
+  @keyframes formy-drawer-think { 50% { translate: 0 -3px; rotate: -2deg; } }
+  @keyframes formy-drawer-reply { 35% { translate: 2px -6px; rotate: 8deg; } }
+}

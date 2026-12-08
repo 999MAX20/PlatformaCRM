@@ -76,3 +76,23 @@ def connected_number(waba_id):
     if number.get("status") != "CONNECTED" or not number.get("id") or not number.get("phoneNumber"):
         raise YCloudError("number_not_ready", retryable=True)
     return number
+
+
+def download_media(link, *, limit):
+    from apps.integrations.ycloud.media_payload import valid_download_link
+
+    if not configured() or not valid_download_link(link):
+        raise YCloudError("media_unavailable")
+    req = request.Request(link, headers={"X-API-Key": settings.YCLOUD_API_KEY}, method="GET")
+    try:
+        with request.build_opener(NoRedirect).open(req, timeout=10) as response:
+            if response.status != 200:
+                raise YCloudError("media_unavailable")
+            content = response.read(limit + 1)
+        if not content or len(content) > limit:
+            raise YCloudError("media_size")
+        return content
+    except error.HTTPError as exc:
+        raise YCloudError("media_download_failed", retryable=exc.code == 429 or exc.code >= 500) from None
+    except (error.URLError, OSError, ValueError):
+        raise YCloudError("media_download_failed", retryable=True) from None

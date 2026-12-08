@@ -1,3 +1,4 @@
+import { withCrmConfirmation } from "./crm-confirm";
 import { openClinicalWorkspace } from "./clinical-card-navigation";
 import { execFileSync } from "node:child_process";
 import { test, expect } from "@playwright/test";
@@ -118,11 +119,11 @@ for (const [language, dictionary] of Object.entries({ ru, kk, en })) {
         await inspector.getByRole("button", { name: t("medical.tooth.save"), exact: true }).click();
         await expect(observation).toHaveValue("Keep local tooth conflict text");
         await expect(observation).toHaveAttribute("readonly", "");
-        page.once("dialog", dialog => dialog.dismiss());
-        await inspector.getByRole("button", { name: t("medical.clinical.reload"), exact: true }).click();
+
+        await withCrmConfirmation(page, "dismiss", () => inspector.getByRole("button", { name: t("medical.clinical.reload"), exact: true }).click());
         await expect(observation).toHaveValue("Keep local tooth conflict text");
-        page.once("dialog", dialog => dialog.accept());
-        await inspector.getByRole("button", { name: t("medical.clinical.reload"), exact: true }).click();
+
+        await withCrmConfirmation(page, "accept", () => inspector.getByRole("button", { name: t("medical.clinical.reload"), exact: true }).click());
         await expect(inspector).not.toBeVisible();
       } else {
         await observation.fill("Discard synthetic observation");

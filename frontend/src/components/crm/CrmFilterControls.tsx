@@ -17,15 +17,17 @@ import { CrmFilterFields, fieldOptions, filterFields, type FilterOptions } from 
 import { crmFilterDefaults, crmFilterKeysFor, useCrmFilters, type CrmFilterKind, type CrmFilterValues } from "./useCrmFilters";
 
 type SavedView = { id: string; name: string; values: CrmFilterValues };
-export function CrmFilterControls({ kind, searchLabel, counts, options = {}, actions, context, extraFilterAction, compact = false, customDefinitions = [] }: {
+export function CrmFilterControls({ kind, searchLabel, counts, options = {}, actions, context, extraFilterAction, compact = false, customDefinitions = [], filters }: {
   kind: CrmFilterKind; searchLabel: string; counts?: Record<string, number | undefined>; options?: FilterOptions;
   actions?: ReactNode; context?: ReactNode; extraFilterAction?: ReactNode;
   compact?: boolean; customDefinitions?: CustomFieldDefinition[];
+  filters?: ReturnType<typeof useCrmFilters>;
 }) {
   const { t } = useI18n();
   const { user } = useAuth();
   const { business } = useActiveBusiness();
-  const { state, update, reset } = useCrmFilters(kind);
+  const urlFilters = useCrmFilters(kind);
+  const { state, update, reset } = filters ?? urlFilters;
   const defaults = crmFilterDefaults(kind);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -87,14 +89,14 @@ export function CrmFilterControls({ kind, searchLabel, counts, options = {}, act
           </div>
         </details>}
         {error ? <p role="alert" className="text-sm text-platforma-danger">{error}</p> : null}
-        <div className="sticky bottom-0 flex flex-wrap justify-between gap-2 border-t border-platforma-border bg-platforma-card pt-3">
+        <div className="sticky -bottom-3 z-10 -mx-3 -mb-3 flex flex-wrap justify-between gap-2 border-t border-platforma-border bg-surface-card p-3 sm:-bottom-4 sm:-mx-4 sm:-mb-4 sm:p-4">
           <Button type="button" variant="ghost" onClick={() => { setDraft({ ...defaults, pipeline: state.pipeline }); setError(""); }}>{t("common.reset")}</Button>
           <div className="flex gap-2"><Button type="button" variant="secondary" onClick={() => close()}>{t("common.cancel")}</Button><Button type="submit">{t("crmFilters.apply")}</Button></div>
         </div>
       </form>
   );
   const appliedCount = chips.length + (state.custom_field ? 1 : 0);
-  if (compact) return <div data-testid={`${kind}-unified-toolbar`} className="space-y-2"><div className="flex flex-wrap items-center gap-2 px-1 lg:flex-nowrap lg:overflow-x-auto">
+  if (compact) return <div data-testid={`${kind}-unified-toolbar`} className="space-y-2"><div className="flex flex-wrap items-center gap-2 lg:flex-nowrap lg:overflow-x-auto">
     <label className="relative w-full lg:w-[var(--global-search-width,480px)] max-w-full min-w-0 shrink-0">
       <Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-platforma-muted" />
       <input aria-label={searchLabel} placeholder={searchLabel} data-testid={`${kind}-search-input`} value={state.search} onChange={event => update({ search: event.target.value }, true)} className="platforma-focus-ring h-10 w-full rounded-control border border-platforma-control bg-platforma-card pl-9 pr-3 text-sm text-platforma-text placeholder:text-platforma-muted max-sm:h-11" />

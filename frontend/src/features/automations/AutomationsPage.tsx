@@ -1,3 +1,4 @@
+import { useSectionQueriesFailure } from "../../components/ui/SectionReadFailure";
 import { AutomationEditorDialog } from "./AutomationEditorDialog";
 import { AutomationCreateDialog } from "./AutomationCreateDialog";
 import { AutomationRunDetails } from "./AutomationRunDetails";
@@ -100,6 +101,8 @@ export function AutomationsPage() {
   const ruleSummary = automationRules.isError ? undefined : automationRules.data?.summary;
   const runSummary = runs.isError ? undefined : runs.data?.summary;
 
+  const sectionFailure = useSectionQueriesFailure([automationRules, templates]);
+  if (sectionFailure) return sectionFailure;
   if (!business) return <ErrorState message={t("automations.noBusiness")} />;
   if (automationRules.isLoading || templates.isLoading)
     return <LoadingState scope="page" />;

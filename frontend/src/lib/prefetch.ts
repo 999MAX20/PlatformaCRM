@@ -55,17 +55,17 @@ export function prefetchRouteData(path: string, queryClient: QueryClient, busine
   }
 
   if (path.startsWith(routeMetadata.conversations.path)) {
-    const summaryKey = ["inbox-summary", businessId];
-    const conversationFilters = normalizeFilters({});
+    const summaryKey = ["inbox-summary", business];
+    const conversationFilters = { ...normalizeFilters({}), business };
     void Promise.allSettled([
       queryClient.prefetchQuery({ queryKey: inboxQueryKeys.conversations(conversationFilters), queryFn: () => inboxApi.listConversations(conversationFilters), ...prefetchOptions }),
-      queryClient.prefetchQuery({ queryKey: summaryKey, queryFn: inboxApi.getSummary, ...prefetchOptions }),
+      queryClient.prefetchQuery({ queryKey: summaryKey, queryFn: () => inboxApi.getSummary(business), ...prefetchOptions }),
     ]);
     return;
   }
 
   if (path === routeMetadata.tasks.path) {
-    void queryClient.prefetchInfiniteQuery(taskWorkspaceQuery(taskWorkspaceParams(business, url.searchParams).list));
+    void queryClient.prefetchQuery(taskWorkspaceQuery(taskWorkspaceParams(business, url.searchParams).list));
     return;
   }
 

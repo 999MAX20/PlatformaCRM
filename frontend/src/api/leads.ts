@@ -33,8 +33,8 @@ export type LeadUpdatePayload = Omit<
 
 export const leadsApi = {
   ...createCrudApi<Lead, LeadCreatePayload, LeadUpdatePayload>("/api/leads/"),
-  listPaginated: async (params?: LeadListParams) => {
-    const { data } = await apiClient.get<PaginatedResponse<Lead>>("/api/leads/", { params });
+  listPaginated: async (params?: LeadListParams, signal?: AbortSignal) => {
+    const { data } = await apiClient.get<PaginatedResponse<Lead>>("/api/leads/", { params, signal });
     return data;
   },
   summary: async (params?: LeadListParams) => {

@@ -1,5 +1,5 @@
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q
 from django.utils import timezone
 
 from apps.activities.models import ActivityEvent
@@ -16,15 +16,10 @@ from apps.businesses.access import Resources
 from apps.core.audit import write_actor_audit_log
 from apps.core.models import AuditLog
 from apps.notifications.models import Notification
+from apps.notifications.realtime import notify_inbox_change
 
 
-CHAT_NOTIFICATION_ROLES = {
-    BusinessMember.Roles.ADMIN,
-    BusinessMember.Roles.MANAGER,
-    BusinessMember.Roles.OPERATOR,
-    BusinessMember.Roles.SUPPORT,
-    BusinessMember.Roles.STAFF,
-}
+
 
 
 @transaction.atomic
@@ -79,6 +74,7 @@ def register_bot_message(message, actor=None):
             },
         )
     original.refresh_from_db()
+    notify_inbox_change(conversation.business_id, conversation.pk)
     return conversation
 
 
@@ -88,7 +84,7 @@ def create_inbound_message_notifications(conversation, message):
     priority = Notification.Priorities.HIGH if conversation.handoff_required else Notification.Priorities.NORMAL
     recipients = filter_notification_recipients(
         business=conversation.business, users=_chat_notification_recipients(conversation),
-        category=Notification.Categories.SALES, priority=priority,
+        category=Notification.Categories.MESSAGES, priority=priority,
     )
     if not recipients:
         return []
@@ -104,9 +100,10 @@ def create_inbound_message_notifications(conversation, message):
             recipient=user,
             client=conversation.client,
             channel=Notification.Channels.SYSTEM,
-            category=Notification.Categories.SALES,
+            category=Notification.Categories.MESSAGES,
             priority=priority,
             text=f"Новое сообщение в {channel}: {title} — {preview}",
+            event_code="message-new",
             send_at=now,
             status=Notification.Statuses.PENDING,
             action_url=f"/app/conversations?conversation={conversation.id}",
@@ -123,14 +120,14 @@ def _chat_notification_recipients(conversation):
             business=conversation.business,
             user=conversation.assigned_to,
             is_active=True,
-            role__in=CHAT_NOTIFICATION_ROLES,
+            crm_access__notifications__receive_sales="business",
         ).select_related("user").first()
         recipient = available_fallback_user(membership)
         return [recipient] if recipient else []
 
     memberships = (
         BusinessMember.objects.select_related("user")
-        .filter(business=conversation.business, is_active=True, role__in=CHAT_NOTIFICATION_ROLES)
+        .filter(business=conversation.business, is_active=True, crm_access__notifications__receive_sales="business")
         .exclude(user_id=conversation.business.owner_id)
     )
     return [membership.user for membership in memberships]
@@ -202,7 +199,9 @@ def handoff_conversation(conversation, reason="", *, actor=None):
     conversation.handoff_required = True
     conversation.handoff_reason = reason
     conversation.bot_enabled = False
-    conversation.save(update_fields=["handoff_required", "handoff_reason", "bot_enabled", *RECOVERY_FIELDS, "updated_at"])
+    conversation.metadata_json = dict(conversation.metadata_json or {})
+    conversation.metadata_json.pop("customer_appointment_change", None)
+    conversation.save(update_fields=["handoff_required", "handoff_reason", "bot_enabled", "metadata_json", *RECOVERY_FIELDS, "updated_at"])
     original.refresh_from_db()
     _write_conversation_activity(
         conversation,
@@ -221,18 +220,19 @@ def handoff_conversation(conversation, reason="", *, actor=None):
         return conversation
     manager_members = conversation.business.members.filter(
         is_active=True,
-        role__in=[BusinessMember.Roles.OWNER, BusinessMember.Roles.ADMIN, BusinessMember.Roles.MANAGER],
-    ).select_related("user")
+    ).filter(Q(user_id=conversation.business.owner_id)
+             | Q(crm_access__notifications__receive_handoff="business")).select_related("user")
     recipients = {available_fallback_user(member) for member in manager_members}
     for recipient in recipients - {None}:
         Notification.objects.create(
             business=conversation.business,
             recipient=recipient,
-            category=Notification.Categories.SALES,
+            category=Notification.Categories.MESSAGES,
             action_url=f"/app/conversations?conversation={conversation.id}",
             status=Notification.Statuses.PENDING,
             channel=Notification.Channels.SYSTEM,
             priority=Notification.Priorities.HIGH,
+            event_code="message-human",
             text=f"Conversation handoff requires attention: {reason or 'operator requested manager help'}",
             send_at=timezone.now(),
             action_label="Open",
@@ -327,20 +327,21 @@ def close_conversation(conversation, *, reason="", actor=None):
     return conversation
 
 
-def reopen_conversation(conversation, *, actor=None):
+def reopen_conversation(conversation, *, actor=None, show_message=True):
     if conversation.status == conversation.Statuses.OPEN:
         return conversation
     previous_status = conversation.status
     conversation.status = conversation.Statuses.OPEN
     conversation.close_reason = ""
     conversation.save(update_fields=["status", "close_reason", "updated_at"])
-    BotMessage.objects.create(
-        conversation=conversation,
-        direction=BotMessage.Directions.OUTBOUND,
-        sender_type=BotMessage.SenderTypes.SYSTEM,
-        text="Conversation reopened.",
-        status=BotMessage.Statuses.SENT,
-    )
+    if show_message:
+        BotMessage.objects.create(
+            conversation=conversation,
+            direction=BotMessage.Directions.OUTBOUND,
+            sender_type=BotMessage.SenderTypes.SYSTEM,
+            text="Conversation reopened.",
+            status=BotMessage.Statuses.SENT,
+        )
     _write_conversation_activity(
         conversation,
         event_type=ActivityEvents.CONVERSATION_REOPENED,
@@ -410,6 +411,23 @@ def send_outbound_message(
         runtime_fingerprint=runtime_fingerprint,
         handoff_notice=handoff_notice,
     )
+
+
+@transaction.atomic
+def send_inbox_staff_reply(conversation, *, text, user, idempotency_key):
+    from rest_framework.exceptions import ValidationError
+    from apps.bots.safety_state import _locked
+    from apps.bots.outbound_delivery import _normalize_idempotency_key
+
+    current = _locked(conversation)
+    if current.is_archived or current.status == current.Statuses.ARCHIVED:
+        raise ValidationError({"status": "Restore the archived conversation before replying."})
+    key = _normalize_idempotency_key(idempotency_key)
+    if current.status == current.Statuses.CLOSED and not (
+        key and current.messages.filter(delivery_idempotency_key=key).exists()
+    ):
+        reopen_conversation(current, actor=user, show_message=False)
+    return send_outbound_message(current, text=text, user=user, idempotency_key=key)
 
 
 def _write_conversation_activity(conversation, *, event_type, actor=None, text="", metadata=None):

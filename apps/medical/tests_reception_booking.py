@@ -6,7 +6,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
-from apps.businesses.models import Business, RolePermission
+from apps.businesses.models import Business
 from apps.core.domain_errors import InvalidTransition, ScheduleConflict
 from apps.core.models import AuditLog
 from apps.payments.models import Payment
@@ -29,9 +29,8 @@ class ReceptionBookingTests(TestCase):
         cls.first.save(update_fields=["uses_business_defaults"])
         cls.service.price_from, cls.service.duration_minutes = Decimal("100.00"), 30
         cls.service.save(update_fields=["price_from", "duration_minutes"])
-        for action in ("view", "create"):
-            RolePermission.objects.create(business_role=cls.reception_member.business_role,
-                resource="appointments", action=action, scope="business", is_allowed=True)
+        cls.reception_member.crm_access["appointments"] = {"view": "business", "create": "business"}
+        cls.reception_member.save(update_fields=["crm_access"])
         for weekday in range(7):
             WorkingHours.objects.create(business=cls.business, weekday=weekday, start_time=time(8), end_time=time(20))
 
@@ -104,22 +103,20 @@ class ReceptionBookingTests(TestCase):
     def test_only_current_assignee_can_book_with_calendar_permission(self):
         with self.assertRaises(PermissionDenied):
             self.book(actor=self.colleague)
-        RolePermission.objects.filter(business_role=self.reception_member.business_role,
-            resource="appointments", action="create").update(is_allowed=False)
+        del self.reception_member.crm_access["appointments"]["create"]
+        self.reception_member.save(update_fields=["crm_access"])
         with self.assertRaises(PermissionDenied):
             self.book()
         self.assertEqual(Appointment.objects.count(), 1)
 
     def test_revoked_calendar_and_branch_permissions_deny_replay(self):
         self.book()
-        permission = RolePermission.objects.get(business_role=self.reception_member.business_role,
-            resource="appointments", action="view")
-        permission.is_allowed = False
-        permission.save(update_fields=["is_allowed"])
+        del self.reception_member.crm_access["appointments"]["view"]
+        self.reception_member.save(update_fields=["crm_access"])
         with self.assertRaises(PermissionDenied):
             self.book()
-        permission.is_allowed = True
-        permission.save(update_fields=["is_allowed"])
+        self.reception_member.crm_access["appointments"]["view"] = "business"
+        self.reception_member.save(update_fields=["crm_access"])
         self.reception_assignment.branches.clear()
         with self.assertRaises(PermissionDenied):
             self.book()

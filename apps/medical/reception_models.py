@@ -19,6 +19,9 @@ class ReceptionBookingRequest(models.Model):
     patient = models.ForeignKey("medical.PatientProfile", on_delete=models.PROTECT)
     source_appointment = models.ForeignKey("scheduling.Appointment", on_delete=models.PROTECT,
         related_name="follow_up_requests")
+    source_version = models.ForeignKey("medical.MedicalEncounterRevision", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="follow_up_requests")
+    source_plan_step_id = models.UUIDField(null=True, blank=True)
     branch = models.ForeignKey("branches.Branch", on_delete=models.PROTECT)
     referring_clinician = models.ForeignKey("businesses.BusinessMember", on_delete=models.PROTECT,
         related_name="referred_booking_requests", null=True, blank=True)
@@ -52,6 +55,9 @@ class ReceptionBookingRequest(models.Model):
             models.CheckConstraint(condition=models.Q(referring_clinician__isnull=False) | models.Q(referring_resource__isnull=False), name="medical_reception_referrer"),
             models.UniqueConstraint(fields=["business", "patient", "source_appointment", "service"],
                 condition=models.Q(state__in=["new", "pending"]), name="medical_reception_open"),
+            models.CheckConstraint(condition=models.Q(source_version__isnull=True, source_plan_step_id__isnull=True) |
+                models.Q(source_version__isnull=False, source_plan_step_id__isnull=False), name="medical_reception_plan_pair"),
+            models.UniqueConstraint(fields=["source_version", "source_plan_step_id"], name="medical_reception_plan_step"),
             models.CheckConstraint(condition=models.Q(revision__gte=1), name="medical_reception_revision"),
             models.CheckConstraint(condition=models.Q(contact_cycle__gte=1), name="medical_reception_cycle"),
             models.CheckConstraint(condition=models.Q(recommended_until__gte=models.F("recommended_from")),
@@ -75,7 +81,7 @@ class ReceptionBookingRequest(models.Model):
         from apps.businesses.models import BusinessMember
         from apps.scheduling.models import Appointment, Resource
         from apps.services.models import Service
-        from .models import PatientProfile
+        from .models import MedicalEncounterRevision, PatientProfile
 
         patient = PatientProfile.objects.filter(pk=self.patient_id, business_id=self.business_id,
             client__business_id=self.business_id).first()
@@ -100,10 +106,16 @@ class ReceptionBookingRequest(models.Model):
                 raise ValidationError({field: "Select an appointment for this patient and business."})
         if self.booked_appointment_id == self.source_appointment_id:
             raise ValidationError({"booked_appointment": "Select a separate follow-up appointment."})
+        if self.source_version_id is not None and not MedicalEncounterRevision.objects.filter(pk=self.source_version_id,
+                encounter__business_id=self.business_id, encounter__patient_id=self.patient_id,
+                encounter__appointment_id=self.source_appointment_id, encounter__branch_id=self.branch_id,
+                encounter__state="finalized").exists():
+            raise ValidationError({"source_version": "Select a finalized examination of the source appointment."})
         if not BusinessMember.objects.filter(business_id=self.business_id, user_id=self.created_by_id).exists():
             raise ValidationError({"created_by": "Select a member of this business."})
         if not self._state.adding:
-            fields = ("business_id", "patient_id", "source_appointment_id", "referring_clinician_id", "referring_resource_id",
+            fields = ("business_id", "patient_id", "source_appointment_id", "source_version_id", "source_plan_step_id",
+                      "referring_clinician_id", "referring_resource_id",
                       "created_by_id", "created_at")
             previous = type(self).objects.filter(pk=self.pk).values(*fields).first()
             if previous is None or any(previous[field] != getattr(self, field) for field in fields):

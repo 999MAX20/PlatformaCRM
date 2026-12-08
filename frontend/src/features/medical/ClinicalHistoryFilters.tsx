@@ -1,6 +1,7 @@
+import { DateRangePicker } from "../../components/ui/DateRangePicker";
+import { localCalendarDay } from "../../components/ui/calendarText";
 import type { ClinicalHistoryFilters as Filters, ClinicalHistoryOptions } from "../../api/medicalClinical";
 import { Button } from "../../components/ui/Button";
-import { Input } from "../../components/ui/Input";
 import { Select } from "../../components/ui/Select";
 import { useI18n } from "../../lib/i18n";
 
@@ -10,12 +11,11 @@ export function ClinicalHistoryFilters({ value, options, loading, onChange, onAp
 }) {
   const { t } = useI18n();
   const all = { value: "", label: t("common.all") };
-  return <form className="space-y-3" data-testid="clinical-history-filters" onSubmit={event => { event.preventDefault(); onApply(); }}>
+  const invalidRange = Boolean(value.date_from && value.date_to && value.date_from > value.date_to);
+  return <form className="space-y-3" data-testid="clinical-history-filters" onSubmit={event => { event.preventDefault(); if (!invalidRange) onApply(); }}>
     <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-      <Input type="date" label={t("timeline.dateFrom")} value={value.date_from ?? ""} disabled={loading}
-        onChange={event => onChange({ ...value, date_from: event.target.value || undefined })} />
-      <Input type="date" label={t("timeline.dateTo")} value={value.date_to ?? ""} disabled={loading}
-        onChange={event => onChange({ ...value, date_to: event.target.value || undefined })} />
+      <DateRangePicker label={t("analyticsWorkspace.period")} today={localCalendarDay()} disabled={loading} allowOpenEnded value={{ from: value.date_from ?? "", to: value.date_to ?? "" }} onChange={next => onChange({ ...value, date_from: next.from || undefined, date_to: next.to || undefined })} />
+      {invalidRange && <p role="alert" className="text-sm text-platforma-danger">{t("crmFilters.invalidRange")}</p>}
       <Select label={t("medical.branch")} value={value.branch_id ?? ""} disabled={loading}
         options={[all, ...options.branches.map(row => ({ value: row.id, label: row.name }))]}
         onChange={event => onChange({ ...value, branch_id: Number(event.target.value) || undefined })} />
@@ -27,7 +27,7 @@ export function ClinicalHistoryFilters({ value, options, loading, onChange, onAp
         onChange={event => onChange({ ...value, state: (event.target.value || undefined) as Filters["state"] })} />
     </div>
     <div className="flex flex-wrap gap-2">
-      <Button type="submit" size="lg" disabled={loading}>{t("crmFilters.apply")}</Button>
+      <Button type="submit" size="lg" disabled={loading || invalidRange}>{t("crmFilters.apply")}</Button>
       <Button type="button" size="lg" variant="secondary" disabled={loading} onClick={onReset}>{t("common.reset")}</Button>
     </div>
   </form>;

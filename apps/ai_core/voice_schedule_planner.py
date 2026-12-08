@@ -250,16 +250,23 @@ def schedule_catalog(business, user):
     return services, resources, branches
 
 
-def resolve_schedule(*, business, user, draft, language, focused=False):
+def resolve_schedule(*, business, user, draft, language, focused=False, clarification=None):
     from apps.branches.access import accessible_branches
     from apps.branches.models import Branch
     from apps.branches.schedule import appointment_snapshot, booking_terms
     from apps.businesses.access import Actions, Resources, can
     copy = COPY.get(language, COPY["ru"])
     references, questions, missing = [], [], []
+    visit_index = 1
+
     def ask(field, rows=None):
         if rows:
-            choices = "; ".join(f"{getattr(row, 'full_name', None) or row.name} (#{row.pk})" for row in rows[:5])
+            options = [{"id": row.pk, "label": getattr(row, "full_name", None) or row.name} for row in rows[:5]]
+            if clarification is not None and not clarification:
+                clarification.update(kind="booking", field=field, visit=visit_index,
+                    question=copy["choose"].format(field=copy[field], choices="").rstrip(":. "),
+                    options=options, more=len(rows) > len(options))
+            choices = "; ".join(option["label"] for option in options)
             questions.append(copy["choose"].format(field=copy[field], choices=choices))
         elif copy[field] not in missing:
             missing.append(copy[field])
@@ -305,7 +312,9 @@ def resolve_schedule(*, business, user, draft, language, focused=False):
         can_recover = can(user, business, Resources.SETTINGS, Actions.UPDATE).allowed and accessible_branches(user, business).exists()
         questions.append(copy["inactive_branches" if can_recover else "no_branch"])
     visits = []
+    resolved_labels = {}
     for index, raw in enumerate(draft["visits"], 1):
+        visit_index = index
         service_rows = _matches(services, raw["service"]) if raw["service"].strip() else services
         resource_rows = _matches(resources, raw["specialist"]) if raw["specialist"].strip() else resources
         branch_rows = _matches(branches, raw["branch"]) if raw["branch"].strip() else branches
@@ -323,6 +332,22 @@ def resolve_schedule(*, business, user, draft, language, focused=False):
             # suitable locations. Only an unambiguous service/staff mapping does.
             if len(qualified) == 1:
                 branch_rows = qualified
+        if clarification is not None and len(branch_rows) == len(service_rows) == 1:
+            eligible = []
+            for row in resources:
+                try:
+                    booking_terms(business, service_rows[0], row, branch_rows[0])
+                except ValidationError:
+                    continue
+                eligible.append(row)
+            if eligible and (not raw["specialist"].strip() or not any(row in eligible for row in resource_rows)):
+                resource_rows = [] if raw["specialist"].strip() else eligible
+                if not resource_rows:
+                    ask("resource", eligible)
+        if clarification is not None:
+            resolved_labels = {field: rows[0].name for field, rows in (
+                ("service", service_rows), ("specialist", resource_rows), ("branch", branch_rows))
+                if len(rows) == 1}
         valid = True
         if len(service_rows) != 1:
             ask("service", service_rows); valid = False
@@ -353,7 +378,7 @@ def resolve_schedule(*, business, user, draft, language, focused=False):
             if start.astimezone(datetime_timezone.utc).astimezone(zone).replace(tzinfo=None) != wall_time:
                 raise ValueError
             if start <= timezone.now():
-                questions.append(copy["past"].format(visit=index, when=wall_time.strftime("%d.%m.%Y %H:%M")))
+                questions.append(copy["past"].format(visit=index, when=wall_time.strftime("%H:%M %d.%m.%Y")))
                 valid = False
         except ValueError:
             ask("time"); valid = False
@@ -381,6 +406,18 @@ def resolve_schedule(*, business, user, draft, language, focused=False):
         else:
             visits.append(selected)
     if questions or missing:
+        if clarification is not None:
+            if missing and not (clarification.get("field") == "client" and client is None and draft["client_name"].strip()):
+                clarification.clear()
+                clarification.update(kind="booking", field="details", question=copy["missing"].format(fields=missing[0]), options=[])
+            if not clarification:
+                clarification.update(kind="booking", field="details", question=questions[0], options=[])
+            first = draft["visits"][0]
+            starts = f"{first['time']} {first['date'][8:10]}.{first['date'][5:7]}.{first['date'][:4]}" if (
+                first["time_basis"] == "business" and re.fullmatch(r"\d{4}-\d{2}-\d{2}", first["date"])
+                and re.fullmatch(r"\d{2}:\d{2}", first["time"])) else ""
+            clarification["summary"] = {"client": client.full_name if client else draft["client_name"],
+                "client_id": client.pk if client else None, "when": starts, **resolved_labels}
         if focused:
             missing = missing[:1]
         parts = ([copy["missing"].format(fields=", ".join(missing))] if missing else []) + list(dict.fromkeys(questions))
@@ -388,10 +425,25 @@ def resolve_schedule(*, business, user, draft, language, focused=False):
     return {"entity": "appointments", "values": {"client": client_value, "plan": draft["plan"], "visits": visits}}, "", references
 
 
-def prepare_schedule(turn, plan, memory, language):
+def prepare_schedule(turn, plan, memory, language, *, option=None):
+    from copy import deepcopy
     from apps.ai_core.crm_tools import prepare_command
+    parent = memory.get("pending", {})
     try:
-        draft, request_id = extract_schedule(turn, memory, language)
+        if option:
+            draft = deepcopy(pending_schedule(turn, memory))
+            question = parent["formy_clarification"]
+            field = question["field"]
+            if field == "client":
+                draft["client_id"] = option["id"]
+            else:
+                visit = draft["visits"][question["visit"] - 1]
+                visit[{"resource": "specialist"}.get(field, field)] = f"#{option['id']}"
+                if field == "resource":
+                    visit["any_resource"] = False
+            request_id = None
+        else:
+            draft, request_id = extract_schedule(turn, memory, language)
     except UnchangedScheduleCorrection as exc:
         questions = {
             "ru": {"client_phone": "Укажите правильный номер телефона целиком.", "client_name": "Укажите правильное имя и фамилию клиента.", "schedule": "Что нужно изменить в записи? Укажите новое значение."},
@@ -403,8 +455,10 @@ def prepare_schedule(turn, plan, memory, language):
                 "status": "clarifying", "request_log_id": exc.request_id,
                 "context": {"schedule_draft": exc.draft if isinstance(exc, UncertainScheduleName) else pending_schedule(turn, memory),
                             "schedule_correction_field": exc.field}}
+    clarification = {} if len(draft["visits"]) == 1 and not draft["plan"] else None
     payload, question, references = resolve_schedule(business=turn.conversation.business,
-        user=turn.conversation.owner, draft=draft, language=language, focused=bool(pending_schedule(turn, memory)))
+        user=turn.conversation.owner, draft=draft, language=language, focused=bool(pending_schedule(turn, memory)),
+        clarification=clarification)
     prepared = []
     if payload:
         payload = prepare_command(business=turn.conversation.business, user=turn.conversation.owner,
@@ -412,4 +466,5 @@ def prepare_schedule(turn, plan, memory, language):
         prepared = [{"step": 0, "tool": "crm_schedule", "payload": bind_command(turn.conversation.business, payload)}]
     return {"plan": plan, "prepared": prepared, "references": references, "question": question,
             "response": question, "status": "clarifying" if question else "awaiting_confirmation",
-            "request_log_id": request_id, "context": {"schedule_draft": draft}}
+            "request_log_id": request_id, "context": {"schedule_draft": draft,
+                **({"formy_clarification": clarification} if clarification else {})}}

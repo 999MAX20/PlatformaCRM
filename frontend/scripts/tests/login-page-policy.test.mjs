@@ -107,32 +107,7 @@ test("protected-route login redirects preserve the intended workspace route", ()
   assert.match(router, /clearSessionExpiredReturnTo\(\)/);
 });
 
-test("login viewport policy prevents page-level scrolling", () => {
-  assert.match(loginCss, /\.serenity-login\s*{[\s\S]*height:\s*100dvh;/);
-  assert.match(loginCss, /\.serenity-login\s*{[\s\S]*max-height:\s*100dvh;/);
-  assert.match(loginCss, /\.serenity-login\s*{[\s\S]*overflow:\s*hidden;/);
-  assert.doesNotMatch(loginCss, /\.serenity-login\s*{[\s\S]*overflow:\s*auto;/);
-});
-
-test("login signal field uses lightweight motion without grid, orbit or pointer scripting", () => {
-  assert.match(loginPage, /className="serenity-login serenity-login--signal-field"/);
-  const ambientMarkup = loginPage.match(/<div className="serenity-login__ambient"[\s\S]*?<\/div>/)?.[0] ?? "";
-  assert.equal((ambientMarkup.match(/<span \/>/g) ?? []).length, 5);
-  assert.match(loginCss, /\.serenity-login--signal-field::before,[\s\S]*display:\s*none;/);
-  assert.match(loginCss, /@keyframes serenity-signal-drift-one/);
-  assert.match(loginCss, /@keyframes serenity-signal-drift-two/);
-  assert.match(loginCss, /@keyframes serenity-signal-drift-three/);
-  assert.match(loginCss, /@keyframes serenity-signal-drift-four/);
-  assert.match(loginCss, /@keyframes serenity-signal-drift-five/);
-  assert.match(loginCss, /width:\s*clamp\(350px, 38vw, 620px\)/);
-  assert.match(loginCss, /height:\s*clamp\(350px, 38vw, 620px\)/);
-  assert.match(loginCss, /will-change:\s*transform, opacity/);
-  assert.match(loginCss, /animation:\s*serenity-signal-drift-one 24s ease-in-out -4s infinite/);
-  assert.match(loginCss, /@media \(max-width: 900px\), \(pointer: coarse\)/);
-  assert.match(
-    loginCss,
-    /@media \(prefers-reduced-motion: reduce\)[\s\S]*span:nth-child\(1\),[\s\S]*span:nth-child\(2\),[\s\S]*span:nth-child\(3\),[\s\S]*span:nth-child\(4\),[\s\S]*span:nth-child\(5\)\s*{[\s\S]*animation:\s*none;/,
-  );
+test("login background does not start pointer-driven animation", () => {
   assert.doesNotMatch(loginPage, /pointermove|requestAnimationFrame|canvas/);
 });
 
@@ -167,9 +142,7 @@ test("auth password fields expose accessible visibility toggles", () => {
 
 test("signup password rules are validation errors, not static hint chips", () => {
   assert.doesNotMatch(signupPage, /passwordChecks|watch\("password"\)|CheckCircle2/);
-  assert.match(signupPage, /min\(8, t\("signup\.passwordMinCheck"\)\)/);
-  assert.match(signupPage, /regex\([\s\S]*signup\.passwordLettersNumbersCheck/);
-  assert.match(signupPage, /refine\([\s\S]*signup\.passwordNoSpacesCheck/);
+  assert.match(signupPage, /password: newPasswordSchema\(t\)/);
   assert.doesNotMatch(loginCss, /serenity-login__password-checks/);
 });
 

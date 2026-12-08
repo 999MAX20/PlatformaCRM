@@ -1,11 +1,12 @@
 from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from apps.activities.services import create_activity_event, write_activity_event
 from apps.activities.taxonomy import ActivityEvents
-from apps.businesses.access import Resources
+from apps.businesses.access import Actions, Resources, can
 from apps.businesses.assignment_notifications import create_assignment_notifications
 from apps.businesses.assignment_policy import assert_assignment_allowed
 from apps.businesses.capabilities import assert_resource_enabled
@@ -14,23 +15,14 @@ from apps.core.audit import write_actor_audit_log, write_audit_log
 from apps.core.domain_errors import InvalidTransition
 from apps.core.models import AuditLog
 from apps.notifications.models import Notification
-from apps.notifications.routing import MANAGER_ROLES, filter_notification_recipients, resolve_notification_recipients
+from apps.notifications.routing import OPERATIONS_GRANT, filter_notification_recipients, resolve_notification_recipients
 from apps.tasks.models import Task
 from apps.tasks.mutations import locked_task_change
 
 
 OPEN_STATUSES = {Task.Statuses.OPEN, Task.Statuses.IN_PROGRESS, Task.Statuses.WAITING}
-TASK_ASSIGNEE_NOTIFICATION_ROLES = {
-    BusinessMember.Roles.OWNER,
-    BusinessMember.Roles.ADMIN,
-    BusinessMember.Roles.MANAGER,
-    BusinessMember.Roles.OPERATOR,
-    BusinessMember.Roles.SPECIALIST,
-    BusinessMember.Roles.MARKETER,
-    BusinessMember.Roles.ACCOUNTANT,
-    BusinessMember.Roles.SUPPORT,
-    BusinessMember.Roles.STAFF,
-}
+
+TASK_INITIATOR_STATUS_EVENTS = {"task-started", "task-done", "task-cancelled"}
 TASK_ACTIVITY_DEFAULTS = {
     ActivityEvents.TASK_STARTED: {"kind": "lifecycle", "lifecycle_action": "task_started"},
     ActivityEvents.TASK_COMPLETED: {"kind": "lifecycle", "lifecycle_action": "task_completed"},
@@ -68,7 +60,7 @@ def complete_task(*, task: Task, actor, request=None) -> Task:
     task.snoozed_until = None
     task.save(update_fields=["status", "completed_at", "completed_by", "snoozed_until", "updated_at"])
     write_task_activity(request, ActivityEvents.TASK_COMPLETED, task, text=f"Задача закрыта: {task.title}", metadata={"from_status": activity_previous_status, "to_status": task.status})
-    create_task_notification(task, f"Задача выполнена: {task.title}")
+    create_task_notification(task, f"Задача выполнена: {task.title}", event_code="task-done")
     return task
 
 
@@ -79,7 +71,7 @@ def start_task(*, task: Task, actor, request=None) -> Task:
     task.status = Task.Statuses.IN_PROGRESS
     task.save(update_fields=["status", "updated_at"])
     write_task_activity(request, ActivityEvents.TASK_STARTED, task, text=f"Задача взята в работу: {task.title}", metadata={"from_status": activity_previous_status, "to_status": task.status})
-    create_task_notification(task, f"Задача взята в работу: {task.title}")
+    create_task_notification(task, f"Задача взята в работу: {task.title}", event_code="task-started")
     return task
 
 
@@ -97,7 +89,7 @@ def cancel_task(*, task: Task, actor, reason: str, request=None) -> Task:
     task.cancel_reason = reason
     task.save(update_fields=["status", "cancelled_at", "cancelled_by", "cancel_reason", "updated_at"])
     write_task_activity(request, ActivityEvents.TASK_CANCELLED, task, text=f"Задача отменена: {task.title}. Причина: {reason}", metadata={"from_status": activity_previous_status, "to_status": task.status})
-    create_task_notification(task, f"Задача отменена: {task.title}")
+    create_task_notification(task, f"Задача отменена: {task.title}", event_code="task-cancelled")
     write_task_audit(
         request,
         task,
@@ -127,7 +119,7 @@ def reopen_task(*, task: Task, actor, request=None) -> Task:
     task.waiting_until = None
     task.save(update_fields=["status", "completed_at", "completed_by", "cancelled_at", "cancelled_by", "cancel_reason", "waiting_reason", "waiting_until", "updated_at"])
     write_task_activity(request, ActivityEvents.TASK_REOPENED, task, text=f"Задача переоткрыта: {task.title}", metadata={"from_status": activity_previous_status, "to_status": task.status})
-    create_task_notification(task, f"Задача возвращена в работу: {task.title}")
+    create_task_notification(task, f"Задача возвращена в работу: {task.title}", event_code="task-reopened")
     return task
 
 
@@ -160,7 +152,7 @@ def undo_cancel_task(*, task: Task, actor, request=None) -> Task:
     task.cancel_reason = ""
     task.save(update_fields=["status", "cancelled_at", "cancelled_by", "cancel_reason", "updated_at"])
     write_task_activity(request, ActivityEvents.TASK_REOPENED, task, text=f"Отмена задачи отменена: {task.title}", metadata={"from_status": activity_previous_status, "to_status": task.status})
-    create_task_notification(task, f"Задача восстановлена: {task.title}")
+    create_task_notification(task, f"Задача восстановлена: {task.title}", event_code="task-restored")
     write_task_audit(
         request,
         task,
@@ -184,7 +176,7 @@ def snooze_task(*, task: Task, snoozed_until, request=None) -> Task:
     task.snoozed_until = snoozed_until
     task.save(update_fields=["snoozed_until", "updated_at"])
     write_task_activity(request, ActivityEvents.TASK_SNOOZED, task, text=f"Задача отложена: {task.title}")
-    create_task_notification(task, f"Задача отложена: {task.title}")
+    create_task_notification(task, f"Задача отложена: {task.title}", event_code="task-snoozed")
     return task
 
 
@@ -217,6 +209,7 @@ def assign_task(*, task: Task, actor, user_id=None, request=None) -> Task:
     create_task_notification(
         task,
         f"Задача назначена: {task.title}",
+        event_code="task-assigned",
         priority=Notification.Priorities.HIGH if task.priority in {Task.Priorities.HIGH, Task.Priorities.URGENT} else Notification.Priorities.NORMAL,
     )
     create_assignment_notifications(
@@ -257,7 +250,7 @@ def assign_task_to_me(*, task: Task, actor, request=None) -> Task:
     task.assignee = actor
     task.save(update_fields=["assignee", "updated_at"])
     write_task_activity(request, ActivityEvents.TASK_ASSIGNED_TO_ME, task, text=f"Задача взята на себя: {task.title}")
-    create_task_notification(task, f"Задача взята на себя: {task.title}")
+    create_task_notification(task, f"Задача взята на себя: {task.title}", event_code="task-claimed")
     write_task_audit(
         request,
         task,
@@ -281,7 +274,7 @@ def set_task_due_today(*, task: Task, request=None) -> Task:
     task.reminder_at = task.due_at - timezone.timedelta(hours=1)
     task.save(update_fields=["due_at", "reminder_at", "updated_at"])
     write_task_activity(request, ActivityEvents.TASK_DUE_TODAY, task, text=f"Задача поставлена на сегодня: {task.title}")
-    create_task_notification(task, f"Задача запланирована на сегодня: {task.title}")
+    create_task_notification(task, f"Задача запланирована на сегодня: {task.title}", event_code="task-today")
     return task
 
 
@@ -292,7 +285,7 @@ def set_task_due_tomorrow(*, task: Task, request=None) -> Task:
     task.reminder_at = task.due_at - timezone.timedelta(hours=1)
     task.save(update_fields=["due_at", "reminder_at", "updated_at"])
     write_task_activity(request, ActivityEvents.TASK_DUE_TOMORROW, task, text=f"Задача поставлена на завтра: {task.title}")
-    create_task_notification(task, f"Задача запланирована на завтра: {task.title}")
+    create_task_notification(task, f"Задача запланирована на завтра: {task.title}", event_code="task-tomorrow")
     return task
 
 
@@ -316,8 +309,8 @@ def resolve_active_business_user(*, task: Task, user_id, field_name: str, role_n
     return user
 
 
-def create_task_notification(task: Task, text: str, *, priority: str | None = None) -> list[Notification]:
-    return create_routed_task_notifications(task=task, text=text, priority=priority)
+def create_task_notification(task: Task, text: str, *, priority: str | None = None, event_code: str = "") -> list[Notification]:
+    return create_routed_task_notifications(task=task, text=text, priority=priority, event_code=event_code)
 
 
 @transaction.atomic
@@ -414,13 +407,13 @@ def create_automation_task(
             "trigger_type": (source_payload or {}).get("trigger_type", ""),
         },
     )
-    create_task_notification(task, notification_text or f"Automation created task: {task.title}", priority=notification_priority)
+    create_task_notification(task, notification_text or f"Automation created task: {task.title}", priority=notification_priority, event_code="task-created")
     return task
 
 
-def create_routed_task_notifications(*, task: Task, text: str, priority: str | None = None) -> list[Notification]:
+def create_routed_task_notifications(*, task: Task, text: str, priority: str | None = None, event_code: str = "") -> list[Notification]:
     priority = priority or Notification.Priorities.NORMAL
-    recipients = resolve_task_notification_recipients(task=task, priority=priority)
+    recipients = resolve_task_notification_recipients(task=task, priority=priority, event_code=event_code)
     notifications = [
         Notification(
             business=task.business,
@@ -431,6 +424,7 @@ def create_routed_task_notifications(*, task: Task, text: str, priority: str | N
             category=Notification.Categories.TASKS,
             priority=priority,
             text=text,
+            event_code=event_code,
             send_at=timezone.now(),
             action_url=f"/app/tasks?task={task.id}",
             action_label="Открыть задачу",
@@ -440,22 +434,26 @@ def create_routed_task_notifications(*, task: Task, text: str, priority: str | N
     return Notification.objects.bulk_create(notifications)
 
 
-def resolve_task_notification_recipients(*, task: Task, priority: str) -> list:
+def resolve_task_notification_recipients(*, task: Task, priority: str, event_code: str = "") -> list:
     recipients = []
     if task.assignee_id:
         membership = BusinessMember.objects.select_related("user").filter(
             business=task.business, user_id=task.assignee_id, is_active=True,
-            role__in=TASK_ASSIGNEE_NOTIFICATION_ROLES,
-        ).first()
+        ).filter(Q(user_id=task.business.owner_id) | Q(crm_access__notifications__receive_tasks="business")).first()
         if membership:
             recipients = [membership.user]
     if not recipients:
         recipients = resolve_notification_recipients(
             business=task.business,
-            roles=MANAGER_ROLES,
+            grant=OPERATIONS_GRANT,
             exclude_owner=True,
             fallback_to_owner=True,
         )
+    if event_code in TASK_INITIATOR_STATUS_EVENTS and task.created_by_id:
+        initiator = task.created_by
+        if (initiator not in recipients and initiator.is_active and _is_active_business_user(task.business, initiator)
+                and can(initiator, task.business, Resources.TASKS, Actions.VIEW, obj=task).allowed):
+            recipients.append(initiator)
     return filter_notification_recipients(
         business=task.business,
         users=recipients,
@@ -574,7 +572,7 @@ def wait_task(*, task: Task, actor, reason, waiting_until=None, request=None):
                         text=f"Задача ожидает: {task.title}. {reason}",
                         metadata={"from_status": activity_previous_status, "to_status": task.status, "kind": "lifecycle", "lifecycle_action": "task_waiting", "reason": reason,
                                   "waiting_until": waiting_until.isoformat() if waiting_until else None})
-    create_task_notification(task, f"Задача ожидает: {task.title}")
+    create_task_notification(task, f"Задача ожидает: {task.title}", event_code="task-waiting")
     return task
 
 
@@ -588,7 +586,7 @@ def resume_task(*, task: Task, actor, request=None):
     task.save(update_fields=["status", "waiting_reason", "waiting_until", "updated_at"])
     write_task_activity(request, ActivityEvents.TASK_STARTED, task, actor=actor,
                         text=f"Работа над задачей продолжена: {task.title}", metadata={"from_status": activity_previous_status, "to_status": task.status})
-    create_task_notification(task, f"Работа над задачей продолжена: {task.title}")
+    create_task_notification(task, f"Работа над задачей продолжена: {task.title}", event_code="task-resumed")
     return task
 
 
@@ -619,7 +617,7 @@ def update_task_details(*, task: Task, actor, values, request=None):
                         metadata={"kind": "task_details_update", "fields": changes})
     write_task_audit(request, task, {"kind": "task_details_update", "fields": changes}, actor=actor)
     if "assignee" in changes:
-        create_task_notification(task, f"Задача назначена: {task.title}")
+        create_task_notification(task, f"Задача назначена: {task.title}", event_code="task-assigned")
         create_assignment_notifications(business=task.business, previous_user=previous_assignee,
                                         new_user=task.assignee, text=f"Task assigned: {task.title}",
                                         action_url=f"/app/tasks?task={task.id}", include_new=False)

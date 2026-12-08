@@ -1,0 +1,22 @@
+.patient-diary { display:grid; gap:12px; min-width:0; }
+.patient-diary-columns, .patient-diary-row { display:grid; grid-template-columns:minmax(0, 1fr) auto; align-items:center; gap:12px; padding-inline:12px; }
+.patient-diary-columns, .patient-diary-toggle { --diary-columns:minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr); }
+.patient-diary-columns { grid-template-columns:var(--diary-columns) 145px; padding:8px 12px 8px 36px; background:var(--platforma-brand-soft); border-radius:8px; font-weight:600; }
+.patient-diary-list { border:1px solid var(--platforma-border); border-radius:8px; }
+.patient-diary-list > li + li { border-top:1px solid var(--platforma-border); }
+.patient-diary-row { grid-template-columns:minmax(0, 1fr) 145px; }
+.patient-diary-row > a { min-height:44px; }
+.patient-diary-toggle { display:grid; grid-template-columns:var(--diary-columns); align-items:center; gap:12px; min-height:48px; padding-block:8px; text-align:start; overflow-wrap:anywhere; }
+.patient-diary-toggle > :first-child { display:flex; align-items:center; gap:8px; }
+.patient-diary-toggle svg { flex:none; transform:rotate(-90deg); }
+.patient-diary-toggle[aria-expanded="true"] svg { transform:none; }
+.patient-diary-toggle:hover { color:var(--platforma-brand-content); }
+.patient-diary-detail { padding:8px 16px; border-top:1px solid var(--platforma-border); }
+.patient-diary-detail dl > div { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 3fr); gap:12px; padding-block:8px; }
+.patient-diary-detail dl > div + div { border-top:1px solid var(--platforma-border); }
+.patient-diary-detail dt { font-weight:600; }
+.patient-diary-detail dd { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+@media (max-width:767px) {
+  .patient-diary-columns { display:none; }
+  .patient-diary-row, .patient-diary-toggle, .patient-diary-detail dl > div { grid-template-columns:minmax(0, 1fr); gap:4px; }
+}

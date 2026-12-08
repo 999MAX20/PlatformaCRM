@@ -15,8 +15,9 @@ from .document_artifact_access import document_artifact_access
 from .document_artifact_content import verify_document_artifact_bytes
 from .document_content import read_document_revision
 from .document_signing_prerequisites import assert_document_signing_prerequisites, document_signing_prerequisites
+from .graphic_signatures import validate_signature_strokes
 from .identity_crypto import encrypt_medical_value, decrypt_medical_value, medical_request_digest, MedicalDataUnavailable
-from .models import MedicalDocumentArtifact, MedicalSigningSession, MedicalSigningEvent
+from .models import MedicalDocumentArtifact, MedicalSigningSession, MedicalSigningEvent, MedicalPatientSigningInvite
 from .role_access import assert_medical_branch_permission
 
 
@@ -35,9 +36,18 @@ def _signing_transaction(function):
     return wrapped
 
 
-def _synthetic_enabled():
+def _synthetic_enabled(business_id):
     if not getattr(settings, "MEDICAL_SYNTHETIC_SIGNING_ENABLED", False) or settings.ENVIRONMENT not in {"development", "local", "test"}:
         raise PermissionDenied("Synthetic signing is disabled in this environment.")
+    allowed_business_id = settings.MEDICAL_SYNTHETIC_SIGNING_BUSINESS_ID
+    if allowed_business_id and business_id != allowed_business_id:
+        raise PermissionDenied("Synthetic signing is disabled for this business.")
+
+
+def patient_sms_pilot_enabled():
+    return getattr(settings, "MEDICAL_PATIENT_SMS_PILOT_ENABLED", False) and settings.ENVIRONMENT in {
+        "development", "local", "test",
+    }
 
 
 def signing_session_data(session):
@@ -46,7 +56,7 @@ def signing_session_data(session):
         "created_at": session.created_at, "ended_at": session.ended_at,
         "events": [{"revision": event.revision, "action": event.action, "signer": event.signer,
             "position": event.position, "created_at": event.created_at,
-            "actor": {"id": event.actor_id, "name": event.actor.full_name}}
+            "actor": {"id": event.actor_id, "name": event.actor.full_name} if event.actor_id else None}
             for event in session.events.select_related("actor").order_by("revision")]}
 
 
@@ -59,6 +69,7 @@ def assert_signing_evidence(session):
         raise MedicalDataUnavailable()
     signers = rules["rule"]["signers"]
     signed = 0
+    graphics = []
     for revision, event in enumerate(events, start=1):
         try:
             proof = json.loads(decrypt_medical_value(event.proof_encrypted,
@@ -66,6 +77,16 @@ def assert_signing_evidence(session):
             expected = {"adapter": session.adapter, "session_id": str(session.pk), "sha256": session.artifact.sha256,
                 "signer": event.signer, "position": event.position, "simulated": True,
                 "action": event.action, "revision": event.revision, "actor_id": event.actor_id}
+            if event.actor_id is None:
+                invite = MedicalPatientSigningInvite.objects.filter(session=session, accepted_at__isnull=False).first()
+                if invite is None or event.signer != "patient_or_representative":
+                    raise ValueError
+                expected.update(patient_sms_invite=invite.pk, phone_hash=invite.phone_hash,
+                    patient_id=session.artifact.version.document.encounter.patient_id)
+            if isinstance(proof, dict) and "signature_strokes" in proof and event.action == "signed":
+                strokes = validate_signature_strokes(proof["signature_strokes"])
+                expected["signature_strokes"] = strokes
+                graphics.append((event.position, strokes))
             if event.revision != revision or proof != expected:
                 raise ValueError
             if event.action == "signed":
@@ -79,10 +100,12 @@ def assert_signing_evidence(session):
     expected_state = "cancelled" if events[-1].action == "cancelled" else "completed" if signed == len(signers) else "pending"
     if session.state != expected_state:
         raise MedicalDataUnavailable()
+    return graphics
 
 
 @transaction.atomic
 def read_document_signing(*, actor, business_id, patient_id, version_id, language, **basis):
+    from .document_artifact_access import document_artifact_can_export
     from .models import MedicalDocumentFinalization
     from .document_finalization_services import finalization_data
     context = document_artifact_access(actor=actor, business_id=business_id, patient_id=patient_id,
@@ -92,7 +115,7 @@ def read_document_signing(*, actor, business_id, patient_id, version_id, languag
         "version__document", "submission", "actor", "artifact__version__document", "artifact__attachment", "signing_session__artifact__version__document").first()
     enabled, role = False, None
     try:
-        _synthetic_enabled()
+        _synthetic_enabled(business_id)
         _, role = _context(actor, business_id, patient_id, version_id, basis)
         enabled = True
     except PermissionDenied:
@@ -108,6 +131,13 @@ def read_document_signing(*, actor, business_id, patient_id, version_id, languag
         if position < len(prerequisites["signers"]):
             next_signer = prerequisites["signers"][position]
     can_sign = enabled and next_signer is not None and (role.kind == "head" if next_signer == "medical_head" else primary)
+    patient_step = next_signer == "patient_or_representative"
+    has_invite = patient_step and MedicalPatientSigningInvite.objects.filter(session=current).exists()
+    can_invite = bool(enabled and primary and patient_step and patient_sms_pilot_enabled()
+        and not has_invite and (basis.get("participation_id")
+            or basis.get("appointment_id") == context.version.document.encounter.appointment_id))
+    if patient_step and (has_invite or patient_sms_pilot_enabled()):
+        can_sign = False
     final_artifact = finalized.artifact if finalized else current.artifact if current is not None else artifact
     can_finalize = False
     if enabled and primary and prerequisites["ready"] and final_artifact is not None and finalized is None:
@@ -120,12 +150,15 @@ def read_document_signing(*, actor, business_id, patient_id, version_id, languag
     write_patient_audit(actor=actor, business=context.business, patient=context.patient, action="read", document_version=context.version)
     return {"version_id": version_id, "state_revision": context.version.document.state_revision,
         "finalization": finalization_data(finalized) if finalized else None, "can_finalize": can_finalize,
+        "can_export_finalized": bool(finalized and document_artifact_can_export(actor=actor, business_id=business_id,
+            patient_id=patient_id, version_id=version_id, **basis)),
         "finalize_artifact_id": final_artifact.pk if final_artifact else None,
         "synthetic_enabled": enabled, "prerequisites": prerequisites,
         "artifact": {"id": artifact.pk, "scan_status": artifact.attachment.scan_status, "sha256": artifact.sha256} if artifact else None,
         "can_prepare": enabled and primary and prerequisites["ready"],
         "can_start": enabled and primary and prerequisites["ready"] and bool(prerequisites["signers"]) and artifact is not None and artifact.attachment.scan_status == "clean" and (current is None or current.state == "cancelled"),
-        "can_sign": can_sign, "can_cancel": enabled and primary and current is not None and current.state == "pending",
+        "can_sign": can_sign, "can_invite_patient": can_invite,
+        "can_cancel": enabled and primary and current is not None and current.state == "pending",
         "next_signer": next_signer, "current": signing_session_data(current) if current else None,
         "history": [signing_session_data(item) for item in sessions[:20]]}
 
@@ -145,7 +178,7 @@ def _context(actor, business_id, patient_id, version_id, basis):
 
 
 def _material(artifact):
-    if artifact.rendition != "signing" or artifact.format != "pdf":
+    if artifact.rendition not in {"signing", "signed"} or artifact.format != "pdf":
         raise InvalidTransition("Prepare the exact PDF for signing first.")
     with open_clean_attachment(artifact.attachment, memory_only=True) as source:
         return verify_document_artifact_bytes(artifact, source.read())
@@ -162,7 +195,7 @@ def read_signing_pdf(*, actor, business_id, patient_id, version_id, artifact_id,
     else:
         context, _ = _context(actor, business_id, patient_id, version_id, basis)
     artifact = MedicalDocumentArtifact.objects.select_related("attachment", "version__document").filter(
-        pk=artifact_id, version=context.version, rendition="signing", format="pdf").first()
+        pk=artifact_id, version=context.version, rendition=finalized.artifact.rendition if finalized else "signing", format="pdf").first()
     if artifact is None:
         raise NotFound()
     content = _material(artifact)
@@ -173,15 +206,16 @@ def read_signing_pdf(*, actor, business_id, patient_id, version_id, artifact_id,
 
 def _event(context, session, actor, action, proof, *, signer="", position=None):
     proof = proof | {"session_id": str(session.pk), "signer": signer, "position": position,
-        "simulated": True, "action": action, "revision": session.revision, "actor_id": actor.pk}
+        "simulated": True, "action": action, "revision": session.revision, "actor_id": actor.pk if actor else None}
     event = MedicalSigningEvent.objects.create(session=session, revision=session.revision, actor=actor,
         action=action, signer=signer, position=position, proof_encrypted=encrypt_medical_value("{}",
             business_id=context.business.pk, subject_id=context.version.pk, purpose="signing_event_staging"))
     event.proof_encrypted = encrypt_medical_value(json.dumps(proof, sort_keys=True),
         business_id=context.business.pk, subject_id=event.pk, purpose="signing_event")
     event.save(update_fields=["proof_encrypted"])
-    write_patient_audit(actor=actor, business=context.business, patient=context.patient,
-        action="document_signing_changed", document_version=context.version)
+    if actor is not None:
+        write_patient_audit(actor=actor, business=context.business, patient=context.patient,
+            action="document_signing_changed", document_version=context.version)
 
 
 def _command(context, actor, action, key, payload, operation):
@@ -196,13 +230,13 @@ def _command(context, actor, action, key, payload, operation):
 
 @_signing_transaction
 def start_synthetic_signing(*, actor, business_id, patient_id, version_id, artifact_id, idempotency_key, **basis):
-    _synthetic_enabled()
+    _synthetic_enabled(business_id)
     context, role = _context(actor, business_id, patient_id, version_id, basis)
     if role.member_id != context.version.document.encounter.primary_clinician_id:
         raise PermissionDenied()
     prerequisites = assert_document_signing_prerequisites(context.version)
     artifact = MedicalDocumentArtifact.objects.select_related("attachment", "version__document").filter(
-        pk=artifact_id, version=context.version).first()
+        pk=artifact_id, version=context.version, rendition="signing").first()
     if artifact is None:
         raise NotFound()
     _material(artifact)
@@ -224,7 +258,7 @@ def start_synthetic_signing(*, actor, business_id, patient_id, version_id, artif
 @_signing_transaction
 def advance_synthetic_signing(*, actor, business_id, patient_id, version_id, session_id,
                               expected_revision, action, idempotency_key, **basis):
-    _synthetic_enabled()
+    _synthetic_enabled(business_id)
     if action not in {"sign", "cancel"} or type(expected_revision) is not int or expected_revision < 1:
         raise ValidationError({"action": "Select an action and the current signing revision."})
     context, role = _context(actor, business_id, patient_id, version_id, basis)
@@ -254,6 +288,10 @@ def advance_synthetic_signing(*, actor, business_id, patient_id, version_id, ses
                 raise InvalidTransition("No remaining signer.")
             signer = prerequisites["signers"][position - 1]
             if (signer == "medical_head" and role.kind != "head") or (signer != "medical_head" and not primary):
+                raise PermissionDenied()
+            if signer == "patient_or_representative" and (
+                patient_sms_pilot_enabled() or MedicalPatientSigningInvite.objects.filter(session=session).exists()
+            ):
                 raise PermissionDenied()
             if position == len(prerequisites["signers"]):
                 session.state = "completed"; session.ended_at = timezone.now()

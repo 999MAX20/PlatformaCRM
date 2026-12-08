@@ -3,6 +3,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from apps.businesses.access import Actions, Resources, assert_can
+from .access import assert_branch_access
 from .configuration import save_offer, save_assignment, save_schedule_day, save_schedule_weekdays, save_travel_time
 from .config_serializers import (OfferSerializer, AssignmentSerializer, DaySerializer, TravelSerializer,
                                  OfferInput, AssignmentInput, DayInput, TravelInput, WeekdaysInput)
@@ -13,7 +14,8 @@ class BranchConfigurationMixin:
     @action(detail=True, methods=["get"])
     def configuration(self, request, pk=None):
         branch = self.get_object()
-        assert_can(request.user, branch.business, Resources.SETTINGS, Actions.VIEW)
+        assert_can(request.user, branch.business, Resources.CLINIC_SCHEDULE, Actions.VIEW)
+        assert_branch_access(request.user, branch.business, branch)
         from .physical_resources import resource_configuration, physical_schedule_projection
         if branch.uses_business_defaults:
             from .catalog import automatic_catalog
@@ -44,15 +46,22 @@ class BranchConfigurationMixin:
     @action(detail=True, methods=["get"])
     def catalog(self, request, pk=None):
         branch = self.get_object()
+        from apps.scheduling.booking_extras import booking_assistant_options
+        from apps.scheduling.booking_profile import booking_curator_options
         from .physical_resources import resource_configuration, physical_schedule_projection
+        assistant_options = booking_assistant_options(request.user, branch)
+        curator_options = booking_curator_options(request.user, branch)
         if branch.uses_business_defaults:
             from .catalog import automatic_catalog
-            return Response({**automatic_catalog(branch), **resource_configuration(branch)})
+            return Response({**automatic_catalog(branch), **resource_configuration(branch), "booking_assistants": assistant_options,
+                             "booking_curators": curator_options})
         offers = branch.service_offers.filter(is_active=True, service__is_active=True, service__is_archived=False).select_related("service")
         assignments = branch.specialist_assignments.filter(is_active=True, resource__is_active=True, resource__retired_at__isnull=True).select_related("resource").prefetch_related("services")
         if not branch.is_active or branch.archived_at:
             offers, assignments = offers.none(), assignments.none()
         return Response({**resource_configuration(branch), "offers": OfferSerializer(offers, many=True).data,
+                         "booking_assistants": assistant_options,
+                         "booking_curators": curator_options,
                          "assignments": AssignmentSerializer(assignments, many=True).data,
                          "days": [*DaySerializer(branch.schedule_days.all(), many=True).data, *physical_schedule_projection(branch)],
                          "absences": list(SpecialistAbsence.objects.filter(business=branch.business,

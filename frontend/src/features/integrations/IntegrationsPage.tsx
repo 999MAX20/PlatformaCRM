@@ -1,5 +1,5 @@
+import { useSectionQueriesFailure } from "../../components/ui/SectionReadFailure";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router";
 
 import { businessConnectorsApi } from "../../api/connectors";
 import { getApiErrorMessage } from "../../api/client";
@@ -12,6 +12,8 @@ import { ProviderCard } from "./components/ProviderCard";
 import { integrationProviderCatalog } from "./config/providerCatalog";
 import { GoogleSheetsCard } from "./components/GoogleSheetsCard";
 import { GoogleCalendarCard } from "./components/GoogleCalendarCard";
+import { DataTransferCard } from "./components/DataTransferCard";
+import { OneCConnectionCard } from "./components/OneCConnectionCard";
 
 export function IntegrationsPage({ embedded = false }: { embedded?: boolean }) {
   const { t } = useI18n();
@@ -24,10 +26,12 @@ export function IntegrationsPage({ embedded = false }: { embedded?: boolean }) {
   });
   const connectors = useQuery({
     queryKey: ["business-connectors", business?.id],
-    queryFn: businessConnectorsApi.list,
+    queryFn: () => businessConnectorsApi.listAll({ business: business?.id }),
     enabled: Boolean(business?.id),
   });
 
+  const sectionFailure = useSectionQueriesFailure([capabilities, connectors]);
+  if (sectionFailure) return sectionFailure;
   if (isBusinessLoading || capabilities.isLoading || connectors.isLoading) {
     return <LoadingState scope="page" />;
   }
@@ -37,21 +41,26 @@ export function IntegrationsPage({ embedded = false }: { embedded?: boolean }) {
   }
 
   const pageError = capabilities.error || connectors.error;
+  const businessConnectors = connectors.data?.filter((item) => String(item.business) === String(business.id));
+  const scopeKey = `${user?.id}:${business.id}`;
 
   return (
-    <div className={embedded ? "flex w-full min-w-0 flex-col gap-4 p-4 sm:p-5" : "mx-auto flex min-h-[calc(100dvh-12rem)] w-full max-w-2xl flex-col justify-center gap-4 py-4 lg:min-h-[calc(100dvh-6rem)]"}>
+    <div className={embedded ? "w-full min-w-0 space-y-4 p-4 sm:p-5" : "mx-auto w-full max-w-5xl space-y-4 p-4"}>
       {pageError ? <ErrorState error={pageError} message={getApiErrorMessage(pageError)} /> : null}
-      {canManage && <Link to="/app/integrations/import" className="rounded-control border border-platforma-border bg-surface-card px-4 py-3 text-sm font-semibold text-brand-700 hover:bg-surface-hover">{t("importWorkspace.title")}</Link>}
-      <div className="grid items-stretch gap-3 sm:grid-cols-2">
-        {canManage && <GoogleSheetsCard key={`${user?.id}:${business.id}`} businessId={business.id} />}
-        {canManage && <GoogleCalendarCard key={`calendar:${user?.id}:${business.id}`} businessId={business.id} />}
-        {integrationProviderCatalog.map((provider) => (
+      <div key={scopeKey} className="grid items-stretch gap-3 lg:grid-cols-2">
+        {canManage && <DataTransferCard businessId={business.id} />}
+        {canManage && <GoogleSheetsCard businessId={business.id} />}
+        {canManage && <GoogleCalendarCard businessId={business.id} />}
+        {integrationProviderCatalog.map((provider) => provider.provider === "1c" ? (
+          <OneCConnectionCard key={provider.provider} businessId={business.id} canManage={canManage}
+            connector={businessConnectors?.find((item) => item.provider === "1c")} />
+        ) : (
           <ProviderCard
             key={provider.provider}
             businessId={business.id}
             canManage={canManage}
             capability={capabilities.data?.find((item) => item.provider === provider.provider)}
-            connector={connectors.data?.find((item) => item.provider === provider.provider)}
+            connector={businessConnectors?.find((item) => item.provider === provider.provider)}
             provider={provider}
           />
         ))}

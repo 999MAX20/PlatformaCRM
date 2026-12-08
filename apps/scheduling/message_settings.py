@@ -1,6 +1,8 @@
 from django.db import transaction
 from django.utils import timezone
+from rest_framework.exceptions import ValidationError
 
+from apps.branches.access import assert_all_branch_access
 from apps.businesses.access import Actions, Resources, assert_can
 from apps.businesses.models import Business
 from apps.core.audit import write_audit_log
@@ -19,7 +21,7 @@ def appointment_notification_scenario(notification):
     for scenario, defaults in APPOINTMENT_MESSAGE_DEFAULTS.items():
         if notification.action_label == defaults["label"]:
             return scenario
-    return AppointmentMessageSetting.objects.filter(business_id=notification.business_id, label=notification.action_label).values_list("scenario", flat=True).first()
+    return AppointmentMessageSetting.objects.filter(business_id=notification.business_id, label=notification.action_label, is_custom=False).values_list("scenario", flat=True).first()
 
 
 def appointment_notification_is_current(notification, scenario):
@@ -33,18 +35,33 @@ def appointment_notification_is_current(notification, scenario):
 
 
 @transaction.atomic
+def create_appointment_message_draft(*, request, business, **fields):
+    assert_can(request.user, business, Resources.CLINIC_MESSAGES, Actions.UPDATE)
+    assert_all_branch_access(request.user, business)
+    setting = AppointmentMessageSetting.objects.create(business=business, is_custom=True, is_enabled=False, **fields)
+    write_audit_log(request, AuditLog.Actions.CREATE, setting, metadata={"scenario": setting.scenario})
+    return setting
+
+
+@transaction.atomic
 def update_appointment_message_setting(*, request, setting, changes):
     from apps.scheduling.services import APPOINTMENT_MESSAGE_DEFAULTS, queue_appointment_message
 
     Business.objects.select_for_update().get(pk=setting.business_id)
     setting = AppointmentMessageSetting.objects.select_for_update().select_related("business").get(pk=setting.pk)
-    assert_can(request.user, setting.business, Resources.SETTINGS, Actions.UPDATE)
+    assert_can(request.user, setting.business, Resources.CLINIC_MESSAGES, Actions.UPDATE)
+    assert_all_branch_access(request.user, setting.business)
+    if setting.is_custom and changes.get("is_enabled"):
+        raise ValidationError({"is_enabled": "Custom scenarios can only be saved as drafts."})
     changes = {key: value for key, value in changes.items() if getattr(setting, key) != value}
     if not changes:
         return setting
     for key, value in changes.items():
         setattr(setting, key, value)
     setting.save(update_fields=[*changes, "updated_at"])
+    if setting.is_custom:
+        write_audit_log(request, AuditLog.Actions.UPDATE, setting, metadata={"fields": sorted(changes), "scenario": setting.scenario})
+        return setting
     labels = {setting.label, APPOINTMENT_MESSAGE_DEFAULTS[setting.scenario]["label"]}
     unfinished = Notification.objects.filter(business=setting.business, appointment__isnull=False, action_label__in=labels, status__in=UNFINISHED_DELIVERY_STATUSES)
     appointment_ids = set(unfinished.exclude(appointment=None).values_list("appointment_id", flat=True))

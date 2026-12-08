@@ -1,35 +1,44 @@
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from io import StringIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from uuid import uuid4
 
 from django.db import IntegrityError, transaction
-from django.test import TestCase
+from django.core.management import CommandError, call_command
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
 from apps.activities.models import ActivityEvent
-from apps.businesses.models import Business, BusinessMember, BusinessRole, RolePermission, Team, TeamMember
+from apps.branches.models import Branch
+from apps.businesses.models import Business, BusinessMember, Team, TeamMember
 from apps.clients.models import Client
 from apps.clients.services import merge_clients, merge_clients_dry_run
 from apps.core.models import AuditLog
 from apps.crm.models import Deal, Pipeline, PipelineStage
 from apps.scheduling.models import Appointment
 from apps.services.models import Service
-from .models import Payment
+from .models import FinancialEvent, Payment
 
 
 class PaymentFlowTests(TestCase):
+    receipt_access = {"clients": {"view": "business"}, "payments": {"view": "business", "create": "business"}}
+
     def setUp(self):
-        self.owner = User.objects.create_user(username="pay-owner", email="pay-owner@example.com", password="test-pass", role="business_owner")
-        self.other = User.objects.create_user(username="pay-other", email="pay-other@example.com", password="test-pass", role="business_owner")
+        self.owner = User.objects.create_user(username="pay-owner", email="pay-owner@example.com", role="business_owner")
+        self.other = User.objects.create_user(username="pay-other", email="pay-other@example.com", role="business_owner")
         self.business = Business.objects.create(owner=self.owner, name="Payments", slug="payments")
         self.foreign = Business.objects.create(owner=self.other, name="Other", slug="pay-other")
         self.client = Client.objects.create(business=self.business, full_name="Client")
         self.other_client = Client.objects.create(business=self.foreign, full_name="Secret client")
-        self.manager = User.objects.create_user(username="pay-manager", email="pay-manager@example.com", password="test-pass", role="business_manager")
-        self.member = BusinessMember.objects.create(business=self.business, user=self.manager, role="manager")
+        self.manager = User.objects.create_user(username="pay-manager", email="pay-manager@example.com", role="business_manager")
+        self.member = BusinessMember.objects.create(business=self.business, user=self.manager, role="manager",
+            crm_access=self.receipt_access)
         self.api = APIClient()
         self.api.force_authenticate(self.owner)
         self.url = "/api/client-payments/"
@@ -78,6 +87,30 @@ class PaymentFlowTests(TestCase):
         self.receipt(amount="90.25")
         self.assertEqual(list(Payment.objects.values_list("amount", flat=True)), [Decimal("90.25"), Decimal("30.25")])
 
+    def test_appointment_journal_totals_before_pagination_and_access_scope(self):
+        service = Service.objects.create(business=self.business, name="Consultation", duration_minutes=30)
+        appointment = Appointment.objects.create(business=self.business, client=self.client, service=service,
+                                                 start_at=self.received_at, end_at=self.received_at + timedelta(minutes=30))
+        original = self.receipt(appointment=appointment.pk, amount="25.25")
+        self.receipt(appointment=appointment.pk, amount="0.75")
+        self.receipt(amount="75.00")
+        self.assertEqual(self.post(self.refund(original, "6.50")).status_code, 201)
+        params = {"business": self.business.pk, "appointment": appointment.pk, "page_size": 1}
+        response = self.api.get(self.url, params)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 3)
+        self.assertEqual(len(response.data["results"]), 1)
+        total, = response.data["totals"]
+        self.assertEqual(total["currency"], "KZT")
+        self.assertEqual(Decimal(total["received"]), Decimal("26.00"))
+        self.assertEqual(Decimal(total["refunded"]), Decimal("6.50"))
+        self.assertEqual(self.api.get(self.url, {**params, "appointment": "invalid"}).status_code, 400)
+        self.api.force_authenticate(self.other)
+        self.assertEqual(self.api.get(self.url, params).status_code, 403)
+        foreign = self.api.get(self.url, {**params, "business": self.foreign.pk})
+        self.assertEqual(foreign.status_code, 200)
+        self.assertEqual(foreign.data["totals"], [])
+
     def test_same_command_is_durable_and_conflicting_payload_denied(self):
         payload = self.payload()
         first = self.post(payload)
@@ -88,6 +121,174 @@ class PaymentFlowTests(TestCase):
         self.assertEqual(self.post({**payload, "amount": "200.00"}).status_code, 409)
         self.assertEqual(Payment.objects.count(), 1)
         self.assertEqual(ActivityEvent.objects.filter(event_type="client_payment_recorded").count(), 1)
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_dental_cash_facts_snapshot_local_day_and_reverse_original_once(self):
+        self.business.business_type = Business.BusinessTypes.DENTISTRY
+        self.business.timezone = "Asia/Qyzylorda"
+        self.business.save(update_fields=["business_type", "timezone"])
+        occurred_at = datetime(2025, 12, 31, 20, tzinfo=UTC)
+        data = self.payload(occurred_at=occurred_at.isoformat(), note="Patient details")
+        receipt = self.post(data)
+        self.assertEqual(receipt.status_code, 201, receipt.data)
+        self.assertEqual(self.post(data).status_code, 200)
+        original = Payment.objects.get(pk=receipt.data["id"])
+        self.business.timezone = "UTC"
+        self.business.save(update_fields=["timezone"])
+        refund = self.refund(original)
+        self.assertEqual(self.post(refund).status_code, 201)
+        self.assertEqual(self.post(refund).status_code, 200)
+        receipt_event = FinancialEvent.objects.get(kind=FinancialEvent.Kinds.RECEIPT)
+        refund_event = FinancialEvent.objects.get(kind=FinancialEvent.Kinds.REFUND)
+        self.assertEqual(receipt_event.occurred_at, occurred_at)
+        self.assertEqual(str(receipt_event.effective_date), "2026-01-01")
+        self.assertEqual(receipt_event.business_timezone, "Asia/Qyzylorda")
+        self.assertEqual(receipt_event.amount, Decimal("120.50"))
+        self.assertEqual(receipt_event.actor, self.owner)
+        self.assertEqual(refund_event.payment.original_id, receipt_event.payment_id)
+        self.assertEqual(refund_event.amount, Decimal("20.00"))
+        self.assertEqual(refund_event.business_timezone, "UTC")
+        self.assertEqual(FinancialEvent.objects.count(), 2)
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_payment_and_financial_fact_roll_back_together(self):
+        self.business.business_type = Business.BusinessTypes.DENTISTRY
+        self.business.save(update_fields=["business_type"])
+        with patch("apps.payments.services.write_actor_audit_log", side_effect=RuntimeError("Audit unavailable")) as audit:
+            self.assertEqual(self.post().status_code, 500)
+        audit.assert_called_once()
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_other_currency_and_foreign_tenant_do_not_publish_new_dental_facts(self):
+        self.business.business_type = Business.BusinessTypes.DENTISTRY
+        self.business.currency = "USD"
+        self.business.save(update_fields=["business_type", "currency"])
+        self.receipt(currency="USD")
+        self.api.force_authenticate(self.other)
+        self.assertEqual(self.post(currency="USD").status_code, 403)
+        self.assertFalse(FinancialEvent.objects.exists())
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=False)
+    def test_disabled_projection_preserves_manual_dental_receipts(self):
+        self.business.business_type = Business.BusinessTypes.DENTISTRY
+        self.business.save(update_fields=["business_type"])
+        self.receipt()
+        self.assertFalse(FinancialEvent.objects.exists())
+
+    def test_history_trial_detects_missing_conflicting_and_matching_facts_without_importing(self):
+        self.business.business_type = Business.BusinessTypes.DENTISTRY
+        self.business.timezone = "Asia/Qyzylorda"
+        self.business.save(update_fields=["business_type", "timezone"])
+        included = datetime(2025, 12, 31, 19, tzinfo=UTC).isoformat()
+        next_day = datetime(2026, 1, 1, 19, tzinfo=UTC).isoformat()
+        branch = Branch.objects.create(business=self.business, name="Historical branch")
+        visit = Appointment.objects.create(business=self.business, client=self.client, branch=branch,
+            start_at=self.received_at, end_at=self.received_at + timedelta(minutes=30))
+        with override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=False):
+            missing = self.receipt(occurred_at=included, amount="10.00", appointment=visit.pk)
+        with override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True):
+            self.receipt(occurred_at=included, amount="15.00")
+            conflict = self.receipt(occurred_at=included, amount="25.00")
+            self.receipt(occurred_at=next_day, amount="300.00")
+        FinancialEvent.objects.filter(payment=conflict).update(amount=Decimal("26.00"))
+        with override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=False):
+            self.business.currency = "USD"
+            self.business.save(update_fields=["currency"])
+            self.receipt(occurred_at=included, amount="100.00", currency="USD")
+        self.api.force_authenticate(self.other)
+        foreign = self.receipt(business=self.foreign.pk, client=self.other_client.pk, occurred_at=included, amount="900.00")
+        out = StringIO()
+        call_command("reconcile_dental_finance", "--business-id", str(self.business.pk), "--start-date", "2026-01-01",
+                     "--end-date-exclusive", "2026-01-02", stdout=out)
+        result = json.loads(out.getvalue())
+        self.assertEqual(result["other_currency_payments"], 1)
+        self.assertEqual(result["receipts"], {"source_count": 3, "source_amount": "50.00", "matched_count": 1,
+            "matched_amount": "15.00", "conflicting_count": 1, "missing_count": 1})
+        self.assertEqual([(row["branch"], row["source_amount"]) for row in result["by_branch"]["receipts"]],
+                         [(branch.pk, "10.00"), (None, "40.00")])
+        self.assertEqual(result["issue_sample"]["receipts"], [
+            {"id": missing.pk, "issue": "missing"}, {"id": conflict.pk, "issue": "conflict"},
+        ])
+        self.assertEqual(result["refunds"]["source_count"], 0)
+        self.assertEqual(result["charges"]["source_count"], 0)
+        self.assertNotIn("payment_sample", result)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sample.csv"
+            path.write_text("reference,crm_payment_id,operation_date,kind,amount,currency\n"
+                f"sample_orig,{missing.pk},2026-01-01,receipt,10.00,KZT\n"
+                f"sample_bad_amount,{conflict.pk},2026-01-01,receipt,24.50,KZT\n"
+                f"sample_external,{foreign.pk},2026-01-01,receipt,900.00,KZT\n", encoding="utf-8-sig")
+            args = ("--business-id", str(self.business.pk), "--start-date", "2026-01-01",
+                    "--end-date-exclusive", "2026-01-02", "--payment-sample", str(path))
+            out = StringIO()
+            call_command("reconcile_dental_finance", *args, stdout=out)
+            sample = json.loads(out.getvalue())["payment_sample"]
+            self.assertEqual(sample["matched_count"], 1)
+            self.assertEqual(sample["matched_receipts_kzt"], "10.00")
+            self.assertEqual(sample["matched_refunds_kzt"], "0.00")
+            self.assertEqual(sample["issue_counts"], {"amount_mismatch": 1, "payment_unavailable": 1})
+            self.assertEqual(sample["issue_sample"], [
+                {"line": 3, "issue": "amount_mismatch"}, {"line": 4, "issue": "payment_unavailable"},
+            ])
+            self.assertNotIn("sample_external", out.getvalue())
+            with path.open("a", encoding="utf-8") as source:
+                source.write(f"other_reference,{missing.pk},2026-01-01,receipt,10.00,KZT\n")
+            out = StringIO()
+            call_command("reconcile_dental_finance", *args, "--issue-limit", "1", stdout=out)
+            sample = json.loads(out.getvalue())["payment_sample"]
+            self.assertEqual(sample["matched_count"], 0)
+            self.assertEqual(sample["issue_counts"]["duplicate"], 2)
+            self.assertEqual(sample["issue_sample"], [{"line": 2, "issue": "duplicate"}])
+            path.write_text("reference,unexpected_column\nprivate_contact,1\n", encoding="utf-8")
+            with self.assertRaisesMessage(CommandError, "header differs"):
+                call_command("reconcile_dental_finance", *args, stdout=StringIO())
+        self.assertEqual(Payment.objects.count(), 6)
+        self.assertEqual(FinancialEvent.objects.count(), 3)
+
+    def mixed_payload(self):
+        self.business.business_type = Business.BusinessTypes.DENTISTRY
+        self.business.save(update_fields=["business_type"])
+        visit = Appointment.objects.create(business=self.business, client=self.client, status="completed",
+            start_at=self.received_at, end_at=self.received_at + timedelta(minutes=30))
+        return {
+            "business": self.business.pk, "client": self.client.pk, "appointment": visit.pk, "currency": "KZT",
+            "submission_id": str(uuid4()), "occurred_at": self.received_at.isoformat(),
+            "payments": [{"amount": "30.01", "method": "cash"}, {"amount": "40.02", "method": "card"}],
+        }
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_mixed_dental_receipt_records_each_confirmed_tender_once(self):
+        payload = self.mixed_payload()
+        endpoint = f"{self.url}mixed-receipt/"
+        saved = self.api.post(endpoint, payload, format="json")
+        self.assertEqual(saved.status_code, 201, saved.data)
+        replay = self.api.post(endpoint, payload, format="json")
+        self.assertEqual(replay.status_code, 200, replay.data)
+        self.assertEqual(replay.data, saved.data)
+        changed = payload | {"payments": [payload["payments"][0], {"amount": "40.00", "method": "card"}]}
+        self.assertEqual(self.api.post(endpoint, changed, format="json").status_code, 409)
+        self.assertEqual(dict(Payment.objects.values_list("method", "amount")),
+                         {"cash": Decimal("30.01"), "card": Decimal("40.02")})
+        self.assertEqual(FinancialEvent.objects.filter(kind=FinancialEvent.Kinds.RECEIPT).count(), 2)
+        journal = self.api.get(self.url, {"business": self.business.pk, "appointment": payload["appointment"]})
+        self.assertEqual(Decimal(journal.data["totals"][0]["received"]), Decimal("70.03"))
+        self.api.force_authenticate(self.other)
+        self.assertEqual(self.api.post(endpoint, payload, format="json").status_code, 403)
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_mixed_receipt_can_retry_after_a_failed_second_write(self):
+        payload = self.mixed_payload()
+        endpoint = f"{self.url}mixed-receipt/"
+        failures = [None, RuntimeError("Audit unavailable")]
+        with patch("apps.payments.services.write_actor_audit_log", side_effect=failures) as audit:
+            self.assertEqual(self.api.post(endpoint, payload, format="json").status_code, 500)
+        self.assertEqual(audit.call_count, 2)
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
+        self.assertEqual(self.api.post(endpoint, payload, format="json").status_code, 201)
+        self.assertEqual(Payment.objects.count(), 2)
 
     def test_refund_partial_full_retry_and_overrefund(self):
         original = self.receipt()
@@ -110,25 +311,29 @@ class PaymentFlowTests(TestCase):
         refund = Payment.objects.get(pk=response.data["id"])
         self.assertEqual(self.post(self.refund(refund)).status_code, 400)
 
-    def test_manager_can_record_but_not_refund_and_viewer_cannot_read_money(self):
+    def test_explicit_receipt_access_excludes_refunds_and_revocation_denies_reads(self):
         self.api.force_authenticate(self.manager)
         original = self.receipt()
         self.assertEqual(self.post(self.refund(original)).status_code, 403)
         rows = self.api.get(self.url, {"business": self.business.id}).data["results"]
         self.assertFalse(rows[0]["can_refund"])
-        self.member.role = "specialist"
-        self.member.save()
+        self.member.crm_access = {"clients": {"view": "business"}}
+        self.member.save(update_fields=["crm_access"])
         self.assertEqual(self.api.get(self.url, {"business": self.business.id}).status_code, 403)
         self.assertEqual(self.post().status_code, 403)
+        self.assert_no_denied_payment_effect(original)
 
     def test_inactive_membership_denies_reads_writes_and_replay(self):
         self.api.force_authenticate(self.manager)
         payload = self.payload()
-        self.assertEqual(self.post(payload).status_code, 201)
+        response = self.post(payload)
+        self.assertEqual(response.status_code, 201)
+        original = Payment.objects.get(pk=response.data["id"])
         self.member.is_active = False
         self.member.save()
         self.assertEqual(self.post(payload).status_code, 403)
         self.assertEqual(self.api.get(self.url, {"business": self.business.id}).status_code, 403)
+        self.assert_no_denied_payment_effect(original)
 
     def test_foreign_tenant_links_list_detail_refund_and_options_denied(self):
         own = self.receipt()
@@ -139,6 +344,19 @@ class PaymentFlowTests(TestCase):
         self.assertEqual(self.api.get(f"{self.url}{own.pk}/", {"business": self.foreign.pk}).status_code, 404)
         self.assertEqual(self.post(self.refund(own, business=self.foreign.pk)).status_code, 404)
         self.assertEqual(self.api.get(f"{self.url}link-options/", {"business": self.business.pk, "kind": "client"}).status_code, 403)
+        self.assert_no_denied_payment_effect(own)
+
+    def assert_no_denied_payment_effect(self, receipt):
+        amount = receipt.amount
+        receipt.refresh_from_db()
+        self.assertEqual(receipt.amount, amount)
+        self.assertEqual(receipt.refunded_amount, 0)
+        self.assertEqual(list(Payment.objects.values_list("pk", flat=True)), [receipt.pk])
+        self.assertEqual(list(ActivityEvent.objects.filter(entity_type="Payment")
+                              .values_list("event_type", "entity_id")),
+                         [("client_payment_recorded", str(receipt.pk))])
+        self.assertEqual(list(AuditLog.objects.filter(entity_type="Payment", action=AuditLog.Actions.CREATE)
+                              .values_list("entity_id", flat=True)), [str(receipt.pk)])
 
     def test_invalid_amount_currency_time_and_missing_submission(self):
         for changes in ({"amount": "0"}, {"amount": "-1"}, {"amount": "1.001"}, {"amount": "NaN"},
@@ -180,6 +398,8 @@ class PaymentFlowTests(TestCase):
     def test_link_scope_rechecked_and_hidden_from_journal(self):
         deal = self.make_deal()
         item = self.receipt(deal=deal.pk)
+        self.member.crm_access = self.receipt_access | {"deals": {"view": "own"}}
+        self.member.save(update_fields=["crm_access"])
         self.api.force_authenticate(self.manager)
         self.assertEqual(self.post(deal=deal.pk).status_code, 404)
         row = self.api.get(f"{self.url}{item.pk}/", {"business": self.business.pk}).data
@@ -192,11 +412,9 @@ class PaymentFlowTests(TestCase):
 
     def test_own_scope_only_sees_and_refunds_own_receipts(self):
         own = self.receipt()
-        role = BusinessRole.objects.create(business=self.business, name="Scoped payments")
-        for action in ("view", "create", "manage"):
-            RolePermission.objects.create(business_role=role, resource="payments", action=action, scope="own", is_allowed=True)
-        self.member.business_role = role
-        self.member.save()
+        self.member.crm_access = self.receipt_access | {"payments": {
+            action: "own" for action in ("view", "create", "manage", "refund")}}
+        self.member.save(update_fields=["crm_access"])
         self.api.force_authenticate(self.manager)
         manager_receipt = self.receipt()
         rows = self.api.get(self.url, {"business": self.business.pk}).data
@@ -223,12 +441,11 @@ class PaymentFlowTests(TestCase):
 
     def test_team_scope_excludes_other_recorders_and_explicit_denial_wins(self):
         self.receipt()
-        role = BusinessRole.objects.create(business=self.business, name="Team payments")
-        permission = RolePermission.objects.create(business_role=role, resource="payments", action="view", scope="team", is_allowed=True)
-        self.member.business_role = role
-        self.member.save()
+        self.member.crm_access = self.receipt_access | {"payments": {"view": "team"}}
+        self.member.save(update_fields=["crm_access"])
         colleague = User.objects.create_user(username="pay-colleague", email="pay-colleague@example.com", password="test-pass")
-        colleague_member = BusinessMember.objects.create(business=self.business, user=colleague, role="manager")
+        colleague_member = BusinessMember.objects.create(business=self.business, user=colleague, role="manager",
+            crm_access=self.receipt_access)
         team = Team.objects.create(business=self.business, name="Reception")
         TeamMember.objects.create(team=team, member=self.member)
         TeamMember.objects.create(team=team, member=colleague_member)
@@ -237,20 +454,35 @@ class PaymentFlowTests(TestCase):
         self.api.force_authenticate(self.manager)
         data = self.api.get(self.url, {"business": self.business.pk}).data
         self.assertEqual([row["id"] for row in data["results"]], [receipt.pk])
-        permission.is_allowed = False
-        permission.save()
+        self.member.crm_access = {"clients": {"view": "business"}}
+        self.member.save(update_fields=["crm_access"])
         self.assertEqual(self.api.get(self.url, {"business": self.business.pk}).status_code, 403)
 
     def test_payment_grant_does_not_bypass_client_scope(self):
         item = self.receipt()
-        role = BusinessRole.objects.create(business=self.business, name="Restricted client access")
-        RolePermission.objects.create(business_role=role, resource="clients", action="view", scope="own", is_allowed=True)
-        self.member.business_role = role
-        self.member.save()
+        self.member.crm_access = self.receipt_access | {"clients": {"view": "own"}}
+        self.member.save(update_fields=["crm_access"])
         self.api.force_authenticate(self.manager)
         self.assertEqual(self.api.get(self.url, {"business": self.business.pk}).data["count"], 0)
         self.assertEqual(self.api.get(f"{self.url}{item.pk}/", {"business": self.business.pk}).status_code, 404)
         self.assertEqual(self.post().status_code, 404)
+
+    def test_payment_link_options_include_service_free_visit_with_current_permissions(self):
+        visit = Appointment.objects.create(business=self.business, client=self.client,
+            start_at=self.received_at, end_at=self.received_at + timedelta(minutes=30),
+            booking_reason="Synthetic private reason")
+        self.member.crm_access = self.receipt_access | {"appointments": {"view": "business"}}
+        self.member.save(update_fields=["crm_access"])
+        self.api.force_authenticate(self.manager)
+        url = f"{self.url}link-options/"
+        filters = {"business": self.business.pk, "kind": "appointment", "client": self.client.pk}
+        for query in ("", f"№ {visit.pk}"):
+            self.assertEqual(self.api.get(url, filters | {"q": query}).data["results"], [
+                {"id": visit.pk, "label": f"№ {visit.pk}", "occurred_at": visit.start_at.isoformat()},
+            ])
+        self.member.crm_access = self.receipt_access
+        self.member.save(update_fields=["crm_access"])
+        self.assertEqual(self.api.get(url, filters).status_code, 403)
 
     def test_no_generic_edit_or_delete(self):
         item = self.receipt()

@@ -13,7 +13,7 @@ export function PlanTermsHistory({ business, plan }: { business: number; plan: n
     queryFn: () => visitPlansApi.termsHistory(business, plan, page), enabled: open });
   return <details onToggle={event => setOpen(event.currentTarget.open)} className="border-t border-platforma-border pt-3">
     <summary className="platforma-focus-ring cursor-pointer rounded py-2 font-semibold">{t("planMoney.history")}</summary>
-    {open && (history.isPending ? <LoadingState /> : history.error ? <ErrorState error={history.error} action={<Button onClick={() => void history.refetch()}>{t("common.retry")}</Button>} /> : <>
+    {open && (history.isPending ? <LoadingState /> : history.error ? <ErrorState error={history.error} onReadRetry={() => history.refetch({ cancelRefetch: false })} retrying={history.isFetching} /> : <>
       <ol className="divide-y divide-platforma-border">{history.data?.results.map(row => <li key={row.id} className="space-y-1 py-3 text-sm">
         <p className="font-semibold">#{row.revision} · {t(row.mode === "package" ? "planMoney.package" : "planMoney.perVisit")} · {row.total} {row.currency}</p>
         <p>{new Date(row.created_at).toLocaleString(language)} · {row.actor_name}</p><p className="break-words">{row.reason}</p>

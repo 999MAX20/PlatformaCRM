@@ -1,3 +1,4 @@
+import { withCrmConfirmation } from "./crm-confirm";
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { execFileSync } from "node:child_process";
@@ -156,8 +157,8 @@ test("notice mobile: loading recovery, real conflict, revoked access and missing
   await expect(workspace.getByRole("alert")).toContainText(ru["medical.clinical.conflict"]);
   await expect(decline.getByRole("button", { name: ru["medical.participation.decline"], exact: true })).toBeDisabled();
   await workspace.screenshot({ path: info.outputPath("notice-conflict.png") });
-  page.once("dialog", dialog => dialog.accept());
-  await decline.getByRole("button", { name: ru["medical.clinical.reload"], exact: true }).click();
+
+  await withCrmConfirmation(page, "accept", () => decline.getByRole("button", { name: ru["medical.clinical.reload"], exact: true }).click());
   await expect(workspace).toContainText(ru["medical.participation.state.active"]);
   try {
     execFileSync(process.env.E2E_PYTHON!, ["e2e/clinical-runtime.py", "revoke"], { env: process.env });
@@ -216,11 +217,11 @@ test("notice mobile: decline cancellation preserves input and role denial clears
   const form = page.getByTestId("participation-decline-form");
   const field = form.getByRole("textbox");
   await field.fill("Synthetic preserved refusal");
-  page.once("dialog", dialog => dialog.dismiss());
-  await form.getByRole("button", { name: ru["common.cancel"], exact: true }).click();
+
+  await withCrmConfirmation(page, "dismiss", () => form.getByRole("button", { name: ru["common.cancel"], exact: true }).click());
   await expect(field).toHaveValue("Synthetic preserved refusal");
-  page.once("dialog", dialog => dialog.accept());
-  await form.getByRole("button", { name: ru["common.cancel"], exact: true }).click();
+
+  await withCrmConfirmation(page, "accept", () => form.getByRole("button", { name: ru["common.cancel"], exact: true }).click());
   await expect(form).not.toBeVisible();
   await expect(workspace.getByRole("heading")).toBeFocused();
   await workspace.getByRole("button", { name: ru["medical.participation.decline"], exact: true }).click();

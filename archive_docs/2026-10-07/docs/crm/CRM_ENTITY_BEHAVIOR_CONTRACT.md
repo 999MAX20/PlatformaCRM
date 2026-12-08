@@ -47,7 +47,7 @@
 
 - [CRM production plan](CRM_PRODUCTION_LAYER_PLAN.md), [API actions](../api/API_ACTION_CONTRACT.md), [permissions](../security/PERMISSION_MATRIX.md).
 - [AI rules](../ai/AI_ASSISTANT_RULES.md), [automation runtime](../automation/automation-runtime.md), [entitlements](../billing/entitlements.md).
-- [Analytics](../analytics/analytics-reporting.md), [ручной платёжный журнал](client-payments.md), [UI/UX standard](../frontend/ui-ux-implementation-standard.md).
+- [Analytics](../analytics/analytics-reporting.md), [ручной платёжный журнал](client-payments.md).
 - [Реестр незавершённой backend-логики](../pilot/backend-open-logic-register.md), [база дефектов](../../actual_docs/DEFECT_KNOWLEDGE_BASE.md), [правила проверок](../testing/testing.md).
 
 ## 2. Какие CRM-практики адаптируем

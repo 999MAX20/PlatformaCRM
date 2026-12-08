@@ -538,3 +538,57 @@ Owner decision pending: minimum Calendar IDs retained until Business account clo
 or explicit deletion request with duplicate warning; no policy change assumed before
 reply. These two pending decisions block dependent policy/candidate release work,
 not completed scoped retention implementation/verification/publication.
+
+### Re-acceptance — 01Dec2026
+
+Owner requests complete Sheets and Calendar acceptance. Prior local real-provider
+acceptance and published retention implementation → fresh regression and live
+target state required → reuse the existing Google tests and isolated browser
+fixture, verify the running HTTPS target read-only, then assess live test scope.
+Canonical checkout C:/Users/user/Desktop/PlatformaCRM, branch
+codex/ui-testing-toolkit, HEAD 9a646bea with pre-existing cross-feature WIP.
+No product edits in this pass. Scope: actor/Business and export permissions,
+Sheets import identity/replay and export recovery, Calendar lifecycle/busy time/
+reconnect, and technical cleanup/locking. No CI, deploy or working-data mutation
+authorized by this verification request.
+
+Server readback: /opt/platforma/releases/20261128-candidate-e504edbc
+(web, worker and beat active). HTTPS readiness 200, Google API without auth
+401, callback route 200. Read-only DB receipt confirms 0013_google_connections,
+0014_google_calendar and 0015_google_retention already applied. Running web
+settings contain none of the five integration OAuth/Picker variables; exact
+callback setting missing, Calendar and retention flags false. This blocks target
+OAuth/Picker and Calendar synchronization despite routes and schema being present.
+The server checks disclose no credentials. Prior Google Cloud Testing status is
+historical (24Nov): Chrome extension was unavailable and the in-app console view
+timed out, so a fresh verification-center status was unavailable.
+
+Fresh local results:
+- PostgreSQL17: 130 tests PASS, including all apps.integrations.tests_google_*
+  modules, apps.core.tests_import_identity and apps.integrations.tests_connectors.
+  Command: .venv/Scripts/python.exe scripts/verify_ycloud.py --postgres-bin
+  "C:/Program Files/PostgreSQL/17/bin" <the above Django labels>. Django check,
+  migration drift and isolated schema/migrations PASS. Exit 0. Disposable PostgreSQL
+  stopped by runner. Receipt output/google-acceptance-20261201-postgres.log.
+- frontend npm run build PASS (i18n RU/KK/EN, TypeScript, Vite, widget). Chunk-size
+  warning. Receipt output/google-acceptance-20261201-build.log.
+- scripts/verify_google_sheets.py --calendar, disposable SQLite + test adapters.
+  IAB desktop RU: Sheets selected grid, mapped name/phone, imported 1 client,
+  exported 3 and refreshed the same destination. Calendar bound test specialist,
+  transitioned pending → synchronized, paused/resumed, manually queued sync.
+  Simulated Calendar list 503 showed error and Retry; after restoring fixture,
+  Retry returned 200 and calendar option was usable. Captures inspected in
+  browser tool output. Fixture logs output/google-calendar-browser; own runner stopped.
+  Mock provider only. 23–24Nov live Google and localized UI evidence remains historical.
+- In-app Google Cloud opened successfully on the second attempt, under a different
+  account. Project returned "You need additional access" including missing
+  oauthconfig.verification.get. Account switcher offered no Platforma Digital
+  session. Current Google verification state remains unconfirmed.
+
+Production gate open: confirm Cloud status and publish/verify factual branding,
+home and privacy pages and Calendar scope as applicable; approve and activate
+target OAuth/Picker settings and Calendar in a controlled pilot scope; run real
+target grant and Sheets transfer, Calendar sync/reschedule/cancel/busy and
+reconnect on synthetic data, plus reviewed cleanup dry-run/monitoring before
+enabling retention. No target configuration, working data or Google grants changed.
+No CI or deployment performed.

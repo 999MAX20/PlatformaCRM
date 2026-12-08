@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import type { Dispatch, SetStateAction } from "react";
 import { branchesApi } from "../../../api/branches";
 import { ErrorState, LoadingState } from "../../../components/ui/StateViews";
-import { Button } from "../../../components/ui/Button";
 import { Select } from "../../../components/ui/Select";
 import { StatusNotice } from "../../../components/ui/StatusNotice";
 import { useActiveBusiness } from "../../../hooks/useBusiness";
@@ -14,7 +13,7 @@ export function AgentBranchScope({ draft, setDraft, disabled }: { draft: BotDraf
   const { business } = useActiveBusiness();
   const query = useQuery({ queryKey: ["branches", business?.id], queryFn: () => branchesApi.listAll({ business: business!.id }), enabled: !!business });
   if (query.isLoading) return <LoadingState />;
-  if (query.error) return <ErrorState error={query.error} action={<Button type="button" variant="secondary" onClick={() => void query.refetch()}>{t("common.retry")}</Button>} />;
+  if (query.error) return <ErrorState error={query.error} onReadRetry={() => query.refetch({ cancelRefetch: false })} retrying={query.isFetching} />;
   if (!query.data?.length) return <p className="text-sm text-platforma-subtle">{t("branches.empty")}</p>;
   const all = draft.settings_json.branch_ids == null;
   const ids = Array.isArray(draft.settings_json.branch_ids) ? draft.settings_json.branch_ids as number[] : [];

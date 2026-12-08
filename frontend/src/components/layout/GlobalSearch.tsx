@@ -2,16 +2,16 @@ import { useRecordSearch } from "../../hooks/useRecordSearch";
 import { useClientSearch } from "../../hooks/useClientSearch";
 import { ErrorState } from "../ui/StateViews";
 import { CalendarCheck, ListChecks, MessageCircle, Search, User, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 
 import { formatDateTime } from "../../lib/format";
 import { cn } from "../../lib/cn";
-import { useEntityData } from "../../hooks/useEntityData";
+import { useGlobalSecondarySearch } from "../../hooks/useGlobalSecondarySearch";
 import { useI18n } from "../../lib/i18n";
 import { usePatientRoute } from "../../features/medical/PatientWorkspaceScope";
 import { Button } from "../ui/Button";
-import type { Appointment, BotConversation, Client, Service, Task } from "../../types";
+import type { Appointment, BotConversation, Client, Task } from "../../types";
 
 type SearchItem = {
   id: string;
@@ -31,17 +31,9 @@ export function GlobalSearch() {
   const [query, setQuery] = useState("");
   const rootRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const resultsId = useId();
   const shouldLoadSearchData = open || mobileExpanded;
-  const { services, tasks, botConversations } = useEntityData({
-    enabled: shouldLoadSearchData,
-    clients: false,
-    leads: false,
-    appointments: false,
-    services: true,
-    deals: false,
-    tasks: true,
-    botConversations: true,
-  });
+  const { tasks, conversations } = useGlobalSecondarySearch(query, shouldLoadSearchData);
 
   const recordSearchEnabled = shouldLoadSearchData;
   const recordSearch = useRecordSearch(query, recordSearchEnabled);
@@ -52,9 +44,7 @@ export function GlobalSearch() {
 
   const items = useMemo<SearchItem[]>(() => {
     const clientList = (clients.data || []) as Client[];
-    const serviceList = (services.data || []) as Service[];
     const clientName = (id: number | null) => clientList.find((client) => client.id === id)?.full_name || "";
-    const serviceName = (id: number | null) => serviceList.find((service) => service.id === id)?.name || "";
 
     return [
       ...clientList.map((client) => ({
@@ -69,13 +59,13 @@ export function GlobalSearch() {
       ...(recordSearch.records as Appointment[]).map((appointment) => ({
         id: `appointment-${appointment.id}`,
         title: appointment.client_name || t("records.fallback", { id: appointment.id }),
-        subtitle: [appointment.service_name || serviceName(appointment.service), ["created", "confirmed", "rescheduled"].includes(appointment.status) ? t("records.planned") : t(`status.${appointment.status}`), appointment.status === "confirmed" ? t("status.confirmed") : null, formatDateTime(appointment.start_at, undefined, true, language), appointment.notes].filter(Boolean).join(" · "),
+        subtitle: [appointment.service_name, ["created", "confirmed", "rescheduled"].includes(appointment.status) ? t("records.planned") : t(`status.${appointment.status}`), appointment.status === "confirmed" ? t("status.confirmed") : null, formatDateTime(appointment.start_at, undefined, true, language), appointment.notes].filter(Boolean).join(" · "),
         type: "appointment",
         to: `/app/appointments/${appointment.id}`,
         icon: CalendarCheck,
-        haystack: [clientName(appointment.client), serviceName(appointment.service), appointment.status, appointment.source, appointment.notes, appointment.start_at].join(" "),
+        haystack: [clientName(appointment.client), appointment.service_name, appointment.status, appointment.source, appointment.notes, appointment.start_at].join(" "),
       })),
-      ...((botConversations.data || []) as BotConversation[]).map((conversation) => ({
+      ...(conversations.rows as BotConversation[]).map((conversation) => ({
         id: `conversation-${conversation.id}`,
         title: conversation.client_name || conversation.external_user_id || `Conversation #${conversation.id}`,
         subtitle: [conversation.channel, conversation.status, conversation.last_message?.text].filter(Boolean).join(" · "),
@@ -84,24 +74,25 @@ export function GlobalSearch() {
         icon: MessageCircle,
         haystack: [conversation.client_name, conversation.client_phone, conversation.external_user_id, conversation.channel, conversation.status, conversation.last_message?.text].join(" "),
       })),
-      ...((tasks.data || []) as Task[]).map((task) => ({
+      ...(tasks.rows as Task[]).map((task) => ({
         id: `task-${task.id}`,
         title: task.title,
-        subtitle: [clientName(task.client), task.status, task.priority, task.due_at ? formatDateTime(task.due_at) : ""].filter(Boolean).join(" · "),
+        subtitle: [task.client_name, t(`taskWorkspace.status.${task.status}`), t(`taskWorkspace.priority.${task.priority}`), task.due_at ? formatDateTime(task.due_at, undefined, true, language) : ""].filter(Boolean).join(" · "),
         type: "task",
         to: `/app/tasks?task=${task.id}`,
         icon: ListChecks,
         haystack: [task.title, task.description, clientName(task.client), task.status, task.priority].join(" "),
       })),
     ];
-  }, [recordSearch.records, botConversations.data, clients.data, services.data, tasks.data, t, language, patientPath]);
+  }, [recordSearch.records, conversations.rows, clients.data, tasks.rows, t, language, patientPath]);
 
-  const results = useMemo(() => {
-    const value = query.trim().toLowerCase();
-    const clientResults = items.filter(item => item.type === "client" || item.type === "appointment");
-    const otherResults = items.filter(item => item.type !== "client" && item.type !== "appointment" && (!value || item.haystack.toLowerCase().includes(value))).slice(0, value ? 12 : 8);
-    return [...clientResults, ...otherResults];
-  }, [items, query]);
+  const results = items;
+  const groups = [
+    { type: "client", state: clientSearch },
+    { type: "appointment", state: recordSearch },
+    { type: "conversation", state: conversations },
+    { type: "task", state: tasks },
+  ].filter(group => group.state.allowed);
 
   useEffect(() => {
     function handlePointerDown(event: PointerEvent) {
@@ -146,6 +137,7 @@ export function GlobalSearch() {
 
   function clearSearch() {
     setQuery("");
+    inputRef.current?.focus();
   }
 
   const typeLabels: Record<string, string> = {
@@ -159,7 +151,18 @@ export function GlobalSearch() {
   const placeholder = t("search.placeholder.global");
 
   return (
-    <div ref={rootRef} className={mobileExpanded ? "absolute left-[4.35rem] top-1/2 z-[70] w-[var(--global-search-width)] -translate-y-1/2 lg:relative lg:left-auto lg:top-auto lg:w-full lg:translate-y-0" : "relative w-full"}>
+    <div ref={rootRef} onKeyDown={event => {
+      if (!open || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+      const links = Array.from(rootRef.current?.querySelectorAll<HTMLAnchorElement>("[data-search-result]") || []);
+      const current = links.indexOf(document.activeElement as HTMLAnchorElement);
+      if (event.target !== inputRef.current && current < 0) return;
+      if (event.target === inputRef.current && ["Home", "End"].includes(event.key)) return;
+      if (!links.length) return;
+      event.preventDefault();
+      const next = event.key === "Home" ? 0 : event.key === "End" ? links.length - 1
+        : event.key === "ArrowDown" ? (current + 1) % links.length : (current <= 0 ? links.length : current) - 1;
+      links[next].focus();
+    }} className={mobileExpanded ? "absolute left-[4.35rem] top-1/2 z-[70] w-[var(--global-search-width)] -translate-y-1/2 lg:relative lg:left-auto lg:top-auto lg:w-full lg:translate-y-0" : "relative w-full"}>
       <Button
         className={cn("h-[52px] w-[52px] min-h-[52px] min-w-[52px] rounded-full px-0 lg:hidden", mobileExpanded && "hidden")}
         variant="ghost"
@@ -182,7 +185,11 @@ export function GlobalSearch() {
         <Search size={18} className="shrink-0 text-platforma-faint" />
         <input
           ref={inputRef}
-          type="search"
+          type="text"
+          role="searchbox"
+          enterKeyHint="search"
+          aria-expanded={open}
+          aria-controls={open ? resultsId : undefined}
           name="crm-global-search"
           autoComplete="off"
           className="min-w-0 flex-1 bg-transparent text-sm font-semibold text-platforma-text outline-hidden placeholder:text-platforma-faint"
@@ -196,7 +203,7 @@ export function GlobalSearch() {
           }}
         />
         {query || mobileExpanded ? (
-          <button type="button" className="platforma-focus-ring grid h-8 w-8 place-items-center rounded-control text-platforma-faint hover:bg-surface-hover hover:text-platforma-text" onClick={query ? clearSearch : closeSearch} aria-label={t("search.close")}>
+          <button type="button" className="platforma-focus-ring grid h-8 w-8 place-items-center rounded-control text-platforma-faint hover:bg-surface-hover hover:text-platforma-text" onClick={query ? clearSearch : closeSearch} aria-label={t(query ? "search.clear" : "search.close")}>
             <X size={20} />
           </button>
         ) : null}
@@ -204,12 +211,15 @@ export function GlobalSearch() {
 
       {open ? (
         <div className="absolute left-[-3.6rem] top-full z-[70] mt-2 w-[calc(100vw-1.5rem)] rounded-card border border-platforma-border bg-surface-card p-3 shadow-premium lg:left-1/2 lg:w-[min(560px,calc(100vw-8rem))] lg:-translate-x-1/2">
-          <div className="max-h-[min(62vh,420px)] space-y-1 overflow-auto">
-            {results.map((item) => {
+          <div id={resultsId} role="region" aria-label={t("search.aria")} className="max-h-[min(62vh,420px)] space-y-1 overflow-auto">
+            {groups.map(({ type, state }) => <section key={type} aria-label={typeLabels[type]}>
+            {(results.some(item => item.type === type) || state.loading || state.error) ? <h2 className="px-3 pt-2 text-xs font-semibold text-platforma-subtle">{typeLabels[type]}</h2> : null}
+            {results.filter(item => item.type === type).map((item) => {
               const Icon = item.icon;
               return (
                 <Link
                   key={item.id}
+                  data-search-result
                   to={item.to}
                   onClick={closeSearch}
                   className="platforma-focus-ring flex min-h-[62px] items-start gap-3 rounded-control px-3 py-3 transition hover:bg-surface-hover active:scale-[0.99]"
@@ -227,13 +237,11 @@ export function GlobalSearch() {
                 </Link>
               );
             })}
-            {recordSearchEnabled && recordSearch.loading ? <p role="status" className="p-3">{t("common.loading")}</p> : null}
-            {recordSearchEnabled && recordSearch.error ? <ErrorState error={recordSearch.error} action={<Button onClick={() => void recordSearch.refetch()}>{t("common.retry")}</Button>} /> : null}
-            {recordSearchEnabled && recordSearch.hasNextPage && !recordSearch.error ? <Button className="w-full" disabled={recordSearch.loading || recordSearch.isFetchingNextPage} onClick={() => void recordSearch.fetchNextPage()}>{t("appointments.title")} · {t("common.showMore")}</Button> : null}
-            {clientSearchEnabled && clientSearch.loading ? <p role="status" className="p-3">{t("common.loading")}</p> : null}
-            {clientSearchEnabled && clientSearch.error ? <ErrorState error={clientSearch.error} action={<Button onClick={() => void clientSearch.refetch()}>{t("common.retry")}</Button>} /> : null}
-            {clientSearchEnabled && clientSearch.hasNextPage && !clientSearch.error ? <Button className="w-full" disabled={clientSearch.loading || clientSearch.isFetchingNextPage} onClick={() => void clientSearch.fetchNextPage()}>{t("common.showMore")}</Button> : null}
-            {!results.length && !clientSearch.loading && !clientSearch.error && !recordSearch.loading && !recordSearch.error ? <p className="px-3 py-6 text-center text-sm text-platforma-faint">{t("search.empty")}</p> : null}
+            {state.loading ? <p role="status" className="p-3">{t("common.loading")}</p> : null}
+            {state.error ? <ErrorState error={state.error} onReadRetry={() => state.refetch({ cancelRefetch: false })} retrying={state.isFetching} /> : null}
+            {state.hasNextPage && !state.error ? <Button className="w-full" disabled={state.loading || state.isFetchingNextPage} onClick={() => void state.fetchNextPage()}>{typeLabels[type]} · {t("common.showMore")}</Button> : null}
+            </section>)}
+            {!results.length && groups.every(({ state }) => !state.loading && !state.error) ? <p role="status" className="px-3 py-6 text-center text-sm text-platforma-faint">{t("search.empty")}</p> : null}
           </div>
         </div>
       ) : null}

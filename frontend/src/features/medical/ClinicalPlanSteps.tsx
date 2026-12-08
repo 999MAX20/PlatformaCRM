@@ -1,3 +1,4 @@
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
 import { useId, useLayoutEffect, useRef } from "react";
 import type { ClinicalContent, ClinicalPlanAccess, ClinicalPlanBookingAccess } from "../../api/medicalClinical";
 import { Button } from "../../components/ui/Button";
@@ -12,6 +13,7 @@ export function ClinicalPlanSteps({ content, onChange, disabled, readOnly, planA
   planAccess?: ClinicalPlanAccess;
   bookingAccess?: ClinicalPlanBookingAccess;
 }) {
+  const confirmCrm = useCrmConfirm();
   const { t } = useI18n();
   const prefix = useId();
   const focus = useRef<string | null>(null);
@@ -50,8 +52,8 @@ export function ClinicalPlanSteps({ content, onChange, disabled, readOnly, planA
           <Button type="button" variant="secondary" size="lg" disabled={blocked || index === steps.length - 1}
             aria-label={t("medical.plan.moveDownStep", { number: index + 1 })} onClick={() => move(index, 1)}>{t("medical.plan.moveDown")}</Button>
           <Button type="button" variant="ghost" size="lg" disabled={blocked}
-            aria-label={t("medical.plan.removeStep", { number: index + 1 })} onClick={() => {
-              if (!window.confirm(t("medical.plan.confirmRemove"))) return;
+            aria-label={t("medical.plan.removeStep", { number: index + 1 })} onClick={async () => {
+              if (!(await confirmCrm(t("medical.plan.confirmRemove")))) return;
               const next = steps.filter(item => item.id !== step.id);
               const neighbor = next[Math.min(index, next.length - 1)];
               focus.current = neighbor ? `${prefix}-${neighbor.id}` : `${prefix}-add`;

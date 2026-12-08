@@ -61,7 +61,7 @@ class ServiceViewSet(TenantModelViewSet):
             manageable_business_ids = [
                 business.id
                 for business in accessible_businesses(self.request.user)
-                if can(self.request.user, business, Resources.SETTINGS, Actions.UPDATE).allowed
+                if can(self.request.user, business, Resources.CLINIC_SERVICES, Actions.UPDATE).allowed
             ]
             queryset = queryset.filter(
                 business_id__in=manageable_business_ids,
@@ -81,7 +81,7 @@ class ServiceViewSet(TenantModelViewSet):
     def get_access_resource(self):
         if self.action in {"list", "retrieve"}:
             return Resources.APPOINTMENTS
-        return Resources.SETTINGS
+        return Resources.CLINIC_SERVICES
 
     def get_access_action(self):
         if self.action in {"list", "retrieve"}:
@@ -91,7 +91,7 @@ class ServiceViewSet(TenantModelViewSet):
     @action(detail=True, methods=["post"])
     def activate(self, request, pk=None):
         service = self.get_object()
-        assert_can(request.user, service.business, Resources.SETTINGS, Actions.UPDATE, obj=service)
+        assert_can(request.user, service.business, Resources.CLINIC_SERVICES, Actions.UPDATE, obj=service)
         service = set_service_active(
             request=request,
             service=service,
@@ -102,7 +102,7 @@ class ServiceViewSet(TenantModelViewSet):
     @action(detail=True, methods=["post"])
     def deactivate(self, request, pk=None):
         service = self.get_object()
-        assert_can(request.user, service.business, Resources.SETTINGS, Actions.UPDATE, obj=service)
+        assert_can(request.user, service.business, Resources.CLINIC_SERVICES, Actions.UPDATE, obj=service)
         service = set_service_active(
             request=request,
             service=service,
@@ -113,7 +113,7 @@ class ServiceViewSet(TenantModelViewSet):
     @action(detail=True, methods=["post"])
     def archive(self, request, pk=None):
         service = self.get_object()
-        assert_can(request.user, service.business, Resources.SETTINGS, Actions.UPDATE, obj=service)
+        assert_can(request.user, service.business, Resources.CLINIC_SERVICES, Actions.UPDATE, obj=service)
         service = archive_service(
             request=request,
             service=service,
@@ -124,13 +124,13 @@ class ServiceViewSet(TenantModelViewSet):
     @action(detail=True, methods=["post"])
     def restore(self, request, pk=None):
         service = self.get_object()
-        assert_can(request.user, service.business, Resources.SETTINGS, Actions.UPDATE, obj=service)
+        assert_can(request.user, service.business, Resources.CLINIC_SERVICES, Actions.UPDATE, obj=service)
         service = restore_service(request=request, service=service)
         return Response(self.get_serializer(service).data)
 
     def destroy(self, request, *args, **kwargs):
         service = self.get_object()
-        assert_can(request.user, service.business, Resources.SETTINGS, Actions.UPDATE, obj=service)
+        assert_can(request.user, service.business, Resources.CLINIC_SERVICES, Actions.UPDATE, obj=service)
         service = archive_service(
             request=request,
             service=service,

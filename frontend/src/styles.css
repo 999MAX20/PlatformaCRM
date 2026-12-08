@@ -38,6 +38,30 @@
   }
 }
 
+@layer base {
+  :where(
+    a[href], button, select, details > summary,
+    input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [type="radio"]),
+    label[for], label:has(input:is([type="checkbox"], [type="radio"])),
+    [role="button"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"],
+    [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"]
+  ):not(:where(:disabled, [aria-disabled="true"], [inert] *)) {
+    cursor: pointer;
+  }
+
+  :where(
+    button, select, input, [role="button"], [role="tab"], [role="switch"],
+    [role="checkbox"], [role="radio"], [role="menuitem"], [role="menuitemcheckbox"],
+    [role="menuitemradio"], [role="option"], a[href]
+  ):where(:disabled, [aria-disabled="true"]) {
+    cursor: not-allowed;
+  }
+
+  :where(label:has(input:is([type="checkbox"], [type="radio"]):disabled)) {
+    cursor: not-allowed;
+  }
+}
+
 @utility platforma-surface {
   border: 1px solid var(--platforma-border);
   background: var(--platforma-surface-raised);
@@ -67,8 +91,8 @@
 }
 
 @utility platforma-overlay-backdrop {
-  background: rgba(23, 32, 30, 0.46);
-  backdrop-filter: blur(10px);
+  background: rgb(0 0 0 / 25%);
+  backdrop-filter: none;
 }
 
 @utility platforma-dialog-surface {
@@ -135,6 +159,18 @@
 }
 
 @layer utilities {
+  [data-dental-schedule] {
+    --calendar-load-low: #ddefc9;
+    --calendar-load-medium: #ffedb3;
+    --calendar-load-high: #f8d3c9;
+  }
+  [data-workspace-content]:has([data-dental-schedule]) {
+    max-width: none;
+    padding-inline: 0;
+    @media (min-width: 80rem) {
+      padding-bottom: 0;
+    }
+  }
   .platforma-page-content {
     display: contents;
   }
@@ -146,7 +182,6 @@
     place-items: center;
     width: 100%;
     min-height: 100dvh;
-    background: var(--color-surface-default);
   }
   [data-workspace-content]:has(> .platforma-page-loading) {
     display: flex;
@@ -211,6 +246,32 @@
     border-radius: 50%;
     animation: platforma-loading-turn 900ms linear infinite;
   }
+  .platforma-loading__mark {
+    position: relative;
+    width: 76px;
+    height: 88px;
+  }
+  .platforma-loading__mark > span {
+    position: absolute;
+    inset: 0;
+    /* Both pieces are clipped from the original wordmark's first character. */
+    background: url("/brand/platforma-crm-logo-transparent.png") -15px -60px / 780px auto no-repeat;
+    animation: platforma-loading-mark-assemble 1.8s cubic-bezier(.35, 0, .2, 1) infinite;
+  }
+  .platforma-loading__mark-top {
+    clip-path: inset(0 0 63%);
+    --mark-offset: translate(-9px, -5px);
+    --mark-opacity: 0.66;
+  }
+  .platforma-loading__mark-bottom {
+    clip-path: inset(37% 0 0);
+    --mark-offset: translate(7px, 5px);
+    --mark-opacity: 0.82;
+  }
+  @keyframes platforma-loading-mark-assemble {
+    0%, 100% { transform: var(--mark-offset); opacity: var(--mark-opacity); }
+    38%, 75% { transform: none; opacity: 1; }
+  }
   @keyframes platforma-loading-turn {
     to {
       transform: rotate(360deg);
@@ -226,7 +287,8 @@
       animation: none;
       opacity: 1;
     }
-    .platforma-loading__ring {
+    .platforma-loading__ring,
+    .platforma-loading__mark > span {
       animation: none;
     }
   }
@@ -235,7 +297,7 @@
     --platforma-bg: var(--color-surface-canvas);
     --platforma-page-soft: var(--color-surface-canvas);
     --platforma-surface: var(--color-surface-default);
-    --platforma-surface-warm: var(--color-surface-subtle);
+    --platforma-surface-warm: var(--color-surface-default);
     --platforma-surface-muted: var(--color-surface-subtle);
     --platforma-surface-raised: var(--color-surface-default);
     --platforma-brand: var(--color-brand-default);
@@ -326,17 +388,60 @@
   html:has(.settings-workspace),
   body:has(.settings-workspace),
   #root:has(.settings-workspace),
+  html:has(#appointment-messages),
+  body:has(#appointment-messages),
+  #root:has(#appointment-messages),
   html:has(.platforma-calendar-toolbar),
   body:has(.platforma-calendar-toolbar),
   #root:has(.platforma-calendar-toolbar),
+  html:has(.patient-data-sections),
+  body:has(.patient-data-sections),
+  #root:has(.patient-data-sections),
+  html:has(.appointment-visit-navigation),
+  body:has(.appointment-visit-navigation),
+  #root:has(.appointment-visit-navigation),
   html:has(.ai-agent-editor),
   body:has(.ai-agent-editor),
   #root:has(.ai-agent-editor) {
     overflow-x: clip;
   }
 
+  :has(> [data-workspace-content] [data-fill-settings-viewport]) {
+    padding-bottom: 0;
+  }
+
+  [data-workspace-content]:has([data-fill-settings-viewport]) {
+    display: flex;
+    height: 100dvh;
+    flex: none;
+    flex-direction: column;
+    padding-bottom: calc(4.375rem + max(0.25rem, env(safe-area-inset-bottom)));
+  }
+
+  @media (min-width: 64rem) {
+    [data-workspace-content]:has([data-fill-settings-viewport]) {
+      padding-bottom: 0;
+    }
+  }
+
+  [data-employee-permission-scroll] {
+    container: employee-permissions / size;
+    scroll-padding-top: min(5rem, 35%);
+  }
+
+  /* Leave room to reach the permission controls when the draft footer fills a short screen. */
+  @container employee-permissions (max-height: 8rem) {
+    [data-employee-permission-scroll] thead th {
+      top: auto;
+    }
+  }
+
   html:has(.ai-agent-editor) {
     scroll-padding-block: 5rem 14rem;
+  }
+
+  html:has(.platforma-calendar-toolbar) {
+    scrollbar-gutter: stable;
   }
 
   .ai-agent-editor :is(input, textarea, select, button) {
@@ -568,6 +673,26 @@
 }
 .platforma-notification-viewport[inert] { visibility: hidden; }
 .platforma-notification-group { display: contents; }
+.platforma-arrival {
+  position: relative;
+  padding: 10px 12px;
+  border: 1px solid var(--platforma-border);
+  border-radius: 14px;
+  background: var(--platforma-surface);
+  color: var(--platforma-ink);
+  box-shadow: 0 8px 28px rgb(18 62 45 / 7%);
+}
+.platforma-arrival-top { display: flex; align-items: center; gap: 8px; min-height: 24px; margin-bottom: 4px; padding-inline-end: 36px; }
+.platforma-arrival-icon { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 8px; background: var(--platforma-brand-soft); color: var(--platforma-brand); }
+.platforma-arrival-meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.platforma-arrival-category { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--platforma-muted); }
+.platforma-arrival-important { font-size: 11px; line-height: 14px; font-weight: 600; color: var(--platforma-warning); }
+.platforma-arrival-close { position: absolute; inset-inline-end: 6px; top: 4px; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; color: var(--platforma-muted); background: transparent; }
+.platforma-arrival-close:hover { background: var(--platforma-surface-muted); }
+.platforma-arrival-title { margin: 0 0 3px; font-size: 15px; line-height: 20px; font-weight: 700; letter-spacing: -0.2px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.platforma-arrival-body { margin: 0 0 6px; font-size: 13px; line-height: 18px; color: var(--platforma-muted); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.platforma-arrival-actions { display: flex; }
+.platforma-arrival-action { border-color: var(--platforma-brand); color: var(--platforma-brand); box-shadow: none; }
 .platforma-notification-slot { position: absolute; bottom: 0; width: 100%; transform: translateY(calc(-1 * var(--notice-offset))); transition: transform 200ms ease-out; }
 .platforma-notification-slot[data-queued] { visibility: hidden; pointer-events: none; transition: none; }
 .platforma-notification-slot[data-entering] { transition: none; }
@@ -584,4 +709,7 @@
   .platforma-status-notice { background: Canvas; color: CanvasText; border-color: CanvasText; box-shadow: none; }
   .platforma-status-notice button, .platforma-status-notice .platforma-notice-close { border: 1px solid ButtonText; color: ButtonText; }
   .platforma-status-notice button:disabled { color: GrayText; opacity: 1; }
+}
+html:has([data-dental-documents]) {
+  scrollbar-gutter: stable;
 }

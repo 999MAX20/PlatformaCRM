@@ -10,7 +10,8 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.ai_core.agent_runtime import bind_thread
-from apps.ai_core.conversation_access import memory_access_fingerprint, staff_conversation
+from apps.ai_core.conversation_access import (assert_conversation_confirmation, memory_access_fingerprint,
+    staff_conversation, voice_access)
 from apps.ai_core.models import AgentConversation, AgentTurn, AIJob, AIToolCallLog, ApprovalRequest
 from apps.ai_core.workflows import assert_workflow_enabled, workflow_fingerprint
 from apps.businesses.access import Actions, Resources, assert_can
@@ -38,10 +39,13 @@ def locked_conversation(conversation_id, user, *, write=True):
 
 
 def assert_turn_access(thread, user, mode):
-    if thread.kind == AgentConversation.Kinds.VOICE and mode != "work":
-        raise ValidationError("Voice does not use an agent mode.")
-    resource = Resources.AI_ANALYST if mode == "analytics" else Resources.AI_ASSISTANT
-    assert_can(user, thread.business, resource, Actions.VIEW if mode == "analytics" else Actions.SUGGEST)
+    if thread.kind == AgentConversation.Kinds.VOICE:
+        if mode != "work":
+            raise ValidationError("Voice does not use an agent mode.")
+        voice_access(business=thread.business, user=user)
+    else:
+        resource = Resources.AI_ANALYST if mode == "analytics" else Resources.AI_ASSISTANT
+        assert_can(user, thread.business, resource, Actions.VIEW if mode == "analytics" else Actions.SUGGEST)
     with bind_thread(thread):
         return assert_workflow_enabled(thread.business, "analyst" if mode == "analytics" else "employee")
 
@@ -111,12 +115,18 @@ def start_turn(*, conversation_id, user, message, idempotency_key, mode="work", 
         if context.get("execution") == "direct":
             if thread.kind != AgentConversation.Kinds.VOICE or mode != "work":
                 raise ValidationError("Direct submission is available only in private voice conversations.")
+            if thread.business.business_type == Business.BusinessTypes.DENTISTRY:
+                try:
+                    assert_conversation_confirmation(thread, user, direct=True)
+                except PermissionDenied:
+                    context = {**context, "execution": "review"}
         if thread.kind == AgentConversation.Kinds.VOICE:
             context = {**context, "origin": "voice"}
             request_hash = hashlib.sha256(json.dumps([message, mode, context], sort_keys=True).encode()).hexdigest()
         if context.get("origin") == "voice":
-            from apps.ai_core.voice_policy import voice_reference
-            voice_reference(thread, user, context)
+            from apps.ai_core.voice_policy import selected_voice_transition, voice_reference
+            voice_reference(thread, user, context,
+                            local_lead=mode == "work" and selected_voice_transition(message) == ("leads", "start"))
         existing = thread.turns.filter(idempotency_key=idempotency_key).first()
         if existing:
             if existing.request_hash != request_hash:
@@ -125,12 +135,16 @@ def start_turn(*, conversation_id, user, message, idempotency_key, mode="work", 
         recover_interrupted(thread)
         if thread.turns.filter(status__in=RUNNING).exists():
             raise IdempotencyConflict("Wait for the current request or cancel it.")
+        if context.get("clarification_choice") and (thread.kind != AgentConversation.Kinds.VOICE or mode != "work"):
+            raise ValidationError("This conversation does not accept Formy choices.")
         if thread.kind == AgentConversation.Kinds.VOICE:
+            from apps.ai_core.formy_action_draft import bind_choice, prior_formy_draft
             context = {key: value for key, value in context.items() if key != "schedule_parent"}
             previous = thread.turns.order_by("-sequence").first()
-            if (previous and previous.status in OPEN and previous.context_json.get("schedule_draft")
-                    and previous.memory_epoch == thread.memory_epoch):
-                context["schedule_parent"] = previous.pk
+            if choice := context.get("clarification_choice"):
+                bind_choice(thread, user, previous, choice, message)
+            if previous and previous.memory_epoch == thread.memory_epoch and (parent := prior_formy_draft(previous)):
+                context["schedule_parent"] = parent
         for previous in thread.turns.filter(status__in=OPEN):
             stop_turn(previous, user, status=AgentTurn.Statuses.SUPERSEDED)
         thread.revision += 1

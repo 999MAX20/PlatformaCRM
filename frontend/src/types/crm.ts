@@ -5,11 +5,16 @@ import type { BotConversation } from "./conversations";
 import type { ActivityEvent } from "./activity";
 import type { FileAttachment } from "./files";
 
+export type BookingContact = { phone: string; role: "patient" | "mother" | "father" | "representative" | "other" };
+export type BookingContacts = { phones: BookingContact[]; preferred_phone: string };
+
 export type Client = {
+  booking_status?: string;
   id: Id;
   business: Id;
   full_name: string;
   phone: string;
+  booking_contacts?: Partial<BookingContacts>;
   email: string;
   whatsapp_id: string;
   telegram_id: string;
@@ -260,7 +265,7 @@ export type CustomFieldDefinition = {
     | "email"
     | "url";
   options_json: { options?: Array<string | { value?: string; key?: string; label?: string }> } & Record<string, unknown>;
-  permissions_json: { view_roles?: string[]; edit_roles?: string[] } & Record<string, unknown>;
+  permissions_json: { view_member_ids?: Id[] | null; edit_member_ids?: Id[] | null } & Record<string, unknown>;
   is_required: boolean;
   is_active: boolean;
   sort_order: number;

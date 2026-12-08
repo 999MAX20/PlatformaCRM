@@ -1,3 +1,4 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
@@ -38,10 +39,12 @@ export function LegacyRecordsPage({ kind }: { kind: "lead" | "deal" }) {
     queryFn: () => appointmentsApi.legacyLinks({ business: business!.id, kind, object_id: objectId, page }),
     enabled: !!business && validId,
   });
+  const sectionFailure = useSectionQueryFailure(query);
   if (!rawId) return <LegacyHistoryList kind={kind} />;
   if (!validId || !business) return <EmptyState title={t("records.legacyUnavailable")} />;
+  if (sectionFailure) return sectionFailure;
   if (query.isPending) return <LoadingState />;
-  if (query.isError) return <ErrorState error={query.error} action={<Button onClick={() => void query.refetch()}>{t("common.retry")}</Button>} />;
+  if (query.isError) return <ErrorState error={query.error} onReadRetry={() => query.refetch({ cancelRefetch: false })} retrying={query.isFetching} />;
   const changePage = (value: number) => setParams(current => { const next = new URLSearchParams(current); next.set("page", String(value)); return next; });
   const card = query.data.source.card;
   const source = kind === "lead" ? card.lead : card.deal;
@@ -106,8 +109,10 @@ function LegacyHistoryList({ kind }: { kind: "lead" | "deal" }) {
       return { ...response, results: response.results.map(item => ({ id: item.id, status: item.status, title: "title" in item ? item.title : item.client_name })) };
     }, enabled: !!business,
   });
+  const sectionFailure = useSectionQueryFailure(query);
+  if (sectionFailure) return sectionFailure;
   if (query.isPending) return <LoadingState />;
-  if (query.isError) return <ErrorState error={query.error} action={<Button onClick={() => void query.refetch()}>{t("common.retry")}</Button>} />;
+  if (query.isError) return <ErrorState error={query.error} onReadRetry={() => query.refetch({ cancelRefetch: false })} retrying={query.isFetching} />;
   const change = (value: number) => setParams(current => { const next = new URLSearchParams(current); next.set("page", String(value)); return next; });
   return <div className="space-y-4">
     <h1 className="text-xl font-semibold">{t("records.legacyTitle")}</h1>

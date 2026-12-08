@@ -122,12 +122,13 @@ test("centered agent workspace keeps natural flow and all five sections usable a
         await page.keyboard.press("Escape");
       }
       if (section === "profile") {
-        await expect(editor.getByRole("textbox", { name: "Главная инструкция", exact: true })).toBeEnabled();
+        await page.goto(`/app/ai-agents/${bot.id}/instructions`);
+        await expect(editor.getByRole("textbox", { name: "Инструкция агента", exact: true })).toBeEnabled();
         await page.screenshot({ path: testInfo.outputPath(`${size.width}-profile-advanced.png`), fullPage: true });
         const save = editor.getByRole("button", { name: "Сохранить изменения", exact: true });
         await save.evaluate(element => element.scrollIntoView({ block: "center" }));
         await expect(save).toBeInViewport();
-        await editor.getByRole("textbox", { name: "Главная инструкция", exact: true }).fill(`Проверка длинной формы ${size.width}`);
+        await editor.getByRole("textbox", { name: "Инструкция агента", exact: true }).fill(`Проверка длинной формы ${size.width}`);
         await save.click();
         await expect(save).toBeDisabled();
       }

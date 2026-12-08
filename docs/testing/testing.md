@@ -19,7 +19,8 @@ unit tests не заменяют её. `scripts/benchmark_crm.py` запуска
 rejection, source ancestry, PID reuse, sibling roots, bounded readiness, exited
 children and concurrent launcher locking without app/database mutations.
 Live `./dev.ps1` exercises the configured working runtime; it starts services,
-never migrates/seeds. Exit2 explicitly reports pending migrations. A frontend
+never migrates/seeds. Exit2 lists pending migrations before launching services or
+probing their readiness. Already running processes are left untouched. A frontend
 build or full application suite is not required for launcher-only changes.
 
 ## Import workspace browser acceptance
@@ -220,6 +221,107 @@ Real signatures/provider flows and final release acceptance cannot be replaced
 by mocks or scoped local PASS. Keep commands, inputs, results and rerun triggers
 in the existing checkpoint; do not introduce a second backlog or per-command ledger.
 
+## Server stand release evidence
+
+Use [the release manifest](../../scripts/release_gate_manifest.json) to review
+required local and operator groups. Keep the exact candidate artifact, source
+hashes and per-attempt evidence together. A full test retry has its own result.
+An isolated retry of individual IDs never changes the result of the original run.
+
+```powershell
+$crmPython = '.\.venv\Scripts\python.exe'
+& $crmPython scripts/test_inventory.py --output output/release-inventory --browser
+& $crmPython scripts/codex_verify.py --mode full --base-ref <candidate-base> `
+  --release-output output/release-run-unique `
+  --postgres-bin 'C:/Program Files/PostgreSQL/17/bin'
+& $crmPython scripts/test_inventory.py --output output/release-inventory-with-outcomes `
+  --browser --release-run output/release-run-unique
+```
+
+Use the actual candidate base ancestor and a new release output directory.
+Full mode checks lock installability and dependency advisories before the
+long Django suite. The release receipt collector still executes all planned
+stages and records their outcomes for reconciliation.
+The deterministic install runs in the receipt directory. Runtime checks use
+the canonical checkout's installed frontend after validating its package metadata
+against the lock. The optional catalogue browser
+discovery uses Playwright `--list` without starting fixture services or executing
+scenarios. Listed cases have `NOT_RUN_IN_DISCOVERY` status. Historical artifacts
+are read from their existing `output` directories.
+Missing sources and incomplete reports require review. The catalogue is a generated
+snapshot. Keep its JSON with the candidate evidence and regenerate on input changes.
+
+Repeat `--release-run` to retain multiple attempts with their original stage
+outcomes, per-ID evidence and PostgreSQL reconciliation. The catalogue links
+Django results by exact ID. Compare discovery inputs with the finished run's
+inputs and environment before using group statuses for acceptance. If the run
+has only `attempts.json` and logs, the catalogue records interim observations
+with every group marked OPEN. The PostgreSQL attempt is written before the
+owned cluster starts and updated after cleanup. Older directories with a
+PostgreSQL selection and a log supply observable IDs for the catalogue.
+
+`--release-output` preserves logs, exit codes, wall time, input hashes and the
+required groups in `release-result.json`. Input hashes include the Python
+requirement declarations and lock files. A stage's `wall_seconds` measures
+the whole command. The Django summary's `duration_seconds` measures the suite.
+Every SQLite PostgreSQL-only skip
+must match its exact PostgreSQL ID. A failing or missing command, incomplete ID
+report, teardown error, or changed input leaves the relevant group open. Other
+SQLite skips require review. Keep predeploy, database rehearsal, staged artifact
+and postdeploy evidence linked to that same candidate and target. The local exit
+code covers the local groups. Operator groups retain an explicit OPEN result
+until their authorized commands and evidence have been reconciled. To reconcile
+without another full test run, pass the original `release-result.json` to
+`python scripts/release_gate.py <release-result.json> --operator-receipts <operator.json> --output <new-result.json>`.
+This uses the group definitions captured by the original attempt, including
+the embedded manifest on new receipts. Keep the source result with the
+reconciled copy so its recorded stage requirements remain available.
+The receipt bundle identifies `input_sha256`, `archive`, `artifact_sha256`
+and `groups` keyed by manifest group. Each group records `status`, `exit_code`,
+`command`, `environment`, `coverage`, `log`, `log_sha256` and
+`artifact_sha256`. Archive and log paths are relative to the receipt. Store the
+evidence locally and review coverage before attesting an operator PASS.
+
+The PostgreSQL receipt records initialization, start, stop and emergency stop
+commands with their exit codes and wall times. The per-skip `observed_postgres_passes`
+list preserves PostgreSQL test outcomes even when inputs drift. The `proven` list
+requires a complete SQLite report, unchanged release inputs and clean teardown.
+
+### Playwright entry points
+
+The base browser stage selects mobile owner and manager smoke in `smoke.spec.ts`.
+The server-stand release collector adds two desktop session-recovery cases from
+`session-persistence.spec.ts` to that selection. Use the release receipt for the
+executed IDs and the browser catalogue for discovery across configurations.
+
+From `frontend`, use `npm exec -- playwright test --config=playwright.logout.config.ts`
+inside the disposable runner to check the three sign-out specs. Use
+`npm exec -- playwright test --config=playwright.action-colors.config.ts` for semantic colors
+and focus on desktop and mobile. `npm run test:action-colors:browser` selects
+the color matrix alone. The import specs run through
+`scripts/verify_import_workspace.py` with its own fixture.
+
+### Acceptance for new pages and shared components
+
+Start with the page's primary task and allowed roles. Confirm one successful
+user path from entry to saved result, including reload where persistence
+matters. Prove denied reads or writes against the API. Verify the visible
+controls for representative allowed and denied roles.
+
+Exercise loading, populated, empty and error states where the page reads data.
+Exercise pending submission, validation, retained input and the permitted
+recovery action where it writes. Use the existing browser fixtures and actual
+React rendering for keyboard access, focus, readable translated labels and
+overflow at the relevant viewport sizes. Review captured screenshots and record
+applicable RU/KK/EN results. Mark inapplicable states with the reason.
+Test shared behavior in one representative consumer and add a second only when
+that consumer changes the contract. Use backend tests for authorization and
+state transitions. Reserve browser checks for behavior visible to the user.
+
+`waitlist-page.spec.ts` runs with the standard disposable browser fixture.
+`medical-head-review-page.spec.ts` uses `playwright.head-review.config.ts` with
+`E2E_MEDICAL_FILES=1` and `E2E_MEDICAL_TEMPLATES=1` in the isolated runtime.
+
 ## Answered Inbox handoff recovery
 
 Run the scoped reachable flow with existing dependencies:
@@ -347,6 +449,9 @@ The frontend uses the committed npm v3 lock at
 `frontend/package-lock.json`; do not add lockfiles in directories without a
 matching `package.json`. `npm ci` is the acceptance install path and
 `npm audit --audit-level=moderate` is the required threshold.
+The release runner stages the package and lock files together with local
+archives referenced by the lock. A missing archive keeps the install stage
+from running and leaves the release group open even with a warm npm cache.
 The pinned React Router runtime requires Node.js `>=22.22.0`; local and CI
 frontend verification must satisfy that engine.
 

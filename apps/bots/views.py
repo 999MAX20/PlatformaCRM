@@ -71,7 +71,11 @@ class BotViewSet(TenantModelViewSet):
         business = serializer.validated_data["business"]
         assert_entitlement_allows(business, EntitlementMetrics.BOTS)
         self._enforce_business_access(serializer)
-        instance = create_bot(validated_data=dict(serializer.validated_data))
+        data = dict(serializer.validated_data)
+        starter_profile = data.pop("starter_profile", None)
+        if starter_profile is not None:
+            assert_can(self.request.user, business, Resources.AI_AUTOMATION, Actions.MANAGE)
+        instance = create_bot(validated_data=data, starter_profile=starter_profile)
         serializer.instance = instance
         write_audit_log(self.request, AuditLog.Actions.CREATE, instance)
         write_activity_event(self.request, "bot.created", instance)
@@ -117,6 +121,15 @@ class BotViewSet(TenantModelViewSet):
         serializer = AgentPreviewSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         return Response(preview_agent_dialogue(bot=bot, user=request.user, **serializer.validated_data))
+
+    @action(detail=True, methods=["get"], url_path="management-sources")
+    def management_sources(self, request, pk=None):
+        from apps.bots.management_sources import management_sources
+
+        bot = self.get_object()
+        if bot.scenario != Bot.Scenarios.INBOX:
+            raise MethodNotAllowed(request.method)
+        return Response(management_sources(bot=bot, actor=request.user))
 
     @action(detail=True, methods=["post"])
     def activate(self, request, pk=None):

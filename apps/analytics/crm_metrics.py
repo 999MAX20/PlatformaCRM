@@ -4,7 +4,7 @@ from django.db.models import Count, F, Q, Sum
 from django.utils import timezone
 
 from apps.bots.models import BotConversation
-from apps.businesses.access import Actions, Resources, can, get_membership, scope_queryset, user_is_business_owner
+from apps.businesses.access import employee_scope, Actions, Resources, can, get_membership, scope_queryset, user_is_business_owner
 from apps.businesses.capabilities import resource_is_enabled
 from apps.businesses.models import BusinessMember, TeamMember
 from apps.core.permissions import is_platform_admin, platform_admin_has_global_access
@@ -286,13 +286,16 @@ def _visible_performance_members(*, business, user):
     membership = get_membership(user, business)
     if membership is None:
         return queryset.none()
-    if membership.role in {BusinessMember.Roles.OWNER, BusinessMember.Roles.ADMIN}:
+    if employee_scope(membership, Resources.ANALYTICS, "team_performance") == "business":
         return queryset
-    lead_team_ids = list(membership.team_memberships.filter(is_lead=True).values_list("team_id", flat=True))
+    teams = membership.team_memberships
+    if employee_scope(membership, Resources.ANALYTICS, "team_performance") != "team":
+        teams = teams.filter(is_lead=True)
+    lead_team_ids = list(teams.values_list("team_id", flat=True))
     if lead_team_ids:
         member_ids = TeamMember.objects.filter(team_id__in=lead_team_ids).values_list("member_id", flat=True)
         return queryset.filter(id__in=member_ids)
-    if membership.role in {BusinessMember.Roles.MANAGER, BusinessMember.Roles.MARKETER, BusinessMember.Roles.ACCOUNTANT}:
+    if employee_scope(membership, Resources.ANALYTICS, "team_performance") == "own":
         return queryset.filter(id=membership.id)
     return queryset.none()
 
@@ -303,11 +306,12 @@ def _performance_scope(*, business, user):
     membership = get_membership(user, business)
     if membership is None:
         return "none"
-    if membership.role in {BusinessMember.Roles.OWNER, BusinessMember.Roles.ADMIN}:
+    if employee_scope(membership, Resources.ANALYTICS, "team_performance") == "business":
         return "business"
-    if membership.team_memberships.filter(is_lead=True).exists():
+    if (employee_scope(membership, Resources.ANALYTICS, "team_performance") == "team"
+            or membership.team_memberships.filter(is_lead=True).exists()):
         return "team"
-    if membership.role in {BusinessMember.Roles.MANAGER, BusinessMember.Roles.MARKETER, BusinessMember.Roles.ACCOUNTANT}:
+    if employee_scope(membership, Resources.ANALYTICS, "team_performance") == "own":
         return "own"
     return "none"
 

@@ -64,10 +64,16 @@ SAFE_ENV = {
     "ENVIRONMENT": "development",
     "DEBUG": "False",
     "SECRET_KEY": "zani-local-quality-gate-secret-key-2026-not-for-production",
+    "CONNECTOR_CREDENTIAL_KEYS": '{"quality-gate":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}',
+    "CONNECTOR_CREDENTIAL_ACTIVE_KEY_ID": "quality-gate",
     "SECURE_SSL_REDIRECT": "False",
     "SESSION_COOKIE_SECURE": "False",
     "CSRF_COOKIE_SECURE": "False",
     "REDIS_URL": "memory://",
+    "NOTIFICATION_EVENTS_ENABLED": "False",
+    "INBOX_EVENTS_ENABLED": "False",
+    "NOTIFICATION_EVENTS_REDIS_URL": "redis://127.0.0.1:1/0",
+    "NOTIFICATION_EVENTS_NAMESPACE": "platforma:quality-gate",
     "DJANGO_CACHE_URL": "locmemcache://isolated-quality-gate",
     "CELERY_TASK_ALWAYS_EAGER": "True",
     "CELERY_TASK_STORE_EAGER_RESULT": "False",
@@ -92,6 +98,7 @@ SAFE_ENV = {
     "WHATSAPP_ENABLED": "False",
     "WHATSAPP_GRAPH_BASE_URL": "",
     "WHATSAPP_VERIFY_TOKEN": "",
+    "OUTREACH_SERVICE_WHATSAPP_TEMPLATES": "{}",
     "WHATSAPP_APP_SECRET": "",
     "WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID": "",
     "WHATSAPP_EMBEDDED_SIGNUP_LOGIN_URL": "https://www.facebook.com/dialog/oauth",
@@ -208,7 +215,7 @@ def safe_environment(
             "DATABASE_URL": f"sqlite:///{database_path.resolve().as_posix()}",
             "MEDIA_ROOT": str(database_path.resolve().parent / "media"),
             "PRIVATE_MEDIA_ROOT": str(database_path.resolve().parent / "private"),
-            "E2E_PYTHON": str(Path(python).resolve()),
+            "E2E_PYTHON": os.path.abspath(python),
             "E2E_DJANGO_PORT": str(django_port),
             "E2E_FRONTEND_PORT": str(frontend_port),
             "E2E_API_BASE_URL": django_url,
@@ -288,7 +295,7 @@ def tracked_vite_runtime_variables(
 ) -> set[str]:
     tracked = git_capture(
         git,
-        ("ls-files", "-z", "--", *VITE_RUNTIME_PATHS),
+        ("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *VITE_RUNTIME_PATHS),
         root=root,
     )
     if tracked.returncode:
@@ -299,7 +306,7 @@ def tracked_vite_runtime_variables(
         path = root / relative_path
         try:
             text = path.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
+        except (FileNotFoundError, UnicodeDecodeError):
             continue
         variables.update(re.findall(r"\bVITE_[A-Z0-9_]+\b", text))
     return variables
@@ -486,6 +493,8 @@ def validate_frontend_lock(root: Path = ROOT) -> None:
 
 
 def find_python(root: Path = ROOT) -> str:
+    if sys.prefix != sys.base_prefix:
+        return sys.executable
     candidates = (
         root / ".venv" / "Scripts" / "python.exe",
         root / ".venv" / "bin" / "python",
@@ -493,8 +502,6 @@ def find_python(root: Path = ROOT) -> str:
     for candidate in candidates:
         if candidate.is_file():
             return str(candidate)
-    if sys.prefix != sys.base_prefix:
-        return sys.executable
     fallback = shutil.which("python3") or shutil.which("python")
     if fallback:
         return fallback
@@ -541,6 +548,47 @@ def build_stages(
         Stage("Django system check", (python, "manage.py", "check")),
     ]
 
+    if mode in {"security", "full"}:
+        stages.extend(
+            (
+                Stage(
+                    "Python lock installability",
+                    (
+                        python,
+                        "-m",
+                        "pip",
+                        "install",
+                        "--dry-run",
+                        "--require-hashes",
+                        "-r",
+                        "requirements.txt",
+                    ),
+                ),
+                Stage(
+                    "Python verification-tool lock installability",
+                    (
+                        python,
+                        "-m",
+                        "pip",
+                        "install",
+                        "--dry-run",
+                        "--require-hashes",
+                        "-r",
+                        "requirements-dev.txt",
+                    ),
+                ),
+                Stage(
+                    "Python dependency audit",
+                    (python, "-m", "pip_audit", "-r", "requirements.txt"),
+                ),
+                Stage(
+                    "Frontend dependency audit (moderate severity)",
+                    (npm, "audit", "--audit-level=moderate"),
+                    FRONTEND,
+                ),
+            )
+        )
+
     if mode in {"backend", "full"}:
         test_command = [python, "manage.py", "test"]
         if mode == "backend":
@@ -585,47 +633,6 @@ def build_stages(
                 ),
                 FRONTEND,
                 tuple(browser_ports),
-            )
-        )
-
-    if mode in {"security", "full"}:
-        stages.extend(
-            (
-                Stage(
-                    "Python lock installability",
-                    (
-                        python,
-                        "-m",
-                        "pip",
-                        "install",
-                        "--dry-run",
-                        "--require-hashes",
-                        "-r",
-                        "requirements.txt",
-                    ),
-                ),
-                Stage(
-                    "Python verification-tool lock installability",
-                    (
-                        python,
-                        "-m",
-                        "pip",
-                        "install",
-                        "--dry-run",
-                        "--require-hashes",
-                        "-r",
-                        "requirements-dev.txt",
-                    ),
-                ),
-                Stage(
-                    "Python dependency audit",
-                    (python, "-m", "pip_audit", "-r", "requirements.txt"),
-                ),
-                Stage(
-                    "Frontend dependency audit (moderate severity)",
-                    (npm, "audit", "--audit-level=moderate"),
-                    FRONTEND,
-                ),
             )
         )
 
@@ -680,9 +687,19 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Print the resolved stage plan without executing commands.",
     )
+    parser.add_argument("--release-output", type=Path,
+                        help="Collect local release receipts in a new output directory (full mode).")
+    parser.add_argument("--postgres-bin", type=Path,
+                        help="PostgreSQL binaries for the owned release test cluster.")
+    parser.add_argument("--operator-receipts", type=Path,
+                        help="Reconcile existing operator receipts without executing server operations.")
     args = parser.parse_args(argv)
     if args.backend_target and args.mode != "backend":
         parser.error("--backend-target is supported only with --mode backend")
+    if args.release_output and (args.mode != "full" or args.list_stages):
+        parser.error("--release-output requires executing --mode full")
+    if (args.postgres_bin or args.operator_receipts) and not args.release_output:
+        parser.error("--postgres-bin and --operator-receipts require --release-output")
     return args
 
 
@@ -709,6 +726,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                 for stage in stages:
                     print(f"{stage.name}: {render_command(stage.command)}")
                 return 0
+            if args.release_output:
+                if __package__:
+                    from .release_gate import collect
+                else:
+                    from release_gate import collect
+
+                return collect(stages, runtime, args.release_output, args.postgres_bin,
+                               python=python, git=git, stage_type=Stage,
+                               find_port=find_available_port, check_ports=assert_ports_available,
+                               operator_receipts=args.operator_receipts)
             for stage in stages:
                 run_stage(stage, runtime.environment)
     except (GateError, OSError, json.JSONDecodeError) as exc:

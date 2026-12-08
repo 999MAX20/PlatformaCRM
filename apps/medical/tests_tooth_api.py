@@ -81,6 +81,20 @@ class ToothObservationAPITests(TestCase):
         self.assertEqual(response.status_code, 400, response.data)
         self.assertFalse(DentalToothHistory.objects.exists())
 
+    def test_diagnosis_and_coloured_mark_roundtrip_replay_and_conflict(self):
+        values = dict(tooth_status="caries", diagnosis="Synthetic diagnosis", observation="")
+        first = self.save(**values)
+        self.assertEqual(first.status_code, 201, first.data)
+        self.assertEqual(self.read(first.data["history_id"]).data["diagnosis"], values["diagnosis"])
+        replay = self.save(**values)
+        self.assertTrue(replay.data["replayed"])
+        self.assertEqual(self.save(**(values | {"diagnosis": "Changed"})).status_code, 409)
+        self.assertEqual(self.save(token="stale", **values).status_code, 409)
+        self.assignment.revoked_at = timezone.now()
+        self.assignment.save(update_fields=["revoked_at"])
+        self.assertEqual(self.save(**values).status_code, 403)
+        self.assertEqual(self.read(first.data["history_id"]).status_code, 403)
+
     def test_anonymous_and_owner_denied(self):
         saved = self.save()
         for actor in (None, self.owner):

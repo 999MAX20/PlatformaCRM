@@ -185,7 +185,8 @@ class FinancialSourceContractTests(TestCase):
             user = User.objects.create_user(username=f"finance-{scope}", email=f"finance-{scope}@example.test")
             role = BusinessRole.objects.create(business=self.business, name=scope)
             RolePermission.objects.create(business_role=role, resource="analytics", action="view", scope=scope)
-            BusinessMember.objects.create(business=self.business, user=user, role="operator", business_role=role)
+            BusinessMember.objects.create(business=self.business, user=user, role="operator", business_role=role,
+                                          crm_access={"analytics": {"view": scope}})
             self.api.force_authenticate(user)
             payload = self.financial()
             self.assert_unavailable(payload, "permission_denied")

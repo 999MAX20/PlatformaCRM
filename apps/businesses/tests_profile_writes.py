@@ -59,6 +59,21 @@ class BusinessProfileWriteTests(TestCase):
         self.assertEqual(self.business.name, "Renamed")
         self.assertEqual(self.business.profile_version, 2)
 
+    def test_company_contacts_save_with_validation_separately_from_invoice_email(self):
+        self.business.invoice_email = "billing@example.test"
+        self.business.save(update_fields=["invoice_email"])
+        contacts = {"contact_email": "clinic@example.test", "website": "https://example.test/clinic"}
+        serializer = BusinessSerializer(self.business, data=contacts, partial=True)
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        serializer.save()
+        self.business.refresh_from_db()
+        self.assertEqual(self.business.contact_email, contacts["contact_email"])
+        self.assertEqual(self.business.website, contacts["website"])
+        self.assertEqual(self.business.invoice_email, "billing@example.test")
+        invalid = BusinessSerializer(self.business, data={"contact_email": "clinic", "website": "javascript:example"}, partial=True)
+        self.assertFalse(invalid.is_valid())
+        self.assertEqual(set(invalid.errors), set(contacts))
+
     def test_legacy_capability_write_preserves_audit_and_invalidates_object_cache(self):
         self.capability.business._capability_map = {"clients": True}
         result = update_business_capability(capability=self.capability, actor=self.owner, is_enabled=False)

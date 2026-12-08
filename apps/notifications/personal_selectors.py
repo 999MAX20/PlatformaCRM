@@ -45,7 +45,7 @@ def personal_business(*, actor, business_id):
 
 def can_manage_announcements(*, actor, business):
     active_admin = BusinessMember.objects.filter(
-        business=business, user=actor, is_active=True, role=BusinessMember.Roles.ADMIN,
+        business=business, user=actor, is_active=True, crm_access__notifications__announcements="business",
     ).exists()
     return bool(actor and actor.is_authenticated and actor.is_active
                 and (business.owner_id == actor.pk or active_admin)

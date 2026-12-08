@@ -1,3 +1,4 @@
+import { withCrmConfirmation } from "./crm-confirm";
 import { test, expect } from "@playwright/test";
 import { ru as t } from "../src/lib/i18n/ru";
 import { requireIsolatedEnvironment } from "./isolated-environment.mjs";
@@ -53,8 +54,8 @@ test("document rules: head creates versions with retained retry and mobile histo
   await expect(form.getByRole("listitem").filter({ hasText: `1. ${t["medical.rules.role.primary_clinician"]}` })).toBeVisible();
   await form.getByRole("checkbox", { name: t["medical.rules.role.medical_head"], exact: true }).check();
   await form.getByRole("textbox", { name: t["medical.templates.reason"], exact: true }).fill("Synthetic first rule revision");
-  page.once("dialog", dialog => dialog.dismiss());
-  await rules.getByRole("button", { name: t["common.back"], exact: true }).click();
+
+  await withCrmConfirmation(page, "dismiss", () => rules.getByRole("button", { name: t["common.back"], exact: true }).click());
   await expect(form.getByLabel(t["medical.rules.name"], { exact: true })).toHaveValue(name);
   await rules.getByLabel(t["medical.rules.name"], { exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath("rules-editor-desktop.png") });
@@ -125,8 +126,8 @@ test("document rules: head creates versions with retained retry and mobile histo
   await expect(form.getByRole("button", { name: t["common.save"], exact: true })).toBeDisabled();
   await form.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).evaluate(element => element.scrollIntoView({ block: "center", behavior: "instant" }));
   await page.screenshot({ path: info.outputPath("rules-conflict-mobile.png") });
-  page.once("dialog", dialog => dialog.accept());
-  await form.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).click();
+
+  await withCrmConfirmation(page, "accept", () => form.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).click());
   await row.getByRole("button", { name: t["medical.templates.open"], exact: true }).click();
   await expect(detail.getByText(t["medical.templates.version"].replace("{revision}", "3"), { exact: true }).first()).toBeVisible();
   await rules.getByRole("button", { name: t["common.back"], exact: true }).click();

@@ -24,12 +24,14 @@ class SuggestionSerializer(StrictSerializer):
 
 
 class AcceptSerializer(SuggestionSerializer):
+    tooth=serializers.IntegerField(min_value=1,required=False)
     text=serializers.CharField(max_length=8000,allow_blank=True,trim_whitespace=False)
     suggestion=serializers.CharField(max_length=12000,trim_whitespace=False)
     receipt=serializers.CharField(max_length=4000)
 
 
 class DictationSerializer(SuggestionSerializer):
+    tooth=serializers.IntegerField(min_value=1,required=False)
     text=serializers.CharField(max_length=8000,allow_blank=True,trim_whitespace=False)
     audio=serializers.FileField()
     language=serializers.ChoiceField(choices=("ru","kk","auto"))

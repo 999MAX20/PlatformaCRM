@@ -11,6 +11,7 @@ export type NotificationSummary = {
   urgent: number;
   by_category: Record<string, number>;
   can_manage_announcements?: boolean;
+  available_categories?: Notification["category"][];
 };
 
 export type PersonalFeedFilters = {
@@ -74,8 +75,26 @@ export const notificationsApi = {
     const { data } = await apiClient.post<{ updated: number }>("/api/notifications/mark-all-read/", {}, { params });
     return data;
   },
-  personalPage: async (business: Id, page = 1, filters: PersonalFeedFilters = {}) => {
-    const { data } = await apiClient.get<PaginatedResponse<Notification>>("/api/notifications/", { params: { ...filters, business, surface: "bell", page } });
+  personalPage: async (business: Id, page = 1, filters: PersonalFeedFilters = {}, signal?: AbortSignal) => {
+    const { data } = await apiClient.get<PaginatedResponse<Notification>>("/api/notifications/", { params: { ...filters, business, surface: "bell", page }, signal });
+    return data;
+  },
+  personalSnapshot: async (business: Id, signal?: AbortSignal) => {
+    const items = new Map<Id, Notification>();
+    let page = 1;
+    for (;;) {
+      const data = await notificationsApi.personalPage(business, page, {}, signal);
+      for (const item of data.results) items.set(item.id, item);
+      if (!data.next) return [...items.values()];
+      page += 1;
+    }
+  },
+  personalPreferences: async (business: Id) => {
+    const { data } = await apiClient.get<Pick<NotificationPreference, "category" | "in_app_enabled">[]>("/api/notifications/personal-preferences/", { params: { business } });
+    return data;
+  },
+  savePersonalPreference: async (business: Id, category: Notification["category"], enabled: boolean) => {
+    const { data } = await apiClient.patch("/api/notifications/personal-preferences/", { category, in_app_enabled: enabled }, { params: { business } });
     return data;
   },
   personalDetail: async (id: Id, business: Id) => {

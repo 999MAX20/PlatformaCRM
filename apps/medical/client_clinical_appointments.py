@@ -8,6 +8,7 @@ from apps.clients.models import Client
 from .appointment_access import _assigned_appointments
 from .audit import MedicalAuditUnavailable
 from .models import MedicalAuditEvent, MedicalRoleAssignment, PatientProfile, TreatmentParticipation
+from .owner_reads import can_read_medical_as_owner, owner_medical_appointments
 from .participation_access import assert_treatment_medical_basis
 from .role_access import assert_medical_branch_permission
 
@@ -22,6 +23,15 @@ def list_client_clinical_appointments(*, actor, business_id, branch_id, client_i
     if business is None:
         raise NotFound()
     branch = Branch.objects.filter(pk=branch_id, business=business).first()
+    if can_read_medical_as_owner(actor, business):
+        if branch is None:
+            raise PermissionDenied()
+        client = Client.objects.filter(pk=client_id, business=business).first()
+        if client is None:
+            raise NotFound()
+        appointments = owner_medical_appointments(business).filter(client=client, branch=branch)
+        patient = PatientProfile.objects.filter(business=business, client=client).first()
+        return _read_appointments(actor, business, appointments, before_id, limit, patient=patient)
     role = assert_medical_branch_permission(actor, business, "medical_records", "view", branch=branch)
     if role.kind not in (MedicalRoleAssignment.Kinds.DOCTOR, MedicalRoleAssignment.Kinds.HEAD):
         raise PermissionDenied()
@@ -31,9 +41,6 @@ def list_client_clinical_appointments(*, actor, business_id, branch_id, client_i
     assert_can(actor, business, Resources.CLIENTS, Actions.VIEW, obj=client)
     appointments = _assigned_appointments(business=business, user_id=role.user_id).filter(
         client=client, branch=branch)
-    if before_id is not None:
-        appointments = appointments.filter(pk__lt=before_id)
-    page = list(appointments.order_by("-pk")[:limit + 1])
     participation = TreatmentParticipation.objects.select_related("patient").filter(
         patient__business=business, patient__client=client, branch=branch,
         member_id=role.member_id, state="active").first()
@@ -50,11 +57,20 @@ def list_client_clinical_appointments(*, actor, business_id, branch_id, client_i
             head_patient = PatientProfile.objects.filter(business=business, client=client).first()
         except PermissionDenied:
             pass
+    return _read_appointments(actor, business, appointments, before_id, limit,
+                              participation=participation, patient=head_patient, head_patient=head_patient)
+
+
+def _read_appointments(actor, business, appointments, before_id, limit, *,
+                       participation=None, patient=None, head_patient=None):
+    if before_id is not None:
+        appointments = appointments.filter(pk__lt=before_id)
+    page = list(appointments.order_by("-pk")[:limit + 1])
     try:
         event = MedicalAuditEvent.objects.create(business=business, actor=actor, action="read", result="success",
             **({"patient": participation.patient, "patient_revision": participation.patient.revision,
                 "participation": participation, "participation_revision": participation.revision} if participation else
-               {"patient": head_patient, "patient_revision": head_patient.revision} if head_patient else {}))
+               {"patient": patient, "patient_revision": patient.revision} if patient else {}))
         if event is None or event.pk is None:
             raise MedicalAuditUnavailable()
     except DatabaseError:

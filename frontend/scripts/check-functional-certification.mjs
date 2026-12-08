@@ -76,14 +76,28 @@ export function declaredRoutePaths(routerPath) {
       if (!value) throw new Error(`Unresolved route metadata segment: ${key}`);
       return value;
     }
+    function staticPath(node) {
+      if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
+      const match = /^routeMetadata\.(\w+)\.segment$/.exec(node.getText(ast));
+      if (match) return metadataSegment(match[1]);
+      if (ts.isTemplateExpression(node)) {
+        let value = node.head.text;
+        for (const span of node.templateSpans) {
+          const segment = staticPath(span.expression);
+          if (segment === undefined) return undefined;
+          value += segment + span.literal.text;
+        }
+        return value;
+      }
+      return undefined;
+    }
     function visit(node) {
       if (ts.isPropertyAssignment(node) && node.name.getText(ast) === "path") {
-        if (ts.isStringLiteral(node.initializer)) paths.push(node.initializer.text);
+        const value = staticPath(node.initializer);
+        if (value !== undefined) paths.push(value);
         else {
           const expression = node.initializer.getText(ast);
-          const match = /^routeMetadata\.(\w+)\.segment$/.exec(expression);
-          if (match) paths.push(metadataSegment(match[1]));
-          else if (expression !== "route.path") throw new Error(`Unresolved router path: ${expression}`);
+          if (expression !== "route.path") throw new Error(`Unresolved router path: ${expression}`);
         }
       }
       ts.forEachChild(node, visit);

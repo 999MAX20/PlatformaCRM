@@ -1,3 +1,4 @@
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
 import { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { medicalPatientsApi as api, type IdentityCorrection, type IdentityCorrectionsPage, type PatientScope } from "../../api/medicalPatients";
@@ -10,6 +11,7 @@ import { useI18n } from "../../lib/i18n";
 import { MedicalRoleCommand, type RoleDraftState, type RoleFormControl } from "./roles/MedicalRoleCommand";
 
 export function PatientIdentityCorrections({ scope, clientId, onDenied }: { scope: PatientScope; clientId: number; onDenied: () => void }) {
+  const confirmCrm = useCrmConfirm();
   const { t, language } = useI18n();
   const [data, setData] = useState<IdentityCorrectionsPage | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -36,8 +38,8 @@ export function PatientIdentityCorrections({ scope, clientId, onDenied }: { scop
     return () => controller.abort();
   }, [scope.business_id, scope.branch_id, clientId, attempt, offset, denied]);
   function reload() { setOffset(0); setAttempt(value => value + 1); }
-  function close() {
-    if (guard.current.pending || (guard.current.dirty && !window.confirm(t("medical.clinical.discard")))) return;
+  async function close() {
+    if (guard.current.pending || (guard.current.dirty && !(await confirmCrm(t("medical.clinical.discard"))))) return;
     guard.current = { dirty: false, pending: false }; setEditing(null);
   }
   if (!admitted.current && axios.isAxiosError(error) && [403, 404].includes(error.response?.status ?? 0)) return null;

@@ -12,6 +12,7 @@ class YCloudConnection(models.Model):
     channel = models.OneToOneField("bots.BotChannel", on_delete=models.CASCADE, related_name="ycloud_connection")
     onboarding_type = models.CharField(max_length=32, choices=OnboardingTypes.choices, default=OnboardingTypes.PLATFORM)
     expected_phone_number = models.CharField(max_length=32, blank=True)
+    contacts_confirmed = models.BooleanField(default=False)
     customer_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     initiated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     setup_revision = models.CharField(max_length=64)
@@ -64,3 +65,21 @@ class YCloudDispatch(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["provider_id"], condition=~models.Q(provider_id=""), name="unique_ycloud_dispatch_id")]
+
+
+class YCloudInboundMedia(models.Model):
+    message = models.OneToOneField("bots.BotMessage", on_delete=models.CASCADE, related_name="ycloud_media")
+    connection = models.ForeignKey(YCloudConnection, on_delete=models.CASCADE)
+    attachment = models.ForeignKey("core.FileAttachment", null=True, on_delete=models.SET_NULL)
+    setup_revision = models.CharField(max_length=64)
+    kind = models.CharField(max_length=24)
+    descriptor = models.JSONField(default=dict)
+    staff_message_id = models.PositiveBigIntegerField(default=0)
+    runtime_fingerprint = models.CharField(max_length=64, blank=True)
+    state = models.CharField(max_length=24, default="pending")
+    lease = models.UUIDField(null=True, editable=False)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    due_at = models.DateTimeField()
+
+    class Meta:
+        indexes = [models.Index(fields=["state", "due_at"], name="ycloud_media_due")]

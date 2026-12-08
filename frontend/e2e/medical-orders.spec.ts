@@ -1,3 +1,4 @@
+import { withCrmConfirmation } from "./crm-confirm";
 import { openClinicalWorkspace } from "./clinical-card-navigation";
 import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
@@ -45,8 +46,8 @@ for (const language of ["ru", "kk", "en"] as const) for (const width of [1440, 3
     await editor.getByRole("textbox", { name: t["medical.orders.text"], exact: true }).fill(`Synthetic order text ${id}`);
     expect((await new AxeBuilder({ page }).include('[data-testid="medical-order-editor"]').withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
     await editor.screenshot({ path: info.outputPath("order-draft.png") });
-    page.once("dialog", dialog => dialog.dismiss());
-    await page.keyboard.press("Escape");
+
+    await withCrmConfirmation(page, "dismiss", () => page.keyboard.press("Escape"));
     await expect(editor).toBeVisible();
     await editor.getByRole("button", { name: t["medical.clinical.save"], exact: true }).click();
     await expect(editor).not.toBeVisible();
@@ -152,8 +153,8 @@ test("order recovery: retry, real conflict and revoked access", async ({ page },
   await expect(editor).toContainText(t["medical.clinical.conflict"]);
   await expect(text).toHaveValue("Synthetic local unsaved version");
   await editor.screenshot({ path: info.outputPath("order-conflict.png") });
-  page.once("dialog", dialog => dialog.accept());
-  await editor.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).click();
+
+  await withCrmConfirmation(page, "accept", () => editor.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).click());
   await expect(editor).not.toBeVisible();
   await expect(orders).toContainText("Synthetic concurrent version");
   execFileSync(process.env.E2E_PYTHON!, ["e2e/clinical-runtime.py", "revoke"], { env: process.env, windowsHide: true, stdio: "pipe" });

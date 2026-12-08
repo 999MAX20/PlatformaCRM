@@ -16,18 +16,23 @@ class TreatmentMedicalBasis:
     assignment_id: int
 
 
+def active_treatment_participations(*, actor, business):
+    return TreatmentParticipation.objects.filter(
+        patient__business_id=business.pk, patient__client__business_id=business.pk,
+        member__business_id=business.pk, member__user_id=actor.pk, branch__business_id=business.pk, state="active",
+        accepted_at__lte=timezone.now(), accepted_at__gte=F("proposed_at"),
+        closed_at__isnull=True, closed_by__isnull=True,
+    )
+
+
 def assert_treatment_medical_basis(*, actor, business, patient_id, participation_id,
                                    resource="medical_records", action="view"):
     """Active participation prerequisite; callers still authorize and audit each operation."""
     if (not actor or not actor.is_authenticated or business is None or
             type(patient_id) is not int or type(participation_id) is not int):
         raise PermissionDenied()
-    participation = TreatmentParticipation.objects.select_related("branch").filter(
-        pk=participation_id, patient_id=patient_id, patient__business_id=business.pk,
-        patient__client__business_id=business.pk, member__business_id=business.pk,
-        member__user_id=actor.pk, branch__business_id=business.pk, state="active",
-        accepted_at__lte=timezone.now(), accepted_at__gte=F("proposed_at"),
-        closed_at__isnull=True, closed_by__isnull=True,
+    participation = active_treatment_participations(actor=actor, business=business).select_related("branch").filter(
+        pk=participation_id, patient_id=patient_id,
     ).first()
     if participation is None:
         raise PermissionDenied()

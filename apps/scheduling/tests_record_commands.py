@@ -8,8 +8,8 @@ from rest_framework.test import APIClient
 from apps.accounts.models import User
 from apps.activities.models import ActivityEvent
 from apps.bots.models import Bot, BotConversation
-from apps.businesses.access import Actions, Resources, can, ensure_default_roles
-from apps.businesses.models import Business, BusinessMember, BusinessRole, RolePermission
+from apps.businesses.access import Actions, Resources, can
+from apps.businesses.models import Business, BusinessMember
 from apps.clients.models import Client
 from apps.core.models import AuditLog
 from apps.notifications.models import Notification
@@ -25,10 +25,8 @@ class RecordCommandTests(TestCase):
         cls.owner = User.objects.create_user(username="record-owner", email="record-owner@example.test", full_name="Record Owner", role="business_owner")
         cls.staff = User.objects.create_user(username="record-staff", email="record-staff@example.test", role="staff")
         cls.business = Business.objects.create(owner=cls.owner, name="Record", slug="record", timezone="UTC")
-        ensure_default_roles(cls.business)
-        for user, role in ((cls.owner, "owner"), (cls.staff, "specialist")):
-            BusinessMember.objects.create(business=cls.business, user=user, role=role,
-                business_role=BusinessRole.objects.get(business=cls.business, preset_key=role))
+        BusinessMember.objects.create(business=cls.business, user=cls.owner, role="owner")
+        cls.staff_member = BusinessMember.objects.create(business=cls.business, user=cls.staff, role="specialist")
         cls.client_record = Client.objects.create(business=cls.business, full_name="Client")
         cls.service = Service.objects.create(business=cls.business, name="Consultation", duration_minutes=30, price_from=1000)
         cls.resource = Resource.objects.create(business=cls.business, name="Specialist", linked_user=cls.owner)
@@ -48,6 +46,9 @@ class RecordCommandTests(TestCase):
 
     def create(self, **overrides):
         return self.api.post("/api/appointments/create-record/", {**self.payload, **overrides}, format="json")
+
+    def set_staff_access(self, matrix):
+        BusinessMember.objects.filter(pk=self.staff_member.pk).update(crm_access=matrix)
 
     def test_status_activity_text_uses_business_local_appointment_time(self):
         from zoneinfo import ZoneInfo
@@ -90,9 +91,7 @@ class RecordCommandTests(TestCase):
         response = self.create(responsible_user=self.staff.pk)
         self.assertEqual(response.status_code, 201, response.data)
         record = Appointment.objects.get(pk=response.data["id"])
-        role = BusinessRole.objects.get(business=self.business, preset_key="specialist")
-        RolePermission.objects.update_or_create(business_role=role, resource=Resources.APPOINTMENTS, action=Actions.VIEW,
-            defaults={"is_allowed": True, "scope": RolePermission.Scopes.OWN})
+        self.set_staff_access({"appointments": {"view": "own"}})
         self.assertFalse(can(self.staff, self.business, Resources.APPOINTMENTS, Actions.VIEW, obj=record).allowed)
         self.api.force_authenticate(self.staff)
         self.assertEqual(self.api.get(f"/api/appointments/{record.pk}/").status_code, 404)
@@ -191,14 +190,11 @@ class RecordCommandTests(TestCase):
         self.assertEqual(cancelled.data["responsible_user"], self.owner.pk)
 
     def test_current_create_permission_and_source_update_are_required(self):
-        role = BusinessRole.objects.get(business=self.business, preset_key="specialist")
-        RolePermission.objects.update_or_create(business_role=role, resource=Resources.APPOINTMENTS, action=Actions.CREATE,
-            defaults={"is_allowed": False, "scope": "business"})
+        self.set_staff_access({"clients": {"view": "business"}})
         self.api.force_authenticate(self.staff)
         self.assertEqual(self.create().status_code, 403)
-        RolePermission.objects.filter(business_role=role, resource=Resources.APPOINTMENTS, action=Actions.CREATE).update(is_allowed=True)
-        RolePermission.objects.update_or_create(business_role=role, resource=Resources.CONVERSATIONS, action=Actions.UPDATE,
-            defaults={"is_allowed": False, "scope": "business"})
+        self.set_staff_access({"appointments": {"create": "business"}, "clients": {"view": "business"},
+                               "conversations": {"view": "business"}})
         self.assertEqual(self.create(source_conversation=self.conversation.pk).status_code, 403)
         self.assertFalse(Appointment.objects.exists())
 
@@ -227,12 +223,7 @@ class RecordCommandTests(TestCase):
         self.assertEqual(response.data["responsible_user"], self.owner.pk)
 
     def test_create_and_replay_obey_current_read_and_client_permissions(self):
-        role = BusinessRole.objects.get(business=self.business, preset_key="specialist")
-        for resource, action, allowed in ((Resources.APPOINTMENTS, Actions.CREATE, True),
-                                          (Resources.APPOINTMENTS, Actions.VIEW, False),
-                                          (Resources.CLIENTS, Actions.VIEW, True)):
-            RolePermission.objects.update_or_create(business_role=role, resource=resource, action=action,
-                defaults={"is_allowed": allowed, "scope": "business"})
+        self.set_staff_access({"appointments": {"create": "business"}, "clients": {"view": "business"}})
         self.api.force_authenticate(self.staff)
         url = "/api/appointments/create-record/"
         result = self.api.post(url, self.payload, format="json", HTTP_IDEMPOTENCY_KEY="read-denied")
@@ -240,7 +231,7 @@ class RecordCommandTests(TestCase):
         self.assertEqual(result.data, {"read_restricted": True})
         replay = self.api.post(url, self.payload, format="json", HTTP_IDEMPOTENCY_KEY="read-denied")
         self.assertEqual(replay.data, {"read_restricted": True})
-        RolePermission.objects.filter(business_role=role, resource=Resources.CLIENTS, action=Actions.VIEW).update(is_allowed=False)
+        self.set_staff_access({"appointments": {"create": "business"}})
         denied = self.api.post(url, self.payload, format="json", HTTP_IDEMPOTENCY_KEY="read-denied")
         self.assertEqual(denied.status_code, 403, denied.data)
         self.assertEqual(Appointment.objects.count(), 1)

@@ -1,0 +1,33 @@
+.exam-history { display:grid; gap:12px; }
+.exam-history h2 { font-size:1.125rem; font-weight:650; }
+.exam-history-rows {
+  border:1px solid var(--platforma-border);
+  border-radius:12px;
+  background:var(--platforma-surface);
+}
+.exam-history-rows li {
+  display:grid;
+  grid-template-columns:minmax(9rem, 1fr) minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr);
+  align-items:center;
+  gap:6px 16px;
+  padding:6px 14px;
+  overflow-wrap:anywhere;
+}
+.exam-history-rows time { font-weight:650; }
+.exam-history a { display:inline-flex; align-items:center; min-height:44px; justify-self:start; }
+.exam-history-pages { display:flex; flex-wrap:wrap; gap:4px; }
+.exam-history-heading {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px 16px;
+  border-bottom:1px solid var(--platforma-border);
+  padding-bottom:12px;
+}
+@media (max-width: 760px) {
+  .exam-history-rows li { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 420px) {
+  .exam-history-rows li { grid-template-columns:minmax(0, 1fr); padding-block:12px; }
+}

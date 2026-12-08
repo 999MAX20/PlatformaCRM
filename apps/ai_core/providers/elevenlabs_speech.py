@@ -38,13 +38,13 @@ def bounded_name_terms(names):
     return terms
 
 
-def build_request(content, language, *, keyterms=()):
+def build_request(content, language, *, keyterms=(), numbers_format="words"):
     if not is_configured():
         raise AIProviderError(code="not_configured", retryable=False)
-    if language not in {"auto", "ru", "kk"}:
+    if language not in {"auto", "ru", "kk"} or numbers_format not in {"words", "digits"}:
         raise AIProviderError(code="provider_rejected", retryable=False)
     fields = [
-        ("model_id", MODEL_ID), ("numbers_format", "words"),
+        ("model_id", MODEL_ID), ("numbers_format", numbers_format),
         ("tag_audio_events", "false"), ("diarize", "false"),
         ("timestamps_granularity", "none"), ("webhook", "false"),
         ("use_multi_channel", "false"), ("no_verbatim", "false"),

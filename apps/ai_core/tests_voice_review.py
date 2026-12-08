@@ -23,7 +23,8 @@ class VoiceAppointmentReviewTests(TestCase):
     def prepare_transition(self, action):
         self.run_turn(self.draft())
         appointment = Appointment.objects.get()
-        values = {"start_at": "2030-11-08T13:00:00Z"} if action == "reschedule" else {}
+        values = {"date": "2030-11-08", "time": "13:00", "time_text": "13:00",
+                  "time_basis": "business"} if action == "reschedule" else {}
         message = "Перенеси запись на 8 ноября 2030 в 13:00" if action == "reschedule" else "Отмени запись по просьбе клиента"
         message = message.replace("запись", f"запись #{appointment.pk}")
         turn, job = start_turn(conversation_id=self.thread.pk, user=self.owner, message=message,
@@ -55,6 +56,31 @@ class VoiceAppointmentReviewTests(TestCase):
         count = ApprovalRequest.objects.count()
         confirm_turn(**args)
         self.assertEqual(ApprovalRequest.objects.count(), count)
+
+    def test_old_pending_reschedule_requires_new_preview(self):
+        from apps.ai_core.voice_reschedule import TIME_PROOF
+        from apps.core.domain_errors import IdempotencyConflict
+        appointment, turn, args = self.prepare_transition("reschedule")
+        log = turn.tool_calls.get()
+        log.input_json.pop(TIME_PROOF)
+        log.save(update_fields=["input_json"])
+        args["actions"][0]["fingerprint"] = tool_call_fingerprint(log)
+        with self.assertRaises(IdempotencyConflict):
+            confirm_turn(**args)
+        appointment.refresh_from_db()
+        self.assertEqual(appointment.start_at.day, 7)
+        self.assertFalse(ApprovalRequest.objects.filter(ai_tool_call_log=log).exists())
+
+        # The generic tool execution endpoint can also receive approvals. An
+        # approval for the legacy payload must not revive an unchecked move.
+        from apps.ai_core.tool_registry import execute_tool_call_once
+        approval = ApprovalRequest.objects.create(business=self.business, requested_by=self.owner, approved_by=self.owner,
+            ai_tool_call_log=log, action_type=ApprovalRequest.ActionTypes.AI_PIPELINE,
+            status=ApprovalRequest.Statuses.APPROVED, payload={"tool_fingerprint": tool_call_fingerprint(log)})
+        with self.assertRaises(PermissionDenied):
+            execute_tool_call_once(log.pk, self.owner, approval_id=approval.pk)
+        appointment.refresh_from_db()
+        self.assertEqual(appointment.start_at.day, 7)
 
     def test_discard_cancel_proposal_keeps_appointment(self):
         from apps.ai_core.conversation_state import cancel_turn

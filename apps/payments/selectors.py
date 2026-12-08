@@ -1,4 +1,4 @@
-from django.db.models import Q
+from django.db.models import Q, Sum
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import ValidationError
 
@@ -45,6 +45,18 @@ def filter_payments(queryset, params):
     return queryset
 
 
+def appointment_payments(queryset, actor, business, appointment_id):
+    appointments = visible_entities(Appointment, actor, business, Resources.APPOINTMENTS)
+    return queryset.filter(appointment__in=appointments.filter(pk=appointment_id))
+
+
+def payment_totals(queryset):
+    return list(queryset.order_by().values("currency").annotate(
+        received=Sum("amount", filter=Q(kind=Payment.Kinds.RECEIPT), default=0),
+        refunded=Sum("amount", filter=Q(kind=Payment.Kinds.REFUND), default=0),
+    ).order_by("currency"))
+
+
 def payment_options(actor, business, *, kind, client_id=None, query=""):
     model, resource = {
         "client": (Client, Resources.CLIENTS),
@@ -58,4 +70,10 @@ def payment_options(actor, business, *, kind, client_id=None, query=""):
     queryset = queryset.filter(client=client)
     if kind == "deal":
         return queryset.filter(title__icontains=query).order_by("-id")
-    return queryset.select_related("service").filter(service__name__icontains=query).order_by("-start_at", "-id")
+    if query:
+        matches = Q(service__name__icontains=query)
+        visit_number = query.removeprefix("№").strip()
+        if visit_number.isascii() and visit_number.isdecimal() and len(visit_number) <= 18:
+            matches |= Q(pk=int(visit_number))
+        queryset = queryset.filter(matches)
+    return queryset.select_related("service").order_by("-start_at", "-id")

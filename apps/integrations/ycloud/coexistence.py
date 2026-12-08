@@ -116,4 +116,7 @@ def apply_app_status(binding, data):
         if state == "read":
             message.read_at = message.read_at or _timestamp(data.get("readTime"))
         message.save(update_fields=["payload_json", "delivered_at", "read_at"])
+        from apps.notifications.realtime import notify_inbox_change
+
+        notify_inbox_change(message.conversation.business_id, message.conversation_id)
     return True

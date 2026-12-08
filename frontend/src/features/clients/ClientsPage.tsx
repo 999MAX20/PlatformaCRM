@@ -1,3 +1,4 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "../../components/ui/Button";
@@ -14,6 +15,7 @@ import {
   tagsApi,
 } from "../../api/activities";
 import { CrmEntityDrawer } from "../../components/crm/CrmEntityDrawer";
+import { CrmPagination } from "../../components/crm/CrmPagination";
 import { useActionConfirm } from "../../components/actions/ActionConfirmProvider";
 import { useUndoToast } from "../../components/actions/UndoToastProvider";
 import { ErrorState, LoadingState } from "../../components/ui/StateViews";
@@ -48,14 +50,20 @@ export function ClientsPage() {
     clearAllFilters,
     clearCreateParam,
     closeClientCard,
+    clientFilters,
     createOpen,
     drawerEntity,
     editing,
     filteredClients,
+    filtersPending,
+    goToPage,
+    listRef,
     openClientCard,
     openCreateClient,
     openEditClient,
+    page,
     pageLoading,
+    pageSize,
     rows,
     segmentDraft,
     segmentOpen,
@@ -64,6 +72,7 @@ export function ClientsPage() {
     setActionClient,
     setCreateOpen,
     setEditing,
+    setPageSize,
     setSegmentDraft,
     setSegmentOpen,
     setSelectedClientId,
@@ -78,6 +87,7 @@ export function ClientsPage() {
     taggedObjects,
     tagsQuery,
     toggleClientColumn,
+    totalClients,
     visibleClientColumns,
   } = useClientsWorkspace({
     businessId: business?.id,
@@ -93,7 +103,6 @@ export function ClientsPage() {
   useClientsPageHeader({
     t,
     onCreateClient: canCreate ? openCreateClient : undefined,
-    hideCreateAction: isEmptyWorkspace,
     onCloseClientCard: closeClientCard,
     onPayments: hasPermission(user, business?.id, "payments") ? openPayments : undefined,
   });
@@ -265,6 +274,7 @@ export function ClientsPage() {
     archiveMutation.mutate({ id: client.id, reason: result.reason });
   }
 
+  const sectionFailure = useSectionQueryFailure(filteredClients);
   const pageError =
     filteredClients.error ||
     tagsQuery.error ||
@@ -276,17 +286,19 @@ export function ClientsPage() {
     addTagMutation.error ||
     createSegmentMutation.error;
 
+  if (sectionFailure) return sectionFailure;
   if (!business) return <ErrorState message={t("clients.noBusiness")} />;
   if (pageLoading) return <LoadingState scope="page" />;
 
   return (
     <>
-      <div className="flex min-h-[calc(100dvh-var(--app-header-height)-8.5rem)] flex-col gap-4 pt-2 sm:min-h-[calc(100dvh-var(--app-header-height)-9rem)] lg:min-h-[calc(100dvh-var(--app-header-height)-2rem)]" data-testid="clients-workspace-ready" aria-busy={filteredClients.isFetching}>
+      <div ref={listRef} tabIndex={-1} className="flex min-h-[calc(100dvh-var(--app-header-height)-8.5rem)] flex-col gap-4 pt-2 sm:min-h-[calc(100dvh-var(--app-header-height)-9rem)] lg:min-h-[calc(100dvh-var(--app-header-height)-2rem)]" data-testid="clients-workspace-ready" aria-label={t("clients.tableAriaLabel")} aria-busy={filtersPending || filteredClients.isFetching}>
         {!isEmptyWorkspace && hasPermission(user, business.id, "payments") && <div className="flex justify-end lg:hidden">
           <Button variant="secondary" onClick={openPayments} data-focus-return-id="clients-payments">{t("payments.title")}</Button>
         </div>}
         {user?.capabilities?.[String(business.id)]?.modules?.medical_records === true ? <PatientSearchEntry key={`medical-search:${business.id}:${user.id}`} businessId={Number(business.id)} userId={Number(user.id)} /> : null}
         {!isEmptyWorkspace && <ClientsFilters key={`${business.id}:${user?.id}`}
+            filters={clientFilters}
             tagOptions={tagOptions} sourceOptions={sourceOptions}
           counts={filteredClients.isError || filteredClients.isPlaceholderData ? undefined : filteredClients.data?.summary}
           visibleColumns={visibleClientColumns} onToggleColumn={toggleClientColumn}
@@ -295,9 +307,14 @@ export function ClientsPage() {
         {customTable.error}
         {medicalList.controls}
         {!filteredClients.isError && <ClientsTable rows={rows} ordering={ordering} onOrderingChange={setOrdering}
-          onOpenClient={openClientCard}
+          onOpenClient={id => { if (!filtersPending) openClientCard(id); }}
           hasFilters={hasClientFilters} onResetFilters={clearAllFilters} onCreateClient={canCreate ? openCreateClient : undefined}
           visibleColumns={visibleClientColumns} customColumns={[...medicalList.columns, ...customTable.columns]} t={t} />}
+        {!filteredClients.isError && totalClients > 0 && <fieldset disabled={filtersPending} className="min-w-0">
+          <CrmPagination compact shown={rows.length} total={totalClients}
+            page={page} pageSize={pageSize} onPageChange={goToPage} onPageSizeChange={setPageSize}
+            previousLabel={t("pagination.previous")} nextLabel={t("pagination.next")} />
+        </fieldset>}
       </div>
 
       <ClientsModals
@@ -309,6 +326,7 @@ export function ClientsPage() {
         mergePreview={mergePreview}
         mergeMutation={mergeMutation}
         mergeDryRunMutation={mergeDryRunMutation}
+        canMerge={hasPermission(user, business.id, "clients", "delete")}
         tagOpen={tagOpen}
         tagDraft={tagDraft}
         selectedClient={selectedClient}

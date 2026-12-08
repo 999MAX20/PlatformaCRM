@@ -1,3 +1,4 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
@@ -43,6 +44,8 @@ function SupportDetail({ id, scope }: { id: number; scope: SupportScope }) {
     queryKey: ["support", scope.platform ? "platform" : "clinic", scope.business, "case", id],
     queryFn: () => supportApi.detail(scope, id), refetchInterval: 30_000,
   });
+  const sectionFailure = useSectionQueryFailure(detail, scope.platform ? "/platform" : undefined);
+  if (sectionFailure) return sectionFailure;
   if (detail.isPending) return <LoadingState scope="page" />;
   if (!detail.data || (detail.isError && !retainSupportData(detail.error))) return <SupportError error={detail.error} retry={() => detail.refetch()} />;
   const item = detail.data;

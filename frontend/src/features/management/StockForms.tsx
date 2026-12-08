@@ -1,0 +1,197 @@
+import { useId, useRef, useState } from "react";
+import { ChevronDown } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { normalizeAppError } from "../../api/appError";
+import { stockApi, stockUnits, type StockLine, type StockMaterial, type StockMovement, type StockReceiptInput, type StockUnit } from "../../api/stock";
+import { Button } from "../../components/ui/Button";
+import { Input } from "../../components/ui/Input";
+import { Select } from "../../components/ui/Select";
+import { ErrorState, LoadingState } from "../../components/ui/StateViews";
+import { formatDate, formatDateTime } from "../../lib/format";
+import { useI18n } from "../../lib/i18n";
+import type { Id } from "../../types";
+import { FormShell } from "./FormShell";
+
+export function useStockKey() {
+  const previous = useRef<{ payload: string; key: string } | null>(null);
+  return (value: unknown) => {
+    const payload = JSON.stringify(value);
+    if (previous.current?.payload !== payload) previous.current = { payload, key: crypto.randomUUID() };
+    return previous.current.key;
+  };
+}
+
+export function useStockError() {
+  const { t } = useI18n();
+  return (error: unknown) => {
+    const parsed = normalizeAppError(error);
+    if (parsed.status === 409) return t("stock.changed");
+    const code = Object.values(parsed.fieldErrors).flat().find(value => value.startsWith("stock_"));
+    return code ? t(`stock.error.${code}`) : undefined;
+  };
+}
+
+export function quantityStep(unit: StockUnit) {
+  return unit === "ml" || unit === "gram" ? "0.001" : "1";
+}
+
+export function stockAmount(value: string, locale: string) {
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(Number(value));
+}
+
+export function MaterialEditor({ business, branch, categories, onClose }: { business: Id; branch: Id; categories: string[]; onClose: () => void }) {
+  const { t } = useI18n();
+  const [fields, setFields] = useState({ name: "", category: "", sku: "", barcode: "", unit: "piece" as StockUnit });
+  const [initial, setInitial] = useState("");
+  const categoryId = useId();
+  const key = useStockKey();
+  const message = useStockError();
+  return <FormShell title={t("stock.add")} queryKeys={["stock"]} onClose={onClose} errorMessage={message} save={() => {
+    const body = { ...fields, ...(initial !== "" && { initial }) };
+    return stockApi.add(business, branch, body, key(body));
+  }}>
+    <Input label={t("management.name")} required maxLength={180} value={fields.name} onChange={event => setFields({ ...fields, name: event.target.value })} />
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Select label={t("stock.unit")} value={fields.unit} options={stockUnits.map(value => ({ value, label: t(`stock.unit.${value}`) }))}
+        onChange={event => setFields({ ...fields, unit: event.target.value as StockUnit })} />
+      <Input label={t("stock.category")} list={categoryId} maxLength={80} value={fields.category} onChange={event => setFields({ ...fields, category: event.target.value })} />
+      <datalist id={categoryId}>{categories.map(category => <option key={category} value={category} />)}</datalist>
+      <Input label={t("stock.sku")} maxLength={80} value={fields.sku} onChange={event => setFields({ ...fields, sku: event.target.value })} />
+      <Input label={t("stock.barcode")} maxLength={80} value={fields.barcode} onChange={event => setFields({ ...fields, barcode: event.target.value })} />
+    </div>
+    <Input label={t("stock.initial")} type="number" min="0" max="999999999.999" step={quantityStep(fields.unit)} value={initial} onChange={event => setInitial(event.target.value)} />
+  </FormShell>;
+}
+
+export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDetails = false, canAddReceiptCost = false, canCountLots = false, onClose }: {
+  business: Id; branch: Id; rows: StockMaterial[]; kind: "count" | "receipt";
+  canAddReceiptDetails?: boolean; canAddReceiptCost?: boolean; canCountLots?: boolean; onClose: () => void;
+}) {
+  const { t, language } = useI18n();
+  const [originalRows] = useState(rows);
+  const [values, setValues] = useState<Record<number, string>>({});
+  const [details, setDetails] = useState<Record<number, StockReceiptInput>>({});
+  const [lotCounts, setLotCounts] = useState<Record<number, Record<number, string>>>({});
+  const [reason, setReason] = useState("");
+  const key = useStockKey();
+  const message = useStockError();
+  const showDetails = kind === "receipt" && canAddReceiptDetails;
+  const hasDecrease = (row: StockMaterial) => Boolean(values[row.id]) && Number(values[row.id]) < Number(row.quantity);
+  function updateDetails(rowId: Id, field: keyof StockReceiptInput, value: string) {
+    setDetails(current => ({ ...current, [rowId]: { ...current[rowId], [field]: value } }));
+  }
+  const lines: StockLine[] = originalRows.filter(row => values[row.id] !== undefined && values[row.id] !== "")
+    .map(row => {
+      const line = { material: row.id, quantity: values[row.id], revision: row.revision };
+      const entered = showDetails ? Object.entries(details[row.id] ?? {}).filter(([field, value]) =>
+        value.trim() && (field !== "unit_cost" || canAddReceiptCost)) : [];
+      const removals = canCountLots && hasDecrease(row) ? Object.entries(lotCounts[row.id] ?? {})
+        .filter(([, quantity]) => Number(quantity) > 0)
+        .map(([id, quantity]) => ({ receipt_id: Number(id), quantity })) : [];
+      if (removals.length) return { ...line, lot_removals: removals };
+      return entered.length ? { ...line, receipt_details: Object.fromEntries(entered) } : line;
+    });
+  const needsReason = lines.some(line => line.lot_removals?.length);
+  return <FormShell title={t(`stock.${kind}`)} submitLabel={t("stock.post")} canSubmit={lines.length > 0 && (!needsReason || Boolean(reason.trim()))} queryKeys={["stock"]} errorMessage={message} onClose={onClose}
+    save={() => stockApi.move(business, branch, kind, lines, reason, key({ lines, reason }))}>
+    {kind === "count" && <p className="text-sm text-platforma-subtle">{t("stock.countHelp")}</p>}
+    <div className="max-h-[50vh] space-y-3 overflow-y-auto">
+      {originalRows.map(row => <div key={row.id} className="grid gap-2 border-b border-platforma-border pb-3 sm:grid-cols-2 sm:items-end">
+        <div><span className="font-medium">{row.name}</span><p className="text-sm text-platforma-subtle">{t("management.stock.quantity")} {stockAmount(row.quantity, language)} {t(`stock.unit.${row.unit}`)}</p></div>
+        <Input label={`${t(kind === "count" ? "stock.actual" : "stock.incoming")} · ${row.name}`} type="number" min={kind === "count" ? "0" : quantityStep(row.unit)} step={quantityStep(row.unit)} max="999999999.999"
+          value={values[row.id] ?? ""} onChange={event => setValues(current => ({ ...current, [row.id]: event.target.value }))} />
+        {canCountLots && hasDecrease(row) && <CountLotFields business={business} branch={branch} material={row}
+          counts={lotCounts[row.id]} setCount={(lot, quantity) => setLotCounts(current => ({
+            ...current, [row.id]: { ...current[row.id], [lot]: quantity },
+          }))} />}
+        {showDetails && <details className="group min-w-0 sm:col-span-2">
+          <summary className="platforma-focus-ring flex min-h-11 cursor-pointer items-center gap-2 rounded-control text-sm font-medium">
+            <ChevronDown size={16} className="group-open:rotate-180" aria-hidden />
+            {t("stock.receiptDetails")}
+          </summary>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Input label={t("stock.lotCode")} maxLength={80} value={details[row.id]?.lot_code ?? ""}
+              onChange={event => updateDetails(row.id, "lot_code", event.target.value)} />
+            <Input label={t("stock.expiresOn")} type="date" value={details[row.id]?.expires_on ?? ""}
+              onChange={event => updateDetails(row.id, "expires_on", event.target.value)} />
+            {canAddReceiptCost && <Input label={`${t("stock.unitCost")} (KZT)`} type="number" min="0" max="9999999999.9999" step="0.0001"
+              value={details[row.id]?.unit_cost ?? ""} onChange={event => updateDetails(row.id, "unit_cost", event.target.value)} />}
+          </div>
+        </details>}
+      </div>)}
+    </div>
+    <Input label={t("stock.reason")} required={needsReason} value={reason} maxLength={250} onChange={event => setReason(event.target.value)} />
+  </FormShell>;
+}
+
+function CountLotFields({ business, branch, material, counts, setCount }: {
+  business: Id; branch: Id; material: StockMaterial; counts?: Record<number, string>;
+  setCount: (id: Id, value: string) => void;
+}) {
+  const { t, language } = useI18n();
+  const [cursors, setCursors] = useState([0]);
+  const cursor = cursors.at(-1) ?? 0;
+  const query = useQuery({
+    queryKey: ["stock", "count-lots", business, branch, material.id, cursor],
+    queryFn: ({ signal }) => stockApi.countLots(business, branch, material.id, cursor, signal),
+    retry: false,
+  });
+  if (query.isPending) return <LoadingState />;
+  if (query.error) return <ErrorState error={query.error} onReadRetry={() => query.refetch()} />;
+  if (!query.data?.items.length && !cursor) return null;
+  return <fieldset className="min-w-0 space-y-2 sm:col-span-2">
+    <legend className="text-sm font-medium">{t("stock.countLots")}</legend>
+    {query.data?.items.map(lot => <Input key={lot.receipt_id}
+      label={`${lot.lot_code || t("stock.receiptReference", { id: lot.receipt_id })} · ${stockAmount(lot.quantity, language)} ${t(`stock.unit.${material.unit}`)}`}
+      type="number" min="0" max={lot.quantity} step={quantityStep(material.unit)}
+      value={counts?.[lot.receipt_id] ?? ""} onChange={event => setCount(lot.receipt_id, event.target.value)} />)}
+    <CursorButtons cursors={cursors} next={query.data?.next ?? null}
+      previousPage={() => setCursors(current => current.slice(0, -1))}
+      nextPage={after => setCursors(current => [...current, after])} />
+  </fieldset>;
+}
+
+export function MovementList({ items, timezone, visit = false }: { items: StockMovement[]; timezone?: string; visit?: boolean }) {
+  const { t, language } = useI18n();
+  if (!items.length) return <p className="text-sm text-platforma-subtle">{t(visit ? "stock.noVisit" : "stock.noHistory")}</p>;
+  return <ul className="divide-y divide-platforma-border">
+    {items.map(item => <li key={item.id} className="flex flex-wrap items-start justify-between gap-2 py-3 text-sm">
+      <div className="min-w-0 break-words">
+        <p className="font-medium">{visit ? item.name : t(`stock.kind.${item.kind}`)}</p>
+        <p className="text-platforma-subtle">{formatDateTime(item.created_at, timezone, true, language)}{item.actor && ` · ${item.actor}`}</p>
+        {item.reason && <p className="text-platforma-subtle">{item.reason}</p>}
+        {item.receipt_details && <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-platforma-subtle">
+          <dt>{t("stock.lotCode")}</dt><dd>{item.receipt_details.lot_code ?? t("stock.detailUnknown")}</dd>
+          <dt>{t("stock.expiresOn")}</dt><dd>{item.receipt_details.expires_on
+            ? formatDate(item.receipt_details.expires_on, "UTC", language) : t("stock.detailUnknown")}</dd>
+          {item.receipt_details.unit_cost !== undefined && <>
+            <dt>{t("stock.unitCost")}</dt><dd>{item.receipt_details.unit_cost !== null && item.receipt_details.currency
+              ? new Intl.NumberFormat(language, { style: "currency", currency: item.receipt_details.currency, maximumFractionDigits: 4 }).format(Number(item.receipt_details.unit_cost))
+              : t("stock.detailUnknown")}</dd>
+          </>}
+        </dl>}
+        {Boolean(item.lot_allocations?.length) && <ul className="mt-2 space-y-1 text-platforma-subtle">
+          {item.lot_allocations?.map(lot => <li key={lot.receipt_id ?? "untracked"}>
+            {lot.lot_code || (lot.receipt_id ? t("stock.receiptReference", { id: lot.receipt_id }) : t("stock.untrackedLot"))}
+            {" · "}{stockAmount(lot.quantity, language)} {t(`stock.unit.${item.unit}`)}
+          </li>)}
+        </ul>}
+        {item.cost_status && <p className="mt-2 text-platforma-subtle" data-testid="stock-consumption-cost">
+          {t(`stock.consumptionCost.${item.cost_status}`)}
+          {item.recorded_cost != null && <span className="ml-2 font-medium tabular-nums">
+            {new Intl.NumberFormat(language, { style: "currency", currency: "KZT", maximumFractionDigits: 7 }).format(Number(item.recorded_cost))}
+          </span>}
+        </p>}
+      </div>
+      <span className="tabular-nums">{!visit && Number(item.delta) > 0 ? "+" : ""}{stockAmount(visit ? String(Math.abs(Number(item.delta))) : item.delta, language)} {t(`stock.unit.${item.unit}`)}</span>
+    </li>)}
+  </ul>;
+}
+
+export function CursorButtons({ cursors, next, previousPage, nextPage }: { cursors: number[]; next: number | null; previousPage: () => void; nextPage: (cursor: number) => void }) {
+  const { t } = useI18n();
+  return cursors.length > 1 || next !== null ? <div className="flex flex-wrap justify-end gap-2">
+    <Button type="button" variant="secondary" disabled={cursors.length === 1} onClick={previousPage}>{t("management.stock.previous")}</Button>
+    <Button type="button" variant="secondary" disabled={next === null} onClick={() => next !== null && nextPage(next)}>{t("management.stock.next")}</Button>
+  </div> : null;
+}

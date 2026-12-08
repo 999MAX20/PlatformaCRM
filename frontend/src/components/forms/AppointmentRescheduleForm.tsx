@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { appointmentsApi, type AppointmentReschedulePayload } from "../../api/appointments";
 import { dateInTimeZone, todayInTimeZone } from "../../lib/format";
@@ -23,6 +23,8 @@ export function AppointmentRescheduleForm({
   isSubmitting,
   timeZone = "UTC",
   onDirtyChange,
+  requestedDate,
+  requestedTime,
 }: {
   appointment: Appointment;
   businessId: Id;
@@ -32,6 +34,8 @@ export function AppointmentRescheduleForm({
   isSubmitting?: boolean;
   timeZone?: string;
   onDirtyChange?: (dirty: boolean) => void;
+  requestedDate?: string;
+  requestedTime?: string;
 }) {
   const { t, language } = useI18n();
   const queryClient = useQueryClient();
@@ -41,25 +45,30 @@ export function AppointmentRescheduleForm({
   const { getRecoverableMessage } = useActionFeedback();
   const branch = useBranchBooking(businessId, appointment.branch);
   const locale = language === "en" ? "en-US" : language === "kk" ? "kk-KZ" : "ru-RU";
-  const [date, setDate] = useState(dateInTimeZone(appointment.start_at, timeZone) || todayInTimeZone(timeZone));
+  const initialDate = requestedDate || dateInTimeZone(appointment.start_at, timeZone) || todayInTimeZone(timeZone);
+  const [date, setDate] = useState(initialDate);
   const [expectedVersion, setExpectedVersion] = useState(appointment.updated_at);
   const [refreshing, setRefreshing] = useState(false);
   const [resource, setResource] = useState(appointment.resource ? String(appointment.resource) : "");
-  const [slot, setSlot] = useState("");
+  const [chosenSlot, setSlot] = useState<string | null>(null);
+  const [useServiceDuration, setUseServiceDuration] = useState(false);
+  const saving = useRef(false);
   const [reason, setReason] = useState("");
   const [submitError, setSubmitError] = useState<string | null>(null);
   useEffect(() => {
-    onDirtyChange?.(date !== dateInTimeZone(appointment.start_at, timeZone) || resource !== (appointment.resource ? String(appointment.resource) : "") || !!slot || !!reason || String(branch.branchId || "") !== String(appointment.branch || ""));
+    onDirtyChange?.(date !== initialDate || resource !== (appointment.resource ? String(appointment.resource) : "") || !!chosenSlot || !!reason || useServiceDuration || String(branch.branchId || "") !== String(appointment.branch || ""));
     return () => onDirtyChange?.(false);
-  }, [date, resource, slot, reason, branch.branchId, appointment.start_at, appointment.resource, appointment.branch, timeZone, onDirtyChange]);
-  const activeResources = resources.filter((item) => item.is_active && !item.retired_at && item.resource_type === "staff" && (!branch.enabled || branch.catalog?.assignments.some((assignment) => assignment.resource === item.id && assignment.service_ids.includes(appointment.service))));
-  useEffect(() => { setSlot(""); }, [branch.branchId]);
+  }, [date, initialDate, resource, chosenSlot, reason, useServiceDuration, branch.branchId, appointment.resource, appointment.branch, onDirtyChange]);
+  const serviceId = appointment.service;
+  const activeResources = resources.filter((item) => item.is_active && !item.retired_at && item.resource_type === "staff" && (!branch.enabled || branch.catalog?.assignments.some((assignment) =>
+    assignment.resource === item.id && (serviceId === null ? assignment.is_active : assignment.service_ids.includes(serviceId)))));
   useEffect(() => {
-    if (branch.ready && branch.enabled && !branch.catalog?.assignments.some((item) => item.resource === Number(resource) && item.service_ids.includes(appointment.service))) setResource("");
-  }, [branch.ready, branch.enabled, branch.catalog, resource, appointment.service]);
+    if (branch.ready && branch.enabled && !branch.catalog?.assignments.some((item) => item.resource === Number(resource) &&
+        (serviceId === null ? item.is_active : item.service_ids.includes(serviceId)))) setResource("");
+  }, [branch.ready, branch.enabled, branch.catalog, resource, serviceId]);
 
   const slots = useQuery({
-    queryKey: ["available-slots", businessId, appointment.service, resource, date, "reschedule", appointment.id, branch.branchId],
+    queryKey: ["available-slots", businessId, appointment.service, resource, date, "reschedule", appointment.id, branch.branchId, expectedVersion, useServiceDuration],
     queryFn: () =>
       appointmentsApi.availableSlots({
         business_id: businessId,
@@ -68,8 +77,9 @@ export function AppointmentRescheduleForm({
         resource_id: resource ? Number(resource) : "",
         date,
         exclude_appointment_id: appointment.id,
+        duration_mode: useServiceDuration ? "service" : "preserve",
       }),
-    enabled: Boolean(canReschedule && branch.ready && businessId && appointment.service && resource && date),
+    enabled: Boolean(canReschedule && branch.ready && businessId && resource && date),
   });
 
   const slotOptions = useMemo(
@@ -80,6 +90,23 @@ export function AppointmentRescheduleForm({
       })),
     [locale, slots.data, timeZone],
   );
+  const matchedSlots = useMemo(() => {
+    if (!requestedTime || date !== requestedDate) return [];
+    const clock = new Intl.DateTimeFormat("en-GB", {
+      hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone,
+    });
+    return slotOptions.filter(option => clock.format(new Date(option.value)) === requestedTime);
+  }, [date, requestedDate, requestedTime, slotOptions, timeZone]);
+  const slot = chosenSlot === null && matchedSlots.length === 1
+    ? matchedSlots[0].value
+    : slotOptions.find(option => option.value === chosenSlot)?.value || "";
+  const selectedSlot = slots.data?.find(item => item.start_at === slot);
+  const dateTime = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone });
+  const clock = new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone });
+  const formatInterval = (start: string, end: string) => {
+    const sameDate = dateInTimeZone(start, timeZone) === dateInTimeZone(end, timeZone);
+    return `${dateTime.format(new Date(start))} – ${(sameDate ? clock : dateTime).format(new Date(end))}`;
+  };
 
   return (
     <form
@@ -87,31 +114,39 @@ export function AppointmentRescheduleForm({
       className="space-y-4"
       onSubmit={async (event) => {
         event.preventDefault();
-        if (!canReschedule) return;
-        if (!branch.ready || !resource || !slot) {
+        if (!canReschedule || saving.current || isSubmitting || refreshing) return;
+        if (!branch.ready || !resource || !selectedSlot || slots.isError) {
           setSubmitError(t("appointment.selectSlotError"));
           return;
         }
         setSubmitError(null);
+        saving.current = true;
         try {
           await onSubmit({
-            start_at: slot,
+            start_at: selectedSlot.start_at,
             expected_updated_at: expectedVersion,
+            expected_end_at: selectedSlot.end_at,
+            ...(useServiceDuration ? { use_service_duration: true } : {}),
             ...(branch.branchId ? { branch: Number(branch.branchId) } : {}),
             resource: resource ? Number(resource) : null,
             reason: reason.trim(),
           });
         } catch (error) {
           setSubmitError(getRecoverableMessage(error));
+        } finally {
+          saving.current = false;
         }
       }}
     >
       {branch.error && <ErrorState error={branch.error} />}
-      {branch.requiresSelection && <Select label={t("branches.branch")} value={branch.branchId} onChange={(event) => branch.setBranchId(event.target.value)} options={[{ value: "", label: t("branches.choose") }, ...branch.branches.map((item) => ({ value: item.id, label: `${item.name} · ${item.address}` }))]} />}
+      {branch.requiresSelection && <Select label={t("branches.branch")} value={branch.branchId} onChange={(event) => { branch.setBranchId(event.target.value); setSlot(""); }} options={[{ value: "", label: t("branches.choose") }, ...branch.branches.map((item) => ({ value: item.id, label: `${item.name} · ${item.address}` }))]} />}
       {!branch.loading && !branch.error && branch.enabled && !branch.branches.length && <ErrorState message={t("branches.noBookable")} />}
-      <div className="rounded-card border border-platforma-border bg-surface-muted p-3 text-sm font-semibold text-platforma-subtle">
-        {t("appointments.currentTime")}: {new Date(currentAppointment.start_at).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short", timeZone })}
-      </div>
+      <dl className="grid gap-3 rounded-card border border-platforma-border bg-surface-muted p-3 text-sm sm:grid-cols-2" aria-live="polite">
+        <div><dt className="text-platforma-subtle">{t("appointments.currentInterval")}</dt>
+          <dd className="font-semibold">{formatInterval(currentAppointment.start_at, currentAppointment.end_at)}</dd></div>
+        <div><dt className="text-platforma-subtle">{t("appointments.newInterval")}</dt>
+          <dd className="font-semibold">{selectedSlot ? formatInterval(selectedSlot.start_at, selectedSlot.end_at) : "—"}</dd></div>
+      </dl>
       {!canReschedule && <ErrorState message={`${t("actions.errorInvalidTransition")} ${t("appointment.status")}: ${t(`status.${currentAppointment.status}`)}`} />}
       <div className="grid gap-3 sm:grid-cols-2">
         <Input
@@ -135,6 +170,11 @@ export function AppointmentRescheduleForm({
           options={[{ value: "", label: t("appointment.selectSpecialist") }, ...activeResources.map((item) => ({ value: String(item.id), label: item.name }))]}
         />
       </div>
+      {serviceId !== null && <label className="flex min-h-11 items-center gap-2 text-sm">
+        <input type="checkbox" checked={useServiceDuration} disabled={isSubmitting || !canReschedule}
+          onChange={event => { setUseServiceDuration(event.target.checked); setSlot(""); setSubmitError(null); }} />
+        {t("appointments.useServiceDuration")}
+      </label>}
       {slots.isLoading ? <LoadingState /> : null}
       {!slots.isLoading ? (
         <Select
@@ -159,6 +199,7 @@ export function AppointmentRescheduleForm({
               setResource(current.resource ? String(current.resource) : "");
               branch.setBranchId(current.branch ? String(current.branch) : "");
               setExpectedVersion(current.updated_at);
+              setUseServiceDuration(false);
               setSlot("");
               setSubmitError(null);
             } catch (error) {
@@ -173,7 +214,7 @@ export function AppointmentRescheduleForm({
         <Button type="button" variant="secondary" disabled={isSubmitting} onClick={onCancel}>
           {t("common.cancel")}
         </Button>
-        <Button data-testid="appointment-reschedule-submit" type="submit" isLoading={isSubmitting} disabled={!canReschedule || refreshing || !branch.ready || !slot || !resource}>
+        <Button data-testid="appointment-reschedule-submit" type="submit" isLoading={isSubmitting} disabled={!canReschedule || refreshing || !branch.ready || !selectedSlot || !resource || slots.isError}>
           {t("appointments.reschedule")}
         </Button>
       </div>

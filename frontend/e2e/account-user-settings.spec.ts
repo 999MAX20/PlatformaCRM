@@ -42,6 +42,6 @@ test("personal language saves independently and survives reload with recovery", 
   await page.getByRole("option", { name: "Русский", exact: true }).click();
   await settings.locator('button[type="submit"]').click();
   await expect(settings.getByRole("heading")).toHaveText("Интерфейс");
-  await expect(settings.locator('button[type="submit"]')).toBeDisabled();
+  await expect(settings.locator('button[type="submit"]')).toHaveCount(0);
   await page.screenshot({ path: `../output/account-settings-${testInfo.project.name}.png`, fullPage: true });
 });

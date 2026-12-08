@@ -86,7 +86,7 @@ def step_projection(step):
     correction = getattr(step, "completion_correction", None)
     replaces = getattr(step, "replaces_correction", None)
     return {"id": step.pk, "service": appointment.service_id if appointment else step.service_id,
-            "service_name": appointment.service.name if appointment else step.service.name,
+            "service_name": appointment.service.name if appointment and appointment.service_id else step.service.name,
             "resource": appointment.resource_id if appointment else step.resource_id,
             "resource_name": (appointment.resource.name if appointment.resource_id else "") if appointment else (step.resource.name if step.resource_id else ""),
             "branch": appointment.branch_id if appointment else step.branch_id,

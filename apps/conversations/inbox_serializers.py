@@ -32,6 +32,7 @@ def _attachments_for(serializer, obj, entity_type):
 
 class InboxMessageSerializer(serializers.ModelSerializer):
     attachments = serializers.SerializerMethodField()
+    inbound_media = serializers.SerializerMethodField()
 
     class Meta:
         model = BotMessage
@@ -53,6 +54,7 @@ class InboxMessageSerializer(serializers.ModelSerializer):
             "read_at",
             "created_at",
             "attachments",
+            "inbound_media",
         ]
         read_only_fields = fields
 
@@ -60,10 +62,17 @@ class InboxMessageSerializer(serializers.ModelSerializer):
         attachments = _attachments_for(self, obj, "bot_message")
         return FileAttachmentSerializer(attachments, many=True, context=self.context).data
 
+    def get_inbound_media(self, obj):
+        media = (obj.payload_json or {}).get("inbound_media")
+        if not isinstance(media, dict):
+            return None
+        return {key: media[key] for key in ("kind", "status", "text") if key in media}
+
     def to_representation(self, instance):
         data = super().to_representation(instance)
         data["payload_json"] = sanitize_config(data.get("payload_json") or {})
         data["payload_json"].pop("booking_contact_encrypted", None)
+        data["payload_json"].pop("inbound_media", None)
         return data
 
 
@@ -97,6 +106,7 @@ class InboxConversationSerializer(serializers.ModelSerializer):
             "assigned_to",
             "assigned_to_email",
             "status",
+            "is_archived",
             "priority",
             "bot_enabled",
             "handoff_required",
@@ -117,8 +127,12 @@ class InboxConversationSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_ai_safety(self, obj):
+        from apps.bots.safety_policy import safety_policy
         from apps.bots.safety_state import usage
-        return {**usage(obj), "reason": (obj.ai_safety_state or {}).get("reason", "")}
+        state = obj.ai_safety_state or {}
+        count = state.get("off_topic_count", 0)
+        return {**usage(obj), "reason": state.get("reason", ""),
+                "off_topic": bool(count and count >= safety_policy(obj.bot)["off_topic_handoff_after"])}
 
     def get_last_message(self, obj):
         if hasattr(obj, "latest_message_id"):
@@ -129,6 +143,7 @@ class InboxConversationSerializer(serializers.ModelSerializer):
                 "direction": obj.latest_message_direction,
                 "sender_type": obj.latest_message_sender_type,
                 "text": obj.latest_message_text,
+                "media_kind": getattr(obj, "latest_message_media_kind", None),
                 "status": obj.latest_message_status,
                 "created_at": obj.latest_message_created_at,
             }
@@ -140,6 +155,7 @@ class InboxConversationSerializer(serializers.ModelSerializer):
             "direction": message.direction,
             "sender_type": message.sender_type,
             "text": message.text,
+            "media_kind": ((message.payload_json or {}).get("inbound_media") or {}).get("kind"),
             "status": message.status,
             "created_at": message.created_at,
         }
@@ -151,6 +167,7 @@ class InboxConversationSerializer(serializers.ModelSerializer):
     def to_representation(self, instance):
         data = super().to_representation(instance)
         data["metadata_json"] = sanitize_config(data.get("metadata_json") or {})
+        data["metadata_json"].pop("customer_appointment_change", None)
         from apps.conversations.inbox_context import inbox_list_link_visibility, readable_inbox_links
         from apps.conversations.read_results import METADATA_REFERENCES, project_inbox_metadata
 
@@ -240,6 +257,7 @@ class InboxCreateClientSerializer(serializers.Serializer):
     full_name = serializers.CharField(required=False, allow_blank=True, max_length=255)
     phone = serializers.CharField(required=False, allow_blank=True, max_length=64)
     email = serializers.EmailField(required=False, allow_blank=True)
+    notes = serializers.CharField(required=False, allow_blank=True, max_length=2000)
     force_create = serializers.BooleanField(required=False, default=False)
 
 

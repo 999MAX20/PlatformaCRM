@@ -11,9 +11,9 @@ from apps.integrations.google_models import (GoogleConnection, GoogleOAuthAttemp
                                              GoogleRetentionFile, GoogleRetentionState)  # noqa: F401
 from apps.integrations.google_calendar_models import GoogleCalendarBinding, GoogleCalendarBusy, GoogleCalendarMirror  # noqa: F401
 from apps.core.sanitization import SanitizedErrorFieldsMixin
-from apps.integrations.ycloud.models import YCloudConnection, YCloudEvent, YCloudDispatch  # noqa: F401
+from apps.integrations.ycloud.models import YCloudConnection, YCloudEvent, YCloudDispatch, YCloudInboundMedia  # noqa: F401
 from apps.integrations.ycloud.confirmation_models import YCloudVisitConfirmation  # noqa: F401
-from apps.integrations.whatsapp_coexistence_models import WhatsAppCoexistenceSync, WhatsAppCoexistenceEvent  # noqa: F401
+from apps.integrations.whatsapp_coexistence_models import WhatsAppBookContact, WhatsAppCoexistenceSync, WhatsAppCoexistenceEvent  # noqa: F401
 
 
 class WhatsAppSignupAttempt(models.Model):

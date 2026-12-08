@@ -89,14 +89,15 @@ def _whatsapp_status_error(item):
     return str(error.get("title") or error.get("message") or error.get("code") or "WhatsApp delivery failed.")
 
 
-def save_whatsapp_inbound_message(payload, auth_context=None, headers=None, *, booking_contact_encrypted=""):
+def save_whatsapp_inbound_message(payload, auth_context=None, headers=None, *, booking_contact_encrypted="", inbound_media=None, defer_pipeline=None):
     routes = verified_whatsapp_routes(payload, auth_context)
     channel, _, payload = next((route for route in routes if route[1].get("messages")), routes[0])
     parsed = parse_inbound_message(payload, headers=headers)
-    return _save_parsed_inbound_message(channel, payload, parsed, booking_contact_encrypted=booking_contact_encrypted)
+    return _save_parsed_inbound_message(channel, payload, parsed, booking_contact_encrypted=booking_contact_encrypted,
+                                        inbound_media=inbound_media, defer_pipeline=defer_pipeline)
 
 
-def _save_parsed_inbound_message(channel, payload, parsed, *, booking_contact_encrypted=""):
+def _save_parsed_inbound_message(channel, payload, parsed, *, booking_contact_encrypted="", inbound_media=None, defer_pipeline=None):
     from apps.conversations.booking_contact import PRIVATE_MESSAGE, intake_pending, seal_intake_message
     safe_payload = sanitize_config(payload)
     business = channel.bot.business
@@ -118,13 +119,17 @@ def _save_parsed_inbound_message(channel, payload, parsed, *, booking_contact_en
     private_intake = (booking_contact_encrypted or intake_pending(conversation)
                       or bool(existing_message and existing_message.payload_json.get("booking_contact_input")))
     contact_payload = {}
-    text = parsed["text"]
+    text = inbound_media.get("caption", "") if inbound_media else parsed["text"]
     if private_intake:
         safe_payload = {"booking_contact_input": True}
-        if existing_message is None:
+        if existing_message is None and not inbound_media:
             contact_payload = {"booking_contact_input": True,
                 "booking_contact_encrypted": booking_contact_encrypted or seal_intake_message(conversation, text)}
         text = PRIVATE_MESSAGE
+    if inbound_media:
+        contact_payload["inbound_media"] = {"kind": inbound_media["kind"], "status": "pending"}
+        if private_intake:
+            contact_payload["booking_contact_input"] = True
     if existing_message:
         IntegrationEventLog.objects.create(
             business=conversation.business,
@@ -173,20 +178,28 @@ def _save_parsed_inbound_message(channel, payload, parsed, *, booking_contact_en
     from apps.bots.inbox_service import register_bot_message
 
     register_bot_message(message)
-    handle_appointment_followup_reply(
-        business=conversation.business,
-        channel=BotConversation.Channels.WHATSAPP,
-        external_user_id=conversation.external_user_id,
-        text=message.text,
-    )
-    maybe_run_auto_pipeline(conversation=conversation, message=message, channel=channel)
-    record_inbound_consent(
-        business=conversation.business,
-        channel=BotConversation.Channels.WHATSAPP,
-        external_user_id=conversation.external_user_id,
-        text=message.text,
-        conversation=conversation,
-    )
+    from apps.conversations.appointment_change import STATE_KEY, is_change_confirmation
+    from apps.conversations.appointment_requests import appointment_request_kind
+    from apps.notifications.delivery import CANCEL_WORDS, _normalize_reply
+    # Change requests go through Inbox consent, including old one-word replies.
+    if (not inbound_media and not appointment_request_kind(message.text, allow_short=True) and not is_change_confirmation(message.text)
+            and not (conversation.metadata_json or {}).get(STATE_KEY)
+            and _normalize_reply(message.text) not in CANCEL_WORDS):
+        handle_appointment_followup_reply(
+            business=conversation.business,
+            channel=BotConversation.Channels.WHATSAPP,
+            external_user_id=conversation.external_user_id,
+            text=message.text,
+        )
+    if not inbound_media:
+        (defer_pipeline or maybe_run_auto_pipeline)(conversation=conversation, message=message, channel=channel)
+        record_inbound_consent(
+            business=conversation.business,
+            channel=BotConversation.Channels.WHATSAPP,
+            external_user_id=conversation.external_user_id,
+            text=message.text,
+            conversation=conversation,
+        )
     record_message_received_event(conversation=conversation, message=message, provider=BotConversation.Channels.WHATSAPP)
     IntegrationEventLog.objects.create(
         business=conversation.business,
@@ -196,6 +209,8 @@ def _save_parsed_inbound_message(channel, payload, parsed, *, booking_contact_en
         payload_json={"payload": safe_payload, "conversation_id": conversation.id, "message_id": message.id},
         status=IntegrationEventLog.Statuses.PROCESSED,
     )
+    if inbound_media:
+        return conversation, message
     run_automations_for_event(
         business=conversation.business,
         trigger_type=AutomationRule.TriggerTypes.BOT_MESSAGE_RECEIVED,

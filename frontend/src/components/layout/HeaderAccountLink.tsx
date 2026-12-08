@@ -4,21 +4,21 @@ import { NavLink } from "react-router";
 
 import { cn } from "../../lib/cn";
 import { useI18n } from "../../lib/i18n";
+import { staffLabelKey } from "../../lib/staffPosition";
 import type { BusinessMembershipSummary, CurrentUser } from "../../types";
 
 export function HeaderAccountLink({
   user,
   membership,
+  dental,
 }: {
   user: CurrentUser | null;
   membership?: BusinessMembershipSummary;
+  dental: boolean;
 }) {
   const { t } = useI18n();
   const accountName = user?.full_name?.trim() || user?.email || t("account.menuProfile");
-  const normalizedRole = membership?.role === "doctor" ? "specialist" : membership?.role;
-  const roleLabel =
-    membership?.business_role_name?.trim() ||
-    (normalizedRole ? t(`settings.role.${normalizedRole}`) : t("account.menuProfile"));
+  const roleLabel = t(membership ? staffLabelKey(membership, dental) : "account.menuProfile");
 
   return (
     <NavLink

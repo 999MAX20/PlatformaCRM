@@ -70,16 +70,37 @@ def scope_custom_field_values(queryset, *, actor):
 
 
 def custom_field_role_allowed(definition, user, action):
-    roles = (definition.permissions_json or {}).get(f"{action}_roles") or []
-    if not roles:
-        return True
+    permissions = definition.permissions_json or {}
+    ids = permissions.get(f"{action}_member_ids")
+    if ids is None:
+        # Fail closed if an old restriction is present without a migration result.
+        return not permissions.get(f"{action}_roles") or (
+            user and user.is_authenticated and definition.business.owner_id == user.id
+        )
     business = definition.business
     if not user or not user.is_authenticated:
         return False
     if business.owner_id == user.id:
         return True
-    role = BusinessMember.objects.filter(business=business, user=user, is_active=True).values_list("role", flat=True).first()
-    return role in set(str(item) for item in roles)
+    return BusinessMember.objects.filter(business=business, user=user, is_active=True, pk__in=ids).exists()
+
+
+def apply_invitation_custom_field_access(invitation, member):
+    fields = CustomFieldDefinition.objects.select_for_update().filter(business_id=member.business_id).order_by("pk")
+    for field in fields:
+        permissions = dict(field.permissions_json or {})
+        for action in ("view", "edit"):
+            pending_key = f"{action}_invitation_ids"
+            pending = permissions.get(pending_key, [])
+            if invitation.pk not in pending:
+                continue
+            permissions[pending_key] = [item for item in pending if item != invitation.pk]
+            member_key = f"{action}_member_ids"
+            if permissions.get(member_key) is not None:
+                permissions[member_key] = sorted(set(permissions[member_key]) | {member.pk})
+        if permissions != field.permissions_json:
+            field.permissions_json = permissions
+            field.save(update_fields=["permissions_json", "updated_at"])
 
 
 def required_custom_fields_missing(*, business, entity_type, entity_id, required):
@@ -164,6 +185,8 @@ def _normalize_value(definition, value):
     }:
         if not isinstance(value, str):
             raise ValidationError({"value_json": "Value must be a string."})
+        if field_type == CustomFieldDefinition.FieldTypes.PHONE and not any(character.isdecimal() for character in value):
+            raise ValidationError({"value_json": "Phone value must contain a digit."})
         return value
     if field_type in {CustomFieldDefinition.FieldTypes.NUMBER, CustomFieldDefinition.FieldTypes.MONEY}:
         return _normalize_decimal(value)

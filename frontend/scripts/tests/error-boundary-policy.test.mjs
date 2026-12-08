@@ -18,7 +18,7 @@ const fallbackSurfaces = read("src/components/ui/FallbackSurfaces.tsx");
 test("application crash boundary captures the original error without storing or rendering its message", () => {
   assert.match(appBoundary, /captureFrontendError\(error,/);
   assert.match(appBoundary, /onErrorCaptured\?\.\(error, errorInfo\)/);
-  assert.match(appBoundary, /PageFallbackLayout/);
+  assert.match(appBoundary, /RecoveryNotice/);
   assert.doesNotMatch(appBoundary, /error\.message|state\.message|statusText/);
   assert.doesNotMatch(appBoundary, /message:\s*error|\{error\}/);
 });
@@ -26,14 +26,22 @@ test("application crash boundary captures the original error without storing or 
 test("route boundary normalizes every error and never uses route status text or runtime messages", () => {
   assert.match(routeBoundary, /normalizeAppError\(error\)/);
   assert.match(routeBoundary, /captureFrontendError\(error, \{ boundary: "route" \}\)/);
-  assert.match(routeBoundary, /PageFallback/);
+  assert.match(routeBoundary, /<PageFallbackLayout/);
   assert.doesNotMatch(routeBoundary, /error\.message|statusText|getApiErrorMessage/);
   assert.match(routeBoundary, /retryPolicy: "never_blindly"/);
 });
 
-test("both crash paths reuse the shared page fallback layout", () => {
+test("both crash paths retain safe recovery and shared notice presentation", () => {
   assert.match(fallbackSurfaces, /export function PageFallbackLayout/);
   assert.match(fallbackSurfaces, /role="alert"/);
-  assert.match(appBoundary, /testId="app-error-boundary"/);
-  assert.match(routeBoundary, /title=\{t\("routeError\.title"\)\}/);
+  assert.match(appBoundary, /data-testid="app-error-boundary"/);
+  assert.match(appBoundary, /window.location.reload\(\)/);
+  assert.doesNotMatch(appBoundary, /import.*Button|useI18n/);
+  assert.match(routeBoundary, /window.location.reload\(\)/);
+  assert.match(routeBoundary, /window.location.assign\(/);
+  assert.match(routeBoundary, /title=\{t\(title\)\}/);
+  assert.match(routeBoundary, /"routeError\.sectionForbidden"/);
+  assert.match(routeBoundary, /"notFound\.title"/);
+  assert.match(routeBoundary, /"routeError\.sectionFailed"/);
+  assert.match(routeBoundary, /message=\{t\(appError\.messageKey\)\}/);
 });

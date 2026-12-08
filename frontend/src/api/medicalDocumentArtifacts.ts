@@ -8,7 +8,8 @@ type DocumentBasis =
   | { head_branch_id: number; appointment_id?: never; participation_id?: never; correction_access_id?: never };
 export type DocumentArtifactScope = { business_id: number; patient_id: number } & DocumentBasis;
 export type DocumentArtifact = { artifact_id: number; version_id: number; language: string;
-  scan_status: "pending" | "scanning" | "clean" | "infected" | "error"; replayed: boolean; can_export: boolean; can_docx: boolean };
+  scan_status: "pending" | "scanning" | "clean" | "infected" | "error"; replayed: boolean;
+  can_export: boolean; can_print: boolean; can_docx: boolean };
 export type DocumentFieldRequirements = { version_id: number; revision: number; current: boolean;
   document_state: string; state_revision: number; configured: boolean; fields_complete: boolean;
   rule_version_id: number | null; fields: { field: string; present: boolean }[] };
@@ -51,4 +52,6 @@ export const medicalDocumentArtifactsApi = {
     })),
   export: (scope: DocumentArtifactScope, versionId: number, language: string, purpose: "download" | "print", signal?: AbortSignal) =>
     blobResponse(apiClient.post<Blob>(`${root}${versionId}/pdf-${purpose}/`, params(scope, language), { signal, responseType: "blob" })),
+  exportSigned: (scope: DocumentArtifactScope, versionId: number, language: string, purpose: "download" | "print", signal?: AbortSignal) =>
+    blobResponse(apiClient.post<Blob>(`${root}${versionId}/pdf-${purpose}/`, { ...params(scope, language), signed: true }, { signal, responseType: "blob" })),
 };

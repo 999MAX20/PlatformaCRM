@@ -22,6 +22,18 @@ class PlanListInput(serializers.Serializer):
     page_size = serializers.IntegerField(min_value=1, max_value=100, required=False)
 
 
+class AllocatedRefundPreviewInput(serializers.Serializer):
+    expected_revision = serializers.IntegerField(min_value=1)
+    allocation_id = serializers.IntegerField(min_value=1)
+    amount = serializers.DecimalField(max_digits=14, decimal_places=2)
+
+
+class AllocatedRefundInput(AllocatedRefundPreviewInput):
+    consent = serializers.BooleanField()
+    reason = serializers.CharField(max_length=500)
+    preview_hash = serializers.RegexField(r"^[0-9a-f]{64}$")
+
+
 class VisitPlanViewSet(viewsets.GenericViewSet):
     permission_classes = [IsAuthenticated]
     pagination_class = RecordWorkspacePagination
@@ -132,6 +144,40 @@ class VisitPlanViewSet(viewsets.GenericViewSet):
         return self.get_paginated_response([{"id": row.pk, "amount": str(row.amount),
             "refunded": str(row.refunded_amount), "available": str(row.amount - row.refunded_amount),
             "occurred_at": row.occurred_at, "method": row.method, "currency": row.currency} for row in page])
+
+    @action(detail=True, methods=["get"], url_path="allocated-refund-options")
+    def allocated_refund_options(self, request, pk=None):
+        from apps.payments.allocated_refunds import allocated_refund_options
+
+        page = self.paginate_queryset(allocated_refund_options(self.get_object(), request.user))
+        response = self.get_paginated_response([{"id": row.pk, "receipt": row.receipt_id,
+            "appointment": row.appointment_id, "amount": str(row.amount), "currency": row.receipt.currency}
+            for row in page])
+        response["Cache-Control"] = "no-store, private"
+        return response
+
+    @action(detail=True, methods=["post"], url_path="preview-allocated-refund")
+    def preview_allocated_refund(self, request, pk=None):
+        from apps.payments.allocated_refunds import preview_allocated_refund
+
+        plan = self.get_object()
+        serializer = AllocatedRefundPreviewInput(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response(preview_allocated_refund(plan, request.user, serializer.validated_data),
+                        headers={"Cache-Control": "no-store, private"})
+
+    @action(detail=True, methods=["post"], url_path="commands/refund-allocation")
+    def refund_allocation(self, request, pk=None):
+        from apps.payments.allocated_refunds import confirm_allocated_refund
+
+        plan = self.get_object()
+        serializer = AllocatedRefundInput(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        current, replayed = confirm_allocated_refund(
+            plan, request.user, serializer.validated_data, request.headers.get("Idempotency-Key"))
+        response = self.result(current, replayed)
+        response["Cache-Control"] = "no-store, private"
+        return response
 
     @action(detail=True, methods=["post"], url_path="preview-correction/(?P<correction>annul-completion|attach-legacy|refuse-service|terminate)")
     def preview_correction(self, request, pk=None, correction=None):

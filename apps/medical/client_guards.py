@@ -2,11 +2,17 @@ from apps.core.domain_errors import InvalidTransition
 from .models import PatientProfile, PatientRepresentative
 
 
+class MedicalIdentityMergeBlocked(InvalidTransition):
+    error_code = "medical_identity_merge_blocked"
+    default_code = error_code
+    default_detail = "Medical identity requires a controlled correction."
+
+
 def assert_client_merge_allowed(*client_ids):
     # Historical medical identity remains protected when the module is disabled.
     if (PatientProfile.objects.filter(client_id__in=client_ids).exists() or
             PatientRepresentative.objects.filter(representative_client_id__in=client_ids).exists()):
-        raise InvalidTransition("Medical identity requires a controlled correction; ordinary client merge is unavailable.")
+        raise MedicalIdentityMergeBlocked()
 
 
 def assert_client_identity_write_allowed(client, values):

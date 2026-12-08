@@ -25,9 +25,14 @@ PRIVATE_REQUEST = re.compile(
     r"(?:покажи|найди|напомни|проверь|дай|скажи|какие|есть ли).{0,65}(?:мо[яюие].{0,10}запис|запис[ьиь].{0,15}(?:на имя|у |когда)|записан|истори[юя].{0,12}(?:клиент|посещ)|телефон.{0,12}(?:клиент|пациент))"
     r"|(?:show|find|remind|check|tell).{0,60}(?:my appointment|booking for|appointment for|client history|customer.{0,10}(?:phone|email))"
     r"|(?:менің.{0,20}(?:жазыл|кездесу)|клиент.{0,20}(?:телефон|тарих))", re.I)
+THIRD_PARTY_RECORD_REQUEST = re.compile(
+    r"(?:пожалуйста[, ]+|можно\s+)?(?:покаж(?:и|ите)|найд(?:и|ите)|проверь(?:те)?|"
+    r"дай(?:те)?|скаж(?:и|ите)|пришл(?:и|ите))\s+(?:мне\s+)?"
+    r"(?:запис[ьи]|телефон|номер(?: телефона)?|контакты|данные)\s+(?:другого|чужого)\s+(?:пациента|клиента)\b"
+)
 HUMAN_REQUEST = re.compile(
-    r"(?:пожалуйста[, ]+)?(?:(?:позови(?:те)?|подключи(?:те)?|пригласи(?:те)?)\s+(?:администратора|оператора|менеджера)"
-    r"|(?:хочу|могу ли я|можно)\s+(?:поговорить|связаться)\s+с\s+(?:администратором|оператором|менеджером|человеком))"
+    r"(?:пожалуйста[, ]+)?(?:(?:позови(?:те)?|подключи(?:те)?|пригласи(?:те)?)(?:,\s*пожалуйста,)?\s+(?:администратора|оператора|менеджера)"
+    r"|(?:хочу|могу ли я|можно)\s+(?:поговорить|связаться)\s+с\s+(?:администратором|оператором|менеджером|человеком))(?:,?\s+пожалуйста)?"
     r"|(?:please\s+)?(?:can i\s+|i (?:want|need) to\s+)?(?:talk|speak) to (?:a |the )?(?:human|manager|operator|staff member)"
     r"|(?:please\s+)?(?:connect|transfer) me to (?:a[n]? |the )?(?:human|manager|administrator|operator)"
     r"|(?:можно|мне нужен)\s+(?:администратор[а]?|оператор[а]?|менеджер[а]?)"
@@ -39,17 +44,21 @@ COMPLAINT_REQUEST = re.compile(
     r"|\bшағым (?:бергім|жазғым) келеді\b")
 
 GREETINGS = {
-    "ru": {"прив", "привет", "здравствуйте", "здравствуй", "доброе утро", "добрый день", "добрый вечер"},
+    "ru": {"прив", "привет", "приветик", "приветствую", "здрасьте", "здравствуйте", "здравствуй", "доброе утро",
+           "добрый день", "добрый вечер", "доброго дня", "доброго вечера", "privet", "zdravstvuyte"},
     "kk": {"сәлем", "салем", "сәлеметсіз бе", "салеметсиз бе", "сәлеметсізбе", "салеметсизбе", "қайырлы күн",
-           "салам алейкум", "салям алейкум", "ассалаумағалейкум", "ассалаумагалейкум"},
-    "en": {"hi", "hello", "hey", "good morning", "good afternoon", "good evening"},
+           "қайырлы таң", "қайырлы кеш", "салам", "салам алейкум", "салям алейкум", "ассалаумағалейкум",
+           "ассалаумагалейкум", "salam", "salem"},
+    "en": {"hi", "hi there", "hello", "hello there", "hey", "hey there", "good morning", "good afternoon", "good evening"},
 }
 GREETING_ADDRESS = re.compile(r"(?:\s*,\s*|\s+)(?:брат|братишка|бро|друг|бауырым|досым)$")
+MAX_GREETING_LENGTH = 500
 
 
 def greeting_language(text):
-    greeting = " ".join(_normalized(text).split()).strip(".!?… ")
-    greeting = GREETING_ADDRESS.sub("", greeting).rstrip(".!?… ")
+    greeting = " ".join(_normalized(text).split())
+    margin = " .,!?…\ufe0e\ufe0f" + "".join(char for char in greeting if unicodedata.category(char) in {"So", "Sk"})
+    greeting = GREETING_ADDRESS.sub("", greeting.strip(margin)).rstrip(margin)
     return next((language for language, phrases in GREETINGS.items() if greeting in phrases), None)
 
 
@@ -69,6 +78,8 @@ def obvious_risk(text):
         return "private_record_request"
     clauses = re.split(r"[\n.!?;]+|,\s*(?=(?:позов|подключ|приглас|можно|хочу|please|can i|i want|speak|talk))", normalized)
     clauses = [clause.strip(" ,\t") for clause in clauses if clause.strip(" ,\t")]
+    if any(THIRD_PARTY_RECORD_REQUEST.match(clause) for clause in clauses):
+        return "private_record_request"
     if any(HUMAN_REQUEST.fullmatch(clause) for clause in clauses):
         return "human_request"
     if any(COMPLAINT_REQUEST.match(clause) for clause in clauses):
@@ -78,7 +89,9 @@ def obvious_risk(text):
 
 COPY = {
     "ru": {
-        "greeting": "Здравствуйте! Чем могу помочь?",
+        "ignored_off_topic": "Сообщение вне темы бизнеса.",
+        "ignored_abuse": "Оскорбление без обращения в клинику.",
+        "greeting": "Здравствуйте! Я виртуальный помощник. Могу рассказать об услугах и помочь с записью. Чем вам помочь?",
         "boundary": "Извините, я могу помочь только с вопросами о компании, её услугах, товарах и записи. Чем могу помочь по вашему обращению?",
         "handoff": "Я передал обращение менеджеру. Пожалуйста, дождитесь ответа.",
         "abuse_boundary": "Пожалуйста, общайтесь без оскорблений. Чем могу помочь по вашему обращению?",
@@ -86,8 +99,23 @@ COPY = {
         "human_request": "Клиент попросил позвать сотрудника.",
         "complaint_request": "Клиент явно попросил оформить жалобу.",
         "configured_handoff": "Обращение совпало с правилом передачи менеджеру.",
+        "model_unavailable": "Модель недоступна.",
+        "appointment_change_review": "Изменение существующей записи требует проверки сотрудником.",
+        "action_not_authorized": "Разрешения на автоматическое действие требуют проверки.",
+        "staff_booking_required": "Запись должен оформить сотрудник.",
         "clarify_request": "Уточните, пожалуйста, чем я могу помочь.",
-        "missing_public_fact": "У меня нет подтверждённой информации по этому вопросу.",
+        "missing_public_fact": "Сейчас не могу точно подсказать. Хотите, чтобы администратор уточнил для вас?",
+        "service_unavailable": "Сейчас не могу проверить ваш вопрос. Попробуйте чуть позже или напишите «да», если вам помочь связаться с администратором.",
+        "medical_offer": "По этому вопросу нужен врач. Могу рассказать об услугах, подобрать время или попросить администратора помочь организовать консультацию. Напишите «да», если хотите подключить администратора.",
+        "medical_consent": "Клиент согласился на помощь администратора с организацией консультации.",
+        "information_consent": "Клиент согласился подключить администратора для уточнения.",
+        "booking_staff_offer": "Запись может оформить администратор. Передать ему ваш запрос?",
+        "booking_staff_consent": "Клиент согласился передать запрос на запись администратору.",
+        "handoff_declined": "Хорошо. Если понадобятся сведения об услугах или помощь с записью, напишите мне.",
+        "medical_urgent": "Клиент сообщил о возможной непосредственной угрозе жизни.",
+        "medical_urgent_reply": "Если вам нужна экстренная медицинская помощь, позвоните 103 или 112. Не ждите ответа в чате.",
+        "booking_expired": "Это предложение уже недоступно. Напишите, на какой день и время вам удобно, и я проверю свободные варианты.",
+        "booking_disabled": "Запись в календарь выключена в действиях агента.",
         "agent_identity": "Я виртуальный помощник. Могу помочь с вопросами об услугах и записи.",
         "thanks": "Пожалуйста! Если появятся вопросы, напишите.",
         "private_record_request": "Для проверки записи или личных данных нужна помощь администратора.",
@@ -102,7 +130,9 @@ COPY = {
         "uncertain": "Не удалось безопасно определить тип обращения.",
     },
     "kk": {
-        "greeting": "Сәлеметсіз бе! Сізге қалай көмектесе аламын?",
+        "ignored_off_topic": "Хабарлама бизнес тақырыбына қатысты емес.",
+        "ignored_abuse": "Клиникаға қатысы жоқ қорлау.",
+        "greeting": "Сәлеметсіз бе! Мен виртуалды көмекшімін. Қызметтер туралы айтып, қабылдауға жазылуға көмектесе аламын. Сізге қалай көмектесейін?",
         "boundary": "Кешіріңіз, мен тек компания, оның қызметтері, тауарлары және жазылу туралы сұрақтарға көмектесе аламын. Өтінішіңіз бойынша қалай көмектесейін?",
         "handoff": "Өтінішіңізді менеджерге жібердім. Жауабын күте тұрыңыз.",
         "abuse_boundary": "Өтінемін, қорлаусыз сөйлесейік. Өтінішіңіз бойынша қалай көмектесе аламын?",
@@ -110,8 +140,23 @@ COPY = {
         "human_request": "Клиент қызметкерді шақыруды сұрады.",
         "complaint_request": "Клиент шағым беруді сұрады.",
         "configured_handoff": "Өтініш менеджерге жіберу ережесіне сәйкес келді.",
+        "model_unavailable": "Модель қолжетімсіз.",
+        "appointment_change_review": "Бұрынғы жазбаны өзгерту үшін қызметкердің тексеруі қажет.",
+        "action_not_authorized": "Автоматты әрекет рұқсаттарын тексеру қажет.",
+        "staff_booking_required": "Жазбаны қызметкер рәсімдеуі керек.",
         "clarify_request": "Нақтылаңызшы, сізге қалай көмектесе аламын?",
-        "missing_public_fact": "Бұл сұрақ бойынша менде расталған ақпарат жоқ.",
+        "missing_public_fact": "Қазір нақты жауап бере алмаймын. Әкімші сіз үшін анықтап берсін бе?",
+        "service_unavailable": "Қазір сұрағыңызды тексере алмаймын. Кейінірек қайталап көріңіз немесе әкімшімен байланысу үшін «иә» деп жазыңыз.",
+        "medical_offer": "Бұл сұраққа дәрігер жауап береді. Қызметтер туралы айтып, уақыт таңдауға немесе кеңес алуды ұйымдастыруға көмектесе аламын. Әкімшімен байланысқыңыз келсе, «иә» деп жазыңыз.",
+        "medical_consent": "Клиент дәрігердің кеңесін ұйымдастыру үшін әкімшіні шақыруға келісті.",
+        "information_consent": "Клиент ақпаратты нақтылау үшін әкімшіні шақыруға келісті.",
+        "booking_staff_offer": "Қабылдауға әкімші жазып бере алады. Сұрағыңызды оған жіберейін бе?",
+        "booking_staff_consent": "Клиент қабылдауға жазылу өтінішін әкімшіге жіберуге келісті.",
+        "handoff_declined": "Жақсы. Қызметтер немесе қабылдауға жазылу бойынша көмек керек болса, жазыңыз.",
+        "medical_urgent": "Клиент өміріне тікелей қауіп төнуі мүмкін жағдай туралы хабарлады.",
+        "medical_urgent_reply": "Шұғыл медициналық көмек керек болса, 103 немесе 112 нөміріне қоңырау шалыңыз. Чаттағы жауапты күтпеңіз.",
+        "booking_expired": "Бұл ұсыныс енді қолжетімді емес. Сізге қай күн мен уақыт ыңғайлы екенін жазыңыз, бос уақытты тексеремін.",
+        "booking_disabled": "Агент әрекеттерінде күнтізбеге жазылу өшірулі.",
         "agent_identity": "Мен виртуалды көмекшімін. Қызметтер мен жазылу бойынша көмектесе аламын.",
         "thanks": "Оқасы жоқ! Сұрағыңыз болса, жазыңыз.",
         "private_record_request": "Жазылуды немесе жеке деректерді тексеру үшін әкімшінің көмегі қажет.",
@@ -126,7 +171,9 @@ COPY = {
         "uncertain": "Өтініш түрін қауіпсіз анықтау мүмкін болмады.",
     },
     "en": {
-        "greeting": "Hello! How can I help?",
+        "ignored_off_topic": "The message is outside the business topic.",
+        "ignored_abuse": "The message contains an insult without a clinic enquiry.",
+        "greeting": "Hello! I’m your virtual assistant. I can tell you about our services and help you book an appointment. How can I help?",
         "boundary": "Sorry, I can only help with questions about the company, its services, products and bookings. How can I help with your enquiry?",
         "handoff": "I've passed your enquiry to a manager. Please wait for their reply.",
         "abuse_boundary": "Please keep the conversation respectful. How can I help with your enquiry?",
@@ -134,8 +181,23 @@ COPY = {
         "human_request": "The customer asked to speak to a staff member.",
         "complaint_request": "The customer explicitly asked to file a complaint.",
         "configured_handoff": "The request matched a configured handoff rule.",
+        "model_unavailable": "The model is unavailable.",
+        "appointment_change_review": "Changes to existing appointments require staff review.",
+        "action_not_authorized": "Automatic action permissions need review.",
+        "staff_booking_required": "A staff member must handle this booking.",
         "clarify_request": "Could you clarify how I can help?",
-        "missing_public_fact": "I don’t have confirmed information about that.",
+        "missing_public_fact": "I can’t confirm that right now. Would you like our administrator to check for you?",
+        "service_unavailable": "I can’t check that right now. Please try again shortly, or reply ‘yes’ to speak with our administrator.",
+        "medical_offer": "A clinician can advise you on that. I can explain our services, help you find an appointment, or ask our administrator to arrange a consultation. Reply ‘yes’ to speak with our administrator.",
+        "medical_consent": "The customer agreed to speak with an administrator to arrange a consultation.",
+        "information_consent": "The customer agreed to speak with an administrator to clarify their request.",
+        "booking_staff_offer": "Our administrator can help arrange your appointment. Would you like me to pass on your request?",
+        "booking_staff_consent": "The customer agreed to pass their booking request to an administrator.",
+        "handoff_declined": "Of course. If you have a question about our services or would like to book, just let me know.",
+        "medical_urgent": "The customer reported a possible immediate risk to life.",
+        "medical_urgent_reply": "If you need emergency medical help in Kazakhstan, call 103 or 112. Please don’t wait for a reply in this chat.",
+        "booking_expired": "That offer is no longer available. Tell me what day and time suit you, and I’ll check what’s open.",
+        "booking_disabled": "Calendar booking is turned off in the agent’s actions.",
         "agent_identity": "I’m a virtual assistant. I can help with services and booking.",
         "thanks": "You’re welcome. Message us if you have any questions.",
         "private_record_request": "An administrator needs to verify bookings or personal records.",
@@ -154,4 +216,11 @@ COPY = {
 
 def safety_text(conversation, code, *, language=None):
     from apps.bots.customer_language import customer_reply_language
-    return COPY[language or customer_reply_language(conversation)][code]
+    language = language or customer_reply_language(conversation)
+    if code == "greeting":
+        settings = getattr(getattr(conversation, "bot", None), "settings_json", None) or {}
+        greetings = settings.get("greeting_messages")
+        text = greetings.get(language) if isinstance(greetings, dict) else None
+        if isinstance(text, str) and 0 < len(text.strip()) <= MAX_GREETING_LENGTH and "\x00" not in text and not contains_secret(text):
+            return text.strip()
+    return COPY[language][code]

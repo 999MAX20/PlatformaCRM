@@ -46,12 +46,12 @@ def today_schedule_answer(turn, language):
     def text(key, **values):
         return COPY[key][index].format(**values)
 
-    lines = [text("heading", date=day.isoformat(), zone=str(zone)), branch.name if branch else text("all_branches"),
+    lines = [text("heading", date=day.strftime("%d.%m.%Y"), zone=str(zone)), branch.name if branch else text("all_branches"),
              text("count", count=count, shown=len(appointments))]
     sources, references = [], []
     for row in appointments:
-        begins = timezone.localtime(row.start_at, zone).strftime("%d.%m %H:%M")
-        ends = timezone.localtime(row.end_at, zone).strftime("%d.%m %H:%M")
+        begins = timezone.localtime(row.start_at, zone).strftime("%H:%M %d.%m.%Y")
+        ends = timezone.localtime(row.end_at, zone).strftime("%H:%M %d.%m.%Y")
         label = " · ".join(str(value) for value in (
             f"#{row.pk} {begins}–{ends}", text(row.status),
             client_label(row.client, actor=actor, business=business), row.service.name,

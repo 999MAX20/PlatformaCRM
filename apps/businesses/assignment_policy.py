@@ -1,44 +1,12 @@
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
-from apps.businesses.access import Actions, Resources, can, team_user_ids_for, user_is_business_owner
+from apps.businesses.access import Actions, Resources, can, employee_scope, team_user_ids_for, user_is_business_owner
 from apps.businesses.models import BusinessMember, RolePermission
 from apps.core.domain_errors import AssigneeUnavailable
 
 
-ELIGIBLE_ROLES = {
-    Resources.LEADS: {
-        BusinessMember.Roles.OWNER,
-        BusinessMember.Roles.ADMIN,
-        BusinessMember.Roles.MANAGER,
-        BusinessMember.Roles.OPERATOR,
-        BusinessMember.Roles.SPECIALIST,
-        BusinessMember.Roles.STAFF,
-        BusinessMember.Roles.DOCTOR,
-    },
-    Resources.DEALS: {
-        BusinessMember.Roles.OWNER,
-        BusinessMember.Roles.ADMIN,
-        BusinessMember.Roles.MANAGER,
-    },
-    Resources.CONVERSATIONS: {
-        BusinessMember.Roles.OWNER,
-        BusinessMember.Roles.ADMIN,
-        BusinessMember.Roles.MANAGER,
-        BusinessMember.Roles.OPERATOR,
-        BusinessMember.Roles.SUPPORT,
-        BusinessMember.Roles.STAFF,
-    },
-    Resources.TASKS: {
-        BusinessMember.Roles.OWNER,
-        BusinessMember.Roles.ADMIN,
-        BusinessMember.Roles.MANAGER,
-        BusinessMember.Roles.OPERATOR,
-        BusinessMember.Roles.SPECIALIST,
-        BusinessMember.Roles.STAFF,
-        BusinessMember.Roles.DOCTOR,
-    },
-}
+ASSIGNABLE_RESOURCES = {Resources.LEADS, Resources.DEALS, Resources.CONVERSATIONS, Resources.TASKS}
 
 
 def member_is_available(member, *, now=None):
@@ -59,9 +27,9 @@ def resolve_assignment_member(*, business, user, resource):
         member = business.members.filter(user=user, is_active=True).first()
         if member is None:
             raise ValidationError({"user_id": "Assignee must be an active member of this business."})
-    eligible_roles = ELIGIBLE_ROLES.get(resource)
-    if member is not None and eligible_roles and member.role not in eligible_roles:
-        raise ValidationError({"user_id": "This member role is not eligible for the selected work item."})
+    if (member and member.user_id != business.owner_id and resource in ASSIGNABLE_RESOURCES
+            and employee_scope(member, resource, "assign") != "business"):
+        raise ValidationError({"user_id": "This employee cannot receive this type of work."})
     if member is not None and not member_is_available(member):
         raise AssigneeUnavailable(
             errors={"user_id": "Select an available member or configured fallback."}

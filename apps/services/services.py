@@ -19,7 +19,7 @@ def upsert_catalog_service(*, business, payload, actor):
     service = Service.objects.select_for_update().filter(business=business, name=payload["name"]).first()
     candidate = service or Service(business=business, name=payload["name"])
     assert_resource_enabled(business, Resources.SETTINGS)
-    assert_can(actor, business, Resources.SETTINGS, Actions.UPDATE, obj=candidate)
+    assert_can(actor, business, Resources.CLINIC_SERVICES, Actions.UPDATE, obj=candidate)
     # Existing inactive/archive flags are intentional lifecycle state. Importing
     # metadata must not activate or restore a service; use explicit actions.
     return Service.objects.update_or_create(

@@ -1,0 +1,37 @@
+import { apiClient } from "./client";
+import type { Id } from "../types";
+
+export type CashRegister = { id: Id; name: string; branch: Id; branch_name: string };
+export type CashShift = {
+  id: Id; register: CashRegister; state: "open" | "review" | "closed"; revision: number;
+  opened_at: string; closed_at: string | null; opening_amount: string; receipts: string; refunds: string;
+  expected_amount: string; counted_amount: string | null; difference: string | null; reason: string; currency: string;
+};
+type CashCandidate = { id: Id; kind: "receipt" | "refund"; amount: string; occurred_at: string };
+type CashWorkspace = { registers: CashRegister[]; shifts: CashShift[]; branches: { id: Id; name: string }[];
+  can_operate: boolean; can_manage: boolean };
+export type CashShiftCommand =
+  | { action: "register"; branch_id: Id; name: string }
+  | { action: "open"; register_id: Id; opening_amount: string }
+  | { action: "link"; shiftId: Id; revision: number; payment_id: Id }
+  | { action: "count"; shiftId: Id; revision: number; counted_amount: string; reason: string }
+  | { action: "confirm"; shiftId: Id; revision: number };
+
+const root = "/api/cash-shifts/";
+
+export const cashShiftsApi = {
+  list: async (business: Id, signal?: AbortSignal) =>
+    (await apiClient.get<CashWorkspace>(root, { params: { business }, signal })).data,
+  detail: async (business: Id, id: Id, signal?: AbortSignal) =>
+    (await apiClient.get<CashShift & { candidate_payments: CashCandidate[] }>(`${root}${id}/`, { params: { business }, signal })).data,
+  command: async (business: Id, command: CashShiftCommand, key: string) => {
+    const { action, ...fields } = command;
+    const options = { headers: { "Idempotency-Key": key } };
+    if ("shiftId" in fields) {
+      const { shiftId, ...payload } = fields;
+      return (await apiClient.post<CashShift>(`${root}${shiftId}/${action}/`, { business, ...payload }, options)).data;
+    }
+    const url = action === "register" ? `${root}register/` : root;
+    return (await apiClient.post<CashShift | CashRegister>(url, { business, ...fields }, options)).data;
+  },
+};

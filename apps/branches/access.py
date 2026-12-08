@@ -4,6 +4,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from apps.businesses.models import BusinessMember
 from apps.core.permissions import platform_admin_has_global_access, user_can_access_business
 from .models import Branch, BranchAccess
+from apps.businesses.access import has_local_demo_access
 
 
 def accessible_branches(user, business, *, active_only=False):
@@ -12,7 +13,7 @@ def accessible_branches(user, business, *, active_only=False):
         branches = branches.filter(is_active=True, archived_at__isnull=True)
     if not user_can_access_business(user, business):
         return branches.none()
-    if business.owner_id == user.pk or platform_admin_has_global_access(user):
+    if business.owner_id == user.pk or platform_admin_has_global_access(user) or has_local_demo_access(user, business):
         return branches
     member = BusinessMember.objects.filter(business=business, user=user, is_active=True).first()
     if member is None:
@@ -30,17 +31,21 @@ def assert_branch_access(user, business, branch, *, active=False):
         raise PermissionDenied("This branch is outside your permitted scope.")
 
 
+def has_all_branch_access(user, business):
+    if business.owner_id == user.pk or platform_admin_has_global_access(user):
+        return True
+    return not Branch.objects.filter(business=business).exclude(pk__in=accessible_branches(user, business)).exists()
+
+
 def assert_all_branch_access(user, business):
     """Shared staff/catalog changes affect every branch and require network scope."""
-    if business.owner_id == user.pk or platform_admin_has_global_access(user):
-        return
-    if Branch.objects.filter(business=business).exclude(pk__in=accessible_branches(user, business)).exists():
+    if not has_all_branch_access(user, business):
         raise PermissionDenied("This change affects branches outside your permitted scope.")
 
 
 def assert_network_grant(user, business):
     """Adding locations or granting future locations requires an explicit network grant."""
-    if business.owner_id == user.pk or platform_admin_has_global_access(user):
+    if business.owner_id == user.pk or platform_admin_has_global_access(user) or has_local_demo_access(user, business):
         return
     if not BranchAccess.objects.filter(member__business=business, member__user=user,
                                       member__is_active=True, all_branches=True).exists():

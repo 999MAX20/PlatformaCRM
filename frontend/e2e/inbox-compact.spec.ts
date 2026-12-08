@@ -117,5 +117,19 @@ for (const [locale, copy] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
     await expect(composer).toHaveValue("Unsent draft\nReviewed AI reply");
     expect(calls).toEqual(["assign", "close", "reopen"]);
     expect(sends).toBe(0);
+
+    const inboxSummary = await session.read("inbox/conversations/summary");
+    const href = "/app/conversations?handoff_required=true";
+    await page.route(/\/api\/inbox\/conversations\/summary\/(?:\?.*)?$/, route => route.fulfill({ json: {
+      ...inboxSummary, next_actions: [{ code: "handoff_sla_overdue", label: "Handoff SLA overdue", href, priority: "urgent" }],
+    } }));
+    await page.setViewportSize({ width: info.project.name === "desktop-chromium" ? 1440 : 320, height: 768 });
+    await page.goto("/app/conversations");
+    const label = copy["conversations.nextAction.handoff_sla_overdue"];
+    const priorityLink = page.getByTestId("inbox-priority-actions").getByRole("link", { name: label, exact: true });
+    await expect(priorityLink).toBeVisible();
+    await expect(priorityLink).toHaveAttribute("href", href);
+    expect(await priorityLink.getByText(label, { exact: true }).evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    await page.screenshot({ path: info.outputPath(`inbox-priority-${locale}.png`) });
   });
 }

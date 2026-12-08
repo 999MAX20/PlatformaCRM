@@ -21,28 +21,6 @@ export function shiftDateValue(value: string, days: number) {
   return toDateInputValue(nextDate);
 }
 
-export function shiftCalendarPeriod(value: string, direction: number, viewMode: CalendarViewMode) {
-  if (viewMode === "week") return shiftDateValue(value, direction * 7);
-  const current = parseDate(value);
-  const target = new Date(current.getFullYear(), current.getMonth() + direction * (viewMode === "year" ? 12 : 1), 1);
-  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
-  target.setDate(Math.min(current.getDate(), lastDay));
-  return toDateInputValue(target);
-}
-
-export function formatCalendarPeriod(value: string, locale: string, viewMode: CalendarViewMode) {
-  if (viewMode === "year") return new Intl.DateTimeFormat(locale, { year: "numeric" }).format(parseDate(value));
-  if (viewMode === "month") {
-    return new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(parseDate(value));
-  }
-  if (viewMode === "week") {
-    const days = getWeekDates(value);
-    const formatter = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" });
-    return `${formatter.format(days[0])} — ${formatter.format(days[6])}`;
-  }
-  return formatPickerDate(value, locale);
-}
-
 export function isDateValue(value: string | null) {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   return toDateInputValue(parseDate(value)) === value;
@@ -99,10 +77,6 @@ export function getCalendarRange(value: string, viewMode: CalendarViewMode) {
   if (viewMode === "month") {
     const cells = getMonthDates(value);
     return { start: toDateInputValue(cells[0]), end: shiftDateValue(toDateInputValue(cells[cells.length - 1]), 1) };
-  }
-  if (viewMode === "year") {
-    const year = parseDate(value).getFullYear();
-    return { start: `${year}-01-01`, end: `${year + 1}-01-01` };
   }
   return { start: value, end: shiftDateValue(value, 1) };
 }

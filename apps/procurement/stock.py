@@ -1,0 +1,341 @@
+"""Internal inventory. All quantity changes append to a branch-scoped ledger."""
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+from django.conf import settings
+from django.db import IntegrityError, transaction
+from django.db.models import F, OuterRef, Prefetch, Q, Subquery, Sum, Value
+from django.db.models.functions import Coalesce
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
+
+from apps.branches.access import accessible_branches, assert_branch_access
+from apps.businesses.access import Actions, Resources, assert_can, can, can_view_sensitive_field
+from apps.businesses.capabilities import resource_is_enabled
+from apps.businesses.models import Business, RolePermission
+from apps.core.audit import write_actor_audit_log
+from apps.core.idempotency import CRMCommandResult, run_idempotent_crm_command
+from apps.core.models import AuditLog
+from apps.core.permissions import accessible_businesses
+from apps.scheduling.models import Appointment
+
+from .stock_models import StockLotAllocation, StockMaterial, StockMovement, StockReceiptDetails
+from .stock_lots import plan_lot_allocations, remaining_lots
+
+
+ZERO = Decimal("0.000")
+MAX_QUANTITY = Decimal("999999999.999")
+WHOLE_UNITS = {StockMaterial.Units.PIECE, StockMaterial.Units.PAIR, StockMaterial.Units.PACK}
+
+
+class StaleStock(APIException):
+    status_code = 409
+    default_detail = "stock_changed"
+
+
+def stock_business(actor, business_id):
+    return get_object_or_404(accessible_businesses(actor), pk=business_id)
+
+
+def catalog_allowed(actor, business, action):
+    permission = can(actor, business, Resources.CLINIC_SERVICES, action)
+    return permission.allowed and permission.scope == RolePermission.Scopes.BUSINESS
+
+
+def assert_catalog(actor, business, action):
+    if not catalog_allowed(actor, business, action):
+        raise PermissionDenied()
+
+
+def branch_for(actor, business, branch_id):
+    return get_object_or_404(accessible_branches(actor, business, active_only=True), pk=branch_id)
+
+
+def receipt_details_enabled(business):
+    return (settings.DENTAL_FINANCIAL_EVENTS_ENABLED
+            and business.business_type == Business.BusinessTypes.DENTISTRY and business.currency == "KZT")
+
+
+def lot_tracking_enabled(business):
+    if settings.DENTAL_FINANCIAL_EVENTS_ENABLED and business.business_type == Business.BusinessTypes.DENTISTRY:
+        return True
+    # A reporting/currency switch must not make already tracked expired stock available.
+    return StockReceiptDetails.objects.filter(movement__material__business=business, movement__lot_tracking=True).exists()
+
+
+def _receipt_cost_access(actor, business, action):
+    permission = can(actor, business, Resources.PAYMENTS, action)
+    return (resource_is_enabled(business, Resources.PAYMENTS) and permission.allowed
+            and permission.scope == RolePermission.Scopes.BUSINESS
+            and can_view_sensitive_field(actor, business, Resources.PAYMENTS, "amount"))
+
+
+def assert_receipt_details(actor, business, kind, lines):
+    details = [line["receipt_details"] for line in lines if line.get("receipt_details")]
+    if not details:
+        return
+    if kind != StockMovement.Kinds.RECEIPT or not receipt_details_enabled(business):
+        raise ValidationError({"lines": "stock_receipt_details_unavailable"})
+    if (any(row.get("unit_cost") is not None for row in details)
+            and not _receipt_cost_access(actor, business, Actions.MANAGE)):
+        raise PermissionDenied("Financial management access is required for prices.")
+
+
+def inventory_context(actor, business):
+    assert_catalog(actor, business, Actions.VIEW)
+    can_manage = catalog_allowed(actor, business, Actions.UPDATE)
+    can_add_details = can_manage and receipt_details_enabled(business)
+    return {"branches": list(accessible_branches(actor, business, active_only=True).order_by("name", "id").values("id", "name")),
+            "can_manage": can_manage, "can_add_receipt_details": can_add_details,
+            "can_count_lots": can_manage and lot_tracking_enabled(business),
+            "can_add_receipt_cost": can_add_details and _receipt_cost_access(actor, business, Actions.MANAGE),
+            "categories": list(StockMaterial.objects.filter(business=business).exclude(category="")
+                               .order_by("category").values_list("category", flat=True).distinct())}
+
+
+def material_rows(business, branch, *, search="", category="", after=0):
+    latest = StockMovement.objects.filter(branch=branch, material_id=OuterRef("pk")).order_by("-pk")
+    materials = StockMaterial.objects.filter(business=business, pk__gt=after).annotate(
+        balance=Subquery(latest.values("quantity")[:1]), revision=Subquery(latest.values("pk")[:1]))
+    if search:
+        materials = materials.filter(Q(name__icontains=search) | Q(sku_key__contains=search.casefold()) | Q(barcode__icontains=search))
+    if category:
+        materials = materials.filter(category=category)
+    return materials.order_by("pk")
+
+
+def material_item(material):
+    return {"id": material.pk, "name": material.name, "category": material.category, "sku": material.sku,
+            "barcode": material.barcode, "unit": material.unit, "quantity": str(getattr(material, "usable", material.balance) or ZERO),
+            "revision": material.revision or 0}
+
+
+def available_material_rows(business, branch, *, search="", after=0):
+    materials = material_rows(business, branch, search=search, after=after)
+    if not lot_tracking_enabled(business):
+        return materials.filter(balance__gt=0)
+    day = timezone.localdate(timezone=ZoneInfo(business.timezone))
+    expired = StockMovement.objects.filter(material=OuterRef("pk"), branch=branch, lot_tracking=True,
+        kind=StockMovement.Kinds.RECEIPT, receipt_details__expires_on__lt=day)
+    expired_qty = expired.order_by().values("material").annotate(total=Sum(F("quantity") - F("previous"))).values("total")
+    issued = StockLotAllocation.objects.filter(receipt__movement__material=OuterRef("pk"), receipt__movement__branch=branch,
+        receipt__movement__lot_tracking=True, receipt__expires_on__lt=day)
+    issued_qty = issued.order_by().values("receipt__movement__material").annotate(total=Sum("quantity")).values("total")
+    return materials.annotate(usable=F("balance") - Coalesce(Subquery(expired_qty), Value(ZERO))
+                              + Coalesce(Subquery(issued_qty), Value(ZERO))).filter(usable__gt=0)
+
+
+def page(rows, render):
+    items = list(rows[:51])
+    return {"items": [render(item) for item in items[:50]], "next": items[49].pk if len(items) > 50 else None}
+
+
+def movement_item(item):
+    actor_name = ""
+    if item.actor:
+        actor_name = item.actor.full_name or item.actor.get_full_name() or item.actor.username
+    return {"id": item.pk, "name": item.material.name, "unit": item.material.unit, "kind": item.kind,
+            "quantity": str(item.quantity), "delta": str(item.quantity - item.previous), "reason": item.reason,
+            "actor": actor_name, "created_at": item.created_at}
+
+
+def lot_history_rows(rows):
+    return rows.prefetch_related(Prefetch("lot_allocations", queryset=StockLotAllocation.objects
+                                          .select_related("receipt").order_by("pk")))
+
+
+def lot_allocations_for_history(row, can_see_cost=False):
+    return [
+        {"lot_code": allocation.receipt.lot_code if allocation.receipt else None,
+         "receipt_id": allocation.receipt.movement_id if allocation.receipt else None,
+         "expires_on": allocation.receipt.expires_on if allocation.receipt else None,
+         "quantity": str(allocation.quantity),
+         **({"unit_cost": None if allocation.unit_cost is None else str(allocation.unit_cost),
+             "currency": allocation.currency} if can_see_cost else {})}
+        for allocation in row.lot_allocations.all()
+    ]
+
+
+def material_history(actor, business, branch, material_id, before):
+    material = get_object_or_404(StockMaterial, business=business, pk=material_id)
+    rows = StockMovement.objects.filter(branch=branch, material=material).select_related("material", "actor")
+    rows = (rows.filter(pk__lt=before) if before else rows).order_by("-pk")
+    if not lot_tracking_enabled(business):
+        return page(rows, movement_item)
+    can_see_cost = _receipt_cost_access(actor, business, Actions.VIEW)
+
+    def render(row):
+        item = movement_item(row)
+        if row.kind == StockMovement.Kinds.RECEIPT:
+            details = getattr(row, "receipt_details", None)
+            item["receipt_details"] = {"lot_code": details.lot_code if details else None,
+                                       "expires_on": details.expires_on if details else None}
+            if can_see_cost:
+                item["receipt_details"]["unit_cost"] = str(details.unit_cost) if details and details.unit_cost is not None else None
+                item["receipt_details"]["currency"] = details.currency if details else None
+        elif row.kind in {StockMovement.Kinds.COUNT, StockMovement.Kinds.CONSUMPTION}:
+            item["lot_allocations"] = lot_allocations_for_history(row)
+        return item
+
+    return page(lot_history_rows(rows.select_related("receipt_details")), render)
+
+
+def count_lots(business, branch, material_id, after):
+    material = get_object_or_404(StockMaterial, business=business, pk=material_id)
+    if not lot_tracking_enabled(business):
+        return {"items": [], "next": None}
+    lots = remaining_lots(material, branch).filter(movement_id__gt=after).order_by("movement_id")
+    rows = list(lots[:51])
+    return {"items": [{"receipt_id": lot.movement_id, "lot_code": lot.lot_code,
+                       "expires_on": lot.expires_on, "quantity": str(lot.remaining)} for lot in rows[:50]],
+            "next": rows[49].movement_id if len(rows) > 50 else None}
+
+
+def quantity_valid(material, quantity):
+    if quantity < ZERO or quantity > MAX_QUANTITY:
+        raise ValidationError({"quantity": "stock_quantity_out_of_range"})
+    if material.unit in WHOLE_UNITS and quantity != quantity.to_integral_value():
+        raise ValidationError({"quantity": "stock_whole_quantity"})
+
+
+def add_material(*, actor, business, branch, fields, initial=None):
+    assert_catalog(actor, business, Actions.UPDATE)
+    assert_branch_access(actor, business, branch, active=True)
+    sku_key = fields["sku"].casefold()
+    try:
+        with transaction.atomic():
+            material = StockMaterial.objects.create(business=business, sku_key=sku_key, **fields)
+            if initial is not None:
+                quantity_valid(material, initial)
+                StockMovement.objects.create(material=material, branch=branch, actor=actor,
+                    kind=StockMovement.Kinds.OPENING, previous=ZERO, quantity=initial)
+            write_actor_audit_log(actor=actor, action=AuditLog.Actions.CREATE, instance=material,
+                business=business, metadata={"kind": "stock_material", "opening_balance": initial is not None})
+    except IntegrityError:
+        if sku_key and StockMaterial.objects.filter(business=business, sku_key=sku_key).exists():
+            raise ValidationError({"sku": "stock_duplicate_sku"}) from None
+        raise
+    return CRMCommandResult(data={"id": material.pk}, status_code=201, resource=material)
+
+
+def appointment_for(actor, business, appointment_id, *, for_update=False):
+    rows = Appointment.objects.filter(business=business, is_archived=False)
+    if for_update:
+        rows = rows.select_for_update()
+    appointment = get_object_or_404(rows, pk=appointment_id)
+    assert_can(actor, business, Resources.APPOINTMENTS, Actions.VIEW, appointment)
+    if appointment.branch_id:
+        assert_branch_access(actor, business, appointment.branch)
+    return appointment
+
+
+def can_consume(actor, business, appointment):
+    return (appointment.branch_id is not None and appointment.branch.is_active and not appointment.branch.archived_at
+            and appointment.status not in {Appointment.Statuses.CANCELLED, Appointment.Statuses.NO_SHOW}
+            and (appointment.status == Appointment.Statuses.COMPLETED or appointment.start_at <= timezone.now())
+            and can(actor, business, Resources.APPOINTMENTS, Actions.UPDATE, appointment).allowed)
+
+
+def visit_history(actor, business, appointment, before):
+    rows = StockMovement.objects.filter(appointment=appointment, material__business=business,
+        branch__in=accessible_branches(actor, business)).select_related("material", "actor")
+    rows = (rows.filter(pk__lt=before) if before else rows).order_by("-pk")
+    if not lot_tracking_enabled(business):
+        return page(rows, movement_item)
+    can_see_cost = _receipt_cost_access(actor, business, Actions.VIEW)
+
+    def render(row):
+        item = movement_item(row)
+        item["lot_allocations"] = lot_allocations_for_history(row, can_see_cost)
+        if can_see_cost:
+            costs = [allocation for allocation in row.lot_allocations.all() if allocation.unit_cost is not None]
+            item["cost_status"] = ("known" if costs and len(costs) == len(item["lot_allocations"])
+                                   else "partial" if costs else "unknown")
+            item["recorded_cost"] = str(sum((allocation.quantity * allocation.unit_cost for allocation in costs), ZERO)) if costs else None
+        return item
+
+    return page(lot_history_rows(rows), render)
+
+
+@transaction.atomic
+def post_movements(*, actor, business, branch, kind, lines, reason="", appointment_id=None, preparation_token=None):
+    if not lines or len(lines) > 50:
+        raise ValidationError({"lines": "stock_invalid_material"})
+    if appointment_id is not None:
+        if kind != StockMovement.Kinds.CONSUMPTION:
+            raise ValidationError({"kind": "Invalid appointment movement."})
+        appointment = appointment_for(actor, business, appointment_id, for_update=True)
+        if not can_consume(actor, business, appointment) or appointment.branch_id != branch.pk:
+            raise PermissionDenied()
+        if preparation_token:
+            from apps.scheduling.booking_preparation import Kind, consume_booking_preparation
+
+            consume_booking_preparation(actor=actor, appointment=appointment, token=preparation_token, kind=Kind.MATERIALS)
+    else:
+        if preparation_token:
+            raise ValidationError({"preparation_token": "Select an appointment."})
+        if kind not in {StockMovement.Kinds.COUNT, StockMovement.Kinds.RECEIPT}:
+            raise ValidationError({"kind": "Invalid stock movement."})
+        assert_catalog(actor, business, Actions.UPDATE)
+        assert_branch_access(actor, business, branch, active=True)
+    assert_receipt_details(actor, business, kind, lines)
+
+    ids = [line["material"] for line in lines]
+    if len(ids) != len(set(ids)):
+        raise ValidationError({"lines": "stock_duplicate_material"})
+    materials = {item.pk: item for item in StockMaterial.objects.select_for_update().filter(business=business, pk__in=ids).order_by("pk")}
+    if len(materials) != len(ids):
+        raise ValidationError({"lines": "stock_invalid_material"})
+    movements = []
+    tracked = lot_tracking_enabled(business)
+    for line in lines:
+        material = materials[line["material"]]
+        last = StockMovement.objects.filter(branch=branch, material=material).order_by("-pk").first()
+        if (last.pk if last else 0) != line["revision"]:
+            raise StaleStock()
+        previous = last.quantity if last else ZERO
+        entered = line["quantity"]
+        quantity_valid(material, entered)
+        if kind != StockMovement.Kinds.COUNT and entered == ZERO:
+            raise ValidationError({"lines": "stock_positive_quantity"})
+        if kind == StockMovement.Kinds.COUNT:
+            quantity = entered
+        elif kind == StockMovement.Kinds.RECEIPT:
+            quantity = previous + entered
+        else:
+            if entered > previous:
+                raise ValidationError({"lines": "stock_insufficient"})
+            quantity = previous - entered
+        quantity_valid(material, quantity)
+        if line.get("lot_removals"):
+            if not tracked or kind != StockMovement.Kinds.COUNT or previous <= quantity or not reason.strip():
+                raise ValidationError({"lines": "stock_invalid_lot_count"})
+            for removal in line["lot_removals"]:
+                quantity_valid(material, removal["quantity"])
+        movements.append(StockMovement(material=material, branch=branch, appointment_id=appointment_id, actor=actor,
+            kind=kind, previous=previous, quantity=quantity, reason=reason, lot_tracking=tracked))
+    items = StockMovement.objects.bulk_create(movements)
+    details = []
+    for item, line in zip(items, lines, strict=True):
+        data = line.get("receipt_details")
+        if data:
+            details.append(StockReceiptDetails(movement=item, currency="KZT" if data.get("unit_cost") is not None else None, **data))
+    if details:
+        StockReceiptDetails.objects.bulk_create(details)
+    if tracked and any(item.previous > item.quantity for item in items):
+        day = timezone.localdate(timezone=ZoneInfo(business.timezone))
+        allocations = [allocation for item, line in zip(items, lines, strict=True) if item.previous > item.quantity
+                       for allocation in plan_lot_allocations(item, day, line.get("lot_removals", ()))]
+        if allocations:
+            StockLotAllocation.objects.bulk_create(allocations)
+    write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=items[0], business=business,
+        metadata={"kind": f"stock_{kind}", "branch_id": branch.pk, "movement_ids": [item.pk for item in items]})
+    return CRMCommandResult(data={"items": [movement_item(item) for item in items]}, status_code=201, resource=items[0])
+
+
+def idempotent_stock_command(*, actor, business, action, key, payload, operation):
+    if not key:
+        raise ValidationError({"idempotency_key": "This header is required."})
+    return run_idempotent_crm_command(actor=actor, business=business, action=f"stock.{action}",
+        idempotency_key=key, payload=payload, operation=operation)

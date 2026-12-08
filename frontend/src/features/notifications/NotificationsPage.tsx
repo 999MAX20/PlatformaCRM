@@ -1,3 +1,4 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Check, SlidersHorizontal } from "lucide-react";
@@ -6,6 +7,7 @@ import { notificationsApi, type PersonalFeedFilters } from "../../api/notificati
 import { normalizeAppError } from "../../api/appError";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
+import { Badge } from "../../components/ui/Badge";
 import { Select } from "../../components/ui/Select";
 import { Tabs } from "../../components/ui/Tabs";
 import { EmptyState, ErrorState, ForbiddenState, LoadingState } from "../../components/ui/StateViews";
@@ -44,11 +46,11 @@ function PersonalNotificationPage({ business }: { business: Id }) {
   useEffect(() => { setPageHeader({ title: t("header.notifications") }); return () => setPageHeader(null); }, [setPageHeader, t]);
   const summary = useQuery({ queryKey: ["notifications-summary", "bell", business, user?.id],
     queryFn: () => notificationsApi.summary({ surface: "bell", business }), refetchInterval: realtimeIntervals.notificationsMs,
-    refetchOnWindowFocus: true, retry: false });
+    refetchOnWindowFocus: "always", retry: false });
   const feedFilters = { ...filters, unread: view === "unread" ? true : undefined, awaiting_ack: view === "awaiting" ? true : undefined };
   const feed = useQuery({ queryKey: ["notifications", "page", business, user?.id, page, feedFilters],
     queryFn: () => notificationsApi.personalPage(business, page, feedFilters), enabled: tab === "feed",
-    refetchInterval: realtimeIntervals.notificationsMs, refetchOnWindowFocus: true, retry: false });
+    refetchInterval: realtimeIntervals.notificationsMs, refetchOnWindowFocus: "always", retry: false });
   const readAll = useMutation({ mutationFn: () => notificationsApi.markAllRead({ business, surface: "bell" }), onSuccess: () => invalidateNotificationReceipts(client) });
   const read = useMutation({ mutationFn: (id: Id) => notificationsApi.markRead(id, business), onSuccess: () => invalidateNotificationReceipts(client) });
   usePageLoading(summary.isLoading || (tab === "feed" && feed.isLoading));
@@ -63,10 +65,12 @@ function PersonalNotificationPage({ business }: { business: Id }) {
     requestAnimationFrame(() => { if (lastTrigger.current?.isConnected) lastTrigger.current.focus(); else listTitle.current?.focus(); });
   }
   function changeFilters(next: PersonalFeedFilters) { setFilters(next); setPage(1); }
-  const filterContent = <NotificationFilters view={view} filters={filters} unread={summary.isError ? undefined : summary.data?.unread}
+  const filterContent = <NotificationFilters view={view} filters={filters} availableCategories={summary.data?.available_categories} unread={summary.isError ? undefined : summary.data?.unread}
     onView={next => { setView(next); setPage(1); }} onFilters={changeFilters} />;
+  const sectionFailure = useSectionQueryFailure(feed);
+  if (sectionFailure) return sectionFailure;
   return <div className="min-w-0 bg-surface-card" data-testid="notifications-page">
-    {summary.isError ? <ErrorState error={summary.error} action={<Button variant="secondary" onClick={() => void summary.refetch()}>{t("common.retry")}</Button>} /> : null}
+    {summary.isError ? <ErrorState error={summary.error} onReadRetry={() => summary.refetch({ cancelRefetch: false })} retrying={summary.isFetching} /> : null}
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-platforma-border">
       <Tabs value={tab} onChange={next => { setTab(next); setSelected(null); }} appearance="underline" ariaLabel={t("header.notifications")}
         idPrefix="notification-tabs" className="max-w-full border-0 [&_button]:min-h-12"
@@ -104,6 +108,7 @@ function PersonalNotificationPage({ business }: { business: Id }) {
                   onClick={event => { lastTrigger.current = event.currentTarget; setSelected(notification.id); }}>
                   <span className={`h-2 w-2 shrink-0 rounded-full ${notification.read_at ? "bg-transparent" : "bg-brand-500"}`} aria-hidden="true" />
                   <span className="min-w-0 flex-1">
+                    {notification.priority === "high" || notification.priority === "urgent" ? <Badge variant="warning" size="sm" className="mb-1">{t(`notification.priority.${notification.priority}`)}</Badge> : null}
                     <span className={`block truncate text-sm text-platforma-ink ${notification.read_at ? "font-medium" : "font-semibold"}`}>{notificationText(notification, t)}</span>
                     <span className="mt-0.5 block truncate text-xs text-platforma-subtle">{notification.client_name || "CRM"} · {t(notification.kind === "announcement" ? "notification.announcement" : `notification.category.${notification.category === "ai_alerts" ? "aiAlerts" : notification.category}`)}</span>
                     <span className="mt-1 block text-xs text-platforma-subtle lg:hidden">{formatDateTime(notification.send_at, undefined, false, language)}</span>

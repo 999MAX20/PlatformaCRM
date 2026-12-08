@@ -83,7 +83,7 @@ class AutomaticBookingTermsTests(TestCase):
         self.service.save(update_fields=["price_from"])
         self.slot["price_from"] = "0.00"
         self.store_offer()
-        self.assertIn("0.00", self.offer.text)
+        self.assertIn("0 tenge", self.offer.text)
         result = self.book()
         self.assertEqual(result.status, "booked", result.reason)
         self.assertEqual(result.appointment.booked_price, Decimal("0.00"))
@@ -94,6 +94,65 @@ class AutomaticBookingTermsTests(TestCase):
         for slot in context["next_available_slots"]:
             self.assertEqual(slot.get("duration_minutes"), 30)
             self.assertEqual(slot.get("price_from"), "100.00")
+
+    def test_booking_window_reads_customer_date_then_keeps_it_when_branch_is_supplied(self):
+        from datetime import date, time
+        from apps.bots.scheduling_context import booking_search_window
+
+        today = date(2026, 12, 7)
+        received = ["Центральный", "10 декабря 18:00", "Хочу записаться на консультацию"]
+        self.assertEqual(booking_search_window(received, today=today, days=5), ([date(2026, 12, 10)], None, time(18)))
+        self.assertEqual(booking_search_window(["10 декабря после 18:00"], today=today, days=5),
+                         ([date(2026, 12, 10)], time(18), None))
+
+    def test_relative_booking_dates_stay_on_one_day_in_each_language(self):
+        from datetime import date, time
+        from apps.bots.scheduling_context import booking_search_window
+
+        today = date(2026, 12, 31)
+        examples = (
+            ("сегодня 18:00", 0, None, time(18)),
+            ("today at 18:00", 0, None, time(18)),
+            ("бүгін 18:00", 0, None, time(18)),
+            ("завтра после 18:00", 1, time(18), None),
+            ("tomorrow after 18:00", 1, time(18), None),
+            ("ертеңге 18:00-ден кейін", 1, time(18), None),
+            ("послезавтра", 2, None, None),
+            ("the day   after tomorrow", 2, None, None),
+            ("бүрсігүні", 2, None, None),
+        )
+        for phrase, offset, after, exact in examples:
+            with self.subTest(phrase=phrase):
+                day = date.fromordinal(today.toordinal() + offset)
+                self.assertEqual(booking_search_window(["North", phrase], today=today, days=5), ([day], after, exact))
+
+    def test_ambiguous_or_past_dates_do_not_search_unrequested_days(self):
+        from datetime import date
+        from apps.bots.scheduling_context import booking_search_window
+
+        for phrase in ("today or tomorrow", "сегодня или послезавтра", "бүгін немесе ертең", "2026-12-01"):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(booking_search_window([phrase], today=date(2026, 12, 7), days=5), ([], None, None))
+
+    def test_agent_reads_changed_specialist_and_working_hours_without_new_knowledge(self):
+        from datetime import time
+        from django.utils import timezone
+        from django.utils.dateparse import parse_datetime
+        from apps.scheduling.models import Resource, WorkingHours
+
+        request = [{"direction": "inbound", "text": "Book Cleaning tomorrow"}]
+        old = build_bot_scheduling_context(self.conversation, message_context=request)["next_available_slots"]
+        self.assertEqual({slot["resource_id"] for slot in old}, {self.resource.pk})
+        self.resource.is_active = False
+        self.resource.save(update_fields=["is_active"])
+        specialist = Resource.objects.create(business=self.business, name="New specialist", resource_type="staff")
+        WorkingHours.objects.create(business=self.business, resource=specialist, weekday=self.start.weekday(),
+                                    start_time=time(16), end_time=time(18))
+        new = build_bot_scheduling_context(self.conversation, message_context=request)["next_available_slots"]
+        self.assertEqual({slot["resource_id"] for slot in new}, {specialist.pk})
+        zone = self.start.tzinfo
+        self.assertEqual(timezone.localtime(parse_datetime(new[0]["start_at"]), zone).time(), time(16))
+        self.assert_rejected()
 
     def test_context_distinguishes_zero_missing_and_positive_price(self):
         for value, expected in ((Decimal("0.00"), "0.00"), (None, ""), (Decimal("10.00"), "10.00")):

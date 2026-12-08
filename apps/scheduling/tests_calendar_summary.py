@@ -50,6 +50,30 @@ class CalendarSummaryTests(TestCase):
                 self.assertEqual(result.status_code, 200, result.data)
                 self.assertEqual(result.data["total"], 1)
 
+    def test_daily_status_counts_use_operational_visit_state_and_exclude_archives(self):
+        from apps.branches.models import Branch
+        from apps.businesses.models import BusinessMember
+        from apps.medical.models import DentalMedicalRecord, MedicalEncounter, PatientProfile
+
+        self.business.business_type = Business.BusinessTypes.DENTISTRY
+        self.business.save(update_fields=["business_type"])
+        branch = Branch.objects.create(business=self.business, name="First")
+        visit = self.record(branch=branch, status="confirmed")
+        patient = PatientProfile.objects.create(business=self.business, client=self.client_record, created_by=self.owner)
+        record = DentalMedicalRecord.objects.create(business=self.business, patient=patient, number="Synthetic",
+                                                    opened_by=self.owner)
+        member = BusinessMember.objects.get(business=self.business, user=self.owner)
+        MedicalEncounter.objects.create(business=self.business, patient=patient, record=record,
+                                        appointment=visit, branch=branch, primary_clinician=member)
+        self.record(status="confirmed")
+        self.record(status="no_show")
+        self.record(status="cancelled", is_archived=True)
+        result = self.summary(start_from="2026-11-01", start_to="2026-12-01", include_statuses="true")
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(result.data["days"], [{"date": "2026-11-04", "appointments": 3,
+            "statuses": {"visit_in_progress": 1, "confirmed": 1, "no_show": 1}}])
+        self.assertEqual(self.summary(include_statuses="true").status_code, 400)
+
     def test_local_midnight_start_inclusive_end_exclusive(self):
         self.business.timezone = "Asia/Qyzylorda"
         self.business.save(update_fields=["timezone"])
@@ -108,12 +132,16 @@ class CalendarSummaryTests(TestCase):
         self.assertEqual(self.summary().status_code, 400)
 
     def test_own_scope_matches_detail_visibility(self):
+        self.staff.business_memberships.filter(business=self.business).update(crm_access={"appointments": {"view": "own"}})
         self.record()
         self.api.force_authenticate(self.staff)
         self.assertEqual(self.summary().data["total"], 0)
+        options = {"start_from": "2026-11-01", "start_to": "2026-12-01", "include_statuses": "true"}
+        self.assertEqual(self.summary(**options).data["days"], [])
         self.resource.linked_user = self.staff
         self.resource.save(update_fields=["linked_user"])
         self.assertEqual(self.summary().data["total"], 1)
+        self.assertEqual(self.summary(**options).data["days"][0]["statuses"], {"created": 1})
 
     def test_role_denial_and_unauthenticated(self):
         role = self.staff.business_memberships.get(business=self.business).business_role
@@ -124,21 +152,23 @@ class CalendarSummaryTests(TestCase):
         self.api.force_authenticate(None)
         self.assertIn(self.summary().status_code, (401, 403))
 
-    def test_branch_write_grant_does_not_narrow_business_history_view(self):
+    def test_branch_scope_matches_appointment_list_for_totals_and_statuses(self):
         from apps.branches.models import Branch, BranchAccess
         member = self.staff.business_memberships.get(business=self.business)
-        RolePermission.objects.update_or_create(business_role=member.business_role, resource="appointments", action="view",
-            defaults={"scope": "business", "is_allowed": True})
+        member.crm_access = {"appointments": {"view": "business"}}
+        member.save(update_fields=["crm_access"])
         allowed = Branch.objects.create(business=self.business, name="Allowed")
         denied = Branch.objects.create(business=self.business, name="Denied")
         grant = BranchAccess.objects.create(member=member)
         grant.branches.add(allowed)
-        self.record(branch=allowed)
-        self.record(branch=denied)
+        self.record(branch=allowed, status="confirmed")
+        self.record(branch=denied, status="no_show")
         self.api.force_authenticate(self.staff)
-        # CRM-MB01 keeps history shared under the current record VIEW scope.
-        self.assertEqual(self.summary().data["total"], 2)
-        self.assertEqual(self.summary(branch=denied.pk).data["total"], 1)
+        self.assertEqual(self.summary().data["total"], 1)
+        self.assertEqual(self.summary(branch=denied.pk).data["total"], 0)
+        options = {"start_from": "2026-11-01", "start_to": "2026-12-01", "include_statuses": "true"}
+        self.assertEqual(self.summary(**options).data["days"][0]["statuses"], {"confirmed": 1})
+        self.assertEqual(self.summary(branch=denied.pk, **options).data["days"], [])
         listed = self.api.get("/api/appointments/", {"business": self.business.pk})
         rows = listed.data["results"] if isinstance(listed.data, dict) else listed.data
         self.assertEqual(len(rows), self.summary().data["total"])

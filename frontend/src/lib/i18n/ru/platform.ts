@@ -283,7 +283,7 @@ export const platform: Record<string, string> = {
   "platform.merchants.supportPriority": "поддержка {priority}",
   "platform.merchants.usageText": "AI {ai} · сообщения {messages}",
   "platform.merchants.opsLeads": "Лиды: {leads} · новые: {new}",
-  "platform.merchants.opsInbox": "Inbox: {unread} unread · {handoff} handoff",
+  "platform.merchants.opsInbox": "Сообщения · непрочитанные {unread} · переданы оператору {handoff}",
   "platform.merchants.opsSources": "Источники: {ok} ok · {fail} fail",
   "platform.merchants.lastActivity": "Активность: {date}",
   "platform.operations.loading": "Загружаем состояние операций...",
@@ -339,7 +339,7 @@ export const platform: Record<string, string> = {
   "platform.merchantDetail.leadsLine": "Лиды: {leads} · новые: {new}",
   "platform.merchantDetail.clientsLine": "Клиенты: {clients} · задачи: {tasks}",
   "platform.merchantDetail.inboxLine":
-    "Inbox: {unread} unread · {handoff} handoff",
+    "Сообщения · непрочитанные {unread} · переданы оператору {handoff}",
   "platform.merchantDetail.dataSources": "Источники данных",
   "platform.merchantDetail.connectorsLine":
     "Коннекторы: {ok} ok · {pending} request · {failed} fail",

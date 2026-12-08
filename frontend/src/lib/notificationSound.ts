@@ -1,8 +1,10 @@
 import { useSyncExternalStore } from "react";
-import type { Id } from "../types";
+import soundUrl from "../assets/notification-sound.mp3?url&no-inline";
+import type { Id, Notification } from "../types";
 
 const changeEvent = "platforma:notification-sound";
 let context: AudioContext | null = null;
+let decodedSound: Promise<AudioBuffer> | null = null;
 
 function preferenceKey(userId: Id) {
   return `platforma:notification-sound:${userId}`;
@@ -29,32 +31,54 @@ export function setNotificationSoundPreference(userId: Id, enabled: boolean) {
   window.dispatchEvent(new Event(changeEvent));
 }
 
-export async function unlockNotificationSound() {
-  if (!context || context.state === "closed") context = new AudioContext();
-  if (context.state === "suspended") await context.resume();
-  return context.state === "running";
+function loadSound(audio: AudioContext) {
+  return decodedSound ??= fetch(soundUrl)
+    .then(response => {
+      if (!response.ok) throw new Error("Notification audio failed to load");
+      return response.arrayBuffer();
+    })
+    .then(data => audio.decodeAudioData(data))
+    .catch(error => {
+      decodedSound = null;
+      throw error;
+    });
 }
 
-// A quiet two-note chime with a soft attack and decay; generated locally.
-// No remote audio assets, microphone access or additional dependencies.
-export function playNotificationSound() {
-  if (!context || context.state !== "running") return false;
-  const start = context.currentTime;
-  for (const [index, frequency] of [659.25, 880].entries()) {
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    const at = start + index * 0.13;
-    oscillator.type = "sine";
-    oscillator.frequency.value = frequency;
-    gain.gain.setValueAtTime(0, at);
-    gain.gain.linearRampToValueAtTime(0.065, at + 0.018);
-    gain.gain.exponentialRampToValueAtTime(0.001, at + 0.28);
-    gain.gain.linearRampToValueAtTime(0, at + 0.32);
-    oscillator.connect(gain);
-    gain.connect(context.destination);
-    oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
-    oscillator.start(at);
-    oscillator.stop(at + 0.33);
-  }
+export async function unlockNotificationSound() {
+  if (!context || context.state === "closed") context = new AudioContext();
+  const audio = context;
+  if (audio.state !== "running") await audio.resume();
+  if (audio.state !== "running") return false;
+  await loadSound(audio);
+  return audio.state === "running";
+}
+
+export async function playNotificationSound(canPlay = () => true) {
+  const audio = context;
+  if (!audio || audio.state !== "running") return false;
+  const buffer = await loadSound(audio);
+  if (!canPlay() || audio.state !== "running") return false;
+  const source = audio.createBufferSource();
+  source.buffer = buffer;
+  source.connect(audio.destination);
+  source.onended = () => source.disconnect();
+  source.start();
   return true;
+}
+
+export async function playNotificationArrivalBatch(key: string, items: Notification[], canPlay: () => boolean) {
+  const play = async () => {
+    if (!canPlay()) return;
+    const played: unknown = JSON.parse(localStorage.getItem(key) || "[]");
+    if (!Array.isArray(played)) return;
+    const known = new Set(played);
+    const fresh = items.filter(item => !known.has(String(item.id)));
+    if (!fresh.length || !await playNotificationSound(canPlay)) return;
+    localStorage.setItem(key, JSON.stringify([...played, ...fresh.map(item => String(item.id))].slice(-200)));
+  };
+  try {
+    // Keep the tab lock through playback startup so another tab can see the receipt.
+    if (navigator.locks) await navigator.locks.request(key, play);
+    else await play();
+  } catch { /* Audio and storage restrictions must not interrupt receipt. */ }
 }

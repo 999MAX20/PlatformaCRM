@@ -159,8 +159,8 @@ export const tasksApi = {
     });
     return data;
   },
-  listPage: async (params?: TaskListParams) => {
-    const { data } = await apiClient.get<PaginatedResponse<Task>>("/api/tasks/", { params });
+  listPage: async (params?: TaskListParams, signal?: AbortSignal) => {
+    const { data } = await apiClient.get<PaginatedResponse<Task>>("/api/tasks/", { params, signal });
     return data;
   },
   summary: async (params?: TaskListParams) => {

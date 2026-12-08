@@ -54,6 +54,23 @@ class YCloudDispatchTests(TransactionTestCase):
         self.assertEqual(message.read_at, read_at)
         self.assertEqual(message.payload_json["ycloud_status"], "read")
 
+    @override_settings(INBOX_EVENTS_ENABLED=True, NOTIFICATION_EVENTS_NAMESPACE="test-receipts")
+    def test_receipt_publishes_only_after_commit_and_only_for_state_changes(self):
+        with override_settings(INBOX_EVENTS_ENABLED=False), \
+             patch.object(client, "call", return_value={"id": "yc-1", "status": "accepted"}):
+            message = self.send()
+        with patch("apps.notifications.realtime.Redis.from_url") as redis:
+            publish = redis.return_value.__enter__.return_value.publish
+            with transaction.atomic():
+                self.receipt(message, "sent")
+                publish.assert_not_called()
+            publish.assert_called_once_with(f"test-receipts:inbox:{self.business.pk}", self.conversation.pk)
+            self.receipt(message, "read")
+            self.receipt(message, "sent")
+            self.receipt(message, "read")
+            self.assertEqual(publish.call_count, 2)
+            self.assertIsNotNone(message.read_at)
+
     def test_ambiguous_timeout_never_retries_and_receipt_resolves(self):
         with patch.object(client, "call", side_effect=client.YCloudError(ambiguous=True)) as network:
             message = self.send()

@@ -68,6 +68,9 @@ test("closed bell does not fetch the list; opening requests the active business"
   const open = model(); open.render(true);
   const list = open.queries.find(q => q.queryKey[0] === "notifications");
   assert.equal(list.enabled, true);
+  assert.equal(list.refetchInterval, 30_000); // This harness supplies a 30s cadence.
+  assert.equal(list.refetchOnWindowFocus, "always");
+  assert.equal(open.queries.find(q => q.queryKey[0] === "notifications-summary").refetchOnWindowFocus, "always");
   await list.queryFn();
   assert.equal(open.requests[0].method, "list");
   assert.equal(open.requests[0].args[0].business, 8);

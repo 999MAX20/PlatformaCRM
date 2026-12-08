@@ -305,7 +305,7 @@ ACTIVE/3 дня GRACE/READ_ONLY принята в V1-B04, включая сох�
 | Непринятая backend-логика, async/abuse/files | ../docs/pilot/backend-open-logic-register.md; отделять PARTIAL от ENV_GATED и ROADMAP |
 | Спорные правила support/lifecycle и entity contract | ../docs/crm/CRM_ENTITY_BEHAVIOR_CONTRACT.md — draft, не утверждённый весь контракт |
 | Живые каналы и восстановление ошибок | ../docs/integrations/provider-rollout.md и UNIFIED_FALLBACK_EXPERIENCE_PLAN.md |
-| UI, AI agent editor, финальная browser-приёмка | ../docs/frontend/ui-ux-implementation-standard.md, CRM_WORKSPACE_UX_REFORM.md |
+| UI, AI agent editor, финальная browser-приёмка | CRM_WORKSPACE_UX_REFORM.md |
 | Платежи, подписка, ресурсы и эксплуатация | V1 rules + профильные billing/production docs; нужны отдельные доказательства среды |
 
 BE-GAP-002 закрывался на историческом clean candidate; это не доказательство

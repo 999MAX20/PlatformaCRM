@@ -1,3 +1,4 @@
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -50,6 +51,7 @@ export function ActualVisitEntry({ scope, beforeOpen = allowOpen, onOpenChange =
 }
 
 function ActualVisitDialog({ scope, initial, onClose }: { scope: ActualVisitScope; initial: ActualVisitContext; onClose: () => void }) {
+  const confirmCrm = useCrmConfirm();
   const { t } = useI18n();
   const { business } = useActiveBusiness();
   const cache = useQueryClient();
@@ -79,7 +81,7 @@ function ActualVisitDialog({ scope, initial, onClose }: { scope: ActualVisitScop
     context.resource_ids.includes(item.resource) && item.service_ids.includes(Number(serviceId)));
   const validResource = resources.some(item => String(item.resource) === resourceId);
   const earlier = start.slice(0, 10) < dateInTimeZone(context.now, zone);
-  const close = () => { if (!busy.current && (!dirty || result || window.confirm(t("medical.clinical.discard")))) onClose(); };
+  const close = async () => { if (!busy.current && (!dirty || result || (await confirmCrm(t("medical.clinical.discard"))))) onClose(); };
   async function reload() {
     if (busy.current) return;
     setError(null);

@@ -30,10 +30,9 @@ function loadGoogle() {
   return scriptRequest;
 }
 
-export function GoogleSignInButton({ disabled, onCredential, text = "continue_with" }: {
+export function GoogleSignInButton({ disabled, onCredential }: {
   disabled: boolean;
   onCredential: (credential: string) => Promise<boolean>;
-  text?: "continue_with" | "signup_with";
 }) {
   const { t, language } = useI18n();
   const container = useRef<HTMLDivElement>(null);
@@ -87,7 +86,7 @@ export function GoogleSignInButton({ disabled, onCredential, text = "continue_wi
         });
         let lastWidth = 0;
         draw = (restore = false) => {
-          const width = Math.min(400, Math.floor(mount.getBoundingClientRect().width));
+          const width = Math.min(300, Math.floor(mount.getBoundingClientRect().width));
           if (!active || width <= 0 || width === lastWidth) return;
           lastWidth = width;
           restore ||= mount.contains(document.activeElement);
@@ -148,7 +147,8 @@ export function GoogleSignInButton({ disabled, onCredential, text = "continue_wi
           }
           waitForRender();
           identity.renderButton(mount, {
-            type: "standard", theme: "outline", size: "medium", shape: "pill", logo_alignment: "left", text, width, locale: language,
+            type: "standard", theme: "outline", size: "medium", shape: "rectangular",
+            logo_alignment: "left", text: "signin_with", width, locale: language,
           });
           checkRendered();
         };
@@ -187,7 +187,7 @@ export function GoogleSignInButton({ disabled, onCredential, text = "continue_wi
       stopRender?.();
       mount?.replaceChildren();
     };
-  }, [attempt, language, t, text]);
+  }, [attempt, language, t]);
 
   return <div className="col-span-full w-full min-w-0" aria-busy={!ready && !error}>
     <div className="relative h-11">

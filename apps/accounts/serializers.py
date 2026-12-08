@@ -4,17 +4,11 @@ from rest_framework import serializers
 from apps.accounts.models import SocialIdentity, User, UserPreference
 from apps.accounts.legal_documents import REQUIRED_DOCUMENT_IDS
 from apps.accounts.passwords import enforce_password_policy
-from apps.businesses.access import ROLE_DISPLAY_NAMES, effective_permissions_for, owner_business_role, user_is_business_owner
+from apps.businesses.access import effective_permissions_for, user_is_business_owner
 from apps.businesses.capabilities import capability_payload
 from apps.businesses.models import BusinessMember
 from apps.businesses.serializers import BusinessSerializer
 from apps.core.permissions import accessible_businesses
-
-
-def system_role_key(role):
-    if role and role.is_system and role.name == ROLE_DISPLAY_NAMES.get(role.preset_key):
-        return role.preset_key
-    return ""
 
 
 class CurrentUserSerializer(serializers.ModelSerializer):
@@ -64,18 +58,16 @@ class CurrentUserSerializer(serializers.ModelSerializer):
         ).exists()
 
     def get_memberships(self, obj):
+        from apps.medical.role_access import suggested_staff_position
+
         result = []
         for business in self._get_businesses(obj):
             membership = self._membership_for(business)
             if user_is_business_owner(obj, business):
-                business_role = owner_business_role(business)
                 result.append(
                     {
                         "business": business.id,
                         "role": BusinessMember.Roles.OWNER,
-                        "business_role": business_role.id if business_role else None,
-                        "business_role_name": business_role.name if business_role else "",
-                        "business_role_system_key": system_role_key(business_role),
                         "is_active": True,
                     }
                 )
@@ -85,11 +77,10 @@ class CurrentUserSerializer(serializers.ModelSerializer):
             result.append(
                 {
                     "business": business.id,
-                    "role": membership.role,
-                    "business_role": membership.business_role_id,
-                    "business_role_name": membership.business_role.name if membership.business_role else "",
-                    "business_role_system_key": system_role_key(membership.business_role),
+                    "role": "employee",
                     "is_active": membership.is_active,
+                    **({"staff_position": membership.staff_position or suggested_staff_position(membership)}
+                       if business.business_type == "dentistry" else {}),
                 }
             )
         return result
@@ -99,7 +90,18 @@ class CurrentUserSerializer(serializers.ModelSerializer):
         return {str(business.id): effective_permissions_for(obj, business) for business in businesses}
 
     def get_capabilities(self, obj):
-        return {str(business.id): capability_payload(business) for business in self._get_businesses(obj)}
+        from apps.medical.colleague_data import colleague_visibility
+        from apps.medical.role_access import medical_workspace_visibility
+
+        result = {}
+        for business in self._get_businesses(obj):
+            capabilities = capability_payload(business)
+            if business.business_type == "dentistry" and capabilities["modules"].get("medical_records"):
+                capabilities["medical_workspace"] = medical_workspace_visibility(obj, business)
+            if colleague_visibility(obj, business, self._membership_for(business)):
+                capabilities["colleague_data"] = True
+            result[str(business.id)] = capabilities
+        return result
 
     def get_preferences(self, obj):
         preferences, _ = UserPreference.objects.get_or_create(user=obj)
@@ -111,10 +113,13 @@ class CurrentUserSerializer(serializers.ModelSerializer):
     def _get_businesses(self, obj):
         if hasattr(self, "_cached_businesses"):
             return self._cached_businesses
+        from apps.medical.role_access import with_current_medical_kind
+
+        memberships = BusinessMember.objects.filter(user=obj, is_active=True)
         queryset = accessible_businesses(obj).select_related("owner").prefetch_related(
             Prefetch(
                 "members",
-                queryset=BusinessMember.objects.select_related("business_role").filter(user=obj, is_active=True),
+                queryset=with_current_medical_kind(memberships),
                 to_attr="_current_user_memberships",
             )
         )
@@ -125,11 +130,7 @@ class CurrentUserSerializer(serializers.ModelSerializer):
         memberships = getattr(business, "_current_user_memberships", None)
         if memberships is not None:
             return memberships[0] if memberships else None
-        return (
-            BusinessMember.objects.select_related("business_role")
-            .filter(business=business, user=self.instance, is_active=True)
-            .first()
-        )
+        return None
 
 
 class UserPreferenceSerializer(serializers.ModelSerializer):
@@ -165,7 +166,7 @@ class CurrentUserUpdateSerializer(serializers.ModelSerializer):
 
 class ChangePasswordSerializer(serializers.Serializer):
     current_password = serializers.CharField(write_only=True)
-    new_password = serializers.CharField(write_only=True)
+    new_password = serializers.CharField(write_only=True, trim_whitespace=False)
 
     def validate_current_password(self, value):
         user = self.context["request"].user
@@ -190,7 +191,7 @@ class PasswordResetRequestSerializer(serializers.Serializer):
 class PasswordResetConfirmSerializer(serializers.Serializer):
     uid = serializers.CharField()
     token = serializers.CharField()
-    password = serializers.CharField(write_only=True)
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
 
 
 class OwnerSignupSerializer(serializers.Serializer):
@@ -208,15 +209,23 @@ class OwnerSignupSerializer(serializers.Serializer):
         return list(REQUIRED_DOCUMENT_IDS)
 
     email = serializers.EmailField()
-    password = serializers.CharField(write_only=True)
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
     full_name = serializers.CharField(required=False, allow_blank=True, max_length=255)
     phone = serializers.CharField(required=False, allow_blank=True, max_length=32)
     business_name = serializers.CharField(max_length=255)
     business_type = serializers.ChoiceField(
-        choices=["dentistry", "beauty", "sauna", "autoservice", "education", "medical", "other"],
-        default="other",
+        choices=["dentistry"],
+        default="dentistry",
     )
     city = serializers.CharField(required=False, allow_blank=True, max_length=128)
+
+    def validate_business_type(self, value):
+        from django.conf import settings
+        from apps.businesses.profiles import BusinessProfileInvalid
+
+        if not settings.DENTAL_MEDICAL_RELEASE_ENABLED:
+            raise BusinessProfileInvalid("Dental registration is temporarily unavailable.")
+        return value
 
     def validate(self, attrs):
         email = attrs.get("email", "").strip().lower()

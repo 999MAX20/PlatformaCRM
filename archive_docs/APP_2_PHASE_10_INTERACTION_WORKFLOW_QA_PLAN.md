@@ -20,7 +20,6 @@ Use the current source of truth:
 
 - `AGENTS.md`
 - `CRM_PRODUCTION_LAYER_PLAN.md`
-- `docs/design-system.md`
 - `docs/PERMISSION_MATRIX.md`
 - `docs/testing.md`
 - `actual_docs/APP_2_PHASE_9_UI_UX_POLISH_PLAN.md`

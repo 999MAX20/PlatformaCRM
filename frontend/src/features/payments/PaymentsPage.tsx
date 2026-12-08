@@ -1,9 +1,10 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { paymentsApi, type Payment, type PaymentOption } from "../../api/payments";
 import { getApiErrorMessage } from "../../api/client";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { clientsApi } from "../../api/clients";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
@@ -33,7 +34,7 @@ export function PaymentsPage() {
   if (error) return <ErrorState error={error} />;
   if (!allowed || !business || (clientId !== null && !/^[1-9]\d*$/.test(clientId))) return <ForbiddenState />;
   if (clientId && client.isPending) return <LoadingState />;
-  if (client.error) return <ErrorState error={client.error} action={<Button variant="secondary" onClick={() => void client.refetch()}>{t("common.retry")}</Button>} />;
+  if (client.error) return <ErrorState error={client.error} onReadRetry={() => client.refetch({ cancelRefetch: false })} retrying={client.isFetching} />;
   return <PaymentsWorkspace key={`${business.id}-${user?.id}-${clientId || "all"}`} client={client.data ? { id: client.data.id, label: client.data.full_name } : undefined} />;
 }
 
@@ -74,6 +75,8 @@ function PaymentsWorkspace({ client }: { client?: PaymentOption }) {
     observer.observe(sentinel.current);
     return () => observer.disconnect();
   }, [hasNextPage, isFetching, isError, fetchNextPage]);
+  const sectionFailure = useSectionQueryFailure(payments);
+  if (sectionFailure && !payments.isFetchNextPageError) return sectionFailure;
   return <>
     <section data-testid="payments-journal" aria-label={t("payments.title")} className="min-w-0 space-y-4">
       <h1 className="sr-only">{t("payments.title")}</h1>
@@ -81,6 +84,8 @@ function PaymentsWorkspace({ client }: { client?: PaymentOption }) {
       <div className="space-y-4">
         {!canView ? <ForbiddenState /> : <>
           <div data-testid="payments-toolbar" className="flex min-w-0 flex-wrap items-end gap-3 [&>*]:min-w-0">
+            {!client && business?.cash_shifts_enabled && <Link to="/app/finance/shifts"
+              className="platforma-focus-ring inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">{t("cashShifts.title")}</Link>}
             <div className="w-full sm:w-64"><Input label={t("payments.search")} value={search} maxLength={200} onChange={(e) => setSearch(e.target.value)} /></div>
             <div className="w-full sm:w-52"><Select label={t("payments.kind")} value={kind} onChange={(e) => { setKind(e.target.value); }} options={[
               { value: "", label: t("payments.all") }, { value: "receipt", label: t("payments.receipt") }, { value: "refund", label: t("payments.refundKind") },

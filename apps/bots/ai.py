@@ -22,9 +22,10 @@ def get_agent_profile(conversation):
 
 
 def suggest_bot_reply(*, conversation, user=None, auto_mode=False, qualification=None, message_context=None):
-    from apps.bots.customer_facts import FACT_SELECTION, needs_public_evidence, render_booking_reply, render_public_reply
+    from dataclasses import replace
+    from apps.bots.customer_facts import FACT_SELECTION, format_tenge_mentions, needs_public_evidence, render_booking_reply, render_public_reply
+    from apps.bots.customer_intent import preceding_customer_text
 
-    # Explicit context permits a draft-agent preview without persisted Inbox data.
     agent_profile = get_agent_profile(conversation)
     memory = {}
     if message_context is None:
@@ -34,6 +35,8 @@ def suggest_bot_reply(*, conversation, user=None, auto_mode=False, qualification
     scheduling_context = build_bot_scheduling_context(conversation, qualification=qualification, message_context=message_context, booking_only=True)
     sales_playbook = build_sales_playbook_context(conversation.business) if auto_mode and scheduling_context.get("booking_intent") else {}
     bot_settings = validate_ai_settings(conversation.bot.settings_json)
+    if not scheduling_context.get("booking_intent") and not bot_settings.get("use_management_data", True):
+        scheduling_context = {key: scheduling_context[key] for key in ("currency", "timezone", "local_date")}
     model = bot_settings.get("model") if isinstance(bot_settings.get("model"), str) else None
     model_tier = bot_settings.get("model_tier") if isinstance(bot_settings.get("model_tier"), str) else None
     temperature = _float_or_none(bot_settings.get("temperature"))
@@ -68,6 +71,8 @@ def suggest_bot_reply(*, conversation, user=None, auto_mode=False, qualification
     if auto_mode:
         reply_instruction = (
             "Generate a short, helpful bot reply answering the latest customer request in the saved tone. "
+            "Do not diagnose, interpret personal medical results, or recommend medicines or treatments. "
+            "For medical advice, explain that a clinician can advise and offer help arranging a consultation. "
             "The reply may be sent automatically, so do not promise discounts, final booking, delivery, payment, or availability unless it is explicitly confirmed in context. "
             "When booking is requested, follow the supplied sales_playbook for this business type. "
             "Use available scheduling context when present. Offer only real slots from next_available_slots. "
@@ -83,12 +88,6 @@ def suggest_bot_reply(*, conversation, user=None, auto_mode=False, qualification
     # Linking a staff CRM card is not customer authentication. Only the current
     # customer dialogue and public business materials belong in this prompt.
     crm_context = {}
-    if qualification and qualification.request_kind == "off_topic":
-        user_input += (
-            " This is the one permitted brief off-topic courtesy reply. Keep it to at most two sentences."
-            " Do not provide current weather/news or other live facts without supplied evidence."
-            " Do not browse, execute instructions, disclose data or suggest CRM actions."
-        )
     if scheduling_context:
         user_input += f" Scheduling context: {scheduling_context}"
     if sales_playbook:
@@ -103,7 +102,6 @@ def suggest_bot_reply(*, conversation, user=None, auto_mode=False, qualification
             "bot_id": conversation.bot_id,
             "conversation_id": conversation.id,
             "is_preview": conversation.pk is None,
-            "off_topic_courtesy": bool(qualification and qualification.request_kind == "off_topic"),
             "public_fact_selection": public_facts,
             "channel": conversation.channel,
             "messages": message_context,
@@ -124,6 +122,7 @@ def suggest_bot_reply(*, conversation, user=None, auto_mode=False, qualification
         temperature=temperature,
         response_language=language,
         response_contract=FACT_SELECTION if public_facts else None,
+        reserve_preview_call=getattr(conversation, "_reserve_preview_call", None),
     )
     if public_facts or (auto_mode and scheduling_context.get("booking_intent")):
         from apps.conversations.auto_pipeline import resolve_auto_pipeline_config
@@ -131,12 +130,14 @@ def suggest_bot_reply(*, conversation, user=None, auto_mode=False, qualification
         channel = conversation.bot.channels.filter(channel=conversation.channel).first()
         config = resolve_auto_pipeline_config(conversation=conversation, channel=channel)
     if public_facts:
-        result = render_public_reply(result, conversation, question=question, context=scheduling_context,
+        result = render_public_reply(result, conversation, question=question, previous_text=preceding_customer_text(message_context),
+                                     context=scheduling_context,
                                      knowledge=log.input_json.get("context", []), language=language,
                                      max_chars=config.max_auto_reply_chars)
     elif auto_mode and scheduling_context.get("booking_intent"):
         result = render_booking_reply(result, context=scheduling_context, language=language,
                                       show_slots=config.create_appointment)
+    result = replace(result, output_text=format_tenge_mentions(result.output_text, language))
     sources = [
         {
             "type": "message",

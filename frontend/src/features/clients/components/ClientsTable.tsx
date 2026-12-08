@@ -36,7 +36,7 @@ export function ClientsTable({ rows, ordering, onOrderingChange, onOpenClient, h
   ];
   return <>
     <CrmDataTable>
-      <div className="hidden overflow-x-auto md:block">
+      <div data-client-table-scroll className="hidden overflow-x-auto md:block">
         <table role="grid" aria-label={t("clients.tableAriaLabel")} className="w-full min-w-[880px] text-left text-sm">
           <thead className="border-b border-platforma-border bg-surface-muted text-platforma-subtle"><tr role="row">
             {headers.map(header => {

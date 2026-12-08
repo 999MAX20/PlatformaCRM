@@ -1,30 +1,17 @@
+from django.db.models import F, Q
 from django.utils import timezone
 
 from apps.businesses.models import BusinessMember
 from apps.notifications.models import Notification, NotificationPreference
 
 
-SALES_WORK_ROLES = {
-    BusinessMember.Roles.ADMIN,
-    BusinessMember.Roles.MANAGER,
-    BusinessMember.Roles.OPERATOR,
-    BusinessMember.Roles.SUPPORT,
-    BusinessMember.Roles.STAFF,
-}
-
-MANAGER_ROLES = {
-    BusinessMember.Roles.ADMIN,
-    BusinessMember.Roles.MANAGER,
-    BusinessMember.Roles.OPERATOR,
-}
-
-TECHNICAL_ROLES = {
-    BusinessMember.Roles.ADMIN,
-    BusinessMember.Roles.MANAGER,
-}
+SALES_WORK_GRANT = "receive_sales"
+OPERATIONS_GRANT = "receive_operations"
+TECHNICAL_GRANT = "receive_technical"
+MANAGEMENT_GRANT = "receive_management"
 
 
-def create_role_notification(
+def create_staff_notification(
     *,
     business,
     text,
@@ -36,14 +23,15 @@ def create_role_notification(
     client=None,
     appointment=None,
     preferred_user=None,
-    roles=None,
+    grant=SALES_WORK_GRANT,
     exclude_owner=True,
     fallback_to_owner=True,
+    event_code="",
 ):
     recipients = resolve_notification_recipients(
         business=business,
         preferred_user=preferred_user,
-        roles=roles or SALES_WORK_ROLES,
+        grant=grant,
         exclude_owner=exclude_owner,
         fallback_to_owner=fallback_to_owner,
     )
@@ -63,6 +51,7 @@ def create_role_notification(
             category=category,
             priority=priority,
             text=text,
+            event_code=event_code,
             send_at=timezone.now(),
             status=Notification.Statuses.PENDING,
             action_url=action_url,
@@ -78,32 +67,31 @@ def filter_notification_recipients(*, business, users, category, priority):
         return users
     if not users:
         return []
-    disabled_user_ids = set(
+    from .categories import LEGACY_CATEGORY
+    categories = {category, LEGACY_CATEGORY.get(category, category)}
+    preferences = {
+        (user_id, key): enabled for user_id, key, enabled in
         NotificationPreference.objects.filter(
             business=business,
             user__in=users,
-            category=category,
-            in_app_enabled=False,
-        ).values_list("user_id", flat=True)
-    )
-    return [user for user in users if user.id not in disabled_user_ids]
+            category__in=categories,
+        ).values_list("user_id", "category", "in_app_enabled")
+    }
+    return [user for user in users if preferences.get((user.id, category),
+        preferences.get((user.id, LEGACY_CATEGORY.get(category)), True))]
 
 
-def resolve_notification_recipients(*, business, preferred_user=None, roles=None, exclude_owner=True, fallback_to_owner=True):
-    roles = roles or SALES_WORK_ROLES
-    if preferred_user is not None:
-        membership = (
-            BusinessMember.objects.select_related("user")
-            .filter(business=business, user=preferred_user, is_active=True, role__in=roles)
-            .first()
-        )
-        if membership and not (exclude_owner and membership.user_id == business.owner_id):
-            return [membership.user]
-
-    memberships = BusinessMember.objects.select_related("user").filter(business=business, is_active=True, role__in=roles)
+def resolve_notification_recipients(*, business, preferred_user=None, grant=SALES_WORK_GRANT, exclude_owner=True, fallback_to_owner=True):
+    memberships = BusinessMember.objects.select_related("user").filter(business=business, is_active=True)
+    granted = Q(**{f"crm_access__notifications__{grant}": "business"})
+    if grant == MANAGEMENT_GRANT:
+        granted |= Q(user_id=F("business__owner_id"))
+    memberships = memberships.filter(granted)
     if exclude_owner:
         memberships = memberships.exclude(user_id=business.owner_id)
-    users = [membership.user for membership in memberships.order_by("role", "id")]
+    if preferred_user and (membership := memberships.filter(user=preferred_user).first()):
+        return [membership.user]
+    users = [membership.user for membership in memberships.order_by("id")]
     if users:
         return users
     if fallback_to_owner and business.owner_id:

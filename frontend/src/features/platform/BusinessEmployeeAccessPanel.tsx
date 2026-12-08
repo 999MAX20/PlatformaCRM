@@ -29,21 +29,20 @@ export function BusinessEmployeeAccessPanel({ business, params, update, onDraft 
   const [searchDraft, setSearchDraft] = useState(search);
   const [target, setTarget] = useState<AccessTarget | null>(null);
   const [action, setAction] = useState<AccessAction | "">("");
-  const [role, setRole] = useState("");
   const [caseId, setCaseId] = useState("");
   const [reason, setReason] = useState("");
   const [mfa, setMfa] = useState("");
   const [creatingCase, setCreatingCase] = useState(false);
   const retryTerms = useRef<AccessTerms | null>(null);
   const query = useQuery({ queryKey: ["platform-employee-access", business, search, page], queryFn: () => employeeAccessApi.get(business, { search, page }), retry: false, gcTime: 0, refetchOnWindowFocus: false });
-  const hasTerms = Boolean(target || caseId || reason || role);
+  const hasTerms = Boolean(target || caseId || reason);
   const dirty = hasTerms || Boolean(mfa);
-  function clear() { setTarget(null); setAction(""); setRole(""); setCaseId(""); setReason(""); setMfa(""); retryTerms.current = null; }
+  function clear() { setTarget(null); setAction(""); setCaseId(""); setReason(""); setMfa(""); retryTerms.current = null; }
   const mutation = useMutation({ mutationFn: async (command: { type: "prepare" } | { type: "execute" | "cancel"; item: AccessRepair }) => {
     const token = (await issueMfaStepUp(mfa)).step_up_token;
     if (command.type !== "prepare") return employeeAccessApi.act(business, command.item.id, command.type, token);
     const terms: AccessTerms = { request_id: retryTerms.current?.request_id || crypto.randomUUID(), action: action as AccessAction,
-      target_id: target!.row.id, target_role_id: action === "role" ? Number(role) : null,
+      target_id: target!.row.id, target_role_id: null,
       expected_revision: target!.row.revision, support_case_id: Number(caseId), reason: reason.trim() };
     if (retryTerms.current && JSON.stringify(terms) !== JSON.stringify(retryTerms.current)) terms.request_id = crypto.randomUUID();
     retryTerms.current = terms;
@@ -70,9 +69,9 @@ export function BusinessEmployeeAccessPanel({ business, params, update, onDraft 
   if (!query.data || (query.isError && !retainSupportData(query.error)) || error?.category === "permission") return <PlatformLoadError error={query.error || mutation.error} message={t("platform.merchantDetail.error")} onRetry={() => void refresh()} />;
   const data = query.data;
   const choices: AccessAction[] = !target || target.row.protected ? [] : target.kind === "member"
-    ? [...(target.row.membership_active ? ["disable" as const] : target.row.account_active ? ["restore" as const] : []), ...(target.row.account_active ? ["role" as const] : [])]
+    ? [...(target.row.membership_active ? ["disable" as const] : target.row.account_active ? ["restore" as const] : [])]
     : target.row.status === "accepted" ? [] : ["reissue", ...(target.row.status !== "revoked" ? ["revoke" as const] : [])];
-  const valid = Boolean(target && choices.includes(action as AccessAction) && caseId && reason.trim() && mfa.trim() && (action !== "role" || role));
+  const valid = Boolean(target && choices.includes(action as AccessAction) && caseId && reason.trim() && mfa.trim());
   const rows: AccessTarget[] = kind === "member" ? data.members.map(row => ({ kind: "member", row })) : data.invitations.map(row => ({ kind: "invitation", row }));
   const count = kind === "member" ? data.members_count : data.invitations_count;
   return <div className="space-y-4" data-testid="business-employee-access">
@@ -98,11 +97,10 @@ export function BusinessEmployeeAccessPanel({ business, params, update, onDraft 
     <Card padding="md"><form className="space-y-4" data-testid="access-prepare" onSubmit={event => { event.preventDefault(); if (valid && !pending && !query.isError) mutation.mutate({ type: "prepare" }); }}>
       {target && <EmployeeAccessDiagnostics target={target} />}
       {target && choices.length > 0 && <fieldset disabled={pending || query.isError} className="grid gap-4 sm:grid-cols-2">
-        <Select label={t("employeeAccess.action")} value={action} required options={[{ value: "", label: t("common.select") }, ...choices.map(value => ({ value, label: t(`employeeAccess.action.${value}`) }))]} onChange={event => { setAction(event.target.value as AccessAction); setRole(""); }} />
-        {action === "role" && <Select label={t("employeeAccess.newRole")} value={role} required options={[{ value: "", label: t("common.select") }, ...data.roles.filter(row => target.kind !== "member" || row.id !== target.row.business_role?.id).map(row => ({ value: row.id, label: row.name }))]} onChange={event => setRole(event.target.value)} />}
+        <Select label={t("employeeAccess.action")} value={action} required options={[{ value: "", label: t("common.select") }, ...choices.map(value => ({ value, label: t(`employeeAccess.action.${value}`) }))]} onChange={event => { setAction(event.target.value as AccessAction); }} />
         <div className="space-y-2"><Input name="support_case_id" label={t("businessDetails.caseId")} required inputMode="numeric" pattern="[1-9][0-9]*" value={caseId} onChange={event => setCaseId(event.target.value)} /><Button type="button" variant="secondary" onClick={() => setCreatingCase(true)}>{t("supportCases.create")}</Button></div>
         <Textarea label={t("supportCases.reason")} required maxLength={2000} value={reason} onChange={event => setReason(event.target.value)} />
-        {action && <p className="text-sm sm:col-span-2" role="status">{t("employeeAccess.effects")} {["restore", "role", "reissue"].includes(action) && t("recovery.waitingOwner")}</p>}
+        {action && <p className="text-sm sm:col-span-2" role="status">{t("employeeAccess.effects")} {["restore", "reissue"].includes(action) && t("recovery.waitingOwner")}</p>}
       </fieldset>}
       <Input name="mfa" label={t("mfa.codeLabel")} autoComplete="one-time-code" disabled={pending || query.isError} value={mfa} onChange={event => setMfa(event.target.value)} />
       <div className="flex flex-wrap gap-2">
@@ -117,7 +115,7 @@ export function BusinessEmployeeAccessPanel({ business, params, update, onDraft 
     {data.requests.map(item => <EmployeeAccessSummary key={item.id} item={item}>
       <Link className="platforma-focus-ring inline-flex min-h-10 items-center text-sm text-brand-700" to={`/platform/support/${item.support_case_id}`}>{t("businessDetails.caseId")} #{item.support_case_id}</Link>
       {item.status === "pending" && <div className="flex flex-wrap gap-2">
-        <Button disabled={pending || query.isError || hasTerms || !mfa.trim() || (item.owner_required && !item.owner_confirmed_at) || error?.category === "conflict"} onClick={() => void act(item, "execute")}>{t("employeeAccess.execute")}</Button>
+        {item.action !== "role" && <Button disabled={pending || query.isError || hasTerms || !mfa.trim() || (item.owner_required && !item.owner_confirmed_at) || error?.category === "conflict"} onClick={() => void act(item, "execute")}>{t("employeeAccess.execute")}</Button>}
         <Button variant="secondary" disabled={pending || query.isError || hasTerms || !mfa.trim()} onClick={() => void act(item, "cancel")}>{t("employeeAccess.cancel")}</Button>
       </div>}
     </EmployeeAccessSummary>)}

@@ -2,7 +2,7 @@ import type { Id } from "./core";
 import type { FileAttachment } from "./files";
 
 export type BotConversation = {
-  ai_safety?: { calls_used: number; calls_limit: number; calls_remaining: number; next_call_available_at: string | null; reason: string };
+  ai_safety?: { calls_used: number; calls_limit: number | null; calls_remaining: number | null; next_call_available_at: string | null; reason: string; off_topic?: boolean };
   id: Id;
   business: Id;
   business_name?: string;
@@ -20,6 +20,7 @@ export type BotConversation = {
   assigned_to?: Id | null;
   assigned_to_email?: string;
   status: "open" | "closed" | "archived";
+  is_archived?: boolean;
   priority?: "low" | "normal" | "high" | "urgent";
   bot_enabled?: boolean;
   handoff_required?: boolean;
@@ -40,6 +41,7 @@ export type BotConversation = {
     direction: "inbound" | "outbound";
     sender_type: "client" | "bot" | "manager" | "system" | "ai";
     text: string;
+    media_kind?: NonNullable<BotMessage["inbound_media"]>["kind"] | null;
     status: "received" | "queued" | "delivering" | "accepted" | "delivery_unknown" | "retry_scheduled" | "sent" | "failed";
     created_at: string;
   } | null;
@@ -66,6 +68,11 @@ export type BotMessage = {
   read_at?: string | null;
   created_at: string;
   attachments?: FileAttachment[];
+  inbound_media?: {
+    kind: "audio" | "image" | "video" | "gif" | "document" | "sticker" | "contacts" | "location" | "interactive" | "button" | "reaction" | "order" | "unsupported";
+    status: "pending" | "received" | "ready" | "blocked" | "failed" | "unreadable" | "unsupported";
+    text?: string;
+  } | null;
 };
 
 export type Conversation = {

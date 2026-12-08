@@ -1,9 +1,14 @@
+from datetime import datetime, time, timedelta
+
 from django.db import transaction
+from django.db.models import F, Prefetch
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.branches.access import accessible_branches
 from apps.businesses.models import Business, BusinessMember
+from apps.scheduling.availability import business_zone
+from apps.scheduling.models import AppointmentResource
 from .assistant_access import assert_assistant_appointment_basis
 from .assistant_context import assistant_management_context
 from .assistant_lifecycle import appointment_basis_end_reason
@@ -49,7 +54,7 @@ def list_assistant_candidates(*, actor, business_id, patient_id, appointment_id,
 
 
 @transaction.atomic
-def list_appointment_assistants(*, actor, business_id, patient_id, appointment_id, before_id=None, limit=20):
+def list_appointment_assistants(*, actor, business_id, appointment_id, patient_id=None, before_id=None, limit=20):
     _pagination(before_id, limit)
     actor, business, patient, appointment, _ = assistant_management_context(actor=actor,
         business_id=business_id, patient_id=patient_id, appointment_id=appointment_id)
@@ -63,13 +68,11 @@ def list_appointment_assistants(*, actor, business_id, patient_id, appointment_i
         "name": item.assignment.member.user.full_name, "state": item.state, "revision": item.revision,
         "invited_at": item.invited_at, "accepted_at": item.accepted_at, "closed_at": item.closed_at,
         "inviter_name": item.invited_by.full_name} for item in page[:limit]],
-        "appointment_updated_at": appointment.updated_at,
+        "appointment_updated_at": appointment.updated_at, "patient_id": patient.pk,
         "next_before_id": page[limit - 1].pk if len(page) > limit else None}
 
 
-@transaction.atomic
-def list_my_assistant_invitations(*, actor, business_id, before_id=None, limit=20):
-    _pagination(before_id, limit)
+def _my_assistant_invitations(actor, business_id):
     if type(business_id) is not int or business_id <= 0:
         raise ValidationError({"business": "Provide a valid business identifier."})
     business = Business.objects.select_for_update().filter(pk=business_id).first()
@@ -86,6 +89,13 @@ def list_my_assistant_invitations(*, actor, business_id, before_id=None, limit=2
         assignment__member__user_id=role.user_id, branch_id__in=branches.values("pk"),
         appointment__business=business, patient__business=business, patient__client__business=business,
         primary_clinician__business=business)
+    return business, items
+
+
+@transaction.atomic
+def list_my_assistant_invitations(*, actor, business_id, before_id=None, limit=20):
+    _pagination(before_id, limit)
+    business, items = _my_assistant_invitations(actor, business_id)
     if before_id is not None:
         items = items.filter(pk__lt=before_id)
     page = list(items.order_by("-pk")[:limit + 1])
@@ -111,3 +121,34 @@ def list_my_assistant_invitations(*, actor, business_id, before_id=None, limit=2
             "inviter_name": item.invited_by.full_name, "start_at": item.appointment.start_at,
             "invited_at": item.invited_at, "can_accept": can_accept, "can_open": can_open})
     return {"results": rows, "next_before_id": page[limit - 1].pk if len(page) > limit else None}
+
+
+@transaction.atomic
+def list_assistant_preparation(*, actor, business_id, period="today"):
+    business, invitations = _my_assistant_invitations(actor, business_id)
+    zone = business_zone(business)
+    now = timezone.now()
+    day = timezone.localdate(now, zone) + timedelta(days=int(period == "tomorrow"))
+    start = max(now, datetime.combine(day, time.min, tzinfo=zone))
+    end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=zone)
+    rooms = AppointmentResource.objects.filter(resource__business=business,
+        resource__branch_id=F("appointment__branch_id"), resource__resource_type="room",
+        resource__is_active=True, resource__retired_at__isnull=True).select_related("resource").order_by("resource_id")
+    appointments = invitations.filter(state="active", appointment__start_at__gte=start, appointment__start_at__lt=end,
+        appointment__is_archived=False, appointment__status__in=("created", "confirmed", "rescheduled"))
+    appointments = appointments.prefetch_related(Prefetch("appointment__reserved_resources", queryset=rooms,
+        to_attr="preparation_rooms")).order_by("appointment__start_at", "pk")
+    rows = []
+    for item in appointments.iterator(chunk_size=20):
+        try:
+            assert_assistant_appointment_basis(actor=actor, business=business, patient_id=item.patient_id,
+                appointment_id=item.appointment_id, invitation_id=item.pk)
+        except PermissionDenied:
+            continue
+        if len(rows) == 12:
+            return {"day": day, "results": rows, "has_more": True}
+        write_patient_audit(actor=actor, business=business, patient=item.patient, action="read")
+        rows.append({"invitation_id": item.pk, "start_at": item.appointment.start_at, "branch_name": item.branch.name,
+            "clinician_name": item.primary_clinician.user.full_name,
+            "rooms": [reservation.resource.name for reservation in item.appointment.preparation_rooms]})
+    return {"day": day, "results": rows, "has_more": False}

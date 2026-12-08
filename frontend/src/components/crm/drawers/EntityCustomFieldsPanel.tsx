@@ -65,16 +65,27 @@ export function CustomFieldsEditor({ fields, entity, businessId, onDirtyChange, 
           <h3 className="font-semibold text-platforma-ink">{t("crmCard.customFields")}</h3>
           <p className="mt-1 text-sm text-platforma-muted">{t("crmCard.customFieldsText")}</p>
         </div>
-        <Button type="button" variant="secondary" disabled={readOnly || !Object.keys(values).length || !fields.some((field) => field.can_edit)} isLoading={mutation.isPending} onClick={() => mutation.mutate()}>
+        {!readOnly && fields.some(field => field.can_edit) && <Button type="button" variant="secondary" disabled={!Object.keys(values).length} isLoading={mutation.isPending} onClick={() => mutation.mutate()}>
           {t("crmCard.saveFields")}
-        </Button>
+        </Button>}
       </div>
       {mutation.error ? <ErrorState error={mutation.error} message={getApiErrorMessage(mutation.error)} /> : null}
       <div className="grid gap-3 sm:grid-cols-2">
         {fields.map((field) => {
           const options = customFieldOptions(field.definition);
           const value = field.definition.id in values ? values[field.definition.id] : field.value?.value_json?.value;
-          const disabled = readOnly || !field.can_edit || mutation.isPending;
+          if (readOnly || !field.can_edit) {
+            const stored = field.value?.value_json?.value;
+            const optionLabel = (item: unknown) => options.find(option => option.value === String(item))?.label ?? String(item);
+            const display = typeof stored === "boolean" ? t(stored ? "crmCard.yes" : "crmCard.no")
+              : Array.isArray(stored) ? stored.map(optionLabel).join(", ")
+              : stored == null ? "" : optionLabel(stored);
+            return <dl key={field.definition.id} className="min-w-0 space-y-1 text-sm">
+              <dt className="font-semibold text-platforma-subtle">{field.definition.label}</dt>
+              <dd className="break-words">{display || "—"}</dd>
+            </dl>;
+          }
+          const disabled = mutation.isPending;
           const change = (next: unknown) => setValues((current) => ({ ...current, [field.definition.id]: next }));
           if (field.definition.field_type === "boolean") {
             return (

@@ -28,7 +28,7 @@ for (const [language, copy] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
     page.on("request", request => {
       if (request.method() === "GET" && /\/api\/(custom-fields|quick-replies|notification-preferences|billing\/(current-subscription|entitlements))\//.test(request.url())) selectedRequests.push(request.url());
     });
-    for (const section of ["business-profile", "team-access", "roles", "security-center", "appointment-messages", "quick-replies", "billing", "usage", "custom-fields"]) {
+    for (const section of ["business-profile", "team-access", "roles", "security-center", "quick-replies", "billing", "usage", "custom-fields"]) {
       const panel = await open(page, section);
       await expect(panel.locator('[role="alert"]')).toHaveCount(0);
       await expect(panel.locator("p,button,label,legend,h2").filter({ hasText: /^(settings|businessForm)\.[a-z]/ })).toHaveCount(0);
@@ -78,7 +78,8 @@ test("business values save while reference metadata is preserved; invalid timezo
 test("appointment edits preserve another card draft and recover from a rejected save", async ({ page }) => {
   const session = await crmSession(page);
   const settings = await session.list<AppointmentMessageSetting>("appointment-message-settings");
-  const panel = await open(page, "appointment-messages");
+  await page.goto("/app/outreach");
+  const panel = page.locator("#appointment-messages");
   const text = panel.locator("textarea");
   const scenarios = panel.locator("nav button");
   await expect(text).toHaveCount(1);

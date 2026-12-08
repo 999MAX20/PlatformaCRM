@@ -1,4 +1,9 @@
-// Only CRM person terminology belongs here. Provider/API clients and public copy stay neutral.
+import { dentalNotificationCopy } from "./dentalNotificationCopy.ts";
+import { dentalAppointmentCopy } from "./dentalAppointmentCopy.ts";
+import { dentalStaffTemplate } from "./dentalStaffCopy.ts";
+import type { Language } from "../../lib/i18n";
+
+// Provider/API clients and public copy stay neutral.
 const patientNamespaces = new Set([
   "clients", "client", "appointments", "appointment", "calendar", "records", "crm",
   "plans", "planMoney", "planCorrection", "medical", "forms", "validation", "crmCard",
@@ -6,11 +11,19 @@ const patientNamespaces = new Set([
   "leadForm", "clinicCrm", "taskWorkspace", "planClosure", "finance",
 ]);
 const patientKeys = new Set(["nav.clients", "nav.group.clients", "nav.group.dailyHint", "common.client", "header.search"]);
+for (const key of ["crmSource", "addPatient", "savePatient", "newPatientConsent", "patientCreated", "existingPatient", "patientNotInAudience"]) {
+  patientKeys.add(`outreach.workspace.${key}`);
+}
 
-export function patientTemplate(key: string, template: string): string {
-  if (!patientNamespaces.has(key.split(".")[0]) && !patientKeys.has(key)) return template;
+export function patientTemplate(key: string, template: string, language?: Language): string {
+  const notificationCopy = language ? dentalNotificationCopy[language] : undefined;
+  if (notificationCopy && Object.prototype.hasOwnProperty.call(notificationCopy, key)) return notificationCopy[key];
+  const copy = language ? dentalAppointmentCopy[language] : undefined;
+  const appointmentTemplate = copy && Object.prototype.hasOwnProperty.call(copy, key) ? copy[key] : undefined;
+  const workspaceTemplate = language ? dentalStaffTemplate(key, appointmentTemplate ?? template, language) : template;
+  if (!appointmentTemplate && !patientNamespaces.has(key.split(".")[0]) && !patientKeys.has(key) && !key.startsWith("voice.command.")) return workspaceTemplate;
   // Interpolation happens afterwards: names, notes, and other user data are never rewritten.
-  return template.split(/(\{[^}]+\})/g).map(part => {
+  return workspaceTemplate.split(/(\{[^}]+\})/g).map(part => {
     if (part.startsWith("{")) return part;
     return part
       .replace(/Клиентская база/g, "База пациентов")
@@ -24,8 +37,4 @@ export function patientTemplate(key: string, template: string): string {
   }).join("");
 }
 
-export function patientRoute(path: string, dental: boolean): string {
-  const source = dental ? "clients" : "patients";
-  const target = dental ? "patients" : "clients";
-  return path.replace(new RegExp(`^/app/${source}(?=/|\\?|#|$)`), `/app/${target}`);
-}
+export { patientRoute } from "./patientRoute.ts";

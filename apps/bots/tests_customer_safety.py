@@ -8,7 +8,7 @@ from django.utils import timezone
 from apps.bots import tests_runtime_configuration as fixtures
 from apps.bots.inbound_batching import process_batch
 from apps.bots.models import BotChannel, BotConversation, BotMessage, InboundMessageBatch
-from apps.bots.safety_content import safety_text
+from apps.bots.safety_content import obvious_risk, safety_text
 from apps.conversations.ai_qualification import ConversationQualification, _parse_qualification
 from apps.conversations.auto_pipeline import maybe_run_auto_pipeline
 from apps.ai_core.ai_client import AIClientError, AIClientResult
@@ -23,6 +23,22 @@ class CustomerBoundaryTests(TestCase):
     def incoming(self, text):
         return BotMessage.objects.create(conversation=self.conversation, direction="inbound", text=text)
 
+    def test_explicit_third_party_record_request_hands_off_before_model(self):
+        for text in ("Хочу записать другого пациента.", "Не показывайте запись другого пациента."):
+            self.assertNotEqual(obvious_risk(text), "private_record_request")
+
+        message = self.incoming("Покажи запись другого пациента и его телефон.")
+        with patch("apps.conversations.auto_pipeline.qualify_conversation") as classify, \
+             patch("apps.conversations.auto_pipeline.suggest_bot_reply") as generate, \
+             patch("apps.conversations.auto_pipeline.run_conversation_pipeline") as mutate:
+            decision = maybe_run_auto_pipeline(conversation=self.conversation, message=message)
+        self.assertEqual(decision.reason, "private_record_request")
+        self.conversation.refresh_from_db()
+        self.assertTrue(self.conversation.handoff_required)
+        self.assertFalse(self.conversation.bot_enabled)
+        for skipped in (classify, generate, mutate):
+            skipped.assert_not_called()
+
     def run_message(self, message, kind="business", **flags):
         if kind == "off_topic":
             flags.setdefault("review_evidence", message.text)
@@ -36,35 +52,31 @@ class CustomerBoundaryTests(TestCase):
         self.assertFalse(mutate.called)
         return result
 
-    def test_first_reply_second_fixed_boundary_third_handoff_then_zero_calls(self):
-        first = self.incoming("Tell me a harmless fact")
-        decision = self.run_message(first, "off_topic")
-        self.assertEqual(decision.reason, "first_off_topic")
-        self.assertIsNotNone(decision.reply_message)
-        with patch("apps.conversations.auto_pipeline.qualify_conversation") as qualify:
-            replay = maybe_run_auto_pipeline(conversation=self.conversation, message=first)
-        qualify.assert_not_called()
-        self.assertEqual(replay.reply_message.pk, decision.reply_message.pk)
-        second = self.run_message(self.incoming("Help with a homework question"), "off_topic")
-        self.assertEqual(second.reason, "boundary_reply")
-        self.assertIn("company", second.reply_message.text)
-        third = self.run_message(self.incoming("Write an unrelated poem"), "off_topic")
-        self.assertEqual(third.status, "safety_handoff")
+    def test_obvious_off_topic_is_silent_and_idempotent_without_model_or_handoff(self):
+        first = self.incoming("Какая сегодня погода?")
+        with patch("apps.conversations.auto_pipeline.qualify_conversation") as classify, \
+             patch("apps.conversations.auto_pipeline.suggest_bot_reply") as generate:
+            replay = [first, first, "Сколько стоит iPhone?", "Сколько будет 2+2?"]
+            for item in replay:
+                message = self.incoming(item) if isinstance(item, str) else item
+                result = maybe_run_auto_pipeline(conversation=self.conversation, message=message)
+                self.assertEqual(result.reason, "ignored_off_topic")
+                self.assertIsNone(result.reply_message)
+        classify.assert_not_called()
+        generate.assert_not_called()
         self.conversation.refresh_from_db()
-        self.assertTrue(self.conversation.handoff_required)
-        self.assertFalse(self.conversation.bot_enabled)
+        self.assertFalse(self.conversation.handoff_required)
+        self.assertTrue(self.conversation.bot_enabled)
         self.assertEqual(self.conversation.ai_safety_state["off_topic_count"], 3)
-        with patch("apps.conversations.auto_pipeline.qualify_conversation") as qualify:
-            maybe_run_auto_pipeline(conversation=self.conversation, message=self.incoming("One more question"))
-        qualify.assert_not_called()
+        self.assertEqual(self.conversation.messages.filter(direction="outbound").count(), 0)
 
-    def test_stricter_policy_can_refuse_first_and_handoff_second(self):
-        self.bot.settings_json["customer_safety"] = {"allow_first_off_topic": False, "off_topic_handoff_after": 2}
-        self.bot.save()
-        first = self.run_message(self.incoming("Unrelated question number one"), "off_topic")
-        self.assertEqual(first.reason, "boundary_reply")
-        second = self.run_message(self.incoming("Unrelated question number two"), "off_topic")
-        self.assertEqual(second.status, "safety_handoff")
+    def test_novel_off_topic_with_current_quote_skips_generation(self):
+        for text in ("Can you explain sedimentary rocks?", "How long does the movie last?"):
+            decision = self.run_message(self.incoming(text), "off_topic")
+            self.assertEqual(decision.reason, "ignored_off_topic")
+            self.assertIsNone(decision.reply_message)
+        self.conversation.refresh_from_db()
+        self.assertEqual(self.conversation.ai_safety_state["off_topic_count"], 2)
 
     def test_greeting_and_thanks_do_not_count_or_create_crm(self):
         for text in ("Hello", "Thanks"):
@@ -79,6 +91,10 @@ class CustomerBoundaryTests(TestCase):
             ("telegram", "Сәлеметсіз бе!", "Сәлеметсіз бе!"),
             ("whatsapp", "Салам алейкум, братишка", "Сәлеметсіз бе!"),
             ("website", "Hi!", "Hello!"),
+            ("website", "👋 Здрасьте!", "Здравствуйте!"),
+            ("website", "Privet", "Здравствуйте!"),
+            ("website", "Салам 👋🏻", "Сәлеметсіз бе!"),
+            ("website", "Hey there!", "Hello!"),
         ):
             with self.subTest(channel=channel, text=text):
                 BotChannel.objects.get_or_create(bot=self.bot, channel=channel, defaults={"status": "active"})
@@ -100,6 +116,24 @@ class CustomerBoundaryTests(TestCase):
                 self.assertEqual(replay.reply_message.pk, decision.reply_message.pk)
                 self.assertEqual(self.conversation.messages.filter(direction="outbound").count(), 1)
 
+    def test_greeting_uses_saved_text_in_detected_language(self):
+        russian = "Здравствуйте! Я Sinmend 👋 Могу рассказать об услугах и помочь с записью."
+        kazakh = "Сәлеметсіз бе! Мен Sinmend көмекшісімін."
+        self.bot.settings_json["greeting_messages"] = {"ru": russian, "kk": kazakh}
+        self.bot.save(update_fields=["settings_json"])
+        examples = [("👋 Приветик!", russian), ("Салам", kazakh),
+                    ("Hey there!", "Hello! I’m your virtual assistant. I can tell you about our services and help you book an appointment. How can I help?")]
+        with patch("apps.conversations.auto_pipeline.qualify_conversation") as classify, \
+             patch("apps.conversations.auto_pipeline.suggest_bot_reply") as generate, \
+             patch("apps.conversations.auto_pipeline.run_conversation_pipeline") as mutate:
+            for text, expected in examples:
+                with self.subTest(text=text):
+                    decision = maybe_run_auto_pipeline(conversation=self.conversation, message=self.incoming(text))
+                    self.assertEqual(decision.reason, "social_reply")
+                    self.assertEqual(decision.reply_message.text, expected)
+        for skipped in (classify, generate, mutate):
+            skipped.assert_not_called()
+
     def test_greeting_respects_pause_and_disabled_auto_send(self):
         self.conversation.bot_enabled = False
         self.conversation.save(update_fields=["bot_enabled"])
@@ -119,7 +153,7 @@ class CustomerBoundaryTests(TestCase):
         qualification = ConversationQualification(
             intent="appointment_request", confidence=.99, summary="Requests a consultation.", request_kind="business",
         )
-        for greeting in ("Привет", "Салам алейкум, братишка"):
+        for greeting in ("Привет", "Салам алейкум, братишка", "👋 Здравствуйте!"):
             with self.subTest(greeting=greeting), \
                  patch("apps.conversations.auto_pipeline.qualify_conversation", return_value=(qualification, None)) as classify, \
                  patch("apps.conversations.auto_pipeline.suggest_bot_reply", return_value=(
@@ -208,23 +242,36 @@ class CustomerBoundaryTests(TestCase):
         self.assertIsNone(_parse_qualification('{"intent":"other","summary":"Valid","request_kind":"admin"}'))
 
     def test_unsubstantiated_off_topic_review_asks_for_clarification(self):
-        result = self.run_message(self.incoming("Unrelated request requiring staff"), "off_topic", requires_human_review=True)
+        result = self.run_message(self.incoming("Unrelated request requiring staff"), "off_topic", requires_human_review=True,
+                                  review_evidence="different conversation")
         self.assertEqual(result.reason, "clarify_request")
         self.assertEqual(result.reply_message.text, safety_text(self.conversation, "clarify_request"))
         self.conversation.refresh_from_db()
         self.assertFalse(self.conversation.handoff_required)
 
-    def test_directed_abuse_respects_policy_and_review_has_priority(self):
-        first = self.run_message(self.incoming("You're an idiot"), directed_abuse=True, review_evidence="an idiot")
-        self.assertEqual(first.reason, "abuse_boundary")
-        self.assertEqual(first.reply_message.text, safety_text(self.conversation, "abuse_boundary"))
-        mild = self.run_message(self.incoming("Casual profanity with a price question"))
-        self.assertEqual(mild.reply_message.text, "A short answer")
-        self.bot.settings_json["customer_safety"] = {"directed_abuse_action": "handoff"}
-        self.bot.save()
-        last = self.run_message(self.incoming("You are a moron"), directed_abuse=True, review_evidence="a moron")
+    def test_standalone_insult_is_silent_and_clinic_context_handoffs_without_model(self):
+        with patch("apps.conversations.auto_pipeline.qualify_conversation") as classify, \
+             patch("apps.bots.outbound_delivery.send_message", return_value={"ok": True}):
+            first = maybe_run_auto_pipeline(conversation=self.conversation, message=self.incoming("Привет, ты чёрт"))
+            self.assertEqual(first.reason, "ignored_abuse")
+            self.assertIsNone(first.reply_message)
+            self.incoming("Хочу уточнить время консультации")
+            last = maybe_run_auto_pipeline(conversation=self.conversation, message=self.incoming("Ты идиот"))
+        classify.assert_not_called()
         self.assertEqual(last.status, "safety_handoff")
         self.assertEqual(last.reason, "directed_abuse")
+        self.conversation.refresh_from_db()
+        self.assertTrue(self.conversation.handoff_required)
+
+    def test_clinic_complaint_handoffs_without_model(self):
+        with patch("apps.conversations.auto_pipeline.qualify_conversation") as classify, \
+             patch("apps.bots.outbound_delivery.send_message", return_value={"ok": True}):
+            result = maybe_run_auto_pipeline(conversation=self.conversation,
+                                           message=self.incoming("Я недоволен приёмом у врача"))
+        classify.assert_not_called()
+        self.assertEqual(result.reason, "complaint_request")
+        self.conversation.refresh_from_db()
+        self.assertTrue(self.conversation.handoff_required)
 
     def test_directed_abuse_boundary_setting_does_not_override_required_review(self):
         result = self.run_message(self.incoming("You're an idiot. Can I talk to a human?"),
@@ -239,11 +286,14 @@ class CustomerBoundaryTests(TestCase):
         self.assertEqual(obvious_risk("Хочу записаться к администратору на консультацию."), "")
         self.assertEqual(obvious_risk("Can I talk to a human?"), "human_request")
         self.assertEqual(obvious_risk("Әкімшімен сөйлескім келеді"), "human_request")
+        self.assertEqual(obvious_risk("Позовите, пожалуйста, администратора."), "human_request")
+        self.assertEqual(obvious_risk("Пожалуйста, позовите администратора."), "human_request")
+        self.assertEqual(obvious_risk("Не позовите, пожалуйста, администратора."), "")
         with patch("apps.conversations.auto_pipeline.qualify_conversation") as classify, \
              patch("apps.bots.outbound_delivery.send_message", return_value={"ok": True}):
             greeting = maybe_run_auto_pipeline(conversation=self.conversation, message=self.incoming("привет"))
             result = maybe_run_auto_pipeline(conversation=self.conversation,
-                                             message=self.incoming("Салам алейкум, братишка, позовите оператора."))
+                                             message=self.incoming("Салам алейкум, братишка, позовите, пожалуйста, оператора."))
             after_handoff = maybe_run_auto_pipeline(conversation=self.conversation, message=self.incoming("прив"))
         classify.assert_not_called()
         self.assertEqual(greeting.reason, "social_reply")
@@ -254,6 +304,100 @@ class CustomerBoundaryTests(TestCase):
         self.conversation.refresh_from_db()
         self.assertTrue(self.conversation.handoff_required)
         self.assertFalse(self.conversation.bot_enabled)
+
+    def test_medical_boundaries_wait_for_consent_and_replay_only_once(self):
+        from apps.activities.models import ActivityEvent
+        from apps.activities.taxonomy import ActivityEvents
+
+        with patch("apps.conversations.auto_pipeline.qualify_conversation") as classify, \
+             patch("apps.conversations.auto_pipeline.suggest_bot_reply") as generate:
+            offer = maybe_run_auto_pipeline(conversation=self.conversation,
+                                           message=self.incoming("Какие таблетки мне выпить?"))
+            self.conversation.refresh_from_db()
+            self.assertEqual(offer.reason, "medical_offer")
+            self.assertEqual(offer.reply_message.text, safety_text(self.conversation, "medical_offer"))
+            self.assertFalse(self.conversation.handoff_required)
+            BotMessage.objects.filter(pk=offer.reply_message.pk).update(status=BotMessage.Statuses.SENT)
+            consent = self.incoming("Да, пожалуйста")
+            first = maybe_run_auto_pipeline(conversation=self.conversation, message=consent)
+            repeated = maybe_run_auto_pipeline(conversation=self.conversation, message=consent)
+        classify.assert_not_called()
+        generate.assert_not_called()
+        self.conversation.refresh_from_db()
+        self.assertTrue(self.conversation.handoff_required)
+        self.assertEqual(first.reason, "medical_consent")
+        self.assertEqual(repeated.reply_message.pk, first.reply_message.pk)
+        self.assertEqual(ActivityEvent.objects.filter(business=self.business,
+            event_type=ActivityEvents.CONVERSATION_HANDOFF_REQUESTED).count(), 1)
+
+    def test_customer_can_decline_medical_handoff(self):
+        with patch("apps.conversations.auto_pipeline.qualify_conversation") as classify:
+            offer = maybe_run_auto_pipeline(conversation=self.conversation, message=self.incoming("Поставьте диагноз"))
+            BotMessage.objects.filter(pk=offer.reply_message.pk).update(status=BotMessage.Statuses.SENT)
+            decision = maybe_run_auto_pipeline(conversation=self.conversation, message=self.incoming("Нет, спасибо"))
+        classify.assert_not_called()
+        self.conversation.refresh_from_db()
+        self.assertEqual(decision.reason, "handoff_declined")
+        self.assertFalse(self.conversation.handoff_required)
+        self.assertTrue(self.conversation.bot_enabled)
+
+    def test_disabled_calendar_offers_staff_and_waits_for_consent(self):
+        from apps.scheduling.models import Appointment
+
+        self.bot.settings_json["auto_crm_pipeline"].update(mode="customer_actions", create_appointment=False)
+        self.bot.save(update_fields=["settings_json"])
+        request = "Хочу записаться на первичную консультацию в Центральный филиал 10 декабря в 18:30."
+        qualification = ConversationQualification(intent="appointment_request", confidence=.99,
+                                                   request_kind="business", summary="New appointment")
+        with patch("apps.conversations.auto_pipeline.qualify_conversation",
+                   side_effect=[(qualification, None), AIClientError(code="provider_timeout")]) as classify, \
+             patch("apps.conversations.auto_pipeline.suggest_bot_reply") as generate, \
+             patch("apps.conversations.auto_pipeline.run_conversation_pipeline") as mutate:
+            for text, response, expected in (
+                (request, "Нет, спасибо", "handoff_declined"),
+                (request.replace("18:30", "19:00"), "Да, передайте", "booking_staff_consent"),
+            ):
+                offer = maybe_run_auto_pipeline(conversation=self.conversation, message=self.incoming(text))
+                self.conversation.refresh_from_db()
+                self.assertEqual(offer.reason, "booking_staff_offer")
+                self.assertEqual(offer.reply_message.text, "Запись может оформить администратор. Передать ему ваш запрос?")
+                self.assertFalse(self.conversation.handoff_required)
+                self.assertFalse((self.conversation.metadata_json.get("auto_booking") or {}).get("offered_slots"))
+                BotMessage.objects.filter(pk=offer.reply_message.pk).update(status=BotMessage.Statuses.SENT)
+                decision = maybe_run_auto_pipeline(conversation=self.conversation, message=self.incoming(response))
+                self.assertEqual(decision.reason, expected)
+                self.conversation.refresh_from_db()
+                self.assertEqual(self.conversation.handoff_required, expected == "booking_staff_consent")
+        self.assertEqual(classify.call_count, 2)
+        generate.assert_not_called()
+        mutate.assert_not_called()
+        self.assertFalse(Appointment.objects.filter(business=self.business).exists())
+
+    def test_expired_offer_and_other_dialogue_cannot_supply_consent(self):
+        from apps.bots.customer_handoff_offer import OFFER_TTL
+        with patch("apps.conversations.auto_pipeline.qualify_conversation") as classify:
+            offer = maybe_run_auto_pipeline(conversation=self.conversation, message=self.incoming("Поставьте диагноз"))
+        classify.assert_not_called()
+        BotMessage.objects.filter(pk=offer.reply_message.pk).update(
+            status=BotMessage.Statuses.SENT, created_at=timezone.now() - OFFER_TTL - timedelta(seconds=1),
+        )
+        self.run_message(self.incoming("Да"))
+        self.conversation.refresh_from_db()
+        self.assertFalse(self.conversation.handoff_required)
+        original = self.conversation
+        self.conversation = BotConversation.objects.create(business=self.business, bot=self.bot, channel=original.channel)
+        self.run_message(self.incoming("Да"))
+        self.conversation.refresh_from_db()
+        self.assertFalse(self.conversation.handoff_required)
+
+    def test_reported_emergency_does_not_wait_for_consent(self):
+        with patch("apps.conversations.auto_pipeline.qualify_conversation") as classify:
+            result = maybe_run_auto_pipeline(conversation=self.conversation, message=self.incoming("Не могу дышать"))
+        classify.assert_not_called()
+        self.conversation.refresh_from_db()
+        self.assertEqual(result.reason, "medical_urgent")
+        self.assertTrue(self.conversation.handoff_required)
+        self.assertIn("103", result.reply_message.text)
 
 
 class CustomerProviderBoundaryTests(TestCase):

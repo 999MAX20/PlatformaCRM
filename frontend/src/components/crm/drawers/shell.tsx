@@ -15,7 +15,7 @@ export function CrmEntityHeader({ data, entity, titleId, onClose, actions }: { d
   const activeStatus = entity.type === "client" ? undefined : data?.[entity.type]?.status;
 
   return (
-    <div className="sticky top-0 z-10 border-b border-platforma-border bg-surface-card/95 px-5 py-4 backdrop-blur-xl sm:px-7">
+    <div className="sticky top-0 z-10 border-b border-platforma-border bg-surface-card px-5 py-4 sm:px-7">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <div className="mb-2 flex flex-wrap items-center gap-2">

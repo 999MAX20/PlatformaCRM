@@ -22,7 +22,10 @@ export function ConversationItem({
   onClick: () => void;
   t: Translate;
 }) {
-  const preview = conversation.last_message?.text || t("conversations.emptyHistoryPreview");
+  const last = conversation.last_message;
+  const preview = last?.text || (last?.media_kind
+    ? t(`conversations.media.kind.${last.media_kind}`)
+    : t("conversations.emptyHistoryPreview"));
   const unread = conversation.unread_count || 0;
   const isSlaOverdue = Boolean(conversation.sla_overdue || (conversation.sla_overdue_minutes || 0) > 0);
   const initials = conversationTitle(conversation, t)
@@ -69,6 +72,7 @@ export function ConversationItem({
         </div>
         <div className="min-w-0 flex-1 text-left">
           <div className="flex items-center gap-2">
+            {conversation.channel === "whatsapp" ? <img src="/integrations_logos/whatsapp.png" alt="WhatsApp" className="h-4 w-4 shrink-0" /> : null}
             <p title={conversationTitle(conversation, t)} className="min-w-0 flex-1 truncate text-sm font-semibold leading-5 text-platforma-text">{conversationTitle(conversation, t)}</p>
             <span className="shrink-0 text-[11px] text-platforma-muted">{formatDateTime(conversation.last_message_at)}</span>
           </div>
@@ -76,7 +80,8 @@ export function ConversationItem({
             {unread > 0 ? <span className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-brand-500 px-1 text-[10px] font-bold text-white">{unread}</span> : null}
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-1.5 leading-4">
-            <span className="text-[11px] text-platforma-muted">{channelLabel(conversation.channel, t)}</span>
+            {conversation.channel !== "whatsapp" ? <span className="text-[11px] text-platforma-muted">{channelLabel(conversation.channel, t)}</span> : null}
+            {conversation.ai_safety?.off_topic ? <span className="rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px] font-bold text-platforma-muted">{t("customerSafety.offTopicBadge")}</span> : null}
             {conversation.handoff_required ? <span className="rounded-full bg-[var(--platforma-danger-soft)] px-1.5 py-0.5 text-[10px] font-bold text-platforma-danger">{t("conversations.noReply")}</span> : null}
             {isSlaOverdue ? <span className="rounded-full bg-[var(--platforma-danger-soft)] px-1.5 py-0.5 text-[10px] font-bold text-platforma-danger">{t("conversations.slaOverdue")}</span> : null}
             {!conversation.handoff_required && !conversation.bot_enabled ? <span className="rounded-full bg-[var(--platforma-warning-soft)] px-1.5 py-0.5 text-[10px] font-bold text-platforma-warning">{t("conversations.paused")}</span> : null}

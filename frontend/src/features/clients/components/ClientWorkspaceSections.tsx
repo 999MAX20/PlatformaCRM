@@ -17,6 +17,7 @@ import {
   EntityWorkspaceSection as SharedEntityWorkspaceSection,
 } from "../../../components/crm";
 import { formatTimelineEventText } from "../../../components/crm/drawers/timelineHelpers";
+import { timelineSummary } from "../../timeline/timelinePresentation";
 import { Button } from "../../../components/ui/Button";
 import { EmptyState } from "../../../components/ui/StateViews";
 import { StatusBadge } from "../../../components/ui/StatusBadge";
@@ -336,6 +337,7 @@ export function ConversationsList({
 
 export function TimelineList({
   cardTimeline,
+  showEventType = true,
 }: {
   cardTimeline: Array<{
     id: Id;
@@ -343,6 +345,7 @@ export function TimelineList({
     event_type: string;
     created_at: string;
   }>;
+  showEventType?: boolean;
 }) {
   const { t } = useI18n();
   if (!cardTimeline.length)
@@ -361,8 +364,8 @@ export function TimelineList({
             <p className="truncate font-bold text-platforma-text">
               {formatTimelineEventText(event, t)}
             </p>
-            {event.event_type !== "visit_plan_changed" ? <p className="mt-0.5 text-xs font-semibold text-platforma-faint">
-              {event.event_type}
+            {showEventType && event.event_type !== "visit_plan_changed" ? <p className="mt-0.5 text-xs font-semibold text-platforma-faint">
+              {timelineSummary(event.event_type, t)}
             </p> : null}
           </div>
         </div>

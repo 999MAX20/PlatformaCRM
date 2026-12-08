@@ -1,21 +1,24 @@
 import json
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
 from apps.branches.models import Branch
-from apps.businesses.access import Actions, Resources, assert_can
+from apps.businesses.access import Actions, Resources, assert_can, has_local_demo_access
 from apps.businesses.models import Business
 from apps.clients.models import Client
 from .audit import write_patient_audit
 from .identity_crypto import MedicalDataUnavailable, decrypt_medical_value
 from .identity_policy import verification_form
 from .models import MedicalAuditEvent, MedicalRoleAssignment, PatientProfile
+from .owner_reads import can_read_medical_as_owner
+from .patient_demographic_fields import PATIENT_DEMOGRAPHIC_LIMITS
 from .role_access import assert_medical_branch_permission
 
 
-def reception_context(*, actor, business_id, branch_id, action):
+def reception_context(*, actor, business_id, branch_id, action, owner_read=False):
     if any(type(value) is not int or value <= 0 for value in (business_id, branch_id)):
         raise ValidationError({"scope": "Select a valid business and branch."})
     if not actor or not actor.is_authenticated:
@@ -27,19 +30,26 @@ def reception_context(*, actor, business_id, branch_id, action):
     if business is None:
         raise NotFound()
     branch = Branch.objects.filter(pk=branch_id, business=business).first()
+    if owner_read and action == "view" and branch is not None and can_read_medical_as_owner(actor, business):
+        return actor, business, branch
     role = assert_medical_branch_permission(actor, business, "medical_patients", action, branch=branch)
-    if role.kind != MedicalRoleAssignment.Kinds.RECEPTION:
+    demo_admission = (action == "view" or (action == "create" and role.kind == MedicalRoleAssignment.Kinds.HEAD
+                                           and role.member_id == settings.DEV_FULL_ACCESS_MEMBER_ID))
+    if role.kind != MedicalRoleAssignment.Kinds.RECEPTION and not (demo_admission and has_local_demo_access(actor, business)):
         raise PermissionDenied()
     return actor, business, branch
 
 
 def patient_administration_access(*, actor, business_id, branch_id):
     actor, business, branch = reception_context(
-        actor=actor, business_id=business_id, branch_id=branch_id, action="view")
+        actor=actor, business_id=business_id, branch_id=branch_id, action="view", owner_read=True)
     actions = {"view": True}
     for action in ("create", "update", "approve"):
         try:
-            assert_medical_branch_permission(actor, business, "medical_patients", action, branch=branch)
+            if action in {"create", "approve"}:
+                reception_context(actor=actor, business_id=business.pk, branch_id=branch.pk, action=action)
+            else:
+                assert_medical_branch_permission(actor, business, "medical_patients", action, branch=branch)
         except PermissionDenied:
             actions[action] = False
         else:
@@ -58,7 +68,7 @@ def patient_demographics(patient):
     try:
         values = json.loads(decrypt_medical_value(patient.demographics_encrypted, purpose="demographics",
             business_id=patient.business_id, subject_id=patient.client_id))
-        if not isinstance(values, dict) or set(values) - {"date_of_birth", "sex", "address"}:
+        if not isinstance(values, dict) or set(values) - PATIENT_DEMOGRAPHIC_LIMITS.keys():
             raise ValueError
         return values
     except (ValueError, TypeError):
@@ -72,7 +82,8 @@ def read_patient_administration(*, actor, business_id, branch_id, patient_id=Non
     identifier = patient_id if patient_id is not None else client_id
     if type(identifier) is not int or identifier <= 0:
         raise ValidationError({"patient": "Select a valid patient or client."})
-    actor, business, branch = reception_context(actor=actor, business_id=business_id, branch_id=branch_id, action="view")
+    actor, business, branch = reception_context(actor=actor, business_id=business_id, branch_id=branch_id,
+        action="view", owner_read=True)
     if patient_id is not None:
         client_id = PatientProfile.objects.filter(pk=patient_id, business=business).values_list("client_id", flat=True).first()
     client = Client.objects.select_for_update().filter(pk=client_id, business=business, is_archived=False).first()

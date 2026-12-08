@@ -84,6 +84,10 @@ class AssistantWorkspaceTests(TestCase):
         response = self.read("managed/", **scope)
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["results"][0]["id"], self.invitation.pk)
+        resolved = self.read("managed/", appointment_id=self.appointment.pk)
+        self.assertEqual(resolved.status_code, 200, resolved.data)
+        self.assertEqual(resolved.data["patient_id"], self.patient.pk)
+        self.assertEqual(self.read("candidates/", appointment_id=self.appointment.pk).status_code, 400)
         self.assertEqual(self.read("candidates/", **scope).data["results"], [])
         self.assertEqual(self.read("managed/", **(scope | {"patient_id": self.patient.pk + 1000})).status_code, 403)
 

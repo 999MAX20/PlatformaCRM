@@ -7,16 +7,12 @@ import { Modal } from "../../../components/ui/Modal";
 import { ErrorState } from "../../../components/ui/StateViews";
 import { getApiErrorMessage } from "../../../api/client";
 import { useI18n } from "../../../lib/i18n";
-import { AgentScenarioCard } from "./AgentScenarioCard";
 
 export function CreateAgentModal({
   canManage,
   isCreating,
   error,
   name,
-  scenario,
-  onScenarioChange,
-  hasCRMAgent,
   onClose,
   onNameChange,
   onSubmit,
@@ -26,9 +22,6 @@ export function CreateAgentModal({
   isCreating: boolean;
   error: unknown;
   name: string;
-  scenario: "inbox" | "crm" | null;
-  onScenarioChange: (scenario: "inbox" | "crm") => void;
-  hasCRMAgent: boolean;
   onClose: () => void;
   onNameChange: (name: string) => void;
   onSubmit: () => void;
@@ -51,24 +44,23 @@ export function CreateAgentModal({
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (canManage && !isCreating && scenario === "inbox" && name.trim()) onSubmit();
+          if (canManage && !isCreating && name.trim()) onSubmit();
         }}
       >
-        {error ? <ErrorState error={error} message={getApiErrorMessage(error)} /> : null}
+        {error ? <ErrorState inFlow error={error} message={getApiErrorMessage(error)} /> : null}
         <Input
           ref={nameInputRef}
           autoFocus
+          required
+          maxLength={255}
+          disabled={!canManage || isCreating}
           label={t("aiAgents.agentName")}
           value={name}
           onChange={(event) => onNameChange(event.target.value)}
           placeholder={t("aiAgents.agentNamePlaceholder")}
         />
-        <fieldset disabled={isCreating} className="min-w-0 space-y-3">
-          <legend className="mb-2 text-sm font-semibold">{t("aiScenario.choose")}</legend>
-          {(["inbox", "crm"] as const).map(value => <AgentScenarioCard key={value} value={value} selected={scenario === value} unavailable={value === "crm" && hasCRMAgent} onSelect={() => onScenarioChange(value)} />)}
-        </fieldset>
         <div className="flex justify-center">
-          <Button type="submit" variant="primary" disabled={!canManage || !name.trim() || scenario !== "inbox"} isLoading={isCreating}>
+          <Button type="submit" variant="primary" disabled={!canManage || !name.trim()} isLoading={isCreating}>
             <Plus aria-hidden="true" size={16} />
             {t("aiAgents.createAgent")}
           </Button>
@@ -80,12 +72,14 @@ export function CreateAgentModal({
 
 export function UnsavedAgentChangesModal({
   isSaving,
+  saveError,
   onClose,
   onDiscard,
   onSave,
   open,
 }: {
   isSaving: boolean;
+  saveError?: React.ReactNode;
   onClose: () => void;
   onDiscard: () => void;
   onSave: () => void;
@@ -96,6 +90,7 @@ export function UnsavedAgentChangesModal({
   return (
     <Modal title={t("aiAgents.unsavedTitle")} open={open} onClose={onClose}>
       <p className="text-sm font-medium leading-6 text-platforma-subtle">{t("aiAgents.unsavedText")}</p>
+      {saveError ? <div className="mt-3">{saveError}</div> : null}
       <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <Button type="button" variant="secondary" onClick={onClose}>
           {t("common.cancel")}

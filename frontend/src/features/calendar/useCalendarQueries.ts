@@ -13,20 +13,20 @@ import { taskDateISO } from "../tasks/workspaceUtils";
 import type { Appointment } from "../../types";
 
 import { getCalendarRange, shiftDateValue } from "./calendarUtils";
-import type { CalendarViewMode } from "./calendarTypes";
+import { dentalVisitRefreshInterval } from "./appointmentDisplayStatus";
 
 type Args = {
   business: ReturnType<typeof useActiveBusiness>["business"];
   userId: number | undefined;
   canViewTasks: boolean;
   calendarRange: ReturnType<typeof getCalendarRange>;
-  viewMode: CalendarViewMode;
   inspectorOpen: boolean;
   businessTimeZone: string;
   branchFilter: string;
   serviceFilter: string;
   resourceFilter: string;
   statusFilter: string;
+  timeWindow?: { from: string; to: string };
   date: string;
   appointmentIdFromUrl: number | null;
 };
@@ -35,21 +35,27 @@ export function useCalendarQueries({
   userId,
   canViewTasks,
   calendarRange,
-  viewMode,
   inspectorOpen,
   businessTimeZone,
   branchFilter,
   serviceFilter,
   resourceFilter,
   statusFilter,
+  timeWindow,
   date,
   appointmentIdFromUrl,
 }: Args) {
-  const detailRange = viewMode === "year" ? { start: date, end: shiftDateValue(date, 1) } : calendarRange;
-  const detailsEnabled = viewMode !== "year" || inspectorOpen || !!appointmentIdFromUrl;
+  const detailRange = calendarRange;
+  const dentalRefresh = business?.business_type === "dentistry" ? {
+    refetchInterval: dentalVisitRefreshInterval,
+    refetchOnWindowFocus: "always" as const,
+  } : {};
   const branchesQuery = useQuery({
     queryKey: ["branches", business?.id],
     queryFn: () => branchesApi.listAll({ business: business!.id }),
+    select: branches => business?.business_type === "dentistry"
+      ? branches.filter(branch => branch.can_work && !branch.archived_at)
+      : branches,
     enabled: !!business,
   });
   const hasBranches = !!branchesQuery.data?.length;
@@ -81,7 +87,7 @@ export function useCalendarQueries({
           ) - 1,
         ).toISOString(),
       }),
-    enabled: !!business?.id && canViewTasks && detailsEnabled,
+    enabled: !!business?.id && canViewTasks,
   });
   const appointments = useQuery({
     queryKey: [
@@ -96,35 +102,29 @@ export function useCalendarQueries({
       resourceFilter,
       statusFilter,
       branchFilter,
+      timeWindow?.from,
+      timeWindow?.to,
     ],
     queryFn: () =>
       appointmentsApi.listAll({
         business: business!.id,
-        start_from: detailRange.start,
-        start_to: detailRange.end,
+        start_from: timeWindow?.from ?? detailRange.start,
+        start_to: timeWindow?.to ?? detailRange.end,
         service: serviceFilter ? Number(serviceFilter) : "",
         resource: resourceFilter ? Number(resourceFilter) : "",
         status: statusFilter as Appointment["status"] | "",
         branch: branchFilter ? Number(branchFilter) : "",
       }),
-    enabled: Boolean(business?.id) && detailsEnabled,
+    enabled: Boolean(business?.id),
+    ...dentalRefresh,
   });
-  const yearSummary = useQuery({
-    queryKey: ["appointments", "calendar-summary", business?.id, userId, businessTimeZone,
-      calendarRange.start, calendarRange.end, serviceFilter, resourceFilter, statusFilter, branchFilter],
-    queryFn: () => appointmentsApi.calendarSummary({
-      business: business!.id, start_from: calendarRange.start, start_to: calendarRange.end,
-      service: serviceFilter ? Number(serviceFilter) : "", resource: resourceFilter ? Number(resourceFilter) : "",
-      status: statusFilter as Appointment["status"] | "", branch: branchFilter ? Number(branchFilter) : "",
-    }),
-    enabled: !!business?.id && viewMode === "year",
-  });
-  const outsideDay = inspectorOpen && viewMode !== "year" && (date < calendarRange.start || date >= calendarRange.end);
+  const outsideDay = inspectorOpen && (date < calendarRange.start || date >= calendarRange.end);
   const inspectorAppointments = useQuery({
     queryKey: ["appointments", "inspector-day", business?.id, userId, date, businessTimeZone, serviceFilter, resourceFilter, statusFilter, branchFilter],
     enabled: !!business?.id && outsideDay,
     queryFn: () => appointmentsApi.listAll({ business: business!.id, start_from: date, start_to: shiftDateValue(date, 1),
       service: serviceFilter, resource: resourceFilter, status: statusFilter, branch: branchFilter }),
+    ...dentalRefresh,
   });
   const inspectorTasks = useQuery({
     queryKey: ["tasks", "inspector-day", business?.id, userId, date, businessTimeZone],
@@ -188,7 +188,6 @@ export function useCalendarQueries({
     branchCatalog,
     tasks,
     appointments,
-    yearSummary,
     outsideDay,
     inspectorAppointments,
     inspectorTasks,

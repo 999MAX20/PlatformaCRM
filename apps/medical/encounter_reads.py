@@ -1,4 +1,5 @@
 from django.db import transaction
+from django.db.models import Q
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
 from apps.businesses.models import Business
@@ -7,6 +8,7 @@ from .audit import write_patient_audit
 from .encounter_content import read_encounter_revision
 from .identity_crypto import MedicalDataUnavailable
 from .models import DentalMedicalRecord, MedicalEncounter, MedicalEncounterRevision, PatientProfile
+from .owner_reads import can_read_medical_as_owner, owner_medical_appointment
 from .participation_access import assert_treatment_medical_basis
 from .role_access import assert_medical_role_permission
 
@@ -21,12 +23,16 @@ def _clinical_read_context(*, actor, business_id, patient_id, appointment_id, pa
     business = Business.objects.select_for_update().filter(pk=business_id).first()
     if business is None:
         raise NotFound()
-    assert_medical_role_permission(actor, business, "medical_records", "view")
+    owner_read = appointment_id is not None and can_read_medical_as_owner(actor, business)
+    if not owner_read:
+        assert_medical_role_permission(actor, business, "medical_records", "view")
     patient = PatientProfile.objects.select_for_update().filter(pk=patient_id,
         business=business, client__business_id=business_id).first()
     if patient is None:
         raise NotFound()
-    if appointment_id is not None:
+    if owner_read:
+        owner_medical_appointment(business, appointment_id, patient=patient)
+    elif appointment_id is not None:
         assert_appointment_medical_basis(actor=actor, business=business, patient_id=patient_id,
             appointment_id=appointment_id)
     else:
@@ -56,7 +62,8 @@ def read_encounter_for_treating_clinician(*, actor, business_id, patient_id, ver
 @transaction.atomic
 def read_clinical_workspace(*, actor, business_id, patient_id, appointment_id=None,
                             participation_id=None, before_id=None, limit=20,
-                            branch_id=None, author_id=None, state=None, date_from=None, date_to=None):
+                            branch_id=None, author_id=None, state=None, date_from=None, date_to=None,
+                            history_appointment_id=None):
     from .encounter_filters import encounter_filter_options, filter_encounters
     if type(limit) is not int or not 1 <= limit <= 50 or (
             before_id is not None and (type(before_id) is not int or before_id <= 0)):
@@ -67,10 +74,21 @@ def read_clinical_workspace(*, actor, business_id, patient_id, appointment_id=No
     write_patient_audit(actor=actor, business=business, patient=patient, action="read", record=record)
     encounters = MedicalEncounter.objects.select_related("branch", "primary_clinician__user").filter(
         business=business, patient=patient).order_by("-pk")
+    if history_appointment_id is not None:
+        if type(history_appointment_id) is not int or history_appointment_id <= 0:
+            raise ValidationError({"history_appointment_id": "Select a valid appointment."})
+        encounters = encounters.filter(appointment_id=history_appointment_id)
     options = encounter_filter_options(encounters, business=business)
     encounters = filter_encounters(encounters, branch_id=branch_id, author_id=author_id,
         state=state, date_from=date_from, date_to=date_to)
-    if before_id is not None:
+    if state == "finalized":
+        encounters = encounters.order_by("-started_at", "-pk")
+        if before_id is not None:
+            cursor = encounters.filter(pk=before_id).values_list("started_at", flat=True).first()
+            if cursor is None:
+                raise ValidationError({"pagination": "Select a cursor from the completed encounters."})
+            encounters = encounters.filter(Q(started_at__lt=cursor) | Q(started_at=cursor, pk__lt=before_id))
+    elif before_id is not None:
         encounters = encounters.filter(pk__lt=before_id)
     page = list(encounters[:limit + 1])
     rows = [_encounter_summary(actor=actor, business=business, patient=patient, encounter=encounter)

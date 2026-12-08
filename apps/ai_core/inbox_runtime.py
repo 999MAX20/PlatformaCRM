@@ -32,6 +32,7 @@ def reset_inbox_memory(*, conversation, actor):
     thread.save(update_fields=["memory_epoch", "memory_since", "memory_json", "updated_at"])
     thread.turns.filter(status=AgentTurn.Statuses.PREPARING).update(status=AgentTurn.Statuses.CANCELLED, completed_at=timezone.now())
     metadata = dict(conversation.metadata_json or {})
+    metadata.pop("customer_appointment_change", None)
     booking = dict(metadata.get("auto_booking") or {})
     for key in ("offered_slots", "offered_at", "offer_message_id", "runtime_fingerprint"):
         booking.pop(key, None)
@@ -108,6 +109,8 @@ def run_inbound_once(*, conversation, message, channel, run, batch_message_ids=N
                    "qualification": decision.qualification.to_dict() if decision.qualification else None,
                    "reply_message_id": decision.reply_message.pk if decision.reply_message else None,
                    "reply_error": decision.reply_error}
+        if decision.provider_failure:
+            payload["provider_failure"] = decision.provider_failure
         if decision.booking:
             payload["booking"] = {"status": decision.booking.status, "reason": decision.booking.reason,
                 "appointment_id": decision.booking.appointment.pk if decision.booking.appointment else None,
@@ -144,6 +147,7 @@ def _replay(turn, conversation):
         ai_log_id=payload.get("ai_log_id"), confirmation_policy=payload.get("confirmation_policy"),
         qualification=qualification_from_payload(payload["qualification"]) if payload.get("qualification") else None,
         reply_message=conversation.messages.filter(pk=payload.get("reply_message_id")).first(), reply_error=payload.get("reply_error", ""))
+    decision.provider_failure = payload.get("provider_failure")
     if payload.get("result"):
         data = payload["result"]
         records = {key: model.objects.filter(business_id=conversation.business_id, pk=data.get(key)).first()

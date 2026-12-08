@@ -27,7 +27,7 @@ export function StaffAssignments({ resource, branches, onDirtyChange }: { resour
         if (dirty && !(await confirm({ title: t("workingHours.discardChanges"), confirmLabel: t("actions.discardChanges"), tone: "warning" })).confirmed) return;
         setDirty(false); setSelected(next);
       }} />
-    {query.isLoading ? <LoadingState /> : query.error ? <ErrorState error={query.error} action={<Button onClick={() => void query.refetch()}>{t("common.retry")}</Button>} /> : branch && query.data ?
+    {query.isLoading ? <LoadingState /> : query.error ? <ErrorState error={query.error} onReadRetry={() => query.refetch({ cancelRefetch: false })} retrying={query.isFetching} /> : branch && query.data ?
       branch.uses_business_defaults ? <p className="text-sm text-platforma-subtle">{t("business.automaticAssignment")}</p> :
         <AssignmentForm key={`${branch.id}:${resource.id}`} branch={branch} resource={resource} catalog={query.data} onDirtyChange={setDirty} /> : null}
   </section>;

@@ -28,7 +28,7 @@ export function SharedKnowledgePicker({ open, onClose, businessId, agentId, conn
       <p className="text-sm leading-6 text-platforma-subtle">{t("aiAgents.knowledge.sharedExplanation")}</p>
       <p className="text-sm leading-6 text-platforma-subtle">{t("aiAgents.knowledge.textOnly")}</p>
       {shared.isLoading ? <LoadingState /> : shared.error ? <ErrorState error={shared.error}
-        action={<Button variant="secondary" onClick={() => void shared.refetch()}>{t("common.retry")}</Button>} /> :
+        onReadRetry={() => shared.refetch({ cancelRefetch: false })} retrying={shared.isFetching} /> :
         items.length ? items.map(item => <article key={item.id} className="flex flex-wrap items-start justify-between gap-3 border-b border-platforma-border py-3">
           <div className="min-w-0 flex-1 basis-48"><h4 className="break-words font-semibold">{item.title}</h4>
             <p id={`${id}-content-${item.id}`} className={`mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-platforma-subtle ${reading === item.id ? "" : "line-clamp-3"}`}>{item.content}</p>

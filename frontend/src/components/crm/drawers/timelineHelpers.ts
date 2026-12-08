@@ -123,6 +123,9 @@ export function formatTimelineEventText(event: Pick<ActivityEvent, "event_type" 
   const labelKey = `crmCard.timelineEvent.${event.event_type}`;
   const translatedLabel = t(labelKey);
   if (translatedLabel && translatedLabel !== labelKey) return translatedLabel;
+  const eventKey = `timeline.eventType.${event.event_type.replace(".", "_")}`;
+  const eventLabel = t(eventKey);
+  if (eventLabel && eventLabel !== eventKey) return eventLabel;
   return event.text || formatToken(event.event_type);
 }
 

@@ -65,5 +65,5 @@ def diagnostics(business, *, search="", page=1, page_size=20):
             "role": row.role, "status": row.status, "expires_at": row.expires_at,
             "protected": row.role == "owner" or row.email.casefold() == business.owner.email.casefold(),
             "revision": revision(business, row)} for row in invitations[start:start + page_size]],
-        "roles": list(BusinessRole.objects.filter(business=business, is_active=True).exclude(preset_key="owner").values("id", "name")),
+        "roles": [],
         "requests": [projection(row) for row in repair_rows().filter(business=business)[:50]]}

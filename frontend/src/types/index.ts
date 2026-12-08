@@ -110,8 +110,36 @@ export type DealSummary = {
   by_stage: Record<string, number>;
 };
 
+export type BookingReminder = {
+  phone: string;
+  channel: "whatsapp" | "sms";
+  template: "reminder" | "confirmation";
+  send_at: string;
+};
+
+export type BookingProfile = {
+  referrer?: string;
+  curator?: number | null;
+  curator_name?: string;
+  inviter?: number | null;
+  inviter_name?: string;
+  color?: "" | "blue" | "green" | "orange" | "purple";
+  patient_status?: string;
+};
+
 export type Appointment = {
   reserved_resources?: { resource: Id; resource_name: string }[];
+  second_resource?: Id | null;
+  second_resource_name?: string | null;
+  booking_assistant?: Id | null;
+  booking_assistant_name?: string | null;
+  second_room?: Id | null;
+  second_room_name?: string | null;
+  booking_reminder?: Partial<BookingReminder>;
+  booking_reason?: string | null;
+  booking_source?: string | null;
+  booking_first_visit?: boolean;
+  booking_profile?: BookingProfile;
   visit_plan?: Id | null;
   responsible_user?: Id | null;
   responsible_user_name?: string;
@@ -128,8 +156,8 @@ export type Appointment = {
   client_phone?: string;
   lead: Id | null;
   lead_title?: string;
-  service: Id;
-  service_name?: string;
+  service: Id | null;
+  service_name?: string | null;
   service_duration_minutes?: number;
   resource: Id | null;
   resource_name?: string | null;
@@ -137,6 +165,7 @@ export type Appointment = {
   start_at: string;
   end_at: string;
   status: "created" | "confirmed" | "cancelled" | "rescheduled" | "completed" | "no_show";
+  visit_status?: "in_progress" | "completed" | null;
   source: "website" | "telegram" | "whatsapp" | "instagram" | "manual" | "bot";
   notes: string;
   is_archived?: boolean;
@@ -157,7 +186,7 @@ export type Notification = {
   client_name?: string | null;
   appointment: Id | null;
   channel: "telegram" | "whatsapp" | "email" | "sms" | "system";
-  category: "sales" | "finance" | "system" | "ai_alerts" | "outreach" | "tasks";
+  category: "sales" | "finance" | "system" | "ai_alerts" | "outreach" | "tasks" | "appointments" | "reception" | "participation" | "messages" | "announcements";
   priority: "low" | "normal" | "high" | "urgent";
   text: string;
   send_at: string;
@@ -167,6 +196,7 @@ export type Notification = {
   read_at: string | null;
   is_read: boolean;
   kind?: "work" | "announcement";
+  event_code?: string;
   message_key?: string;
   message_params?: Record<string, string>;
   author_name?: string;
@@ -303,7 +333,7 @@ export type ScopedManagerPerformance = {
 };
 
 export type { Id } from "./core";
-export type { User, CurrentUser, UserPreference, SocialIdentitySummary, EffectivePermission, BusinessMembershipSummary, BusinessCapabilitySummary, BusinessRole, RolePermission, TeamDepartment, TeamMember, BusinessInvitation } from "./identity";
+export type { User, CurrentUser, UserPreference, SocialIdentitySummary, EffectivePermission, BusinessMembershipSummary, BusinessCapabilitySummary, BusinessRole, RolePermission, TeamDepartment, TeamMember, BusinessInvitation, BranchAccessSelection, StaffPosition, ColleagueGrant, ColleagueSection } from "./identity";
 export type { Business, OnboardingTemplate, OnboardingChecklistItem, OnboardingStatus, ApplyOnboardingTemplateResponse } from "./business";
 export type { SubscriptionPlan, Subscription, UsageSummaryItem, EntitlementSummaryItem } from "./billing";
 export type { PlatformOperationsSummary, PlatformMerchantOperations, PlatformMerchantHealth, PlatformSupportAction, PlatformSupportStep, PlatformSupportWorkflow, PlatformOverview, PlatformHealthGate, PlatformProviderRolloutCheck, PlatformOperationsHealth, PlatformMerchant, PlatformClinicService } from "./platform";

@@ -7,7 +7,7 @@ from apps.businesses.models import Business
 from apps.core.models import AuditLog
 
 
-@override_settings(AUTH_PRIVILEGED_MFA_REQUIRED=False)
+@override_settings(AUTH_PRIVILEGED_MFA_REQUIRED=False, DENTAL_MEDICAL_RELEASE_ENABLED=True)
 class SignupDocumentTests(TestCase):
     def setUp(self):
         cache.clear()

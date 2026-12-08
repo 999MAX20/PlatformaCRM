@@ -1,6 +1,7 @@
 from django.core.files.uploadhandler import MemoryFileUploadHandler, StopUpload
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -10,11 +11,14 @@ from rest_framework.views import APIView
 from apps.ai_core.conversation_access import voice_access
 from apps.ai_core.providers.base import AIProviderError
 from apps.ai_core.providers.elevenlabs_realtime import create_session_token, realtime_ready
+from apps.ai_core.providers.speechkit_tts import configured_for as tts_configured_for
 from apps.ai_core.speech import MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS, transcribe_audio
 from apps.ai_core.speech_configuration import speech_ready
 from apps.ai_core.speech_context import speech_name_terms
 from apps.ai_core.speech_formatting import format_transcript
+from apps.core.domain_errors import ModuleDisabled
 from apps.core.permissions import accessible_businesses
+from apps.medical.role_access import assert_medical_role_permission
 
 
 class AudioUploadHandler(MemoryFileUploadHandler):
@@ -33,6 +37,19 @@ def speech_scope(user, business_id):
     business = get_object_or_404(accessible_businesses(user), pk=business_id)
     voice_access(business=business, user=user)
     return business
+
+
+def formy_medical_role(user, business):
+    if business.business_type != "dentistry":
+        return None
+    for resource in ("medical_patients", "medical_records", "medical_documents"):
+        try:
+            return assert_medical_role_permission(user, business, resource, "view").kind
+        except PermissionDenied:
+            continue
+        except ModuleDisabled:
+            break
+    return None
 
 
 class SpeechInput(serializers.Serializer):
@@ -70,8 +87,9 @@ class SpeechView(APIView):
     def get(self, request):
         business_id = serializers.IntegerField(min_value=1).run_validation(request.query_params.get("business"))
         business = speech_scope(request.user, business_id)
-        return Response({"business": business.pk,
+        return Response({"business": business.pk, "medical_role": formy_medical_role(request.user, business),
             "ready": speech_ready(), "realtime_ready": realtime_ready(),
+            "synthesis_ready": tts_configured_for(business.pk),
             "max_seconds": MAX_AUDIO_SECONDS, "max_bytes": MAX_AUDIO_BYTES})
 
     def post(self, request):

@@ -99,6 +99,23 @@ class PatientAdministrationAPITests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["identity_status"], "verified")
 
+    def test_patient_card_demographics_round_trip(self):
+        pk = self.create_patient()
+        url = f"{self.collection}{pk}/"
+        demographics = {
+            "last_name": "Example", "first_name": "Patient", "date_of_birth": "1990-01-02",
+            "nationality": "Example nationality", "settlement_type": "city",
+            "locality": "Example city", "street": "Example street", "house": "3B",
+            "workplace": "Example employer", "insurer": "Example insurer", "policy_number": "EX-01",
+        }
+        saved = self.api.post(url + "preliminary/", {**self.scope, "expected_revision": 1,
+            "demographics": demographics, "iin": None, "reason": "Complete patient questionnaire"},
+            format="json", HTTP_IDEMPOTENCY_KEY="patient-card-demographics")
+        self.assertEqual(saved.status_code, 200, saved.data)
+        read = self.api.get(url, self.scope)
+        self.assertEqual(read.status_code, 200, read.data)
+        self.assertEqual(read.data["demographics"], demographics)
+
     def test_full_administrative_http_flow(self):
         pk = self.create_patient()
         url = f"{self.collection}{pk}/"
@@ -160,14 +177,15 @@ class PatientAdministrationAPITests(TestCase):
         self.assignment.save(update_fields=["revoked_at"])
         self.assertEqual(self.api.get(url, self.scope).status_code, 403)
 
-    def test_access_projection_denies_owner_doctor_branch_and_invalid_query(self):
+    def test_access_projection_limits_owner_to_read_and_denies_unassigned_doctor(self):
         url = self.collection + "access/"
         self.assertEqual(self.api.get(url, {**self.scope, "client_id": self.patient_client.pk}).status_code, 400)
         self.assertEqual(self.api.get(url, {**self.scope, "branch_id": 999999}).status_code, 403)
         self.api.force_authenticate(self.owner)
-        denied = self.api.get(url, self.scope)
-        self.assertEqual(denied.status_code, 403)
-        self.assertEqual(denied["Cache-Control"], "no-store, private")
+        owner_access = self.api.get(url, self.scope)
+        self.assertEqual(owner_access.status_code, 200)
+        self.assertEqual(owner_access.data["actions"], {"view": True, "create": False, "update": False, "approve": False})
+        self.assertEqual(owner_access["Cache-Control"], "no-store, private")
         self.api.force_authenticate(self.reception)
         self.assignment.kind = "doctor"
         self.assignment.save(update_fields=["kind"])
@@ -178,19 +196,35 @@ class PatientAdministrationAPITests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertFalse(PatientProfile.objects.exists())
 
+    def test_local_demo_doctor_can_read_profile_without_identity_approval(self):
+        self.create_patient()
+        self.assignment.kind = "doctor"
+        self.assignment.save(update_fields=["kind"])
+        with self.settings(DEV_FULL_ACCESS_BUSINESS=self.business.slug):
+            access = self.api.get(self.collection + "access/", self.scope)
+            self.assertEqual(access.status_code, 200)
+            self.assertTrue(access.data["actions"]["view"])
+            self.assertFalse(access.data["actions"]["approve"])
+            profile = self.api.get(f"{self.collection}by-client/{self.patient_client.pk}/", self.scope)
+            self.assertEqual(profile.status_code, 200)
+            self.assertEqual(profile["Cache-Control"], "no-store, private")
+        with self.settings(DEV_FULL_ACCESS_BUSINESS=""):
+            self.assertEqual(self.api.get(self.collection + "access/", self.scope).status_code, 403)
+
     def test_no_store_on_success_denial_and_validation(self):
         pk = self.create_patient()
         responses = [self.api.get(f"{self.collection}{pk}/", self.scope), self.api.get(f"{self.collection}{pk}/")]
-        self.api.force_authenticate(self.owner)
+        self.assignment.kind = "doctor"
+        self.assignment.save(update_fields=["kind"])
         responses.append(self.api.get(f"{self.collection}{pk}/", self.scope))
         self.assertEqual([r.status_code for r in responses], [200, 400, 403])
         for response in responses:
             self.assertEqual(response["Cache-Control"], "no-store, private")
 
-    def test_owner_doctor_and_unauthenticated_cannot_use_reception_projection(self):
+    def test_owner_can_read_reception_projection_but_unassigned_doctor_and_anonymous_cannot(self):
         pk = self.create_patient()
         self.api.force_authenticate(self.owner)
-        self.assertEqual(self.api.get(f"{self.collection}{pk}/", self.scope).status_code, 403)
+        self.assertEqual(self.api.get(f"{self.collection}{pk}/", self.scope).status_code, 200)
         self.assignment.kind = "doctor"
         self.assignment.save(update_fields=["kind"])
         self.api.force_authenticate(self.reception)

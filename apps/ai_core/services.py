@@ -12,6 +12,7 @@ from apps.ai_core.context_service import get_business_knowledge_context
 from apps.ai_core.models import AIJob, AIRequestLog
 from apps.ai_core.prompt_service import build_prompt
 from apps.ai_core.grounding import ANSWER_CONTRACT, source_catalog, validate_answer
+from apps.ai_core.job_access import crm_result_fingerprint
 from apps.ai_core.assistant import assert_business_access, build_crm_context
 from apps.businesses.access import Actions, Resources, assert_can
 from apps.billing.models import UsageCounter
@@ -38,6 +39,7 @@ def run_ai_request(
     response_contract=None,
     response_schema=None,
     response_schema_name="analytics_route",
+    reserve_preview_call=None,
 ):
     assert_entitlement_allows(business, EntitlementMetrics.AI_REQUESTS)
     runtime_context = dict(input_json or {})
@@ -95,6 +97,9 @@ def run_ai_request(
         if profile is not None and prompt_type == "bot_suggest_reply":
             agent_preferences = {"role": profile.role_description, "instructions": profile.system_prompt,
                                  "rules": profile.rules_json.get("items", []), "tone": profile.tone}
+            notes = (knowledge_agent.settings_json or {}).get("business_notes")
+            if isinstance(notes, str) and notes.strip():
+                agent_preferences["instructions"] = f"{profile.system_prompt}\n\nBusiness-specific instructions: {notes}"
         elif profile is not None:
             escalation_rules = profile.escalation_rules_json.get("items", [])
     prompt = build_prompt(prompt_type=prompt_type, user_input=user_input, context=context, runtime_context=runtime_context,
@@ -124,14 +129,13 @@ def run_ai_request(
         )
     no_sources = grounded and not sources
     if no_sources:
-        import json
         answers = {
             "ru": "Нет доступных источников для ответа. Проверьте разрешённые источники агента и права доступа.",
             "kk": "Жауап беру үшін қолжетімді дереккөздер жоқ. Агенттің рұқсат етілген дереккөздері мен қолжетімділік құқықтарын тексеріңіз.",
             "en": "No sources are available for an answer. Check the agent's enabled sources and your access permissions.",
         }
         answer = answers.get(response_language, answers["ru"])
-        result = AIClientResult(output_text=json.dumps({"answer": answer, "source_ids": [], "no_data": True}), model="", provider="none")
+        result = AIClientResult(output_text=answer, model="", provider="none", provider_state="no_data")
     else:
         if source == AIRequestLog.Sources.BOT:
             from apps.bots.safety_content import contains_secret
@@ -144,6 +148,8 @@ def run_ai_request(
                 if not reserve_call(conversation=customer_conversation, stage=prompt_type):
                     safety_handoff(customer_conversation, "call_limit")
                     raise AIClientError(code="customer_call_limit", retryable=False)
+            elif reserve_preview_call is not None and not reserve_preview_call(prompt_type):
+                raise AIClientError(code="customer_call_limit", retryable=False)
         result = generate_text(
             prompt, prompt_type=prompt_type, model=model, model_tier=model_tier,
             temperature=temperature, allow_mock=allow_mock,
@@ -162,7 +168,7 @@ def run_ai_request(
             current_context = []
         if current_context != context:
             raise PermissionDenied("Agent knowledge changed while preparing the answer. Please retry.")
-    if grounded:
+    if grounded and not no_sources:
         result = validate_answer(result, sources, response_language or "ru")
     log = AIRequestLog.objects.create(
         business=business,
@@ -294,10 +300,12 @@ def process_ai_job(job_id):
                 result_json = prepare_agent_turn(runtime_context["turn_id"])
                 log = None  # Detailed private results stay behind the thread API.
             else:
+                snapshot = ""
                 if job.source == AIRequestLog.Sources.CRM:
                     assert_business_access(job.user, job.business)
                     assert_can(job.user, job.business, Resources.AI_ASSISTANT, Actions.SUGGEST)
                     runtime_context = {"crm_context": build_crm_context(job.business, user=job.user)}
+                    snapshot = crm_result_fingerprint(job.business, job.user, runtime_context["crm_context"])
                 result, log = run_ai_request(
                     business=job.business, user=job.user, source=job.source,
                     prompt_type=job.prompt_type, user_input=job.input_json.get("user_input", ""),
@@ -308,6 +316,7 @@ def process_ai_job(job_id):
                     "tokens_used": result.tokens_used, "log_id": log.id, "is_mock": result.is_mock,
                     "provider_state": result.provider_state, "sources": result.sources,
                     "context": runtime_context.get("crm_context", {}).get("summary", {}),
+                    "_scope_fingerprint": snapshot,
                 }
         updates = {
             "status": AIJob.Statuses.SUCCEEDED, "result_json": result_json,

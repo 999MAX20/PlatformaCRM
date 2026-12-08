@@ -1,3 +1,4 @@
+import { withCrmConfirmation } from "./crm-confirm";
 import { test, expect, type Page, type TestInfo } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { ru } from "../src/lib/i18n/ru";
@@ -218,8 +219,8 @@ test("template reviewer: stale decision and denied command clear private data", 
   await dialog.getByRole("button", { name: t["medical.templates.approveConfirm"], exact: true }).click();
   await expect(dialog.getByRole("alert")).toContainText(t["medical.clinical.conflict"]);
   await page.screenshot({ path: info.outputPath("review-conflict.png"), animations: "disabled" });
-  page.once("dialog", confirmation => confirmation.accept());
-  await dialog.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).click();
+
+  await withCrmConfirmation(page, "accept", () => dialog.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).click());
   await expect(dialog).toHaveCount(0);
   const resubmitted = await page.request.post(root + `versions/${next.version_id}/submit/`, {
     headers: { ...headers, "Idempotency-Key": "review-stale-resubmit" }, data: { business_id: 1 },
@@ -261,8 +262,8 @@ test("templates: stale version and permission denial clear private state", async
   await expect(dialog.getByRole("alert")).toContainText(t["medical.clinical.conflict"]);
   await expect(dialog.getByRole("textbox", { name: t["medical.templates.text"], exact: true })).toHaveValue("Synthetic unsaved private text");
   await page.screenshot({ path: info.outputPath("conflict.png") });
-  page.once("dialog", confirmation => confirmation.accept());
-  await dialog.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).click();
+
+  await withCrmConfirmation(page, "accept", () => dialog.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).click());
   await expect(dialog).toHaveCount(0);
   await row.getByRole("button").click();
   await expect(dialog.getByText("Concurrent saved text", { exact: true })).toBeVisible();
@@ -370,8 +371,8 @@ test("template fields: empty catalog, text limit and denied catalog", async ({ p
   await expect(text).toBeFocused();
   await expect(dialog.getByText(t["medical.fields.tooLong"], { exact: true })).toHaveCount(0);
   await dialog.screenshot({ path: info.outputPath("fields-limit-recovered.png") });
-  page.once("dialog", confirmation => confirmation.accept());
-  await page.keyboard.press("Escape");
+
+  await withCrmConfirmation(page, "accept", () => page.keyboard.press("Escape"));
   await page.route("**/api/medical/document-templates/field-options/**", route => route.fulfill({ status: 403, json: { detail: "Synthetic revoked catalog" } }));
   await create.click();
   await expect(dialog).toHaveCount(0);
@@ -421,8 +422,8 @@ for (const language of ["ru", "kk", "en"] as const) for (const mobile of [false,
     await dialog.getByTestId("template-classification").screenshot({ path: info.outputPath("classification.png") });
     await dialog.screenshot({ path: info.outputPath("fields-inserted.png") });
     expect((await new AxeBuilder({ page }).include('[role="dialog"]').withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
-    page.once("dialog", confirmation => confirmation.dismiss());
-    await page.keyboard.press("Escape");
+
+    await withCrmConfirmation(page, "dismiss", () => page.keyboard.press("Escape"));
     await expect(dialog.getByRole("textbox", { name: t["medical.templates.title"], exact: true })).toHaveValue(title);
     const keys: string[] = [];
     await page.route("**/api/medical/document-templates/", async route => {

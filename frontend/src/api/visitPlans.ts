@@ -18,7 +18,7 @@ export type PlanTerms = { id: number; revision: number; mode: "package" | "per_v
   lines: { step: number; base: string; amount: string; frozen: boolean }[]; reason: string; created_at: string };
 export type PlanMoney = { terms: PlanTerms | null; terms_current: boolean; received: string; allocated: string;
   refunded: string; unallocated: string; retained: string; remaining: string; incoming_credit: string; outgoing_credit: string;
-  can_receive: boolean; can_manage: boolean; can_correct: boolean; attached: string;
+  can_receive: boolean; can_manage: boolean; can_correct: boolean; can_refund_allocated?: boolean; attached: string;
   sources: { id: number; amount: string; available: string; retained: string; method: string; occurred_at: string }[];
   allocations: { id: number; appointment: number; amount: string; reversal_of: number | null; created_at: string }[] };
 export type PlanTermsDraft = { expected_revision: number; mode: "package" | "per_visit"; total: string;
@@ -32,7 +32,17 @@ export type PlanClosureStep = { id: number; service_name: string; appointment: n
 export type PlanCorrectionPreview = { preview_hash: string; currency: string; steps?: PlanClosureStep[]; [key: string]: string | number | PlanClosureStep[] | undefined };
 export type PlanLegacyOption = { id: number; amount: string; refunded: string; available: string; currency: string; method: string; occurred_at: string };
 export type PlanHistoryEvent = { id: number; created_at: string; command: string; actor_name: string };
+export type AllocatedRefundOption = { id: number; receipt: number; appointment: number; amount: string; currency: string };
+export type AllocatedRefundDraft = { expected_revision: number; allocation_id: number; amount: string };
+export type AllocatedRefundPreview = {
+  preview_hash: string; receipt: number; appointment: number; currency: string; amount: string;
+  debt_before: string; debt_after: string; allocated_before: string; allocated_after: string;
+};
 export const visitPlansApi = {
+  allocatedRefundOptions: async (business: number, id: number, page: number, signal?: AbortSignal) =>
+    (await apiClient.get<PaginatedResponse<AllocatedRefundOption>>(`/api/visit-plans/${id}/allocated-refund-options/`, { params: { business, page }, signal })).data,
+  previewAllocatedRefund: async (business: number, id: number, payload: AllocatedRefundDraft) =>
+    (await apiClient.post<AllocatedRefundPreview>(`/api/visit-plans/${id}/preview-allocated-refund/`, payload, { params: { business } })).data,
   legacyOptions: async (business: number, id: number, page: number) =>
     (await apiClient.get<PaginatedResponse<PlanLegacyOption>>(`/api/visit-plans/${id}/legacy-payment-options/`, { params: { business, page } })).data,
   previewCorrection: async (business: number, id: number, kind: Exclude<PlanCorrectionKind, "create-replacement" | "rebook">, payload: Record<string, unknown>) =>
@@ -45,8 +55,8 @@ export const visitPlansApi = {
     (await apiClient.post<PlanTermsPreview>(`/api/visit-plans/${id}/preview-terms/`, payload, { params: { business } })).data,
   history: async (business: number, id: number, page: number) =>
     (await apiClient.get<PaginatedResponse<PlanHistoryEvent>>(`/api/visit-plans/${id}/history/`, { params: { business, page } })).data,
-  list: async (params: { business: number; client?: number; page: number; archived: boolean }) =>
-    (await apiClient.get<PaginatedResponse<VisitPlan>>("/api/visit-plans/", { params })).data,
+  list: async (params: { business: number; client?: number; page: number; archived: boolean }, signal?: AbortSignal) =>
+    (await apiClient.get<PaginatedResponse<VisitPlan>>("/api/visit-plans/", { params, signal })).data,
   get: async (business: number, id: number) =>
     (await apiClient.get<VisitPlan>(`/api/visit-plans/${id}/`, { params: { business } })).data,
   create: async (payload: { business: number; client: number; responsible_user?: number; steps: PlanStepInput[] }, key: string) =>

@@ -14,6 +14,7 @@ from apps.clients.selectors import build_client_facets, build_client_summary, cl
 from apps.clients.serializers import ClientMergeDryRunSerializer, ClientMergeSerializer, ClientSerializer, ClientUpdateSerializer, DuplicateCheckSerializer
 from apps.core.audit import write_audit_log
 from apps.core.crm_cards import client_crm_card
+from apps.core.idempotency import IdempotentCRMCreateMixin
 from apps.core.models import AuditLog
 from apps.core.viewsets import TenantModelViewSet
 
@@ -41,10 +42,15 @@ class ClientPagination(PageNumberPagination):
         return [rows[pk] for pk in identifiers if pk in rows]
 
 
-class ClientViewSet(TenantModelViewSet):
+class ClientViewSet(IdempotentCRMCreateMixin, TenantModelViewSet):
     queryset = Client.objects.select_related("business")
     serializer_class = ClientSerializer
     pagination_class = ClientPagination
+
+    def idempotent_create_response(self, serializer):
+        # The booking command needs only the card ID. Keep permission-dependent
+        # fields out of stored responses that survive later changes to access.
+        return {"id": serializer.instance.pk}
 
     def get_serializer_class(self):
         return ClientUpdateSerializer if self.action in {"update", "partial_update"} else super().get_serializer_class()

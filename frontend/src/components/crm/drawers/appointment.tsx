@@ -42,6 +42,8 @@ export function AppointmentDrawerContent({ data, entity }: { data: CrmCardPayloa
   const appointment = data.appointment;
   const { resources } = useEntityData({ resources: true });
   const canUpdate = !!appointment && !appointment.is_archived && data.available_action_details?.some(action => action.resource === "appointments" && action.action === "update" && action.allowed) === true;
+  const canReschedule = data.available_action_details?.some(action => action.id === "reschedule" && action.allowed);
+  const canCancel = data.available_action_details?.some(action => action.id === "cancel" && action.allowed);
   const [rescheduleOpen, setRescheduleOpen] = useState(false);
   const [reschedulePending, setReschedulePending] = useState(false);
   const rescheduleInFlight = useRef(false);
@@ -112,7 +114,7 @@ export function AppointmentDrawerContent({ data, entity }: { data: CrmCardPayloa
             </p>
           </div>
           {canUpdate && <div className="flex shrink-0 flex-wrap gap-2">
-            {!isTerminal && <Button size="sm" variant="secondary" disabled={lifecycleMutation.isPending} onClick={() => setRescheduleOpen(true)}>{t("appointments.reschedule")}</Button>}
+            {!isTerminal && canReschedule && <Button size="sm" variant="secondary" disabled={lifecycleMutation.isPending} onClick={() => setRescheduleOpen(true)}>{t("appointments.reschedule")}</Button>}
             {appointment.status !== "confirmed" && !isTerminal ? (
               <Button size="sm" variant="secondary" isLoading={lifecycleMutation.isPending} onClick={() => lifecycleMutation.mutate({ action: "confirmed", expected_updated_at: appointment.updated_at })}>
                 {t("appointment.actionConfirm")}
@@ -128,7 +130,7 @@ export function AppointmentDrawerContent({ data, entity }: { data: CrmCardPayloa
                 {t("appointment.actionNoShow")}
               </Button>
             ) : null}
-            {!isTerminal ? (
+            {!isTerminal && canCancel ? (
               <Button size="sm" variant="warning" isLoading={lifecycleMutation.isPending} onClick={() => { setStatusReasonAction("cancelled"); setStatusReasonVersion(appointment.updated_at); setStatusReason(""); }}>
                 {t("appointment.actionCancel")}
               </Button>
@@ -192,7 +194,7 @@ export function AppointmentDrawerContent({ data, entity }: { data: CrmCardPayloa
       <EntityCustomFieldsPanel data={data} entity={entity} />
       <EntityAttachmentsPanel data={data} entity={entity} readOnly={!canUpdate} />
       <Modal open={rescheduleOpen} title={t("appointments.rescheduleTitle")} onClose={() => { if (!rescheduleInFlight.current) setRescheduleOpen(false); }}>
-        {resources.isPending ? <LoadingState /> : resources.error ? <ErrorState error={resources.error} action={<Button onClick={() => void resources.refetch()}>{t("common.retry")}</Button>} /> : <AppointmentRescheduleForm appointment={appointment} businessId={appointment.business} resources={resources.data || []} isSubmitting={reschedulePending} onCancel={() => { if (!rescheduleInFlight.current) setRescheduleOpen(false); }} onSubmit={async payload => {
+        {resources.isPending ? <LoadingState /> : resources.error ? <ErrorState error={resources.error} onReadRetry={() => resources.refetch({ cancelRefetch: false })} retrying={resources.isFetching} /> : <AppointmentRescheduleForm appointment={appointment} businessId={appointment.business} resources={resources.data || []} isSubmitting={reschedulePending} onCancel={() => { if (!rescheduleInFlight.current) setRescheduleOpen(false); }} onSubmit={async payload => {
           if (rescheduleInFlight.current) return;
           rescheduleInFlight.current = true;
           setReschedulePending(true);

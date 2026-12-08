@@ -18,6 +18,9 @@ export function DocumentSigning({ scope, versionId, control }: {
   const [value, setValue] = useState<SigningState | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
+  const [checkedPhone, setCheckedPhone] = useState(false);
+  const [invite, setInvite] = useState<{ sessionId: string; token: string; message: string } | null>(null);
+  const [sentSession, setSentSession] = useState<string | null>(null);
   const reload = useCallback(() => { setValue(null); setAttempt(n => n + 1); }, []);
   useEffect(() => {
     const controller = new AbortController(); setValue(null); setError(null);
@@ -44,14 +47,45 @@ export function DocumentSigning({ scope, versionId, control }: {
       {!value.prerequisites.ready && !value.finalization ? <p className="text-sm">{t("medical.signing.reviewRequired")}</p> : null}
       {(value.finalization || value.synthetic_enabled && (value.current || value.artifact?.scan_status === "clean")) ? <SigningPdf
         key={value.finalization?.artifact_id ?? value.current?.artifact_id ?? value.artifact!.id} scope={scope} versionId={versionId}
-        artifactId={value.finalization?.artifact_id ?? value.current?.artifact_id ?? value.artifact!.id} onDenied={control.onDenied} /> : null}
+        artifactId={value.finalization?.artifact_id ?? value.current?.artifact_id ?? value.artifact!.id}
+        canExport={value.can_export_finalized} onDenied={control.onDenied} /> : null}
       {value.can_prepare && !value.artifact ? <MedicalRoleCommand payload={{ ...scope, language }} dirty={false} control={commandControl}
         label={t("medical.signing.prepare")} submit={data => api.prepare(versionId, data)}>{null}</MedicalRoleCommand> : null}
       {value.artifact && value.artifact.scan_status !== "clean" ? <p role="status" className="text-sm">{t("medical.signing.quarantine")}</p> : null}
       {value.can_start && value.artifact ? <MedicalRoleCommand payload={{ ...scope, artifact_id: value.artifact.id }} dirty={false} control={commandControl}
         label={t("medical.signing.start")} submit={(data, key) => api.start(versionId, data, key)}>{null}</MedicalRoleCommand> : null}
-      {value.current && value.can_sign ? <MedicalRoleCommand payload={{ ...scope, session_id: value.current.id, expected_revision: value.current.revision, action: "sign" as const }}
-        dirty={false} control={commandControl} label={t("medical.signing.sign")} submit={(data, key) => api.advance(versionId, data, key)}>{null}</MedicalRoleCommand> : null}
+      {value.can_invite_patient && value.current ? <MedicalRoleCommand
+        payload={checkedPhone ? { business_id: scope.business_id, patient_id: scope.patient_id,
+          appointment_id: "appointment_id" in scope ? scope.appointment_id : undefined,
+          participation_id: "participation_id" in scope ? scope.participation_id : undefined, session_id: value.current.id,
+          expected_revision: value.current.revision, personally_verified: true } : null}
+        dirty={checkedPhone} control={commandControl} label={t("medical.sms.invite")}
+        submit={async data => {
+          const result = await api.invitePatient(versionId, data);
+          setInvite({ sessionId: data.session_id, ...result });
+          setCheckedPhone(false);
+        }}>
+        <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input type="checkbox" checked={checkedPhone} onChange={event => setCheckedPhone(event.target.checked)} />
+          {t("medical.sms.phoneChecked")}
+        </label>
+      </MedicalRoleCommand> : null}
+      {invite && value.current?.id === invite.sessionId && value.current.state === "pending" ? <div className="space-y-3 rounded-xl border border-platforma-border p-4">
+        <p className="text-sm font-semibold">{t("medical.sms.messagePreview")}</p>
+        <p className="break-all text-sm text-platforma-subtle" data-testid="patient-sms-message">{invite.message}</p>
+        {sentSession === invite.sessionId ? <p role="status" className="text-sm">{t("medical.sms.linkAccepted")}</p>
+          : <MedicalRoleCommand payload={{ token: invite.token }} dirty={false} control={commandControl} label={t("medical.sms.sendLink")}
+            submit={async ({ token }) => {
+              await api.sendPatientLink(versionId, token);
+              setSentSession(invite.sessionId);
+            }}>{null}</MedicalRoleCommand>}
+        <a className="inline-flex min-h-11 items-center font-medium text-platforma-primary underline"
+          href={`/medical-signing#${invite.token}`} target="_blank" rel="noopener noreferrer">{t("medical.sms.patientLink")}</a>
+      </div> : null}
+      {value.current && value.can_sign ? <MedicalRoleCommand payload={{
+        ...scope, session_id: value.current.id, expected_revision: value.current.revision, action: "sign" as const,
+      }} dirty={false} control={commandControl}
+        label={t("medical.signing.sign")} submit={(data, key) => api.advance(versionId, data, key)}>{null}</MedicalRoleCommand> : null}
       {value.current && value.can_cancel ? <MedicalRoleCommand payload={{ ...scope, session_id: value.current.id, expected_revision: value.current.revision, action: "cancel" as const }}
         dirty={false} control={commandControl} label={t("medical.signing.cancel")} submit={(data, key) => api.advance(versionId, data, key)}>{null}</MedicalRoleCommand> : null}
       {value.can_finalize && value.finalize_artifact_id ? <MedicalRoleCommand

@@ -2,7 +2,7 @@ from django.db.models import BooleanField, Count, Exists, OuterRef, Q, Value
 from django.utils import timezone
 
 from apps.bots.models import BotConversation
-from apps.businesses.access import Actions, Resources, can, scope_queryset, user_scope_for
+from apps.businesses.access import employee_scope, Actions, Resources, can, scope_queryset, user_scope_for
 from apps.businesses.capabilities import is_module_enabled
 from apps.businesses.models import BusinessMember, RolePermission
 from apps.crm.models import Deal
@@ -361,7 +361,7 @@ def _scoped_work_querysets(*, business, user):
     conversation_scope = scope_queryset(conversation_scope, user, business, Resources.CONVERSATIONS)
 
     membership = business.members.filter(user=user, is_active=True).first()
-    if business.owner_id == user.id or (membership and membership.role in {BusinessMember.Roles.ADMIN, BusinessMember.Roles.MANAGER}):
+    if business.owner_id == user.id or employee_scope(membership, Resources.OPERATIONS, "work_queue_unassigned") == "business":
         def with_unassigned(scoped, base, resource, module, field):
             if not is_module_enabled(business, module) or not can(user, business, resource, Actions.VIEW).allowed:
                 return scoped.none()

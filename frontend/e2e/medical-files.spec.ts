@@ -1,3 +1,4 @@
+import { withCrmConfirmation } from "./crm-confirm";
 import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { openClinicalWorkspace } from "./clinical-card-navigation";
@@ -95,7 +96,7 @@ test("medical files participation and head entries without a current appointment
   await files.getByRole("textbox", { name: t["medical.files.description"], exact: true }).fill("Synthetic participation file");
   await expect(files.getByRole("textbox", { name: t["medical.reason"], exact: true })).toHaveCount(0);
   const back = page.getByRole("dialog").getByRole("button", { name: t["common.back"], exact: true });
-  page.once("dialog", dialog => dialog.dismiss()); await back.click();
+   await withCrmConfirmation(page, "dismiss", () => back.click());
   await expect(files.getByRole("textbox", { name: t["medical.files.description"], exact: true })).toHaveValue("Synthetic participation file");
   await files.getByLabel(t["medical.files.file"], { exact: true }).setInputFiles({ name: "Synthetic-participation.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\nSynthetic") });
   const saved = page.waitForResponse(r => r.url().endsWith("/api/medical/files/") && r.request().method() === "POST");
@@ -125,7 +126,7 @@ test("medical files participation and head entries without a current appointment
     await head.screenshot({ path: info.outputPath("head-files-mobile.png") });
   } finally { await headContext.close(); }
 });
-test("direct patient card participation: inline files, draft guard and revoked access", async ({ page }, info) => {
+test("direct patient card participation: upload draft guard and revoked access", async ({ page }, info) => {
   test.setTimeout(120000);
   const appointmentId = newFileAppointment();
   const output = execFileSync(process.env.E2E_PYTHON!, ["e2e/clinical-runtime.py", "files-access-prepare", String(appointmentId)],
@@ -138,40 +139,47 @@ test("direct patient card participation: inline files, draft guard and revoked a
   await page.locator('input[name="email"]').fill("medical-role-doctor@example.test");
   await page.locator('input[name="password"]').fill(process.env.E2E_PASSWORD!);
   await page.locator('form button[type="submit"]').click(); await expect(page).toHaveURL(/\/app\//);
-  await page.goto(`/app/clients?client=${fixture.client_id}&tab=timeline`);
-  const dialog = page.getByRole("dialog", { name: t["common.client"], exact: true });
-  await dialog.getByRole("tab", { name: t["medical.clinical.title"], exact: true }).click();
-  await dialog.getByLabel(t["medical.branch"], { exact: true }).click();
-  await page.getByRole("option", { name: "First", exact: true }).click();
-  const card = page.getByTestId("participation-card");
-  await expect(card.getByTestId("clinical-overview")).toBeVisible();
-  await expect(dialog.getByRole("combobox", { name: t["medical.clinical.title"], exact: true })).toHaveCount(0);
+  await page.goto(`/app/patients/${fixture.client_id}/documents`);
+  await page.getByRole("tab", { name: t["medical.files.title"], exact: true }).click();
+  const files = page.getByTestId("medical-files");
+  const filename = "Synthetic-direct-patient.png";
+  const pick = () => files.locator('input[type="file"]').setInputFiles({ name: filename, mimeType: "image/png",
+    buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=", "base64") });
+  await expect(files.getByRole("button", { name: t["medical.files.add"], exact: true })).toBeVisible();
+  await pick();
+  const dialog = page.getByRole("dialog", { name: t["medical.files.add"], exact: true });
   await expect(page.getByRole("dialog")).toHaveCount(1);
-  await card.getByRole("tab", { name: t["medical.files.title"], exact: true }).click();
-  const files = card.getByTestId("medical-files");
-  await files.getByRole("button", { name: t["medical.files.upload"], exact: true }).click();
-  const description = files.getByRole("textbox", { name: t["medical.files.description"], exact: true });
+  const description = dialog.getByRole("textbox", { name: t["medical.files.description"], exact: true });
   await description.fill("Synthetic direct-card retained draft");
-  page.once("dialog", prompt => prompt.dismiss());
-  await card.getByRole("tab", { name: t["medical.clinical.history"], exact: true }).click();
+
+  await withCrmConfirmation(page, "dismiss", () => dialog.getByRole("button", { name: t["common.cancel"], exact: true }).click());
   await expect(description).toHaveValue("Synthetic direct-card retained draft");
-  page.once("dialog", prompt => prompt.dismiss()); await page.keyboard.press("Escape");
+  await withCrmConfirmation(page, "dismiss", () => page.keyboard.press("Escape"));
   await expect(description).toHaveValue("Synthetic direct-card retained draft");
   await page.screenshot({ path: info.outputPath("direct-participation-desktop.png") });
   await page.setViewportSize({ width: 390, height: 844 });
   await description.scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath("direct-participation-mobile.png") });
-  page.once("dialog", prompt => prompt.accept());
-  await card.getByRole("tab", { name: t["medical.clinical.history"], exact: true }).click();
-  await card.getByRole("tab", { name: t["medical.files.title"], exact: true }).click();
-  await files.getByRole("button", { name: t["medical.files.upload"], exact: true }).click();
+
+  await withCrmConfirmation(page, "accept", () => dialog.getByRole("button", { name: t["common.cancel"], exact: true }).click());
+  await expect(dialog).toHaveCount(0);
+  await pick();
   await expect(description).toHaveValue("");
-  await files.getByRole("button", { name: t["common.cancel"], exact: true }).click();
+  const upload = page.waitForResponse(response => response.url().endsWith("/api/medical/files/") && response.request().method() === "POST");
+  await dialog.getByRole("button", { name: t["medical.files.upload"], exact: true }).click();
+  const uploaded = await upload;
+  expect(uploaded.status()).toBe(201);
+  const { id } = await uploaded.json();
+  const uploadedFile = files.getByRole("button", { name: filename, exact: true });
+  await expect(uploadedFile).toBeVisible();
   execFileSync(process.env.E2E_PYTHON!, ["e2e/clinical-runtime.py", "files-end-participation", String(fixture.participation_id)],
     { env: process.env, windowsHide: true, stdio: "pipe" });
-  await files.getByRole("button", { name: t["common.refresh"], exact: true }).click();
-  await expect(card).toHaveCount(0);
-  await expect(dialog.getByText(t["medical.denied"], { exact: true })).toBeVisible();
+  const denied = page.waitForResponse(response => new URL(response.url()).pathname === `/api/medical/files/${id}/`);
+  await uploadedFile.click();
+  expect((await denied).status()).toBe(403);
+  await expect(files.getByTestId("medical-files-access-denied")).toBeVisible();
+  await expect(uploadedFile).toHaveCount(0);
+  await expect(files.getByRole("button", { name: t["medical.files.add"], exact: true })).toHaveCount(0);
 });
 
 for (const [language, t] of [["kk", kk], ["en", en]] as const) {
@@ -339,11 +347,11 @@ test("medical files RU desktop: upload quarantine preview download and history",
   await metadata.getByRole("textbox", { name: t["medical.reason"], exact: true }).fill("Unsaved mobile reason");
   await metadata.getByRole("button", { name: t["common.cancel"], exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath("file-metadata-mobile.png"), fullPage: true });
-  page.once("dialog", dialog => dialog.dismiss());
-  await metadata.getByRole("button", { name: t["common.cancel"], exact: true }).click();
+
+  await withCrmConfirmation(page, "dismiss", () => metadata.getByRole("button", { name: t["common.cancel"], exact: true }).click());
   await expect(metadata.getByRole("textbox", { name: t["medical.reason"], exact: true })).toHaveValue("Unsaved mobile reason");
-  page.once("dialog", dialog => dialog.accept());
-  await metadata.getByRole("button", { name: t["common.cancel"], exact: true }).click();
+
+  await withCrmConfirmation(page, "accept", () => metadata.getByRole("button", { name: t["common.cancel"], exact: true }).click());
   await expect(metadata).toHaveCount(0);
   await expect(files.getByRole("button", { name: t["medical.edit"], exact: true })).toBeFocused();
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -420,9 +428,8 @@ test("medical files upload recovery: validation, cancel after commit and safe re
   await me; await expect(page).toHaveURL(/\/app\//);
   const response = await page.request.get(`${process.env.E2E_API_BASE_URL}/api/appointments/${appointmentId}/`, { headers: { Authorization: `Bearer ${token}` } });
   expect(response.status()).toBe(200);
-  const appointment = await response.json();
-  await page.goto(`/app/calendar?appointment=${appointmentId}&date=${appointment.start_at.slice(0, 10)}&view=day`);
-  await openClinicalWorkspace(page);
+  expect((await response.json()).id).toBe(appointmentId);
+  await page.goto(`/app/appointments/${appointmentId}`);
   const workspace = page.getByTestId("clinical-workspace");
   await workspace.getByLabel(t["medical.clinical.number"], { exact: true }).fill(`FILES-RECOVERY-${appointmentId}`);
   await workspace.getByRole("button", { name: t["medical.clinical.createRecord"], exact: true }).click();
@@ -543,12 +550,12 @@ test("medical files metadata conflict preserves draft and reloads the winning ve
   await expect(description).toBeEnabled();
   await metadata.getByRole("alert").scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath("metadata-conflict-mobile.png") });
-  page.once("dialog", dialog => dialog.dismiss());
-  await metadata.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).click();
+
+  await withCrmConfirmation(page, "dismiss", () => metadata.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).click());
   await expect(description).toHaveValue("My unsaved synthetic description");
   await expect(reason).toHaveValue("My retained correction reason");
-  page.once("dialog", dialog => dialog.accept());
-  await metadata.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).click();
+
+  await withCrmConfirmation(page, "accept", () => metadata.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).click());
   await expect(description).toHaveValue("Winning synthetic description");
   await expect(reason).toHaveValue("");
   await description.fill("Reviewed merged synthetic description");

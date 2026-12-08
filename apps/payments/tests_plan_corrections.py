@@ -203,15 +203,18 @@ class PlanCorrectionTests(TestCase):
 
     def test_api_owner_only_even_with_manager_financial_grant(self):
         from rest_framework.test import APIClient
-        from apps.businesses.models import BusinessMember, BusinessRole, RolePermission
+        from apps.businesses.models import BusinessMember, BusinessRole
         manager = User.objects.create_user(username="correction-manager", role="business_manager")
         role = BusinessRole.objects.get(business=self.business, preset_key="manager")
-        BusinessMember.objects.create(business=self.business, user=manager, role="manager", business_role=role)
-        RolePermission.objects.update_or_create(business_role=role, resource="payments", action="manage", defaults={"scope": "all"})
+        BusinessMember.objects.create(business=self.business, user=manager, role="manager", business_role=role,
+            crm_access={"appointments": {"view": "business", "update": "business"},
+                        "clients": {"view": "business"}, "billing": {"view": "business"},
+                        "payments": {"view": "business", "manage": "business"}})
         plan = self.terms(self.plan())
         receipt = self.legacy()
         api = APIClient()
         api.force_authenticate(manager)
+        self.assertEqual(api.get(f"/api/visit-plans/{plan.pk}/?business={self.business.pk}").status_code, 200)
         url = f"/api/visit-plans/{plan.pk}/legacy-payment-options/?business={self.business.pk}"
         self.assertEqual(api.get(url).status_code, 403)
         plan.refresh_from_db()

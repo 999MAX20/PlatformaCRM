@@ -18,7 +18,7 @@ test("saved messenger capabilities survive reload and are atomic on API failure"
   await editor.getByLabel("Что делать после диалога", { exact: true }).click();
   await page.getByRole("option", { name: "Заявки и задачи", exact: true }).click();
   await editor.getByLabel("Создание новых записей", { exact: true }).click();
-  await page.getByRole("option", { name: "Автоматически по разрешению бизнеса", exact: true }).click();
+  await page.getByRole("option", { name: "Автоматически", exact: true }).click();
   await editor.getByRole("switch", { name: "Создать заявку", exact: true }).click();
   const saved = page.waitForResponse(response => response.url().endsWith(`/bots/${bot.id}/configuration/`) && response.request().method() === "PUT");
   await editor.getByRole("button", { name: "Сохранить изменения", exact: true }).click();
@@ -26,7 +26,7 @@ test("saved messenger capabilities survive reload and are atomic on API failure"
   const readback = await session.read(`bots/${bot.id}`);
   expect(readback.settings_json.auto_crm_pipeline.creation_policy).toBe("automatic");
   await page.reload();
-  await expect(editor.getByLabel("Создание новых записей", { exact: true })).toContainText("Автоматически по разрешению бизнеса");
+  await expect(editor.getByLabel("Создание новых записей", { exact: true })).toContainText("Автоматически");
   await expect(editor.getByRole("switch", { name: "Создать заявку", exact: true })).toHaveAttribute("aria-checked", "true");
   await page.screenshot({ path: info.outputPath("messenger-capabilities.png"), fullPage: true });
   await page.route(`**/api/bots/${bot.id}/configuration/`, route => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "Synthetic save failure" }) }));

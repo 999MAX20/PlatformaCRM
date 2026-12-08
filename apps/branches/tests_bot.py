@@ -65,6 +65,90 @@ class BranchBotTests(TestCase):
         self.assertEqual([row["start_at"] for row in context["next_available_slots"]],
                          ["2026-12-04T13:30:00+00:00", "2026-12-07T13:30:00+00:00"])
 
+    def test_routine_availability_fallback_keeps_requested_day_and_asks_only_for_branch(self):
+        from apps.ai_core.ai_client import AIClientError
+        from apps.bots.customer_facts import BOOKING_COPY
+        from apps.bots.scheduling_context import MONTHS_RU
+        from apps.conversations.auto_pipeline import maybe_run_auto_pipeline
+
+        self.bot.settings_json["auto_crm_pipeline"] = {
+            "mode": "customer_actions", "enabled": True, "auto_send_reply": True,
+            "create_appointment": True, "appointment_creation_policy": "staff_confirmation",
+        }
+        self.bot.save(update_fields=["settings_json"])
+        self.business.timezone = "Asia/Qyzylorda"
+        self.business.save(update_fields=["timezone"])
+        exact_day = datetime.now(timezone.utc).date() + timedelta(days=3)
+        day_text = f"{exact_day.day} {list(MONTHS_RU)[exact_day.month - 1]} {exact_day.year}"
+        cutoff = datetime.combine(exact_day, datetime.min.time(), tzinfo=timezone.utc).replace(hour=13)
+
+        def starts(business, service, day, *, resource, branch):
+            self.assertEqual(day, exact_day)
+            self.assertEqual(branch.pk, self.branches[0].pk)
+            return [cutoff, cutoff + timedelta(minutes=30)]
+
+        with patch("apps.conversations.auto_pipeline.qualify_conversation", side_effect=AIClientError(code="provider_timeout")), \
+             patch("apps.branches.bot_context.get_available_slots", side_effect=starts) as availability:
+            first = maybe_run_auto_pipeline(conversation=self.conversation,
+                message=self.inbound(f"Есть свободные окна на Cleaning {day_text} после 18:00?"))
+            self.assertEqual(first.reply_message.text, BOOKING_COPY["ru"]["branch"])
+            availability.assert_not_called()
+            first.reply_message.status = "sent"
+            first.reply_message.save(update_fields=["status"])
+            result = maybe_run_auto_pipeline(conversation=self.conversation, message=self.inbound("North"))
+
+        self.conversation.refresh_from_db()
+        self.assertIn("18:30", result.reply_message.text)
+        self.assertNotIn("18:00", result.reply_message.text)
+        self.assertEqual(self.conversation.metadata_json["auto_booking"]["offer_message_id"], result.reply_message.pk)
+        self.assertFalse(self.conversation.handoff_required)
+        self.assertFalse(Appointment.objects.exists())
+
+    def test_english_booking_keeps_local_tomorrow_on_branch_follow_up(self):
+        self.assert_relative_booking_after_branch("Can I book Cleaning tomorrow after 18:00?", "en")
+
+    def test_kazakh_booking_keeps_local_tomorrow_on_branch_follow_up(self):
+        self.assert_relative_booking_after_branch("Cleaning қызметіне ертең 18:00-ден кейін жазылғым келеді", "kk")
+
+    def assert_relative_booking_after_branch(self, text, language):
+        from apps.ai_core.ai_client import AIClientError
+        from apps.bots.customer_facts import BOOKING_COPY
+        from apps.conversations.auto_pipeline import maybe_run_auto_pipeline
+
+        self.bot.settings_json["auto_crm_pipeline"] = {
+            "mode": "customer_actions", "enabled": True, "auto_send_reply": True,
+            "create_appointment": True, "appointment_creation_policy": "staff_confirmation",
+        }
+        self.bot.save(update_fields=["settings_json"])
+        self.business.timezone = "Asia/Qyzylorda"
+        self.business.save(update_fields=["timezone"])
+        # Midnight has already passed at the clinic, but not in UTC.
+        now = datetime(2026, 12, 6, 20, tzinfo=timezone.utc)
+        cutoff = datetime(2026, 12, 8, 13, tzinfo=timezone.utc)
+        self.conversation.messages.update(created_at=now - timedelta(minutes=1))
+
+        def starts(business, service, day, *, resource, branch):
+            self.assertEqual(day, cutoff.date())
+            self.assertEqual(branch.pk, self.branches[0].pk)
+            return [cutoff, cutoff + timedelta(minutes=30)]
+
+        with patch("django.utils.timezone.now", return_value=now), \
+             patch("apps.conversations.auto_pipeline.qualify_conversation", side_effect=AIClientError(code="provider_timeout")), \
+             patch("apps.branches.bot_context.get_available_slots", side_effect=starts) as availability:
+            first = maybe_run_auto_pipeline(conversation=self.conversation, message=self.inbound(text))
+            self.assertIsNotNone(first.reply_message, (first.status, first.reason))
+            self.assertEqual(first.reply_message.text, BOOKING_COPY[language]["branch"])
+            availability.assert_not_called()
+            first.reply_message.status = "sent"
+            first.reply_message.save(update_fields=["status"])
+            result = maybe_run_auto_pipeline(conversation=self.conversation, message=self.inbound("North"))
+
+        self.assertIn("18:30", result.reply_message.text)
+        self.assertNotIn("18:00", result.reply_message.text)
+        self.conversation.refresh_from_db()
+        self.assertFalse(self.conversation.handoff_required)
+        self.assertFalse(Appointment.objects.exists())
+
     def prepare_offer(self):
         self.inbound("Book Cleaning at North")
         context = build_bot_scheduling_context(self.conversation)

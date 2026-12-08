@@ -15,8 +15,8 @@ from .models import MedicalDocumentArtifact, MedicalDocumentRevision
 
 
 def _binding(item):
-    return {"schema": 2 if item.rendition == "signing" else 1,
-        **({"rendition": "signing"} if item.rendition == "signing" else {}),
+    return {"schema": 1 if item.rendition == "draft" else 2,
+        **({"rendition": item.rendition} if item.rendition != "draft" else {}),
         "artifact_id": item.pk, "version_id": item.version_id,
         "business_id": item.version.document.business_id, "attachment_id": item.attachment_id,
         "storage_name": item.attachment.file.name, "format": item.format, "language": item.language,

@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from django.conf import settings
 
 from django.db import transaction
 from django.db.models import Q
@@ -18,6 +19,9 @@ class Resources:
     TASKS = "tasks"
     ANALYTICS = "analytics"
     SETTINGS = "settings"
+    CLINIC_SCHEDULE = "clinic_schedule"
+    CLINIC_SERVICES = "clinic_services"
+    CLINIC_MESSAGES = "clinic_messages"
     TEAM = "team"
     BILLING = "billing"
     INTEGRATIONS = "integrations"
@@ -29,6 +33,8 @@ class Resources:
     AI_PIPELINE = "ai_pipeline"
     AI_OUTREACH = "ai_outreach"
     AI_AUTOMATION = "ai_automation"
+    OPERATIONS = "operations"
+    SENSITIVE_FIELDS = "sensitive_fields"
 
 
 class Actions:
@@ -40,6 +46,24 @@ class Actions:
     SUGGEST = "suggest"
     EXECUTE = "execute"
     APPROVE = "approve"
+    CANCEL = "cancel"
+    RESCHEDULE = "reschedule"
+    REFUND = "refund"
+    VIEW_NOTES = "view_notes"
+    EDIT_NOTES = "edit_notes"
+
+
+DENTAL_DETAIL_PARENTS = {
+    (Resources.APPOINTMENTS, Actions.CANCEL): (Actions.UPDATE,),
+    (Resources.APPOINTMENTS, Actions.RESCHEDULE): (Actions.UPDATE,),
+    (Resources.PAYMENTS, Actions.REFUND): (Actions.MANAGE,),
+    (Resources.CLIENTS, Actions.VIEW_NOTES): (Actions.VIEW,),
+    (Resources.CLIENTS, Actions.EDIT_NOTES): (Actions.UPDATE, Actions.CREATE),
+}
+CLIENT_NOTES_RESTRICTED_ROLES = {
+    BusinessMember.Roles.OPERATOR, BusinessMember.Roles.SUPPORT, BusinessMember.Roles.SPECIALIST,
+    BusinessMember.Roles.STAFF, BusinessMember.Roles.DOCTOR,
+}
 
 
 OWNERSHIP_FIELDS = (
@@ -56,27 +80,36 @@ OWNERSHIP_FIELDS = (
 )
 
 
+CLINIC_SETTINGS_RESOURCES = {Resources.CLINIC_SCHEDULE, Resources.CLINIC_SERVICES, Resources.CLINIC_MESSAGES}
+
 PERMISSION_CATALOG = {
     Resources.PAYMENTS: [Actions.VIEW, Actions.CREATE, Actions.MANAGE],
     Resources.CLIENTS: [Actions.VIEW, Actions.CREATE, Actions.UPDATE, Actions.DELETE],
-    Resources.LEADS: [Actions.VIEW, Actions.CREATE, Actions.UPDATE, Actions.DELETE],
-    Resources.DEALS: [Actions.VIEW, Actions.CREATE, Actions.UPDATE, Actions.DELETE],
+    Resources.LEADS: [Actions.VIEW, Actions.CREATE, Actions.UPDATE, Actions.DELETE, "assign", "auto_assign"],
+    Resources.DEALS: [Actions.VIEW, Actions.CREATE, Actions.UPDATE, Actions.DELETE, "assign"],
     Resources.APPOINTMENTS: [Actions.VIEW, Actions.CREATE, Actions.UPDATE, Actions.DELETE],
-    Resources.CONVERSATIONS: [Actions.VIEW, Actions.CREATE, Actions.UPDATE, Actions.MANAGE],
-    Resources.TASKS: [Actions.VIEW, Actions.CREATE, Actions.UPDATE, Actions.DELETE],
-    Resources.ANALYTICS: [Actions.VIEW],
+    Resources.CONVERSATIONS: [Actions.VIEW, Actions.CREATE, Actions.UPDATE, Actions.MANAGE, "assign", "auto_assign"],
+    Resources.TASKS: [Actions.VIEW, Actions.CREATE, Actions.UPDATE, Actions.DELETE, "assign", "auto_assign"],
+    Resources.ANALYTICS: [Actions.VIEW, "team_performance"],
     Resources.SETTINGS: [Actions.VIEW, Actions.UPDATE],
+    Resources.CLINIC_SCHEDULE: [Actions.VIEW, Actions.UPDATE],
+    Resources.CLINIC_SERVICES: [Actions.VIEW, Actions.UPDATE],
+    Resources.CLINIC_MESSAGES: [Actions.VIEW, Actions.UPDATE],
     Resources.TEAM: [Actions.VIEW, Actions.MANAGE],
     Resources.BILLING: [Actions.VIEW, Actions.MANAGE],
     Resources.INTEGRATIONS: [Actions.VIEW, Actions.MANAGE],
     Resources.AUTOMATIONS: [Actions.VIEW, Actions.CREATE, Actions.UPDATE, Actions.DELETE, Actions.MANAGE],
     Resources.AUDIT_LOGS: [Actions.VIEW, Actions.MANAGE],
-    Resources.NOTIFICATIONS: [Actions.VIEW, Actions.UPDATE, Actions.MANAGE],
+    Resources.NOTIFICATIONS: [Actions.VIEW, Actions.UPDATE, Actions.MANAGE, "outreach", "announcements",
+                               "receive_sales", "receive_operations", "receive_technical",
+                               "receive_management", "receive_tasks", "receive_handoff", "receive_outreach"],
     Resources.AI_ASSISTANT: [Actions.VIEW, Actions.SUGGEST, Actions.EXECUTE, Actions.MANAGE],
     Resources.AI_ANALYST: [Actions.VIEW, Actions.SUGGEST, Actions.MANAGE],
     Resources.AI_PIPELINE: [Actions.VIEW, Actions.SUGGEST, Actions.EXECUTE, Actions.APPROVE, Actions.MANAGE],
     Resources.AI_OUTREACH: [Actions.VIEW, Actions.SUGGEST, Actions.EXECUTE, Actions.APPROVE, Actions.MANAGE],
     Resources.AI_AUTOMATION: [Actions.VIEW, Actions.SUGGEST, Actions.EXECUTE, Actions.APPROVE, Actions.MANAGE],
+    Resources.OPERATIONS: ["view_support_cases", "restore_archive", "work_queue_unassigned"],
+    Resources.SENSITIVE_FIELDS: ["view_all", "view_internal"],
 }
 
 CANONICAL_BUSINESS_ROLES = (
@@ -233,13 +266,6 @@ def get_membership(user, business):
         .first()
     )
     if cache is not None:
-        if membership is not None and membership.business_role_id:
-            membership.business_role._permission_read_rules = {
-                (resource, action): (allowed, scope)
-                for resource, action, allowed, scope in membership.business_role.permissions.values_list(
-                    "resource", "action", "is_allowed", "scope"
-                )
-            }
         cache[key] = membership
     return membership
 
@@ -248,14 +274,16 @@ def user_is_business_owner(user, business: Business | None) -> bool:
     return bool(user and user.is_authenticated and business is not None and business.owner_id == user.id)
 
 
-def owner_business_role(business: Business | None):
-    if business is None:
-        return None
-    return BusinessRole.objects.filter(
-        business=business,
-        preset_key=BusinessMember.Roles.OWNER,
-        is_active=True,
-    ).first()
+def has_local_demo_access(user, business):
+    slug = settings.DEV_FULL_ACCESS_BUSINESS
+    if not (slug and business and business.slug == slug and user and user.is_authenticated
+            and user.is_active and not user.is_platform_user):
+        return False
+    member_id = settings.DEV_FULL_ACCESS_MEMBER_ID
+    if not member_id and user_is_business_owner(user, business):
+        return True
+    member = get_membership(user, business)
+    return bool(member and (not member_id or member.pk == member_id))
 
 
 @transaction.atomic
@@ -271,13 +299,11 @@ def ensure_owner_memberships_for_user(user):
             .filter(business=business, user=user)
             .first()
         )
-        expected_role = owner_business_role(business)
         if membership is None:
             BusinessMember.objects.create(
                 business=business,
                 user=user,
                 role=BusinessMember.Roles.OWNER,
-                business_role=expected_role,
                 is_active=True,
             )
             continue
@@ -286,9 +312,6 @@ def ensure_owner_memberships_for_user(user):
         if membership.role != BusinessMember.Roles.OWNER:
             membership.role = BusinessMember.Roles.OWNER
             update_fields.append("role")
-        if membership.business_role_id != getattr(expected_role, "id", None):
-            membership.business_role = expected_role
-            update_fields.append("business_role")
         if not membership.is_active:
             membership.is_active = True
             update_fields.append("is_active")
@@ -306,13 +329,13 @@ def role_allows(role, resource, action):
     return resource_permissions.get(action) or resource_permissions.get(Actions.MANAGE)
 
 
-def role_permission_allows(business_role: BusinessRole | None, resource, action):
+def role_permission_allows(business_role: BusinessRole | None, resource, action, *, exact=False):
     if not business_role or not business_role.is_active:
         return None
     rules = getattr(business_role, "_permission_read_rules", None)
     if rules is not None:
         permission = rules.get((resource, action))
-        if permission is None and action != Actions.MANAGE:
+        if permission is None and action != Actions.MANAGE and not exact:
             permission = rules.get((resource, Actions.MANAGE))
         if permission is None:
             return None
@@ -323,7 +346,7 @@ def role_permission_allows(business_role: BusinessRole | None, resource, action)
         .only("business_role", "is_allowed", "scope")
         .first()
     )
-    if not permission and action != Actions.MANAGE:
+    if not permission and action != Actions.MANAGE and not exact:
         permission = (
             business_role.permissions.filter(resource=resource, action=Actions.MANAGE)
             .only("business_role", "is_allowed", "scope")
@@ -336,6 +359,40 @@ def role_permission_allows(business_role: BusinessRole | None, resource, action)
     return permission.scope
 
 
+def configured_access_scope(business_role, base_role, resource, action):
+    explicit = role_permission_allows(business_role, resource, action)
+    if explicit is not None:
+        return explicit
+    if resource in CLINIC_SETTINGS_RESOURCES:
+        if action == Actions.VIEW:
+            update = role_permission_allows(business_role, resource, Actions.UPDATE)
+            if update and update != RolePermission.Scopes.NONE:
+                return update
+        return configured_access_scope(business_role, base_role, Resources.SETTINGS, action)
+    return role_allows(base_role, resource, action)
+
+
+def employee_scope(member, resource, action):
+    if member is None:
+        return RolePermission.Scopes.NONE
+    return member.crm_access.get(resource, {}).get(action, RolePermission.Scopes.NONE)
+
+
+def _can_detail(user, business, resource, action, obj, parents):
+    bypass = user_is_business_owner(user, business) or has_local_demo_access(user, business)
+    if not bypass:
+        member = get_membership(user, business)
+        if employee_scope(member, resource, action) == RolePermission.Scopes.NONE:
+            return PermissionResult(False)
+    if action == Actions.EDIT_NOTES and not can(user, business, resource, Actions.VIEW_NOTES).allowed:
+        return PermissionResult(False)
+    for parent in parents:
+        result = can(user, business, resource, parent, obj=obj)
+        if result.allowed:
+            return result
+    return PermissionResult(False)
+
+
 def can(user, business: Business | None, resource: str, action: str, obj=None) -> PermissionResult:
     if platform_admin_has_global_access(user):
         return PermissionResult(True, RolePermission.Scopes.BUSINESS)
@@ -345,23 +402,34 @@ def can(user, business: Business | None, resource: str, action: str, obj=None) -
     if is_platform_admin(user):
         return PermissionResult(True, RolePermission.Scopes.BUSINESS)
 
-    if obj is not None and action != Actions.VIEW:
+    if obj is not None and _object_business_id(obj) not in (None, business.pk):
+        return PermissionResult(False, reason="Object belongs to a different business.")
+
+    parents = DENTAL_DETAIL_PARENTS.get((resource, action))
+    if parents:
+        return _can_detail(user, business, resource, action, obj, parents)
+
+    if action in PERMISSION_CATALOG.get(resource, ()) and has_local_demo_access(user, business):
+        if obj is not None and _object_business_id(obj) not in (None, business.pk):
+            return PermissionResult(False, reason="Object belongs to a different business.")
+        return PermissionResult(True, RolePermission.Scopes.BUSINESS)
+
+    scoped_appointment = (resource == Resources.APPOINTMENTS
+                          and getattr(getattr(obj, "_meta", None), "label_lower", "") == "scheduling.appointment"
+                          and _uses_appointment_branches(user, business))
+    if obj is not None and (action != Actions.VIEW or scoped_appointment):
         from apps.branches.access import branch_write_allowed
         if not branch_write_allowed(user, business, obj):
             return PermissionResult(False, reason="This branch is outside your permitted scope.")
 
     if user_is_business_owner(user, business):
-        scope = role_allows(BusinessMember.Roles.OWNER, resource, action)
-        if not scope or scope == RolePermission.Scopes.NONE:
-            return PermissionResult(False, reason="Permission denied.")
-        return PermissionResult(True, scope)
+        return PermissionResult(True, RolePermission.Scopes.BUSINESS)
 
     membership = get_membership(user, business)
     if membership is None:
         return PermissionResult(False, reason="No active membership.")
 
-    explicit_scope = role_permission_allows(membership.business_role, resource, action)
-    scope = explicit_scope if explicit_scope is not None else role_allows(membership.role, resource, action)
+    scope = employee_scope(membership, resource, action)
     if not scope or scope == RolePermission.Scopes.NONE:
         return PermissionResult(False, reason="Permission denied.")
 
@@ -384,32 +452,48 @@ def user_scope_for(user, business: Business | None, resource: str, action: str):
 
 
 def can_view_sensitive_field(user, business: Business | None, resource: str, field: str) -> bool:
+    if business and resource == Resources.CLIENTS and field == "notes":
+        if business.business_type == "dentistry":
+            return can(user, business, resource, Actions.VIEW_NOTES).allowed
+        if not (user_is_business_owner(user, business) or has_local_demo_access(user, business)
+                or platform_admin_has_global_access(user) or is_platform_admin(user)):
+            return employee_scope(get_membership(user, business), resource, Actions.VIEW_NOTES) == "business"
+        return True
     if platform_admin_has_global_access(user) or is_platform_admin(user):
         return True
-    if user_is_business_owner(user, business):
+    if user_is_business_owner(user, business) or has_local_demo_access(user, business):
         return True
     membership = get_membership(user, business)
     if membership is None:
         return False
-    if membership.role in {BusinessMember.Roles.ADMIN, BusinessMember.Roles.MANAGER, BusinessMember.Roles.ACCOUNTANT}:
+    if employee_scope(membership, "sensitive_fields", "view_all") == RolePermission.Scopes.BUSINESS:
         return True
     if field in {"amount", "revenue", "margin", "payment_status", "discount"}:
         return can(user, business, Resources.BILLING, Actions.VIEW).allowed
     if field in {"internal_notes", "notes", "lost_reason"}:
-        return membership.role not in {
-            BusinessMember.Roles.OPERATOR,
-            BusinessMember.Roles.SUPPORT,
-            BusinessMember.Roles.SPECIALIST,
-            BusinessMember.Roles.STAFF,
-            BusinessMember.Roles.DOCTOR,
-        }
+        return employee_scope(membership, "sensitive_fields", "view_internal") == RolePermission.Scopes.BUSINESS
     return False
+
+
+def can_edit_client_notes(user, business) -> bool:
+    if business.business_type == "dentistry":
+        return can(user, business, Resources.CLIENTS, Actions.EDIT_NOTES).allowed
+    return can_view_sensitive_field(user, business, Resources.CLIENTS, "notes") and (
+        user_is_business_owner(user, business) or has_local_demo_access(user, business)
+        or platform_admin_has_global_access(user) or is_platform_admin(user)
+        or employee_scope(get_membership(user, business), Resources.CLIENTS, Actions.EDIT_NOTES) == "business"
+    )
 
 
 def scope_queryset(queryset, user, business: Business | None, resource: str, action: str = Actions.VIEW):
     result = can(user, business, resource, action)
     if not result.allowed:
         return queryset.none()
+    if (resource == Resources.APPOINTMENTS and queryset.model._meta.label_lower == "scheduling.appointment"
+            and _uses_appointment_branches(user, business)):
+        from apps.branches.access import accessible_branches
+
+        queryset = queryset.filter(Q(branch__isnull=True) | Q(branch__in=accessible_branches(user, business)))
     if _is_business_shared_configuration_queryset(queryset):
         return queryset
     if result.scope == RolePermission.Scopes.BUSINESS:
@@ -432,6 +516,16 @@ def scope_queryset(queryset, user, business: Business | None, resource: str, act
             include_business_wide_notifications=True,
         )
     return queryset
+
+
+def _uses_appointment_branches(user, business):
+    if business is None:
+        return False
+    if business.business_type == "dentistry":
+        return True
+    from apps.branches.models import BranchAccess
+
+    return BranchAccess.objects.filter(member__business=business, member__user=user, member__is_active=True).exists()
 
 
 def _is_business_shared_configuration_queryset(queryset):
@@ -621,6 +715,9 @@ def effective_permissions_for(user, business: Business | None):
             {"resource": resource, "action": action, "scope": RolePermission.Scopes.BUSINESS}
             for resource, actions in PERMISSION_CATALOG.items()
             for action in actions
+        ] + [
+            {"resource": resource, "action": action, "scope": RolePermission.Scopes.BUSINESS}
+            for resource, action in DENTAL_DETAIL_PARENTS
         ]
     permissions = []
     for resource, actions in PERMISSION_CATALOG.items():
@@ -628,6 +725,10 @@ def effective_permissions_for(user, business: Business | None):
             result = can(user, business, resource, action)
             if result.allowed:
                 permissions.append({"resource": resource, "action": action, "scope": result.scope})
+    for (resource, action) in DENTAL_DETAIL_PARENTS:
+        result = can(user, business, resource, action)
+        if result.allowed:
+            permissions.append({"resource": resource, "action": action, "scope": result.scope})
     return permissions
 
 

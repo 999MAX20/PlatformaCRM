@@ -3,6 +3,10 @@
 Google authentication uses the Google Identity Services button with a JavaScript
 callback. It grants access to the CRM account, not Google Sheets/Calendar APIs.
 
+Login and signup use the same outlined, rectangular Google sign-in button.
+The non-personalized medium button is capped at 300 px and centered in its
+reserved 44 px slot.
+
 Both `/login` and `/signup` start the same protected flow. Signup uses the official
 GIS `signup_with` button text. Both entry points use the official `medium` button
 (owner decision 2026-11-21, deployed), which suppresses account-name/email/photo
@@ -26,13 +30,22 @@ in (including MFA), and matching-email accounts require explicit linking.
   recent (10 minutes), and its epoch/device must still be active. Email matching
   alone never attaches Google. A second Google identity for that user is rejected.
 - A new email opens `/google/complete`: owner name/phone, business name/type/city,
+  with dentistry as the only signup industry (owner decision 2026-11-24),
   and the existing four legal acknowledgements. User, business defaults, member,
   legal receipts and identity are created atomically only after submission.
+  The shared profile initializer assigns dentistry v2 and medical_records when
+  DENTAL_MEDICAL_RELEASE_ENABLED is true. When disabled, signup returns503 before
+  account creation; it must not silently create a business without the module.
+  Owner membership grants no medical role. Existing identities still sign in to
+  their existing businesses without profile changes.
   The account has no generated password. Business signup issues a CRM session without
   mandatory MFA enrollment; users may enable MFA later in their account settings.
-- Attempts use CSRF and a 10-minute single-use HttpOnly browser cookie with a
-  hashed random nonce; signature/audience/issuer/expiry/email verification are
-  checked on the server. Raw Google credentials never go in URLs or browser storage.
+- Attempts use CSRF, a 10-minute single-use flow and an HttpOnly browser-binding
+  cookie. Each tab stores only its random flow selector in sessionStorage; starts
+  and idle renewal in another tab do not consume its flow. A selector without its
+  browser binding is rejected. Cached legacy clients retain their separate cookie
+  protocol. The nonce is hashed; signature/audience/issuer/expiry/email verification
+  are checked on the server. Raw Google credentials never go in URLs or browser storage.
   Legacy Google `/api/auth/social/` calls are rejected. Apple behavior is unchanged.
 - An idle entry page silently renews its expired preparation while keeping the
   Google button and entered email form values. Returning to a suspended tab also
@@ -73,6 +86,12 @@ Sources: [Google GIS setup](https://developers.google.com/identity/gsi/web/guide
 [personalization conditions](https://developers.google.com/identity/gsi/web/guides/personalized-button).
 
 ## Rollout and verification
+
+On 2026-11-19 the owner removed the extra stand password from `platformacrm.kz`.
+Its Caddy site no longer uses stand `forward_auth`; CRM login, CSRF, permissions
+and private file authorization remain required. This fixes the observed
+`STAND_ACCESS_REQUIRED` refusal during idle Google-flow preparation. Do not restore
+the old stand gate while rolling out or rolling back application releases.
 
 Apply accounts migration `0012_googleauthflow` before serving the new code. No
 existing users/businesses are migrated or auto-linked. Deploy frontend and backend

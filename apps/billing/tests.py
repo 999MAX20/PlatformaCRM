@@ -1,7 +1,12 @@
-from django.test import TestCase
+from unittest.mock import patch
+
+from django.test import TestCase, override_settings
+from rest_framework.exceptions import ValidationError
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
+from apps.ai_core.ai_client import AIClientResult
+from apps.ai_core.models import AIRequestLog
 from apps.ai_core.services import run_ai_request
 from apps.billing.entitlements import EntitlementMetrics, assert_entitlement_allows, entitlement_summary
 from apps.billing.models import Subscription, SubscriptionPlan, UsageCounter
@@ -182,7 +187,7 @@ class BillingFoundationTests(TestCase):
         plan.save(update_fields=["limits_json"])
         Subscription.objects.create(business=self.business, plan=plan)
 
-        with self.assertRaises(Exception) as context:
+        with patch("apps.ai_core.services.generate_text") as generate, self.assertRaises(ValidationError) as context:
             run_ai_request(
                 business=self.business,
                 user=self.owner,
@@ -191,7 +196,26 @@ class BillingFoundationTests(TestCase):
                 allow_mock=True,
             )
 
-        self.assertIn("Plan limit exceeded", str(context.exception))
+        self.assertEqual(context.exception.detail["metric"], EntitlementMetrics.AI_REQUESTS)
+        self.assertEqual(context.exception.detail["limit"], "0")
+        generate.assert_not_called()
+        self.assertFalse(AIRequestLog.objects.filter(business=self.business).exists())
+        self.assertFalse(UsageCounter.objects.filter(business=self.business, metric=EntitlementMetrics.AI_REQUESTS).exists())
+
+    @override_settings(AI_USAGE_LIMITS_ENABLED=False)
+    def test_unlimited_ai_preserves_usage_accounting_and_other_plan_limits(self):
+        plan = SubscriptionPlan.objects.get(code="start")
+        plan.limits_json = {"ai_requests": 0, "bots": 1}
+        plan.save(update_fields=["limits_json"])
+        Subscription.objects.create(business=self.business, plan=plan)
+        with patch("apps.ai_core.services.generate_text", return_value=AIClientResult("Test response", "test")) as generate:
+            run_ai_request(business=self.business, user=self.owner, prompt_type="test", user_input="hello")
+        generate.assert_called_once()
+        rows = {entry["metric"]: entry for entry in entitlement_summary(self.business)}
+        self.assertEqual(rows[EntitlementMetrics.AI_REQUESTS]["value"], 1)
+        self.assertIsNone(rows[EntitlementMetrics.AI_REQUESTS]["limit"])
+        self.assertFalse(rows[EntitlementMetrics.AI_REQUESTS]["is_limited"])
+        self.assertEqual(rows[EntitlementMetrics.BOTS]["limit"], 1)
 
     def test_bot_creation_is_rejected_when_plan_limit_is_exceeded(self):
         plan = SubscriptionPlan.objects.get(code="start")
@@ -239,5 +263,9 @@ class BillingFoundationTests(TestCase):
         Subscription.objects.create(business=self.business, plan=plan)
         increment_usage(self.business, UsageCounter.Metrics.CONVERSATIONS, amount=2)
 
-        with self.assertRaises(Exception):
+        with self.assertRaises(ValidationError) as context:
             assert_entitlement_allows(self.business, EntitlementMetrics.CONVERSATIONS)
+        self.assertEqual(context.exception.detail["metric"], EntitlementMetrics.CONVERSATIONS)
+        self.assertEqual(context.exception.detail["value"], "2")
+        self.assertEqual(context.exception.detail["limit"], "2")
+        self.assertEqual(UsageCounter.objects.get(business=self.business, metric=EntitlementMetrics.CONVERSATIONS).value, 2)

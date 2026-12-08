@@ -82,6 +82,22 @@ class InboundBatchTests(TestCase):
         maybe_run_auto_pipeline(conversation=self.conversation, message=message, channel=self.channel)
         self.assertEqual(InboundMessageBatch.objects.get().due_at, before)
 
+    def test_off_topic_batch_counts_each_message_without_calling_the_model(self):
+        for text in ("Какая сегодня погода?", "Сколько стоит айфон?", "Сколько будет 2+2?"):
+            self.enqueue(text)
+        self.due()
+        with patch("apps.conversations.auto_pipeline.qualify_conversation") as classify:
+            result = process_batch(self.conversation.pk)
+        classify.assert_not_called()
+        self.assertEqual(result.reason, "ignored_off_topic")
+        self.conversation.refresh_from_db()
+        self.assertEqual(self.conversation.ai_safety_state["off_topic_count"], 3)
+        self.assertFalse(self.conversation.handoff_required)
+        self.assertFalse(self.conversation.messages.filter(direction="outbound").exists())
+        from apps.conversations.inbox_serializers import InboxConversationSerializer
+
+        self.assertTrue(InboxConversationSerializer(self.conversation).data["ai_safety"]["off_topic"])
+
     def test_bounded_group_context_keeps_the_latest_fragment(self):
         self.bot.settings_json["customer_safety"] = {"messages_per_minute": 30}
         self.bot.save()
@@ -165,11 +181,30 @@ class InboundBatchTests(TestCase):
         self.assertFalse(InboundMessageBatch.objects.exists())
 
     def test_invalid_settings_rejected(self):
-        for value in (True, "3", None, -1, 1, 3.5, 60):
+        for value in (True, "3", None, -1, 4, 3.5, 60):
             with self.subTest(value=value), self.assertRaises(ValidationError):
                 validate_ai_settings({"inbound_wait_seconds": value})
-        for value in (0, 2, 3, 5):
+        for value in (0, 1, 2, 3, 5, 10):
             self.assertEqual(validate_ai_settings({"inbound_wait_seconds": value})["inbound_wait_seconds"], value)
+
+    def test_configured_wait_controls_when_the_agent_starts(self):
+        for seconds in (1, 5, 10):
+            with self.subTest(seconds=seconds):
+                self.bot.settings_json["inbound_wait_seconds"] = seconds
+                self.bot.save(update_fields=["settings_json"])
+                start = timezone.now()
+                due = start + timedelta(seconds=seconds)
+                with patch("apps.bots.inbound_batching.timezone.now", return_value=start):
+                    self.enqueue(f"Question with a {seconds}-second wait")
+                self.assertEqual(InboundMessageBatch.objects.get().due_at, due)
+                with patch("apps.conversations.auto_pipeline._run_auto_pipeline",
+                           return_value=AutoPipelineDecision(status="qualified_only", reason="test")) as pipeline:
+                    with patch("apps.bots.inbound_batching.timezone.now", return_value=due - timedelta(milliseconds=1)):
+                        self.assertIsNone(process_batch(self.conversation.pk))
+                        pipeline.assert_not_called()
+                    with patch("apps.bots.inbound_batching.timezone.now", return_value=due):
+                        self.assertEqual(process_batch(self.conversation.pk).status, "qualified_only")
+                        pipeline.assert_called_once()
 
     def test_real_pipeline_creates_only_one_reply_for_the_group(self):
         from apps.conversations.ai_qualification import ConversationQualification

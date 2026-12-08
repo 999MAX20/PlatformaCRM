@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
 import { medicalClinicalApi } from "../../../api/medicalClinical";
 import { normalizeAppError } from "../../../api/appError";
-import { Button } from "../../../components/ui/Button";
 import { ErrorState } from "../../../components/ui/StateViews";
 import { useI18n } from "../../../lib/i18n";
 
@@ -22,7 +21,7 @@ export function ClientMedicalSummary({ businessId, clientId, appointmentId, user
     },
   });
   if (!appointmentId || [401, 403, 404].includes(normalizeAppError(query.error).status || 0)) return null;
-  if (query.error) return <ErrorState error={query.error} action={<Button variant="secondary" onClick={() => void query.refetch()}>{t("common.retry")}</Button>} />;
+  if (query.error) return <ErrorState error={query.error} onReadRetry={() => query.refetch({ cancelRefetch: false })} retrying={query.isFetching} />;
   const source = query.data;
   if (!source) return null;
   return <>{(["allergies", "contraindications"] as const).map(field => source.content[field] && source.content.not_applicable?.[field] === undefined

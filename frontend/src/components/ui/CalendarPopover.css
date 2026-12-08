@@ -27,3 +27,31 @@
   overflow: visible;
   overflow-wrap: normal;
 }
+
+.platforma-calendar-navigation {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 128px) 88px 32px;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+}
+
+.platforma-calendar-select[role="combobox"] {
+  gap: 0;
+  padding-left: 8px;
+  padding-right: 0;
+}
+
+.platforma-calendar-select[role="combobox"] > svg {
+  flex: 1;
+  min-width: 20px;
+  height: 17px;
+}
+
+@media (max-width: 359px) {
+  .platforma-calendar-navigation {
+    grid-template-columns: 28px minmax(0, 128px) 76px 28px;
+    gap: 4px;
+  }
+  .platforma-calendar-navigation > button { width: 28px; }
+}

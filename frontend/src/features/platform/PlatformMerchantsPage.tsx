@@ -1,3 +1,4 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { PlatformLoadError } from "./PlatformData";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useSearchParams } from "react-router";
@@ -28,6 +29,8 @@ export function PlatformMerchantsPage() {
   }
   const rows = merchants.data?.results || [];
   const filtered = Boolean(query || status || service);
+  const sectionFailure = useSectionQueryFailure(merchants, "/platform");
+  if (sectionFailure) return sectionFailure;
   return <div className="space-y-4" data-testid="platform-merchants-ready">
     <div className="flex flex-wrap items-center gap-3">
       <Input pageSearch aria-label={t("platform.merchants.search")} placeholder={t("platform.merchants.search")} value={query} onChange={event => update({ search: event.target.value, page: "" })} />

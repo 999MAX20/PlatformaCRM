@@ -1,7 +1,0 @@
-interface:
-  display_name: "PlatformaCRM Frontend Review"
-  short_description: "Build and review production PlatformaCRM frontend"
-  default_prompt: "Use $zani-review-frontend to implement or review a PlatformaCRM authenticated frontend flow."
-
-policy:
-  allow_implicit_invocation: true

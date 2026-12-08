@@ -53,7 +53,8 @@ class YCloudSetupView(APIView):
             if action == "start":
                 result = onboarding.start(channel, request.user,
                     onboarding_type=request.data.get("onboarding_type", YCloudConnection.OnboardingTypes.PLATFORM),
-                    expected_phone_number=request.data.get("expected_phone_number", ""))
+                    expected_phone_number=request.data.get("expected_phone_number", ""),
+                    contacts_confirmed=request.data.get("contacts_confirmed", False))
             else:
                 onboarding.recover(channel, request.user, action)
                 result = {"ok": True}
@@ -72,5 +73,5 @@ class YCloudWebhookView(APIView):
 
     def post(self, request):
         from apps.integrations.ycloud.webhooks import accept
-        accept(request.body, request.META.get("HTTP_YCLOUD_SIGNATURE", ""))
+        accept(request.body, request.META.get("HTTP_YCLOUD_SIGNATURE", ""), dispatch_inbound=True)
         return Response(status=204)

@@ -240,6 +240,209 @@ identity and hierarchy preserved; no new decorative technique. Full production
 registration/repeat-login remains outside this correction's live acceptance; isolated
 end-to-end coverage is explicitly distinguished above.
 
+## Stand access expiry correction, 2026-11-19
+
+Reopened after user screenshot: generic button showed CRM session-ended text.
+Actual live retry returned GET /api/auth/csrf/401 with code STAND_ACCESS_REQUIRED,
+not a Google nonce or JWT failure. Re-entering the approved stand password in a
+separate tab then retrying restored the original button with form input retained.
+Screenshot inspected: output/google-stand-recovery-final-20261119/live-gate-recovered.jpg.
+
+A dedicated recovery notice passed56 isolated browser cases and local types/i18n,
+but user explicitly rejected that approach and requested removal of the extra
+CRM stand password. Those task-owned code/test changes were reverted unpublished.
+Only platformacrm.kz gate route/forward_auth removed at2026-11-19T15:22:30Z.
+Caddy validate/reload PASS; other site blocks and CRM service identities unchanged.
+Anonymous without stand cookie: login/signup/ready/csrf/google-start200; clients401,
+private media404. No source/env/schema change or user/business creation. One
+short-lived anonymous Google preparation flow created, no external provider send.
+Private backup and exact before/after hashes: output/digital-deploy-20261109/
+crm-stand-removal-receipt-20261119.json. Future app rollback must keep gate removed.
+
+Integrated forms candidate db270018: immutable frontend build/types and backend71
+PASS; CI44544189065 completed success on inspection (not awaited). Exact-artifact
+Google+legal browser verification and coordinated rollout then completed below.
+
+Exact frontend integrated acceptance:59PASS/1expectedskip (desktop-only fit
+matrix omitted in mobile),3.3m, output/auth-integrated-db270018/browser.log.
+All580 downloaded assets matched immutable rollout manifest; external Google
+SDK/JWKS boundary synthetic, backend disposable local runtime (includes unrelated
+password-policy WIP), exact backend separately covered by unchanged71 PostgreSQL
+PASS on release source. New owner/explicit linking/MFA, idle renewal, error retry,
+consent payload and document navigation covered in RU/KK/EN desktop/mobile.
+Desktop1366x618 compact signup and mobile idle signup screenshots visually
+inspected. Runner processes stopped and fixtures.json removed. First exact-artifact
+run interrupted by user steering after8PASS; replacement completed.
+
+Integrated rollout completed db270018 at16:24:21UTC. Source3480/frontend580 hashes
+PASS; live service roots, restart stability, queues/polls, cleanup, anonymous form
+access and protected401 PASS. Snapshot restored168tables with equal digests;
+transactional smoke unchanged DB digest; env byte-identical, no migrations.
+Maintenance16:11:05–16:24:21 included an inter-phase orchestration delay. Receipt
+output/digital-deploy-20261109/final-receipt-integrated-db270018.json.
+Live forgot/reset desktop/mobile and expired/active MFA screenshots inspected;
+forgot invalid email browser-blocked; reset empty eye toggles; ordinary saved
+credentials reach expected MFA. No password reset, real signup or binding.
+First actual Google credential callback failed google_flow_invalid, second reached
+expected existing-account explicit-link screen. Multiple starts consume sharedflow;
+multi-tab regression opened; its correction is recorded below.
+
+User requested UI-chat reconciliation and vertical loading shift: actual UI chat
+messages read; published approved halves/stripe/MFA/compactsignup/consent/280px/
+shadow-free changes all included in db270018. Delayed SDK geometry test reproduced
+6px card movement. Minimal reserved44px slot in a932b58a; exact artifact tree
+f69bbbd3=db270018+component only.12/12 RU/KK/EN desktop/mobile layout PASS19.1s,
+build/types/i18n/bundle PASS; screenshots inspected. Source commit normal-pushed,
+CI44567270121 in_progress at inspection. Static rollout completed at16:33:26UTC; receipt static-slot-receipt-a932b58a.json.
+Live delayed-SDK12PASS and real-provider4PASS; settled screenshots inspected.
+
+Multi-tab correction cba360ca normal-pushed main (readback match). Exact backend
+overlay7b5bd5e6:75 PostgreSQL PASS, system0, no drift, test DBs removed; unchanged
+JWT/nonce/CSRF/MFA/replay guards. Exact frontend baseline61PASS/1expectedskip,
+13 focused auth/CSRF Node tests PASS; layout fixture updated for flow_id,12PASS.
+Logs output/auth-multitab-7b5bd5e6/. Browser uses signed synthetic Google credentials
+and disposable local backend; local password-policy WIP boundary remains explicit.
+CI44570250941 observed in_progress, not awaited. Google button design2032202e was
+held because large allows personalization; owner-approved followupa0dfb128 restores
+medium while retaining pill/centering/equal gaps. Final combined artifact and focused
+frontend acceptance subsequently completed as recorded below.
+
+Final combined artifact64d29158 = a0dfb128 + three auth implementation blobs;
+runtime matches published cba360ca exactly (only two E2E source files differ).
+Immutable build/types/i18n/app/widget/bundle PASS;580 assets hash verified, archive
+SHA256004e184c4cbd4c144982438c39fb206d445e3ccce14716d61cf9dc135e1e4596.
+Final focused browser23PASS/1expectedskip (desktop-only fit skipped on mobile),
+layout12PASS; desktop RU signup/mobile KK login geometry screenshots inspected.
+Logs output/auth-multitab-final/; runner processes stopped, private fixture removed.
+No duplicate whole CI;75 exact backend reused by all backend source hashes.
+Owner-design chat approved common rollout, medium/pill keeps static identity;
+backup timers/archive disabled by separate owner decision remain unchanged.
+
+Final server rollout opened16:56:30UTC, maintenance~95s. Receipt
+output/digital-deploy-20261109/final-receipt-google-cba360ca.json:3482 source/580assets
+verified; five runtime service roots match final64d29158, zero added restarts,
+cleanup and restricted beat polls PASS.168 restored-table digests equal; transactional
+access smoke did not alter working data; temporary restore DB removed, oneoff dump
+retained. No migrations/env edits, no-gate preserved; protected clients401, public
+forms/CSRF/ready200. AI/number flags remain off. Live modern2+legacy1 flows independently
+active/unverified; no identity data or provider calls in that API check.
+Public real-GIS server browser4PASS desktop/mobile, no alert/loading/overflow;
+settled signup desktop/login mobile screenshots captured and visually inspected
+in output/auth-multitab-final/live-{signup-desktop,login-mobile}.png. This proves
+entry rendering/preparation, not completion of a real signed-in Google round trip.
+
+Actual signed-in Google post-deploy attempt remained at accounts.google.com account
+selection with Loading; callback did not reach CRM. No consent/error displayed,
+no account/link creation. Owned hung popup closed; repeated unchanged attempts
+stopped. Thus real post-deploy credential roundtrip remains UNVERIFIED despite
+isolated signed-token flow acceptance. Public UI/keyboard chooser acceptance passed.
+
+Additional first-paint gate reproduced real GIS transient44→64→44 slot height,
+card height20px and y10px shift with fonts already loaded. Earlier delayed32pxmock
+and steady-state checks did not cover this; their PASS is not a first-paint PASS.
+002d8f2b fixes outer/mount height44px (not minimum), preserving overflow, provider
+medium/pill and focus. Enhanced64pxboot regression FAIL on priorartifact,12PASS
+on fixed11c15d12. RealGIS first-load/reload desktop/mobile4tests/8navigations PASS:
+y0px,height0px; settled screenshots inspected. Types/i18n/build/bundle PASS,580
+assets verified. Logs output/auth-fixed-slot-final/. Commit normal-pushed/readback,
+CI44573722626 in_progress on inspection; static-only rollout receipt pending.
+
+## Local large button and inner bootstrap, 2026-11-20
+
+Owner resumed the unfinished inner-button fix and requested `large` on both
+entry forms. Local-only boundary: no push, CI or deployment. Starting branch
+codex/ui-testing-toolkit, HEAD0adbbce644d042ee9930522db2273d341a232857. Retained
+the incoming render-observer patch rather than rewriting authentication.
+
+The44px reserved slot stays fixed. The provider mount is invisible and inert
+while its temporary content exceeds the slot or its control lacks dimensions.
+Resize/mutation observers reveal the settled control without a fixed reveal
+delay; a15s render timeout exposes the existing translated error/retry. Observers
+and timeout are disposed on redraw/unmount. Official GIS large renders40px in
+the tested browser; its provider-owned appearance/focus remains intact. Large
+can personalize returning-user information, unlike medium; this follows the
+latest explicit size request and is not a guarantee of generic text.
+
+Commands/results:
+- `.venv/Scripts/python.exe output/build-google-large.py`: PASS; existing runner
+  safe environment, npm build (i18n/types/app/widget) and check-bundle. Reused
+  installed dependencies, no lock/dependency edits.7654 i18n keys; shell budget
+  PASS. Existing RU/KK chunks above500kB remain warnings. Local dirty checkout
+  includes unrelated password-policy work; that work is not owned by this task.
+- `node frontend/node_modules/@playwright/test/cli.js test --config
+  output/google-large-20261120/playwright.config.ts --max-failures=1`:28PASS.
+  Sixteen synthetic geometry/error cases plus12 real GIS cases (24 first-load/
+  reload navigations), desktop1366x768/mobile390x844, RU/KK/EN on both forms.
+  All measured cardY/cardHeight/visibleButtonY changes0px, settled content40px.
+  Real GIS loaded from Google; all CRM HTML/assets came from the local build and
+  all CRM API responses were synthetic. No deployed assets/API mutated or used
+  for acceptance. Fresh browser profiles had no returning-user personalization.
+  Enter opened the genuine Google chooser for both forms on desktop/mobile;
+  popup closed without sign-in/consent/account creation. No pageerror events.
+
+Visual inspection: real-GIS RU desktop login/signup, RU mobile login, KK mobile
+signup and EN desktop login first/reload screenshots under
+`output/google-large-20261120/results/real-gis-*`. Button centered, visible focus,
+readable text/logo, equal reserved slot, no clipping/overflow; existing form
+composition preserved. Delay/error/retry tests retain email and recover the
+button after unfinished rendering. Source/test diff hygiene PASS.
+
+Anti Slop applicable gate: geometry/meaning/states/keyboard/responsive PASS for
+the changed button, backed by these tests and inspected screenshots. Existing
+palette, typography and pill styling reused; ENERGY1/RHYTHM1/MOTION1 unchanged.
+No new copy/assets/decorative blocks, no new animation. Entity empty states,
+dialogs and changes to themes are N/A to this provider button. GIS owns40px
+control height per requested large; enclosing reservation remains44px. Full
+product audit, full CI, working-DB checks and deployed verification are outside
+this frontend-only local scope. Isolated OAuth regression is recorded below.
+
+- `.venv/Scripts/python.exe scripts/verify_google_oauth_browser.py
+  google-large-oauth-20261120`:50/50PASS (3.3m), exit0. Canonical checkout Vite
+  plus disposable Django runtime (ports53387/53386), synthetic signed provider
+  credentials, no live account changes. RU/KK/EN new-owner/signup/linking, existing
+  identities/MFA, independent tabs/legacy flow, expiry, input retention, script
+  failure/retry, slow verification and resize with restored focus all pass.
+  Logs: output/google-large-oauth-20261120/browser.log; orchestration:
+  output/google-large-20261120/oauth-runner.log. Runner stopped owned processes
+  and removed its private fixtures. Source hashes retained in
+  output/google-large-20261120/source-hashes.json.
+
+Final: local requested scope complete. Source preserved uncommitted at starting
+HEAD; no push/CI/deployment by owner boundary. No new full backend/schema gate
+(no backend changes), no dependency reinstall (unchanged inputs). No roadmap or
+README changes needed: local rendering fix changes no product scope/setup.
+Google sign-in contract and existing checkpoint/status updated; historical server
+receipts preserved. Actual deployed signed-in acceptance remains unverified and
+is not replaced by the fresh-profile GIS or isolated signed-token checks.
+
+## Ordinary local dev activation, 2026-11-20
+
+Owner reported absent Google buttons on ordinary5173 dev. Confirmed both pages
+hide the component without VITE_GOOGLE_CLIENT_ID; previous verification supplied
+its own build environment, while ordinary local env lacked sign-in settings.
+Existing GOOGLE_INTEGRATION_CLIENT_ID is the previously configured Local Dev
+client (authorized origin127.0.0.1:5173; google-sheets evidence19Nov).
+Owner explicitly approved configuring it and applying only accounts0012 to local
+PostgreSQL127.0.0.1:55432/platformacrm. Plan contained exactly that one forward
+migration. pg_dump custom backup and pg_restore list succeeded (not restore proof).
+Applied accounts0012, schema delta exactly accounts_googleauthflow, no removed
+tables. No unrelated migration, seed, real sign-in or Google grant performed.
+
+Existing public client ID saved as GOOGLE_OAUTH_CLIENT_IDS in ignored root.env
+and VITE_GOOGLE_CLIENT_ID in ignored frontend/.env.local; no secret copied into
+frontend. Owned backend/frontend process identity verified against receipt and
+creation time, then restarted. Other services reused. Both served Vite page
+modules now contain a nonempty Google client; health/login200, CSRF200 and actual
+local Google-start POST200 with nonce/flow selector and600s expiry. No tokens
+logged. manage.py check PASS; migrate accounts0012 --plan now empty.
+
+Receipt/backup: output/local-google-20261120/receipt.json and before-google-flow.dump.
+Launcher receipt: output/local-dev/processes.json (backend4160/frontend3428).
+Chrome extension remains unavailable: current ordinary-dev visual appearance
+and actual Google account sign-in not reverified. User can reload login/signup.
+Unrelated pending bots0015/payments0002–0003/scheduling0015 remain untouched.
+No source/runtime logic change, full build/CI not repeated for ignored config.
+
 ## Readiness and live rollout, 2026-11-21
 
 Owner authorized completion and deployment of the local large/readiness change,

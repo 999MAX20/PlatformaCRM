@@ -1,3 +1,6 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
+import { CalendarDays } from "lucide-react";
+import { calendarText } from "../../components/ui/calendarText";
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
@@ -40,6 +43,8 @@ export function OperationsWorklist({ section, params, update }: {
     ...(incidents ? { component: params.get("component") || undefined, freshness: params.get("freshness") || undefined } : {}),
     ...(history ? { date_from: from, date_to: to } : {}) };
   const result = useQuery({ queryKey: ["platform-worklist", filters], queryFn: () => platformApi.operationsWorklist(filters), refetchInterval: 30_000 });
+  const sectionFailure = useSectionQueryFailure(result, "/platform");
+  if (sectionFailure) return sectionFailure;
   const forbidden = result.isError && !["offline", "temporary", "provider", "rate_limit", "internal"].includes(normalizeAppError(result.error).category);
   const data = forbidden ? undefined : result.data;
   return <div className="space-y-4">
@@ -52,7 +57,7 @@ export function OperationsWorklist({ section, params, update }: {
       </>}
       {history && <>
         <Select aria-label={t("operationsWorkspace.source")} value={source} onChange={event => update({ source: event.target.value, page: "" })} options={["automations", "integrations", "webhooks"].map(value => ({ value, label: t(`operationsWorkspace.${value}`) }))} />
-        <Button ref={periodAnchor} data-calendar-trigger type="button" variant="secondary" className="min-h-11" onClick={() => setPeriodOpen(current => !current)} aria-haspopup="dialog" aria-expanded={periodOpen} aria-label={t("operationsWorkspace.period")}>{from} — {to} · UTC</Button>
+        <Button ref={periodAnchor} data-calendar-trigger type="button" variant="secondary" className="min-h-11 w-[272px] max-w-full justify-between gap-2" title="UTC" onClick={() => setPeriodOpen(current => !current)} aria-haspopup="dialog" aria-expanded={periodOpen} aria-label={t("operationsWorkspace.period")}><span>{calendarText(from)} – {calendarText(to)}</span><CalendarDays size={18} className="shrink-0" /></Button>
       </>}
       <Button className="sm:ml-auto" variant="secondary" onClick={() => result.refetch()} isLoading={result.isFetching}>{t("common.refresh")}</Button>
       {(search || params.get("business") || params.get("component") || params.get("freshness") || params.get("date_from") || params.get("date_to")) && <Button variant="ghost" onClick={() => update({ search: "", business: "", component: "", freshness: "", date_from: "", date_to: "", page: "" })}>{t("tasks.resetFilters")}</Button>}
@@ -81,6 +86,7 @@ export function OperationsWorklist({ section, params, update }: {
     </>}
     {periodOpen && <DatePickerPanel anchor={periodAnchor} label={t("operationsWorkspace.period")} value={{ from, to }} today={today} max={today}
       validate={draft => (Date.parse(draft.to) - Date.parse(draft.from)) / 86400000 <= 365}
+      validationMessage={t("analyticsWorkspace.periodLimit", { days: 366 })}
       onApply={draft => { update({ date_from: draft.from, date_to: draft.to, page: "" }); closePeriod(); }} onClose={closePeriod} />}
   </div>;
 }

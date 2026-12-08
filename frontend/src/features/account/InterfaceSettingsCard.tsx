@@ -1,22 +1,26 @@
 import { useMutation } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { Link } from "react-router";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router";
 
 import { updateCurrentUser } from "../../api/auth";
 import { getApiErrorMessage } from "../../api/client";
 import { assertCurrentSession } from "../../api/token";
 import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
+import { Modal } from "../../components/ui/Modal";
 import { Select } from "../../components/ui/Select";
-import { ErrorState } from "../../components/ui/StateViews";
+import { ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { prepareLanguage, useI18n, type Language } from "../../lib/i18n";
 import { useAuth } from "../auth/AuthProvider";
 import { useActiveBusiness } from "../../hooks/useBusiness";
 import { availableStartPages } from "../../lib/startPage";
 import { tokenStorage } from "../../lib/storage";
-import { hasPermission } from "../../lib/permissions";
-import type { UserPreference } from "../../types";
+import { canOpenFormy } from "../../lib/permissions";
+import type { Business, UserPreference } from "../../types";
 import { NotificationSoundControl } from "./NotificationSoundControl";
+import "../voice/formy.css";
+
+const VoiceSettings = lazy(() => import("../voice/VoiceSettings"));
 
 export function InterfaceSettingsCard({ platform = false }: { platform?: boolean }) {
   return platform ? <PersonalInterfaceSettings /> : <MerchantInterfaceSettings />;
@@ -24,10 +28,31 @@ export function InterfaceSettingsCard({ platform = false }: { platform?: boolean
 
 function MerchantInterfaceSettings() {
   const { business } = useActiveBusiness();
-  return <PersonalInterfaceSettings businessId={business?.id} merchant />;
+  const { user } = useAuth();
+  const { t } = useI18n();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const formySettingsOpen = ["#formy-settings", "#microphone-settings"].includes(location.hash);
+  return <PersonalInterfaceSettings business={business} merchant>
+    {user && business && canOpenFormy(user, business) && <>
+      <div className="mt-4 border-t border-platforma-border pt-4">
+        <Button id="account-formy-settings" size="sm" variant="secondary" type="button" aria-haspopup="dialog"
+          onClick={() => navigate({ ...location, hash: "#formy-settings" }, { preventScrollReset: true })}>
+          <span className="formy-launcher-mark -mx-1 scale-75" aria-hidden="true" />{t("voice.formySettings")}
+        </Button>
+      </div>
+      <Modal title={t("voice.formySettings")} open={formySettingsOpen} focusReturnId="account-formy-settings"
+        onClose={() => navigate({ ...location, hash: "" }, { replace: true, preventScrollReset: true })}>
+        {formySettingsOpen && <Suspense fallback={<LoadingState />}>
+          <VoiceSettings key={`${user.id}:${business.id}`} userId={user.id} />
+        </Suspense>}
+      </Modal>
+    </>}
+  </PersonalInterfaceSettings>;
 }
 
-function PersonalInterfaceSettings({ businessId, merchant = false }: { businessId?: number; merchant?: boolean }) {
+function PersonalInterfaceSettings({ business, merchant = false, children }: { business?: Business | null; merchant?: boolean; children?: React.ReactNode }) {
+  const businessId = business?.id;
   const { user, refreshUser } = useAuth();
   const { t, language, setLanguage } = useI18n();
   const pages = availableStartPages(user, businessId);
@@ -36,6 +61,7 @@ function PersonalInterfaceSettings({ businessId, merchant = false }: { businessI
   useEffect(() => setSelectedStartPage(savedStartPage), [user?.id, businessId, savedStartPage]);
   const savedLanguage = user?.preferences?.language || language;
   const [selectedLanguage, setSelectedLanguage] = useState<Language>(savedLanguage);
+  const dirty = selectedLanguage !== savedLanguage || (merchant && selectedStartPage !== savedStartPage);
   useEffect(() => setSelectedLanguage(savedLanguage), [user?.id, savedLanguage]);
   useEffect(() => {
     if (user?.preferences?.language) setLanguage(user.preferences.language);
@@ -59,9 +85,12 @@ function PersonalInterfaceSettings({ businessId, merchant = false }: { businessI
   return (
     <Card id="interface" padding="md" className="scroll-mt-36 lg:scroll-mt-24">
       <h2 className="mb-3 text-base font-bold">{t("account.interfaceTitle")}</h2>
-      {mutation.error ? <ErrorState error={mutation.error} message={getApiErrorMessage(mutation.error)} /> : null}
+      {mutation.error ? <ErrorState inFlow error={mutation.error} message={getApiErrorMessage(mutation.error)} /> : null}
       {mutation.isSuccess ? <p role="status" className="mb-3 text-sm text-platforma-success">{t("account.interfaceSaved")}</p> : null}
-      <form className="grid max-w-[560px] gap-3 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); mutation.mutate({ language: selectedLanguage, ...(merchant ? { start_page: selectedStartPage } : {}) }); }}>
+      <form className="grid max-w-[560px] gap-3 sm:grid-cols-2" onSubmit={(event) => {
+        event.preventDefault();
+        if (dirty && !mutation.isPending) mutation.mutate({ language: selectedLanguage, ...(merchant ? { start_page: selectedStartPage } : {}) });
+      }}>
         <div className="min-w-0 flex-1">
           <Select label={t("common.language")} value={selectedLanguage} disabled={mutation.isPending}
             onChange={(event) => { mutation.reset(); setSelectedLanguage(event.target.value as Language); }}
@@ -70,12 +99,12 @@ function PersonalInterfaceSettings({ businessId, merchant = false }: { businessI
         {merchant && <Select label={t("account.startPage")} value={selectedStartPage} disabled={mutation.isPending}
           onChange={(event) => { mutation.reset(); setSelectedStartPage(event.target.value as UserPreference["start_page"]); }}
           options={pages.map(({ value, label }) => ({ value, label: t(label) }))} />}
-        <div className="flex sm:col-span-2 sm:justify-end">
-          <Button size="sm" type="submit" disabled={selectedLanguage === savedLanguage && (!merchant || selectedStartPage === savedStartPage)} isLoading={mutation.isPending}>{t("common.save")}</Button>
-        </div>
+        {(dirty || mutation.isPending) && <div className="flex sm:col-span-2 sm:justify-end">
+          <Button size="sm" type="submit" isLoading={mutation.isPending}>{t("common.save")}</Button>
+        </div>}
       </form>
       {merchant && <NotificationSoundControl />}
-      {merchant && hasPermission(user, businessId, "ai_assistant", "suggest") && <Link className="platforma-focus-ring mt-4 inline-block text-sm underline" to="/app/settings/voice">{t("voice.settings")}</Link>}
+      {children}
     </Card>
   );
 }

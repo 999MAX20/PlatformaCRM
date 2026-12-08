@@ -6,7 +6,7 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.ai_core.history import operational_period
 from apps.ai_core import tests_conversation_memory as fixtures
-from apps.businesses.models import BusinessMember, BusinessRole, RolePermission, Team, TeamMember
+from apps.businesses.models import BusinessMember, Team, TeamMember
 from apps.tasks.models import Task
 
 
@@ -14,9 +14,8 @@ class HistoricalStatusScopeTests(TestCase):
     def setUp(self):
         fixtures.ConversationMemoryTests.setUp(self)
         self.actor = User.objects.create_user(username="history-own", email="history-own@example.com")
-        self.role = BusinessRole.objects.create(business=self.business, name="Own history")
-        RolePermission.objects.create(business_role=self.role, resource="tasks", action="view", scope="own", is_allowed=True)
-        self.member = BusinessMember.objects.create(business=self.business, user=self.actor, role="manager", business_role=self.role)
+        self.member = BusinessMember.objects.create(business=self.business, user=self.actor, role="manager",
+            crm_access={"tasks": {"view": "own"}})
 
     def test_status_groups_count_each_visible_record_once_despite_watchers_and_ordering(self):
         statuses = ["open"] * 6 + ["in_progress"] * 3 + ["done"] * 4
@@ -38,7 +37,8 @@ class HistoricalStatusScopeTests(TestCase):
         team = Team.objects.create(business=self.business, name="Analysts")
         TeamMember.objects.create(team=team, member=self.member)
         TeamMember.objects.create(team=team, member=member)
-        RolePermission.objects.filter(business_role=self.role, resource="tasks").update(scope="team")
+        self.member.crm_access = {"tasks": {"view": "team"}}
+        self.member.save(update_fields=["crm_access"])
         for index in range(3):
             task = Task.objects.create(business=self.business, title=f"Team {index}", assignee=teammate,
                 status="done", due_at=timezone.now() + timedelta(hours=index), is_archived=index == 0)

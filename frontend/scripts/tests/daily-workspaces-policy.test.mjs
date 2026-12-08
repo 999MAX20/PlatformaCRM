@@ -53,7 +53,8 @@ test("daily workspaces preserve recoverable and role-valid actions", async () =>
   ]);
 
   assert.match(tasks, /primaryAction:\s*canCreate/);
-  assert.match(tasks, /enabled: view === "team" && canTeam/);
+  assert.match(tasks, /enabled: scope === "all" && canUpdate/);
+  assert.match(tasks, /scope === "all" && canUpdate \? <div/);
   assert.match(calendar, /data-testid="calendar-error-state"/);
   assert.match(calendar, /primaryAction:\s*canCreateAppointment/);
   assert.match(calendar, /canAccessAppointmentAction/);
@@ -65,13 +66,13 @@ test("daily workspaces preserve recoverable and role-valid actions", async () =>
   assert.match(inboxQueries, /enabled: Boolean\(businessId && canViewIntegrations\)/);
   assert.match(inboxQueries, /retry:\s*false/);
   assert.match(conversations, /connector\.capability === "communications"/);
-  assert.match(conversations, /communicationConnectors\.isError/);
+  assert.match(conversations, /canViewIntegrations \? communicationConnectors\.error : null/);
   assert.match(conversations, /communicationConnectors\.refetch\(\)/);
   assert.doesNotMatch(conversations, /!channel\.is_connected && channel\.total > 0/);
   assert.match(conversations, /!isIntegrationsAction\(action\.href\)/);
   assert.doesNotMatch(conversations, /onRetryLastMessage=/);
   assert.doesNotMatch(conversationList, /canRetryLastMessage\(conversation\)/);
-  assert.match(conversationList, /data-testid="inbox-provider-status-unavailable"/);
+  assert.match(conversationList, /testId="inbox-provider-status-unavailable"/);
   assert.match(conversationList, /data-testid="inbox-provider-status-retry"/);
   assert.match(conversationList, /t\("conversations\.channelStatusUnavailable"\)/);
 });

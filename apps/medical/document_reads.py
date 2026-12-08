@@ -7,8 +7,10 @@ from .audit import write_patient_audit
 from .appointment_access import assert_appointment_medical_basis
 from .clinical_identity import assert_verified_clinical_identity
 from .document_services import document_read_context, document_version_payload
+from .form_058 import FORM_058_CODE
 from .identity_crypto import MedicalDataUnavailable
 from .models import MedicalDocument, MedicalDocumentRevision, MedicalEncounter
+from .owner_reads import can_read_medical_as_owner
 from .participation_access import assert_treatment_medical_basis
 from .role_access import assert_medical_branch_permission
 
@@ -59,14 +61,21 @@ def _page_arguments(cursor, limit):
 
 @transaction.atomic
 def list_patient_documents(*, actor, business_id, patient_id, appointment_id=None,
-                           participation_id=None, encounter_id=None, before_id=None, limit=20, head_branch_id=None):
+                           participation_id=None, encounter_id=None, before_id=None, limit=20, head_branch_id=None,
+                           source_appointment_id=None):
     _page_arguments(before_id, limit)
     business, patient = document_read_context(actor=actor, business_id=business_id, patient_id=patient_id,
         appointment_id=appointment_id, participation_id=participation_id, head_branch_id=head_branch_id)
     documents = MedicalDocument.objects.filter(business=business,
         encounter__business=business, encounter__patient=patient, revision__gte=1)
+    if not can_read_medical_as_owner(actor, business):
+        documents = documents.exclude(template_code=FORM_058_CODE)
     if head_branch_id is not None:
         documents = documents.filter(encounter__branch_id=head_branch_id)
+    if source_appointment_id is not None:
+        if type(source_appointment_id) is not int or source_appointment_id <= 0:
+            raise ValidationError({"source_appointment_id": "Select a valid appointment."})
+        documents = documents.filter(encounter__appointment_id=source_appointment_id)
     if encounter_id is not None:
         if type(encounter_id) is not int or encounter_id <= 0:
             raise ValidationError({"encounter": "Provide a valid encounter."})
@@ -101,8 +110,11 @@ def list_document_revisions(*, actor, business_id, patient_id, document_id, appo
         raise ValidationError({"document": "Provide a valid document."})
     business, patient = document_read_context(actor=actor, business_id=business_id, patient_id=patient_id,
         appointment_id=appointment_id, participation_id=participation_id, head_branch_id=head_branch_id)
-    document = MedicalDocument.objects.filter(pk=document_id, business=business,
-        encounter__business=business, encounter__patient=patient).first()
+    documents = MedicalDocument.objects.filter(pk=document_id, business=business,
+        encounter__business=business, encounter__patient=patient)
+    if not can_read_medical_as_owner(actor, business):
+        documents = documents.exclude(template_code=FORM_058_CODE)
+    document = documents.first()
     if document is None or (head_branch_id is not None and document.encounter.branch_id != head_branch_id):
         raise PermissionDenied()
     versions = MedicalDocumentRevision.objects.filter(document=document, revision__lte=document.revision)

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import axios from "axios";
 import { medicalIssuanceApi as api, type DocumentGrant, type GrantResult, type IssuanceScope, type IssuanceWorkspace } from "../../api/medicalIssuance";
 import { getApiErrorMessage } from "../../api/client";
@@ -14,41 +15,54 @@ import { medicalRoleDenied } from "./roles/useMedicalRolePage";
 
 const allowOpen = async () => true;
 const ignoreOpen = () => {};
-export function DocumentIssuanceEntry({ businessId, clientId, branchId, beforeOpen = allowOpen, onOpenChange = ignoreOpen }: {
+export function DocumentIssuanceEntry({ businessId, clientId, branchId, beforeOpen = allowOpen, onOpenChange = ignoreOpen, encounterId, versionId, unavailable }: {
   businessId: number; clientId: number; branchId: number; beforeOpen?: () => Promise<boolean>; onOpenChange?: (open: boolean) => void;
+  encounterId?: number; versionId?: number; unavailable?: ReactNode;
 }) {
   const { t } = useI18n();
-  const [context, setContext] = useState<{ scope: IssuanceScope; workspace: IssuanceWorkspace } | null>(null);
+  const [context, setContext] = useState<{ scope: IssuanceScope; workspace: IssuanceWorkspace } | null>();
   const [error, setError] = useState<unknown>(null);
   const [open, setOpen] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    const controller = new AbortController(); setContext(null); setError(null);
+    const controller = new AbortController(); setContext(undefined); setError(null);
     void (async () => {
       try {
-        const workspace = await api.byClient({ client_id: clientId, business_id: businessId, branch_id: branchId }, controller.signal);
-        const scope = { business_id: businessId, branch_id: branchId, patient_id: workspace.patient_id };
+        const patient = await api.byClient({ client_id: clientId, business_id: businessId, branch_id: branchId }, controller.signal);
+        const scope = { business_id: businessId, branch_id: branchId, patient_id: patient.patient_id };
+        const workspace = encounterId ? await api.workspace({ ...scope, encounter_id: encounterId,
+          ...(versionId ? { before_version_id: versionId + 1 } : {}) }, controller.signal) : patient;
         if (!controller.signal.aborted) setContext({ scope, workspace });
-      } catch (cause) { if (!controller.signal.aborted && !medicalRoleDenied(cause) && !(axios.isAxiosError(cause) && cause.response?.status === 404)) setError(cause); }
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        setContext(null);
+        if (!medicalRoleDenied(cause)) setError(cause);
+      }
     })();
     return () => controller.abort();
-  }, [businessId, clientId, branchId, attempt]);
+  }, [businessId, clientId, branchId, encounterId, versionId, attempt]);
   useEffect(() => () => onOpenChange(false), [onOpenChange]);
   if (error) return <ErrorState error={error} action={<Button onClick={() => setAttempt(n => n + 1)}>{t("common.retry")}</Button>} />;
-  if (!context) return null;
+  if (context === undefined) return unavailable ? <LoadingState /> : null;
+  if (!context || (versionId && !context.workspace.versions.some(item => item.id === versionId && item.finalized))) return unavailable ?? null;
+  const focusReturnId = versionId ? `medical-document-issuance-${versionId}` : "medical-document-issuance";
   return <>
-    <Button size="lg" variant="secondary" data-focus-return-id="medical-document-issuance" onClick={() => void (async () => {
+    <Button size="lg" variant="secondary" data-focus-return-id={focusReturnId} onClick={() => void (async () => {
       if (await beforeOpen()) { setOpen(true); onOpenChange(true); }
     })()}>{t("medical.issue.title")}</Button>
-    {open ? <IssuanceDialog {...context} onClose={() => { setOpen(false); onOpenChange(false); setAttempt(n => n + 1); }} /> : null}
+    {open ? <IssuanceDialog {...context} encounterId={encounterId} versionId={versionId} focusReturnId={focusReturnId}
+      onClose={() => { setOpen(false); onOpenChange(false); setAttempt(n => n + 1); }} /> : null}
   </>;
 }
 
-function IssuanceDialog({ scope, workspace, onClose }: { scope: IssuanceScope; workspace: IssuanceWorkspace; onClose: () => void }) {
+function IssuanceDialog({ scope, workspace, onClose, encounterId, versionId, focusReturnId }: {
+  scope: IssuanceScope; workspace: IssuanceWorkspace; onClose: () => void; encounterId?: number; versionId?: number; focusReturnId: string;
+}) {
+  const confirmCrm = useCrmConfirm();
   const { t, language: locale } = useI18n();
   const [data, setData] = useState(workspace);
-  const [encounter, setEncounter] = useState("");
-  const [versions, setVersions] = useState<number[]>([]);
+  const [encounter, setEncounter] = useState(encounterId ? String(encounterId) : "");
+  const [versions, setVersions] = useState<number[]>(versionId ? [versionId] : []);
   const [representative, setRepresentative] = useState("");
   const [verified, setVerified] = useState(false);
   const [reason, setReason] = useState("");
@@ -66,7 +80,7 @@ function IssuanceDialog({ scope, workspace, onClose }: { scope: IssuanceScope; w
   const dirty = Boolean(reason || verified || versions.length || replaces || revoke || result?.code);
   useUnsavedEntryWarning(dirty);
   useEffect(() => { const active = new AbortController(); controller.current = active; return () => active.abort(); }, []);
-  const close = () => { if (!busy.current && (!dirty || window.confirm(t("medical.issue.closeConfirm")))) onClose(); };
+  const close = async () => { if (!busy.current && (!dirty || (await confirmCrm(t("medical.issue.closeConfirm"))))) onClose(); };
   function fail(cause: unknown) {
     if (controller.current.signal.aborted) return;
     setError(cause);
@@ -101,7 +115,7 @@ function IssuanceDialog({ scope, workspace, onClose }: { scope: IssuanceScope; w
     finally { busy.current = false; if (!controller.current.signal.aborted) setPending(false); }
   }
   const portal = `${window.location.origin}/medical-documents/${encodeURIComponent(data.business_slug)}`;
-  return <Modal open title={t("medical.issue.title")} size="lg" onClose={close} closeOnBackdrop={false} focusReturnId="medical-document-issuance" testId="medical-document-issuance">
+  return <Modal open title={t("medical.issue.title")} size="lg" onClose={close} closeOnBackdrop={false} focusReturnId={focusReturnId} testId="medical-document-issuance">
     {denied ? <ErrorState message={t("medical.denied")} /> : <div className="min-w-0 space-y-5">
       <p className="text-sm text-platforma-subtle">{t("medical.issue.synthetic")}</p>
       {result ? <section className="space-y-3 rounded-lg border border-platforma-border p-4" aria-label={t("medical.issue.saved")}>

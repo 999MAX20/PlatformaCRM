@@ -1,3 +1,4 @@
+import { useCrmConfirm } from "../../../components/actions/useCrmConfirm";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { medicalTemplatesApi as api, commonTemplatesApi, type TemplateAccess, type TemplateRow, type TemplateVersion, type TemplateVersionRow, type TemplateSearch as SearchFilters } from "../../../api/medicalTemplates";
 import { getApiErrorMessage } from "../../../api/client";
@@ -16,9 +17,11 @@ import { TemplateReviewDetail, TemplateReviewStatus, TemplateSubmit } from "./Te
 import { DocumentRuleWorkspace } from "./DocumentRuleWorkspace";
 import { TemplateDocx } from "./TemplateDocx";
 
-export function TemplateWorkspace({ businessId, active, onDraft }: {
+export function TemplateWorkspace({ businessId, active, onDraft, initialMode = "personal" }: {
   businessId: number; active: boolean; onDraft: (state: RoleDraftState) => void;
+  initialMode?: "personal" | "reviews" | "rules";
 }) {
+  const confirmCrm = useCrmConfirm();
   const { t } = useI18n();
   const [access, setAccess] = useState<TemplateAccess | null>(null);
   const [commonAccess, setCommonAccess] = useState<TemplateAccess | null>(null);
@@ -27,7 +30,7 @@ export function TemplateWorkspace({ businessId, active, onDraft }: {
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [mode, setMode] = useState<"personal" | "common" | "reviews" | "availability" | "rules">("personal");
+  const [mode, setMode] = useState<"personal" | "common" | "reviews" | "availability" | "rules">(initialMode);
   const [activity, setActivity] = useState<"all" | "active" | "inactive">("all");
   const [filters, setFilters] = useState<SearchFilters>({});
   const appliedFilters = useRef<SearchFilters>({});
@@ -69,8 +72,8 @@ export function TemplateWorkspace({ businessId, active, onDraft }: {
     if (active && !guard.current.dirty && !guard.current.pending) void load();
     return () => request.current?.abort();
   }, [active, attempt, load]);
-  function close() {
-    if (guard.current.pending || (guard.current.dirty && !window.confirm(t("medical.clinical.discard")))) return;
+  async function close() {
+    if (guard.current.pending || (guard.current.dirty && !(await confirmCrm(t("medical.clinical.discard"))))) return;
     guard.current = { dirty: false, pending: false }; onDraft(guard.current); setDialog(null);
   }
   function saved() {
@@ -89,7 +92,7 @@ export function TemplateWorkspace({ businessId, active, onDraft }: {
     {mode !== "rules" ? <p className="text-sm text-platforma-subtle" role="status">{t("medical.templates.draftStatus")}</p> : null}
     {access?.actions.approve || commonAccess ? <div className="flex flex-wrap gap-2">
       {(["personal", ...(commonAccess ? ["common" as const] : []), ...(access?.actions.approve && access.kind === "head" ? ["reviews" as const, "availability" as const, "rules" as const] : [])] as const).map(value => <Button key={value} variant={mode === value ? "primary" : "secondary"} aria-pressed={mode === value}
-        onClick={() => { if (mode === value || guard.current.pending || (guard.current.dirty && !window.confirm(t("medical.clinical.discard")))) return;
+        onClick={async () => { if (mode === value || guard.current.pending || (guard.current.dirty && !(await confirmCrm(t("medical.clinical.discard"))))) return;
           guard.current = { dirty: false, pending: false }; onDraft(guard.current); setRows([]); setCursor(null); setLoading(true); setMode(value); }} disabled={loading}>
         {t(value === "rules" ? "medical.rules.title" : value === "personal" ? "medical.templates.personal" : value === "common" ? "medical.templates.common" : value === "availability" ? "medical.templates.availability" : "medical.templates.queue")}</Button>)}
     </div> : null}

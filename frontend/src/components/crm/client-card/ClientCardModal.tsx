@@ -6,7 +6,6 @@ import { crmCardsApi } from "../../../api/crmCards";
 import { normalizeAppError } from "../../../api/appError";
 import { useAuth } from "../../../features/auth/AuthProvider";
 import { useRestoreClient } from "../../../features/clients/hooks/useRestoreClient";
-import { VoiceAssistantTrigger } from "../../../features/voice/VoiceAssistantTrigger";
 import { PaymentsButton } from "../../../features/payments/PaymentsButton";
 import { useActiveBusiness } from "../../../hooks/useBusiness";
 import { useI18n } from "../../../lib/i18n";
@@ -121,11 +120,10 @@ export function ClientCardModal({ entity, onClose, actions, onOpenEntity, onBack
             {menu.length ? <ActionMenu label={t("clients.card.actions")} items={menu} overlay="modal" /> : null}</div>}<div className="col-start-2 row-start-1 flex items-center gap-3 lg:col-start-3">
         {onBack && <Button variant="ghost" aria-label={t("common.back")} disabled={pending} onClick={() => void attempt(onBack)}><ArrowLeft size={18} /></Button>}
         {client ? <>
-        {!query.isError && <VoiceAssistantTrigger currentEntity={{ entity: "clients", id: client.id }} />}
         <Link className="platforma-focus-ring inline-flex min-h-10 items-center gap-2 rounded-control text-sm" to={`/app/clients/${client.id}`} aria-label={t("clients.card.openPage")}><ExternalLink size={18} /><span className="hidden sm:inline">{t("clients.card.openPage")}</span></Link></> : null}</div></>}
     >
-      {query.isPending ? <div className="p-6"><LoadingState /></div> : query.error && !client ? <div className="p-6"><ErrorState error={query.error} action={<Button variant="secondary" onClick={() => void query.refetch()}>{t("common.retry")}</Button>} /></div> : !client ? <p className="p-6">{t("crmCard.loadError")}</p> : <>
-        {query.error ? <div className="px-6 pt-4"><ErrorState error={query.error} action={<Button variant="secondary" onClick={() => void query.refetch()}>{t("common.retry")}</Button>} /></div> : null}
+      {query.isPending ? <div className="p-6"><LoadingState /></div> : query.error && !client ? <div className="p-6"><ErrorState error={query.error} onReadRetry={() => query.refetch({ cancelRefetch: false })} retrying={query.isFetching} /></div> : !client ? <p className="p-6">{t("crmCard.loadError")}</p> : <>
+        {query.error ? <div className="px-6 pt-4"><ErrorState error={query.error} onReadRetry={() => query.refetch({ cancelRefetch: false })} retrying={query.isFetching} /></div> : null}
         <div className="grid shrink-0 gap-6 p-4 sm:p-6 md:min-h-0 md:flex-1 md:grid-cols-[240px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]">
           <aside className="min-w-0 space-y-5 border-b border-platforma-border pb-5 md:min-h-0 md:overflow-y-auto md:border-b-0 md:border-r md:pb-0 md:pr-6">
             <div><h2 className="break-words text-2xl font-semibold leading-tight">{client.full_name}</h2>
@@ -139,7 +137,7 @@ export function ClientCardModal({ entity, onClose, actions, onOpenEntity, onBack
             <Button variant="secondary" className="md:hidden" aria-expanded={detailsOpen} aria-controls={`${id}-summary`} onClick={() => setDetailsOpen(value => !value)}>{t("clients.details")}</Button>
             <div id={`${id}-summary`} className={`${detailsOpen ? "block" : "hidden"} space-y-5 md:block`}>
             <section className="border-t border-platforma-border pt-5"><h3 className="mb-3 font-semibold">{t("clients.card.responsible")}</h3><p className="flex items-start gap-2 text-sm"><UserRound size={17} className="shrink-0" /><span className="break-words">{client.manager_name || t("taskWorkspace.unassigned")}</span></p></section>
-            <section className="border-t border-platforma-border pt-5"><h3 className="mb-3 font-semibold">{t("clients.notes")}</h3><p className="whitespace-pre-wrap break-words text-sm leading-6">{client.notes || t("crmCard.noNotesText")}</p></section>
+            {hasPermission(user, client.business, "clients", "view_notes") && <section className="border-t border-platforma-border pt-5"><h3 className="mb-3 font-semibold">{t("clients.notes")}</h3><p className="whitespace-pre-wrap break-words text-sm leading-6">{client.notes || t("crmCard.noNotesText")}</p></section>}
             {data?.tags.length ? <section className="border-t border-platforma-border pt-5"><h3 className="mb-3 font-semibold">{t("clients.tags")}</h3><div className="flex flex-wrap gap-2">{data.tags.map(tag => <span key={tag.id} className="rounded-control bg-surface-muted px-2 py-1 text-xs">{tag.tag_name}</span>)}</div></section> : null}
             <PaymentsButton client={client} />
             </div>

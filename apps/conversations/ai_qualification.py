@@ -4,14 +4,15 @@ from dataclasses import asdict, dataclass
 import json
 import re
 import math
+from types import SimpleNamespace
 from typing import Any
 
 from apps.ai_core.models import AIRequestLog
 from apps.ai_core.ai_client import AIClientError
 from apps.ai_core.services import run_ai_request
-from apps.bots.ai import build_bot_conversation_context, get_agent_profile
+from apps.bots.ai import get_agent_profile
 from apps.bots.models import BotConversation
-from apps.services.models import Service
+from apps.bots.scheduling_context import build_bot_scheduling_context
 
 
 class InvalidConversationQualification(AIClientError):
@@ -65,15 +66,18 @@ def qualify_conversation(*, conversation: BotConversation, user=None, allow_mock
         from apps.ai_core.conversation_memory import inbox_memory
         memory = inbox_memory(conversation=conversation, limit=16)
         message_context = memory["messages"]
-    services = list(Service.objects.filter(business=conversation.business, is_active=True).order_by("name")[:30])
-    service_catalog = [{"id": service.id, "name": service.name, "price_from": str(service.price_from or "")} for service in services]
+    service_catalog = []
+    if conversation.bot.settings_json.get("use_management_data", True):
+        context = build_bot_scheduling_context(conversation, message_context=message_context, booking_only=True,
+                                               qualification=SimpleNamespace(intent="other"))
+        service_catalog = context["services"][:30]
     user_input = (
         "Квалифицируй входящий CRM-диалог и верни только JSON без markdown. "
         "Учитывай настроенные escalation_rules: просьба поговорить с человеком всегда требует requires_human_review=true и intent=support. "
         "Определи намерение клиента и подходящие CRM-действия. Это классификация, а не выполнение: отдельный серверный механизм применяет настроенные разрешения и подтверждения. "
         "Схема JSON: {"
         '"intent":"appointment_request|price_question|purchase_interest|support|complaint|spam|other",'
-        '"request_kind":"business|social|off_topic|private_record|security|uncertain",'
+        '"request_kind":"business|social|off_topic|private_record|security|medical_advice|uncertain",'
         '"response_language":"ru|kk|en",'
         '"confidence":0.0,'
         '"summary":"short summary",'
@@ -117,6 +121,8 @@ def qualify_conversation(*, conversation: BotConversation, user=None, allow_mock
         " If the language is undetermined or unsupported, retain the supplied response language."
         " Classify request_kind from the LATEST customer message, using prior messages only to resolve context."
         " business: company/services/products/new booking or normal follow-up; social: greeting or thanks only;"
+        " medical_advice: personal diagnosis, interpretation of a medical result, medication or treatment advice. "
+        " Booking a consultation, asking its price, and learning which clinicians are available are business."
         " Public company information is business even without sales or booking intent: address, opening hours,"
         " directions, parking, accessibility, service duration, prices and available services."
         " intent=other does NOT imply request_kind=off_topic. For example, 'Подскажите адрес клиники'"
@@ -162,12 +168,13 @@ def qualify_conversation(*, conversation: BotConversation, user=None, allow_mock
         allow_mock=allow_mock,
         model_tier="smart",
         response_language=customer_reply_language(conversation, messages=message_context),
+        reserve_preview_call=getattr(conversation, "_reserve_preview_call", None),
     )
     qualification = _parse_qualification(result.output_text)
     if qualification is None:
         if not result.is_mock:
             raise InvalidConversationQualification(log)
-        qualification = _fallback_qualification(conversation=conversation, messages=message_context, services=services)
+        qualification = _fallback_qualification(messages=message_context, services=service_catalog)
         qualification.is_fallback = True
         qualification.reason = f"Fallback qualification used because AI output was not valid JSON. Provider={result.provider}."
     qualification.response_language = remember_customer_language(conversation, message_context, qualification.response_language)
@@ -189,7 +196,7 @@ def _parse_qualification(output_text: str) -> ConversationQualification | None:
         return None
     if not isinstance(payload, dict):
         return None
-    if payload.get("request_kind", "uncertain") not in {"business", "social", "off_topic", "private_record", "security", "uncertain"}:
+    if payload.get("request_kind", "uncertain") not in {"business", "social", "off_topic", "private_record", "security", "medical_advice", "uncertain"}:
         return None
     if payload.get("intent") not in {"appointment_request", "price_question", "purchase_interest", "support", "complaint", "spam", "other"}:
         return None
@@ -240,7 +247,7 @@ def _qualification_from_payload(payload: dict[str, Any]) -> ConversationQualific
     )
 
 
-def _fallback_qualification(*, conversation: BotConversation, messages: list[dict[str, Any]], services: list[Service]) -> ConversationQualification:
+def _fallback_qualification(*, messages: list[dict[str, Any]], services: list[dict[str, Any]]) -> ConversationQualification:
     text = " ".join(str(message.get("text") or "") for message in messages).lower()
     commercial_keywords = [
         "цена",
@@ -258,7 +265,7 @@ def _fallback_qualification(*, conversation: BotConversation, messages: list[dic
     support_keywords = ["ошибка", "не работает", "жалоб", "проблем", "возврат"]
     has_commercial_intent = any(keyword in text for keyword in commercial_keywords)
     has_support_intent = any(keyword in text for keyword in support_keywords)
-    matched_service = next((service.name for service in services if service.name.lower() in text), "")
+    matched_service = next((service["name"] for service in services if service["name"].lower() in text), "")
     if has_commercial_intent:
         intent = "appointment_request" if any(keyword in text for keyword in ["запис", "бронь", "свобод"]) else "purchase_interest"
         confidence = 0.72
@@ -283,7 +290,7 @@ def _fallback_qualification(*, conversation: BotConversation, messages: list[dic
         should_create_task=True,
         should_create_appointment=False,
         next_action=next_action,
-        requires_human_review=confidence < 0.75,
+        requires_human_review=has_support_intent or not has_commercial_intent,
     )
 
 

@@ -1,21 +1,15 @@
 export const recordWorkflows = ["planned", "completed", "cancelled", "no_show"] as const;
 
-export function savedRecordPeriod(value: string | null) {
-  const params = new URLSearchParams(value || "");
-  const from = params.get("from") || "";
-  const to = params.get("to") || from;
-  const valid = (day: string) => {
-    const date = new Date(`${day}T00:00:00Z`);
-    return /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day;
-  };
-  return valid(from) && valid(to) && from <= to ? new URLSearchParams({ from, to }) : null;
-}
-
 export const recordAdvancedKeys = ["resource", "physical_resource", "responsible_user", "confirmed", "branch"] as const;
-const recordFilterKeys = ["search", "from", "to", "workflow", "attention", "client", ...recordAdvancedKeys, "ordering", "page", "custom_field", "custom_operator", "custom_value"];
+const recordFilterKeys = ["search", "from", "to", "from_time", "to_time", "workflow", "attention", "client", "my_practice", ...recordAdvancedKeys, "ordering", "page", "custom_field", "custom_operator", "custom_value"];
 
 export function patchRecordFilters(current: URLSearchParams, patch: Record<string, string>) {
   const next = new URLSearchParams(current);
+  if ("from" in patch || "to" in patch) {
+    next.delete("from_time");
+    next.delete("to_time");
+    next.delete("my_practice");
+  }
   Object.entries(patch).forEach(([key, value]) => { if (value) next.set(key, value); else next.delete(key); });
   next.delete("page");
   return next;
@@ -39,11 +33,15 @@ export function recordWorkspaceParams(params: URLSearchParams, today: string, bu
   const attention = params.get("attention") || undefined;
   const client = params.get("client") || undefined;
   const physicalResource = params.get("physical_resource") || undefined;
-  const from = params.get("from") || (attention || client || physicalResource ? undefined : today);
-  const to = params.get("to") || from;
+  const myToday = params.get("my_practice") === "1";
+  const from = myToday ? today : params.get("from") || (attention || client || physicalResource ? undefined : today);
+  const to = myToday ? today : params.get("to") || from;
   return {
     ...(params.has("custom_field") ? { custom_field: params.get("custom_field")!, custom_operator: params.get("custom_operator") || "equals", custom_value: params.get("custom_value") || "" } : {}),
     business, attention, client, start_from: from, start_to: to ? nextRecordDay(to) : undefined,
+    my_practice: myToday ? "true" : undefined,
+    from_time: myToday ? undefined : params.get("from_time") || undefined,
+    to_time: myToday ? undefined : params.get("to_time") || undefined,
     q: params.get("search") || undefined,
     workflow: params.get("workflow") || undefined,
     confirmed: params.get("confirmed") || undefined,
@@ -58,6 +56,6 @@ export function recordWorkspaceParams(params: URLSearchParams, today: string, bu
 
 export function recordReturnPath(value: unknown) {
   return typeof value === "string" && !/[\r\n\t]/.test(value) &&
-    /^\/app\/(?:appointments|calendar|(?:clients|patients)(?:\/\d+)?)(?:\?[^#]*)?$/.test(value)
+    /^\/app\/(?:appointments|calendar|dashboard|clients(?:\/\d+)?|patients(?:\/\d+(?:\/(?:medical-record|visits|documents|payments|patient-data))?)?)(?:\?[^#]*)?$/.test(value)
     ? value : "/app/appointments";
 }

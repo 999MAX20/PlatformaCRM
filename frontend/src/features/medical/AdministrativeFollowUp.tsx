@@ -1,3 +1,4 @@
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { medicalReceptionAdministrationApi as api, type AdministrativeScope, type AdministrativeOption } from "../../api/medicalReceptionAdministration";
@@ -14,6 +15,7 @@ import { MedicalRoleCommand, type RoleDraftState, type RoleFormControl } from ".
 import { medicalRoleDenied } from "./roles/useMedicalRolePage";
 
 export function AdministrativeFollowUp({ scope }: { scope: AdministrativeScope }) {
+  const confirmCrm = useCrmConfirm();
   const { t } = useI18n(); const navigate = useNavigate();
   const [allowed, setAllowed] = useState(false); const [open, setOpen] = useState(false);
   const [attempt, setAttempt] = useState(0); const [error, setError] = useState<unknown>(null);
@@ -28,7 +30,7 @@ export function AdministrativeFollowUp({ scope }: { scope: AdministrativeScope }
       .catch(cause => { if (!active.signal.aborted && !medicalRoleDenied(cause)) setError(cause); });
     return () => active.abort();
   }, [scope.business_id, scope.branch_id, scope.client_id, attempt]);
-  function close() { if (!guard.current.pending && (!guard.current.dirty || window.confirm(t("medical.clinical.discard")))) setOpen(false); }
+  async function close() { if (!guard.current.pending && (!guard.current.dirty || (await confirmCrm(t("medical.clinical.discard"))))) setOpen(false); }
   return <div className="space-y-3" data-testid="administrative-follow-up">
     {error ? <ErrorState message={getApiErrorMessage(error)} action={<Button variant="secondary" onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</Button>} /> : null}
     {allowed ? <Button size="lg" variant="secondary" id="medical-administrative-follow-up" onClick={() => setOpen(true)}>{t("medical.reception.administrative")}</Button> : null}

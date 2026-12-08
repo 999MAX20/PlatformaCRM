@@ -1,7 +1,7 @@
-import { useCrmFilters, crmFilterParams } from "../../../components/crm/useCrmFilters";
+import { useCrmFilters, crmFilterParams, privateClientFilterKeys, type CrmFilterValues } from "../../../components/crm/useCrmFilters";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useNavigate, useSearchParams } from "react-router";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { clientsApi } from "../../../api/clients";
 import { unwrapList } from "../../../api/client";
@@ -29,6 +29,16 @@ import { usePatientRoute } from "../../medical/PatientWorkspaceScope";
 
 const DEFAULT_CLIENTS_PAGE_SIZE = 20;
 const RELATED_PAGE_SIZE = 100;
+const CLIENT_PAGE_SIZES = [10, 20, 30, 50, 100];
+type ClientListReturn = {
+  privateFilters: CrmFilterValues;
+  clientId: number;
+  page: number;
+  pageSize: number;
+  ordering: string;
+  scrollTop: number;
+  tableScrollLeft: number;
+};
 
 export function useClientsWorkspace({
   businessId,
@@ -41,7 +51,25 @@ export function useClientsWorkspace({
 }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const queryClient = useQueryClient();
   const patientPath = usePatientRoute();
+  const listRef = useRef<HTMLDivElement>(null);
+  const returnQueryKey = (key: string) => ["client-list-return", businessId, currentUserId, key];
+  const referencedKey = typeof location.state?.clientListReturnKey === "string" ? location.state.clientListReturnKey : location.key;
+  const savedList = queryClient.getQueryData<ClientListReturn>(returnQueryKey(location.key))
+    ?? queryClient.getQueryData<ClientListReturn>(returnQueryKey(referencedKey));
+  const restoredKey = useRef<string | null>(null);
+  const privateScope = `${businessId}:${currentUserId}`;
+  const startingFilters = savedList?.privateFilters ?? Object.fromEntries(privateClientFilterKeys.map(key => [key, searchParams.get(key) || ""]));
+  const [privateState, setPrivateState] = useState(() => ({ scope: privateScope, values: startingFilters }));
+  const privateValues = privateState.scope === privateScope ? privateState.values : startingFilters;
+  useEffect(() => {
+    if (!privateClientFilterKeys.some(key => searchParams.has(key))) return;
+    const safeParams = new URLSearchParams(searchParams);
+    privateClientFilterKeys.forEach(key => safeParams.delete(key));
+    setSearchParams(safeParams, { replace: true, state: location.state });
+  }, [location.state, searchParams, setSearchParams]);
   const [createOpen, setCreateOpen] = useState(false);
   const [segmentOpen, setSegmentOpen] = useState(false);
   const [tagOpen, setTagOpen] = useState(false);
@@ -51,7 +79,11 @@ export function useClientsWorkspace({
   );
   const [selectedClientId, setSelectedClientId] = useState<Id | null>(null);
   const [actionClient, setActionClient] = useState<Client | null>(null);
-  const { state: filterState, update: updateFilter, reset: resetFilters, hasFilters } = useCrmFilters("clients");
+  const clientFilters = useCrmFilters("clients", {
+    values: privateValues,
+    setValues: values => setPrivateState({ scope: privateScope, values }),
+  });
+  const { state: filterState, update: updateFilter, reset: resetFilters, hasFilters } = clientFilters;
   const { search, source, tag: selectedTag, segment: selectedSegment } = filterState;
   const quickFilter = filterState.quick as ClientQuickFilter;
   const setSearch = (search: string) => updateFilter({ search }, true);
@@ -61,9 +93,10 @@ export function useClientsWorkspace({
   const setQuickFilter = (quick: ClientQuickFilter) => updateFilter({ quick });
   const debouncedSearch = useDebouncedValue(search, 350);
   const filterParams = crmFilterParams("clients", { ...filterState, search: debouncedSearch });
-  const [ordering, setOrdering] = useState(searchParams.get("ordering") || "-created_at");
-  const [page, setPage] = useState(Math.max(1, Number(searchParams.get("page")) || 1));
-  const [pageSize, setPageSize] = useState([20, 50, 100].includes(Number(searchParams.get("page_size"))) ? Number(searchParams.get("page_size")) : DEFAULT_CLIENTS_PAGE_SIZE);
+  const [ordering, setOrdering] = useState(savedList?.ordering ?? (searchParams.get("ordering") || "-created_at"));
+  const [page, setPage] = useState(savedList?.page ?? Math.max(1, Number(searchParams.get("page")) || 1));
+  const requestedPageSize = Number(searchParams.get("page_size"));
+  const [pageSize, setPageSize] = useState(savedList?.pageSize ?? (CLIENT_PAGE_SIZES.includes(requestedPageSize) ? requestedPageSize : DEFAULT_CLIENTS_PAGE_SIZE));
   const [visibleClientColumns, setVisibleClientColumns] = useState<
     Set<ClientTableColumn>
   >(() => {
@@ -107,6 +140,7 @@ export function useClientsWorkspace({
   });
 
   const clientList = filteredClients.isError ? [] : filteredClients.data?.clients || [];
+  const filtersPending = search !== debouncedSearch || filteredClients.isLoading || filteredClients.isPlaceholderData;
   const clientIds = useMemo(
     () => clientList.map((client) => client.id),
     [clientList],
@@ -167,16 +201,22 @@ export function useClientsWorkspace({
   }, []);
 
   const returnParams = new URLSearchParams(searchParams);
-  returnParams.delete("client"); returnParams.delete("tab");
+  for (const key of ["client", "tab", "create", ...privateClientFilterKeys]) returnParams.delete(key);
   returnParams.set("page", String(page)); returnParams.set("page_size", String(pageSize)); returnParams.set("ordering", ordering);
   const clientReturnTo = patientPath(`/app/clients?${returnParams}`);
-  const openClientCard = useCallback(
-    (clientId: number, initialTab?: CrmCardTab) => {
-      setSelectedClientId(clientId);
-      navigate(patientPath(`/app/clients/${clientId}${initialTab ? `?tab=${initialTab}` : ""}`), { state: { clientReturnTo } });
-    },
-    [navigate, clientReturnTo, patientPath],
-  );
+  function openClientCard(clientId: number, initialTab?: CrmCardTab) {
+    const snapshot: ClientListReturn = {
+      privateFilters: privateValues,
+      clientId, page, pageSize, ordering,
+      scrollTop: window.scrollY,
+      tableScrollLeft: listRef.current?.querySelector("[data-client-table-scroll]")?.scrollLeft ?? 0,
+    };
+    queryClient.setQueryData(returnQueryKey(location.key), snapshot);
+    setSelectedClientId(clientId);
+    navigate(patientPath(`/app/clients/${clientId}${initialTab ? `?tab=${initialTab}` : ""}`), {
+      state: { clientReturnTo, clientListReturnKey: location.key },
+    });
+  }
 
   const closeClientCard = useCallback(() => {
     setDrawerEntity(null);
@@ -187,11 +227,6 @@ export function useClientsWorkspace({
       setSearchParams(nextParams, { replace: true });
     }
   }, [searchParams, setSearchParams]);
-
-  const selectClient = useCallback((clientId: number) => {
-    setSelectedClientId(clientId);
-    navigate(`/app/clients/${clientId}`, { state: { clientReturnTo } });
-  }, [navigate, clientReturnTo]);
 
   const toggleClientColumn = useCallback((column: ClientTableColumn) => {
     setVisibleClientColumns((current) => {
@@ -204,10 +239,11 @@ export function useClientsWorkspace({
 
   const goToPage = useCallback(
     (nextPage: number) => {
+      if (filtersPending) return;
       const normalized = Math.min(Math.max(1, nextPage), totalPages);
       setPage(normalized);
     },
-    [totalPages],
+    [filtersPending, totalPages],
   );
 
   useEffect(() => {
@@ -312,6 +348,22 @@ export function useClientsWorkspace({
     segments.isLoading ||
     taggedObjects.isLoading;
 
+  useEffect(() => {
+    if (!savedList || pageLoading || filtersPending || restoredKey.current === location.key) return;
+    const frame = window.requestAnimationFrame(() => {
+      const list = listRef.current;
+      if (!list) return;
+      restoredKey.current = location.key;
+      window.scrollTo({ top: savedList.scrollTop, behavior: "instant" });
+      const table = list.querySelector("[data-client-table-scroll]");
+      if (table) table.scrollLeft = savedList.tableScrollLeft;
+      const buttons = list.querySelectorAll<HTMLButtonElement>(`button[data-client-id="${savedList.clientId}"]`);
+      const visible = Array.from(buttons).find(button => button.getClientRects().length > 0);
+      (visible ?? list).focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [savedList, pageLoading, filtersPending, location.key]);
+
   return {
     actionClient,
     hasFilters,
@@ -321,11 +373,14 @@ export function useClientsWorkspace({
     clearCreateParam,
     clearSearchFilter,
     closeClientCard,
+    clientFilters,
     createOpen,
     drawerEntity,
     editing,
     filteredClients,
+    filtersPending,
     goToPage,
+    listRef,
     kpi,
     openClientCard,
     openCreateClient,
@@ -341,7 +396,6 @@ export function useClientsWorkspace({
     segmentOpen,
     segmentOptions,
     segments,
-    selectClient,
     selectedClient,
     selectedClientId,
     selectedRow,

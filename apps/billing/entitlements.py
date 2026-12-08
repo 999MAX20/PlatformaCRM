@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from datetime import date
 
+from django.conf import settings
 from django.db.models import Sum
 from rest_framework.exceptions import ValidationError
 
@@ -89,6 +90,8 @@ def get_plan_limits(business):
 
 def get_metric_limit(business, metric):
     limits, plan_code = get_plan_limits(business)
+    if metric == EntitlementMetrics.AI_REQUESTS and not settings.AI_USAGE_LIMITS_ENABLED:
+        return None, plan_code
     limit = limits.get(metric)
     return (int(limit) if limit is not None else None), plan_code
 

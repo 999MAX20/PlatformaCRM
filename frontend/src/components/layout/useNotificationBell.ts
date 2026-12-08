@@ -30,7 +30,9 @@ export function useNotificationBell({
     queryFn: () =>
       notificationsApi.list({ surface: "bell", business: business?.id, order: "unread" }),
     enabled: Boolean(user && business) && showNotifications,
+    refetchInterval: realtimeIntervals.notificationsMs,
     ...realtimeQueryOptions,
+    refetchOnWindowFocus: "always",
   });
   const notificationSummary = useQuery({
     queryKey: ["notifications-summary", "bell", business?.id, user?.id],
@@ -39,6 +41,7 @@ export function useNotificationBell({
     enabled: Boolean(user && business),
     refetchInterval: realtimeIntervals.notificationsMs,
     ...realtimeQueryOptions,
+    refetchOnWindowFocus: "always",
   });
   const markReadMutation = useMutation({
     mutationFn: (id: Id) => notificationsApi.markRead(id, business?.id),

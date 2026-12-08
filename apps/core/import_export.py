@@ -20,7 +20,7 @@ from apps.clients.identity import normalize_phone, normalize_email
 from apps.businesses.models import Business
 from apps.clients.field_policy import validate_client_write_fields
 from apps.clients.services import duplicate_payload, find_duplicate_clients
-from apps.businesses.access import Actions, Resources, assert_can, can_view_sensitive_field, scope_queryset
+from apps.businesses.access import Actions, Resources, assert_can, can_edit_client_notes, can_view_sensitive_field, scope_queryset
 from apps.businesses.capabilities import assert_resource_enabled
 from apps.core.audit import write_audit_log
 from apps.core.csv_safety import safe_csv_cell
@@ -622,7 +622,7 @@ def create_import_client(business, payload, *, actor, fallback="Imported client"
     assert_can(actor, business, Resources.CLIENTS, Actions.CREATE, obj=Client(business=business, **defaults))
     attrs = validate_client_write_fields(
         defaults,
-        notes_allowed=bool(actor and can_view_sensitive_field(actor, business, Resources.CLIENTS, "notes")),
+        notes_allowed=bool(actor and can_edit_client_notes(actor, business)),
     )
     return Client.objects.create(business=business, **attrs)
 
@@ -639,7 +639,7 @@ def fill_missing_client_fields(client, payload, *, actor=None):
     if source and source != client.source and client.source == Client.Sources.OTHER:
         changes["source"] = source
     validate_client_write_fields(
-        changes, notes_allowed=bool(actor and can_view_sensitive_field(actor, client.business, Resources.CLIENTS, "notes")),
+        changes, notes_allowed=bool(actor and can_edit_client_notes(actor, client.business)),
     )
     if changes:
         for field, value in changes.items():

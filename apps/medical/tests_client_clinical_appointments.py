@@ -18,8 +18,8 @@ class ClientClinicalAppointmentsTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         fixtures.AppointmentMedicalBasisTests.setUpTestData.__func__(cls)
-        cls.member.role = "admin"
-        cls.member.save(update_fields=["role"])
+        cls.member.crm_access = {"appointments": {"view": "own"}, "clients": {"view": "business"}}
+        cls.member.save(update_fields=["crm_access"])
 
     def setUp(self):
         self.api = APIClient()
@@ -110,10 +110,7 @@ class ClientClinicalAppointmentsTests(TestCase):
         self.assertEqual(next_page.data["results"][0]["id"], first_id)
         self.assertIsNone(next_page.data["next_before_id"])
 
-    def test_owner_assistant_revoked_role_and_branch_deny_without_audit(self):
-        self.api.force_authenticate(self.owner)
-        self.assertEqual(self.read().status_code, 403)
-        self.api.force_authenticate(self.doctor)
+    def test_assistant_revoked_role_and_branch_deny_without_audit(self):
         self.assignment.kind = "assistant"
         self.assignment.save(update_fields=["kind"])
         self.assertEqual(self.read().status_code, 403)

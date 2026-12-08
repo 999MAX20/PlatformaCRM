@@ -27,7 +27,8 @@ class CorrectionAccessTests(TestCase):
     def setUpTestData(cls):
         fixtures.PrimaryEncounterDraftTests.setUpTestData.__func__(cls)
         cls.head = get_user_model().objects.create_user(username="correction-head", email="correction-head@example.test")
-        cls.head_member = BusinessMember.objects.create(business=cls.business, user=cls.head, role="specialist")
+        cls.head_member = BusinessMember.objects.create(business=cls.business, user=cls.head, role="specialist",
+            crm_access={"clients": {"view": "business"}})
         cls.head_assignment = MedicalRoleAssignment.objects.create(member=cls.head_member, business_role=cls.role,
             kind="head", granted_by=cls.owner)
         cls.head_assignment.branches.add(cls.first)

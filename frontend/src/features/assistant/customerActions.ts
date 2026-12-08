@@ -20,7 +20,8 @@ export function customerActionsFromSettings(settings: Record<string, unknown>) {
 
 export function customerActionsSettings(settings: Record<string, unknown>, patch: Partial<ReturnType<typeof customerActionsFromSettings>>) {
   const actions = { ...customerActionsFromSettings(settings), ...patch };
-  return { ...settings, auto_crm_pipeline: { ...actions,
+  const previous = settings.auto_crm_pipeline as Record<string, unknown> | undefined;
+  return { ...settings, auto_crm_pipeline: { ...(previous?.mode === "customer_actions" ? previous : {}), ...actions,
     creation_policy: actions.task_creation_policy === "automatic" || actions.appointment_creation_policy === "automatic"
       ? "automatic" : "staff_confirmation",
   } };

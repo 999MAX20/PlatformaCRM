@@ -60,12 +60,15 @@ def _notify_participation_event(event):
     if role.kind not in (MedicalRoleAssignment.Kinds.DOCTOR, MedicalRoleAssignment.Kinds.HEAD):
         return None
     if not filter_notification_recipients(business=event.business, users=[recipient],
-            category=Notification.Categories.SYSTEM, priority=Notification.Priorities.NORMAL):
+            category=Notification.Categories.PARTICIPATION, priority=Notification.Priorities.NORMAL):
         return None
     notification = Notification.objects.create(business=event.business, recipient=recipient,
-        channel=Notification.Channels.SYSTEM, category=Notification.Categories.SYSTEM,
+        channel=Notification.Channels.SYSTEM, category=Notification.Categories.PARTICIPATION,
         kind=Notification.Kinds.WORK, priority=Notification.Priorities.NORMAL,
         text="", send_at=timezone.now(), status=Notification.Statuses.SENT,
+        event_code={"participation_proposed": "participation-invited", "participation_accepted": "participation-accepted",
+                    "participation_declined": "participation-declined", "participation_withdrawn": "participation-withdrawn",
+                    "participation_ended": "participation-ended"}[event.action],
         action_url=ROUTE, publication_key=event.event_id)
     notification.action_url = notice_url(notification.pk)
     notification.save(update_fields=["action_url"])
@@ -118,7 +121,7 @@ class ParticipationNotificationSource:
         outgoing = _current_proposals(actor, business, role,
             branches.filter(is_active=True, archived_at__isnull=True))
         notices = notices.filter(notification__business=business, notification__recipient=actor,
-            notification__channel="system", notification__kind="work", notification__category="system",
+            notification__channel="system", notification__kind="work", notification__category__in=("system", "participation"),
             notification__author__isnull=True, notification__client__isnull=True,
             notification__appointment__isnull=True, event__business=business, event__result="success",
             event__patient_id=F("event__participation__patient_id"),

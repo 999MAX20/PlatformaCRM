@@ -1,0 +1,42 @@
+"""Recheck which CRM facts a completed assistant request may still disclose."""
+import hashlib
+import json
+
+from rest_framework.exceptions import PermissionDenied
+
+from apps.ai_core.agent_runtime import agent_binding, bind_runtime, resolve_agent
+from apps.ai_core.assistant import build_crm_context
+from apps.ai_core.conversation_access import memory_access_fingerprint
+from apps.ai_core.models import AIJob, AIRequestLog
+from apps.businesses.access import Actions, Resources, assert_can
+from apps.core.domain_errors import ModuleDisabled
+
+
+def crm_result_fingerprint(business, user, context):
+    # The timestamp of generation is incidental. Time-sensitive counters and
+    # the rows and fields supplied to the model are part of the result's scope.
+    snapshot = {key: value for key, value in context.items() if key != "generated_at"}
+    payload = {"facts": snapshot, "agent": agent_binding(business),
+               "access": memory_access_fingerprint(business=business, agent=resolve_agent(business), user=user)}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def job_result_for_user(job, user):
+    if (job.status != AIJob.Statuses.SUCCEEDED or job.source != AIRequestLog.Sources.CRM
+            or job.prompt_type == "agent_conversation" or not getattr(user, "is_active", False) or job.user_id != user.pk):
+        return {}
+    if not isinstance(job.result_json, dict):
+        return {}
+    stored = job.result_json.get("_scope_fingerprint")
+    if not isinstance(stored, str) or not stored:
+        return {}
+    runtime = job.input_json.get("runtime_context") or {}
+    try:
+        with bind_runtime(runtime.get("_agent", {})):
+            assert_can(user, job.business, Resources.AI_ASSISTANT, Actions.SUGGEST)
+            current = crm_result_fingerprint(job.business, user, build_crm_context(job.business, user=user))
+    except (PermissionDenied, ModuleDisabled):
+        return {}
+    if current != stored:
+        return {}
+    return {field: value for field, value in job.result_json.items() if field != "_scope_fingerprint"}

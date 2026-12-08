@@ -42,6 +42,18 @@ class LocalizedTaskSearchTests(TestCase):
     def search(self, search, locale="ru", **extra):
         return self.api.get("/api/tasks/", {"business": self.business.pk, "search": search, "locale": locale, **extra})
 
+    def test_workspace_page_size_returns_distinct_pages_with_same_total(self):
+        Task.objects.bulk_create([
+            Task(business=self.business, assignee=self.owner, title=f"Task {number}")
+            for number in range(11)
+        ])
+        first = self.search("", page_size=10)
+        second = self.search("", page_size=10, page=2)
+        self.assertEqual((first.status_code, second.status_code), (200, 200))
+        self.assertEqual((first.data["count"], second.data["count"]), (11, 11))
+        self.assertEqual((len(first.data["results"]), len(second.data["results"])), (10, 1))
+        self.assertNotIn(second.data["results"][0]["id"], {row["id"] for row in first.data["results"]})
+
     @patch("rest_framework.pagination.PageNumberPagination.page_size", 1)
     def test_displayed_titles_search_before_pagination_and_summary(self):
         tasks = [self.generated(status) for status in ("cancelled", "no_show", "completed")]
@@ -88,7 +100,8 @@ class LocalizedTaskSearchTests(TestCase):
     def test_own_scope_is_not_expanded_by_localized_search(self):
         own, other = self.generated(), self.generated()
         operator = User.objects.create_user(username="search-operator", email="search-operator@example.test")
-        BusinessMember.objects.create(business=self.business, user=operator, role="operator")
+        BusinessMember.objects.create(business=self.business, user=operator, role="operator",
+            crm_access={"tasks": {"view": "own"}})
         own.assignee = operator
         own.save()
         self.api.force_authenticate(operator)

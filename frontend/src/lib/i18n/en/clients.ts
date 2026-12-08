@@ -5,9 +5,12 @@ export const clients: Record<string, string> = {
   "clients.pageContacts": "Contact details",
   "clients.pageNoVisibleNotes": "No available notes",
   "clients.pageMedicalTab": "Medical record",
+  "clients.pageMedicalDocuments": "Medical documents",
+  "clients.pageCrmAttachments": "CRM attachments",
   "clients.pageVisits": "Visits",
   "clients.pageBack": "Back to clients",
   "clients.pageNextVisit": "Next visit",
+  "clients.pageCurrentVisit": "Current visit",
   "clients.pageRecentVisits": "Recent visits",
   "clients.pageNoCompleted": "No completed visits yet",
   "clients.pageUpdated": "Last updated",
@@ -194,6 +197,9 @@ export const clients: Record<string, string> = {
   "clients.noticeArchived": "Client archived.",
   "clients.archiveReasonPlaceholder":
     "For example: duplicate, outdated contact",
+  "clients.mergeTarget": "Primary record: {name}",
+  "clients.mergeDuplicate": "Duplicate to archive: {name}",
+  "clients.mergeMedicalIdentity": "One of the records is linked to medical data. Verify the identity through the medical workflow.",
   "clients.mergePreviewTitle": "Merge check",
   "clients.mergePreviewWarning":
     "Review which data will be transferred before merging clients.",

@@ -26,6 +26,16 @@ def get_bot_readiness(bot: Bot, *, include_diagnostics=False) -> dict:
         from apps.ai_core.knowledge import agent_knowledge
         channel_ready = any(channel.status == BotChannel.Statuses.ACTIVE for channel in channels)
         knowledge_ready = agent_knowledge(business=bot.business, agent=bot).filter(is_active=True).exists()
+        if not knowledge_ready and (bot.settings_json or {}).get("use_management_data", True):
+            from apps.branches.bot_context import public_branches
+            from apps.branches.models import Branch
+            from apps.services.models import Service
+
+            scope = BotConversation(business=bot.business, bot=bot)
+            if Branch.objects.filter(business=bot.business).exists():
+                knowledge_ready = public_branches(scope).exists()
+            else:
+                knowledge_ready = Service.objects.filter(business=bot.business, is_active=True).exists()
     missing = [
         key
         for key, ready in (
@@ -48,6 +58,9 @@ def get_bot_readiness(bot: Bot, *, include_diagnostics=False) -> dict:
     if include_diagnostics and bot.scenario == Bot.Scenarios.INBOX:
         from apps.bots.readiness import booking_readiness
         result["booking"] = booking_readiness(bot, profile)
+        result["legacy_channel_actions"] = any(
+            (channel.config_json or {}).get("auto_crm_pipeline") for channel in channels
+        )
     return result
 
 
@@ -90,7 +103,7 @@ def assert_bot_can_activate(bot: Bot) -> dict:
 
 
 @transaction.atomic
-def create_bot(*, validated_data: dict) -> Bot:
+def create_bot(*, validated_data: dict, starter_profile: dict | None = None) -> Bot:
     from apps.bots.scenarios import prepare_creation
     validated_data = prepare_creation(validated_data)
     requested_status = validated_data.get("status", Bot.Statuses.DRAFT)
@@ -114,6 +127,15 @@ def create_bot(*, validated_data: dict) -> Bot:
         AgentProfile.objects.create(business=bot.business, bot=bot, name=bot.name,
             language=bot.default_language, tone="expert", rules_json={"sources": sorted(SOURCES), "analyst_enabled": True},
             allowed_tools_json={"tools": ["crm_read"]})
+    elif starter_profile is not None:
+        from apps.ai_core.models import AgentProfile
+
+        AgentProfile.objects.create(
+            business=bot.business, bot=bot, name=bot.name, language=bot.default_language,
+            role_description=starter_profile["role_description"], system_prompt=starter_profile["system_prompt"],
+            rules_json={"items": starter_profile["rules"]}, escalation_rules_json={"items": starter_profile["handoff"]},
+            allowed_tools_json={"tools": ["handoff_to_manager"]},
+        )
     return bot
 
 

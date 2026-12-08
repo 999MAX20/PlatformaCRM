@@ -110,6 +110,8 @@ for (const entry of ["login", "signup"]) for (const language of ["ru", "kk", "en
         const boot=document.createElement('div');boot.style.height='80px';
         const b=document.createElement('button');b.textContent='Google';
         b.dataset.size=options.size;
+        b.dataset.shape=options.shape;
+        b.dataset.caption=options.text;
         b.style.cssText='display:block;height:40px;padding:0;border:1px solid #dadce0';
         b.style.width=options.width+'px';boot.appendChild(b);parent.appendChild(boot);
         const inspect=()=>{if(!b.dataset.ready){
@@ -135,6 +137,9 @@ for (const entry of ["login", "signup"]) for (const language of ["ru", "kk", "en
     await expect(page.getByRole("button", { name: "Google", exact: true })).toHaveAttribute("data-ready", "true");
     await expect(page.getByRole("button", { name: "Google", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Google", exact: true })).toHaveAttribute("data-size", "medium");
+    await expect(page.getByRole("button", { name: "Google", exact: true })).toHaveAttribute("data-shape", "rectangular");
+    await expect(page.getByRole("button", { name: "Google", exact: true })).toHaveAttribute("data-caption", "signin_with");
+    expect((await page.getByRole("button", { name: "Google", exact: true }).boundingBox())!.width).toBeLessThanOrEqual(300);
     await expect(page.getByRole("button", { name: "Google", exact: true })).not.toHaveAttribute("data-boot-exposed", "true");
     await expect(page.getByRole("status")).toHaveCount(0);
     const bootstrapHeights = await card.evaluate(element => {

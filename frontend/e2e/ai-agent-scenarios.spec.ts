@@ -15,29 +15,11 @@ test("CRM creation is unavailable; existing CRM settings drive work, approval an
   await page.goto("/app/ai-agents");
   await page.getByTestId("agent-navigation").getByRole("button", { name: "Создать агента", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Новый агент" });
-  await dialog.getByRole("textbox").fill("CRM workspace");
-  const create = dialog.getByRole("button", { name: "Создать агента", exact: true });
-  await expect(create).toBeDisabled();
-  const inbox = dialog.getByRole("radio", { name: /^Общение с клиентами/ });
-  await dialog.getByText("CRM и аналитика", { exact: true }).hover();
-  await expect(page.getByRole("tooltip")).toHaveCount(0);
-  await inbox.focus();
-  await inbox.press("Space");
-  await inbox.press("ArrowDown");
-  await expect(inbox).toBeChecked();
-  const crm = dialog.getByRole("radio", { name: /^CRM и аналитика/ });
-  await expect(crm).toBeDisabled();
-  const crmTitle = dialog.getByText("CRM и аналитика", { exact: true });
-  await crmTitle.scrollIntoViewIfNeeded();
-  const crmBounds = await crmTitle.boundingBox();
-  await page.mouse.click(crmBounds!.x + crmBounds!.width / 2, crmBounds!.y + crmBounds!.height / 2);
-  await expect(crm).not.toBeChecked();
-  await expect(dialog.getByText("В разработке", { exact: true })).toBeVisible();
-  await dialog.getByRole("button", { name: "Подробнее: CRM и аналитика", exact: true }).focus();
-  await expect(page.getByRole("tooltip")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(dialog).toBeVisible();
-  await page.screenshot({ path: info.outputPath("create-crm.png"), fullPage: true });
+  await expect(dialog.getByRole("textbox")).toHaveCount(1);
+  await expect(dialog.getByRole("radio")).toHaveCount(0);
+  await expect(dialog.getByText("CRM и аналитика", { exact: true })).toHaveCount(0);
+  await expect(dialog.locator('button[type="submit"]')).toBeDisabled();
+  await page.screenshot({ path: info.outputPath("create-agent.png"), fullPage: true });
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   const previous = (await session.list<Bot>("bots")).find(item => item.scenario === "crm");
@@ -119,15 +101,14 @@ test("CRM creation is unavailable; existing CRM settings drive work, approval an
   }
 });
 
-test("customer creation keeps its own interface and duplicate CRM choice is disabled", async ({ page }, info) => {
+test("customer agent creation requires only a name and supports retry", async ({ page }, info) => {
   const session = await crmSession(page);
   if (!(await session.list<Bot>("bots")).some(bot => bot.scenario === "crm")) await session.create("bots", { name: "CRM", scenario: "crm" });
   await page.goto("/app/ai-agents");
   await page.getByTestId("agent-navigation").getByRole("button", { name: "Создать агента", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Новый агент" });
-  await expect(dialog.getByRole("radio", { name: /^CRM и аналитика/ })).toBeDisabled();
+  await expect(dialog.getByRole("radio")).toHaveCount(0);
   await dialog.getByRole("textbox").fill("Customer inbox");
-  await dialog.getByRole("radio", { name: /^Общение с клиентами/ }).check();
   let attempts = 0;
   let releaseFirst!: () => void;
   const firstResponse = new Promise<void>(resolve => { releaseFirst = resolve; });
@@ -144,8 +125,6 @@ test("customer creation keeps its own interface and duplicate CRM choice is disa
   releaseFirst();
   await expect(dialog.getByRole("alert")).toBeVisible();
   await expect(dialog.getByRole("textbox")).toHaveValue("Customer inbox");
-  await expect(dialog.locator('input[value="inbox"]')).toBeChecked();
-  await expect(dialog.locator('input[value="crm"]')).toBeDisabled();
   const posted = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/bots/"));
   await submit.click();
   const created = await posted;
@@ -158,30 +137,27 @@ test("customer creation keeps its own interface and duplicate CRM choice is disa
   await expect(editor.locator("#agent-section-links").getByRole("button", { name: "Работа с CRM", exact: true })).toHaveCount(0);
   await expect(editor.getByRole("switch", { name: "Изменить статус агента Customer inbox" })).toHaveCount(0);
   await expect(editor.getByRole("button", { name: "Шаблон: администратор бизнеса" })).toHaveCount(0);
-  await expect(editor.getByRole("textbox", { name: "Роль агента", exact: true })).toHaveValue("Администратор бизнеса");
-  await expect(editor.getByRole("textbox", { name: "Главная инструкция", exact: true })).toHaveValue(/Только|Используй только данные бизнеса/);
+  await expect(editor.getByRole("textbox", { name: "Инструкция агента", exact: true })).not.toHaveValue("");
+  await editor.getByText("Дополнительные особенности бизнеса", { exact: true }).click();
+  await expect(editor.getByRole("textbox", { name: "Особенности бизнеса", exact: true })).toHaveValue("");
+  const savedProfile = (await session.list<AgentProfile>("ai/agent-profiles")).find(profile => profile.bot === bot.id);
+  expect(savedProfile?.system_prompt).toBeTruthy();
   await page.screenshot({ path: info.outputPath("customer-profile.png"), fullPage: true });
   const cleanup = await page.request.delete(`${process.env.E2E_API_BASE_URL}/api/bots/${bot.id}/`, { headers: session.headers });
   expect(cleanup.ok(), await cleanup.text()).toBeTruthy();
 });
 
-test("creation availability banner and centered action remain usable in all locales", async ({ page }, info) => {
+test("name-only creation and centered action remain usable in all locales", async ({ page }, info) => {
   await crmSession(page);
-  for (const [locale, banner] of [["ru", "В разработке"], ["kk", "Әзірленуде"], ["en", "In development"]]) {
+  for (const locale of ["ru", "kk", "en"]) {
     await page.evaluate(value => localStorage.setItem("ai_smb_language", value), locale);
     await page.goto("/app/ai-agents");
     const opener = page.locator('[data-focus-return-id="ai-agent-create"]');
     await opener.click();
     const dialog = page.getByRole("dialog");
-    const crm = dialog.locator('input[value="crm"]');
-    const inbox = dialog.locator('input[value="inbox"]');
-    await expect(crm).toBeDisabled();
-    await expect(dialog.getByText(banner, { exact: true })).toBeVisible();
+    await expect(dialog.getByRole("radio")).toHaveCount(0);
+    await expect(dialog.getByRole("textbox")).toBeFocused();
     await dialog.getByRole("textbox").fill("Availability check");
-    await inbox.check();
-    await inbox.press("ArrowDown");
-    await expect(inbox).toBeChecked();
-    await expect(crm).not.toBeChecked();
     const submit = dialog.locator('button[type="submit"]');
     await expect(submit).toBeEnabled();
     await submit.scrollIntoViewIfNeeded();

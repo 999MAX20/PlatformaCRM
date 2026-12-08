@@ -46,25 +46,11 @@ export function CustomerSafetySettings({ botDraft, setBotDraft, canManage, child
       disabled={!canManage} value={config.handoff_reply}
       onChange={event => change({ handoff_reply: event.target.value })} />
     <p id={replyHintId} className="text-sm text-platforma-subtle">{t("customerSafety.handoffReplyHint")}</p>
-    <Select density="compact" className="min-h-11 sm:min-h-9 sm:py-1 [&>span]:whitespace-normal [&>span]:text-clip"
-      label={t("customerSafety.directedAbuse")} value={config.directed_abuse_action} disabled={!canManage}
-      onChange={event => change({ directed_abuse_action: event.target.value === "handoff" ? "handoff" : "boundary" })}
-      options={[
-        { value: "boundary", label: t("customerSafety.abuseBoundary") },
-        { value: "handoff", label: t("customerSafety.abuseHandoff") },
-      ]} />
-    <Select density="compact" className="min-h-11 sm:min-h-9 sm:py-1 [&>span]:whitespace-normal [&>span]:text-clip" label={t("customerSafety.offTopicLimit")}
-      value={config.off_topic_handoff_after === 1 ? "1:0" : `${config.off_topic_handoff_after}:${Number(config.allow_first_off_topic)}`} disabled={!canManage}
-      onChange={event => {
-        const [count, reply] = event.target.value.split(":").map(Number);
-        change({ off_topic_handoff_after: count, allow_first_off_topic: Boolean(reply) });
-      }}
-      options={[
-        ...[1, 2, 3].map(count => ({ value: `${count}:${count === 1 ? 0 : 1}`, label: t(`aiAgents.actions.offTopic${count}`) })),
-        ...(!config.allow_first_off_topic && config.off_topic_handoff_after !== 1
-          ? [{ value: `${config.off_topic_handoff_after}:0`, label: t("aiAgents.actions.offTopicSaved", { count: config.off_topic_handoff_after }) }] : []),
-      ]} />
-    <p className="text-sm text-platforma-subtle">{t("aiAgents.actions.offTopicHint")}</p>
+    <Select density="compact" className="min-h-11 sm:min-h-9 sm:py-1" label={t("customerSafety.offTopicLimit")}
+      value={String(config.off_topic_handoff_after)} disabled={!canManage}
+      onChange={event => change({ off_topic_handoff_after: Number(event.target.value) })}
+      options={[1, 2, 3].map(count => ({ value: String(count), label: t("customerSafety.offTopicCount", { count }) }))} />
+    <p className="text-sm text-platforma-subtle">{t("customerSafety.offTopicHint")}</p>
     <details>
       <summary className="platforma-focus-ring min-h-11 cursor-pointer py-3 text-sm font-semibold">{t("customerSafety.processingLimits")}</summary>
       <div className="grid gap-4 pt-3 sm:grid-cols-2">

@@ -1,3 +1,4 @@
+import { withCrmConfirmation } from "./crm-confirm";
 import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { kk } from "../src/lib/i18n/kk";
@@ -70,8 +71,8 @@ test("contact KK failure retains note, conflict reloads and denial clears", asyn
   await page.route(path, route => route.fulfill({ status: 409, json: { detail: "Synthetic conflict" } }));
   await save.click(); await expect(reason).toBeDisabled();
   await expect(reason).toHaveValue("Synthetic retained note");
-  page.once("dialog", dialog => dialog.accept());
-  await form.getByRole("button", { name: kk["medical.clinical.reload"], exact: true }).click();
+
+  await withCrmConfirmation(page, "accept", () => form.getByRole("button", { name: kk["medical.clinical.reload"], exact: true }).click());
   await page.unroute(path); await open();
   await reason.fill("Synthetic second contact");
   await page.setViewportSize({ width: 390, height: 844 });

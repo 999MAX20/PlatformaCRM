@@ -190,3 +190,39 @@ class AppointmentSettingsDeliveryTests(TestCase):
         with patch("apps.notifications.delivery._deliver") as deliver:
             self.assertEqual(deliver_notification(claimed, claimed=True)["status"], "cancelled")
         deliver.assert_not_called()
+
+    def test_custom_scenarios_persist_as_drafts_without_touching_queue(self):
+        appointment = self.make_appointment()
+        schedule_appointment_followups(appointment)
+        queued = list(Notification.objects.values_list("pk", "status"))
+        endpoint = "/api/appointment-message-settings/"
+        payload = {
+            "business": self.business.pk, "scenario": "reminder", "label": "Follow-up draft",
+            "offset_minutes": -30, "channel_policy": "whatsapp",
+            "template_text": "Hello {client_name}", "is_enabled": True,
+        }
+        for label in ("First draft", "Second draft"):
+            response = self.api.post(endpoint, {**payload, "label": label}, format="json")
+            self.assertEqual(response.status_code, 201, response.data)
+            self.assertTrue(response.data["is_custom"])
+            self.assertFalse(response.data["is_enabled"])
+        draft_url = f"{endpoint}{response.data['id']}/"
+        self.assertEqual(self.api.patch(draft_url, {"is_enabled": True}, format="json").status_code, 400)
+        self.assertEqual(self.api.patch(draft_url, {"template_text": "Changed"}, format="json").status_code, 200)
+        listed = self.api.get(endpoint, {"business": self.business.pk})
+        self.assertEqual(listed.status_code, 200, listed.data)
+        self.assertEqual(len(listed.data), 5)
+        self.assertEqual(list(Notification.objects.values_list("pk", "status")), queued)
+
+    def test_custom_scenario_rejects_invalid_data_and_foreign_business(self):
+        endpoint = "/api/appointment-message-settings/"
+        payload = {
+            "business": self.business.pk, "scenario": "thank_you", "label": "Draft",
+            "offset_minutes": 30, "channel_policy": "auto", "template_text": "Hello {client_name}",
+        }
+        for invalid in ({"offset_minutes": -1}, {"template_text": "{client.email}"}, {"scenario": "unknown"}):
+            self.assertEqual(self.api.post(endpoint, {**payload, **invalid}, format="json").status_code, 400)
+        outsider = User.objects.create_user(username="draft-outsider", email="draft-outsider@example.com")
+        self.api.force_authenticate(outsider)
+        self.assertEqual(self.api.post(endpoint, payload, format="json").status_code, 403)
+        self.assertFalse(AppointmentMessageSetting.objects.filter(is_custom=True).exists())

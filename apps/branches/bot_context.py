@@ -13,6 +13,10 @@ from .catalog import booking_offers, booking_assignments
 
 def public_branches(conversation):
     query = Branch.objects.filter(business=conversation.business, is_active=True, archived_at__isnull=True)
+    viewer = getattr(conversation, "_preview_actor", None)
+    if viewer is not None:
+        from .access import accessible_branches
+        query = query.filter(pk__in=accessible_branches(viewer, conversation.business, active_only=True))
     ids = (conversation.bot.settings_json or {}).get("branch_ids")
     return query.filter(pk__in=ids) if ids is not None else query
 
@@ -126,7 +130,7 @@ def build_branch_context(conversation, *, qualification=None, days=5, slots_per_
     context["required_questions"] = _required_questions(matched_service=matched, matched_resource=resource, resources=resources)
     if not matched:
         return context
-    dates, after = booking_search_window(messages[:8], today=today, days=days)
+    dates, after, exact = booking_search_window(messages[:8], today=today, days=days)
     context["searched_dates"] = [day.isoformat() for day in dates]
     for day in dates:
         for assignment in assignments:
@@ -140,7 +144,7 @@ def build_branch_context(conversation, *, qualification=None, days=5, slots_per_
                     resource=assignment.resource, branch=assignment.branch)
             except (ValueError, APIException):
                 continue
-            for start in eligible_booking_starts(slots, after=after, zone=zone, limit=slots_per_resource):
+            for start in eligible_booking_starts(slots, after=after, exact=exact, zone=zone, limit=slots_per_resource):
                 context["next_available_slots"].append({"service_id": matched.pk, "service_name": matched.name,
                     "resource_id": assignment.resource_id, "resource_name": assignment.resource.name,
                     "branch_id": assignment.branch_id, "branch_name": assignment.branch.name, "branch_address": assignment.branch.address,

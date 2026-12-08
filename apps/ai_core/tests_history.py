@@ -1,14 +1,15 @@
 from datetime import date, datetime
 from decimal import Decimal
 
+from django.test import TestCase
 from django.utils import timezone
 
-from apps.analytics.tests_manual_finance import SelectedFinancialSourceTests
+from apps.analytics.tests_manual_finance import SelectedFinancialSourceFixtures
 from apps.clients.models import Client
 from apps.ai_core.models import AgentProfile
 
 
-class HistoricalAnalystTests(SelectedFinancialSourceTests):
+class HistoricalAnalystTests(SelectedFinancialSourceFixtures, TestCase):
     def history(self, **params):
         return self.api.get("/api/ai/analyst/history/", {"business": self.business.pk,
             "start": "2026-09-01", "end": "2026-09-30", **params})

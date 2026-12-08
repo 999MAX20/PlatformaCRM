@@ -11,14 +11,17 @@ export type PatientSearchResult = {
 export type PatientSearchPage = { results: PatientSearchResult[]; next_offset: number | null };
 export type PatientListStatus = { client_id: number; has_record: boolean; identity_status: "verified" | "unverified" | null };
 export type PatientRegistration = PatientScope & { full_name: string; phone: string; email: string; demographics: PatientDemographics;
-  iin: string | null; confirmed_separate_person: boolean };
+  iin: string | null; confirmed_separate_person: boolean; source_detail?: string; notes?: string };
 export type IdentityCorrection = { id: number; patient_id: number; state: "pending" | "applied" | "rejected";
   source_revision: number; applied_revision: number | null; medical_review_required: boolean;
   requested_by: string; created_at: string; proposed_iin: string | null; reason: string;
   decided_by: string | null; decided_at: string | null; decision_reason: string | null };
 export type IdentityCorrectionsPage = { current_iin: string | null; results: IdentityCorrection[]; next_offset: number | null; actions: { approve: boolean } };
 export type IdentityCorrectionResult = Pick<IdentityCorrection, "id" | "patient_id" | "state" | "applied_revision"> & { replayed: boolean };
-export type PatientDemographics = { date_of_birth?: string; sex?: string; address?: string };
+export type PatientDemographics = { date_of_birth?: string; sex?: string; address?: string;
+  mother_name?: string; mother_phone?: string; father_name?: string; father_phone?: string;
+  last_name?: string; first_name?: string; middle_name?: string; nationality?: string; settlement_type?: string; region?: string; district?: string; locality?: string; street?: string; house?: string; apartment?: string; workplace?: string; position?: string; education?: string; insurer?: string; policy_number?: string;
+};
 export type PatientProtocolLabel = Record<"ru" | "kk" | "en", string>;
 export type PatientVerificationForm = {
   reference: string;

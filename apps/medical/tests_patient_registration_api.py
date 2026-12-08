@@ -46,12 +46,35 @@ class PatientRegistrationAPITests(TestCase):
         self.assertNotIn(self.patient_client.full_name, str(response.data))
         self.assertEqual(self.register(phone=self.patient_client.phone, confirmed_separate_person=True).status_code, 201)
 
+    def test_calendar_registration_persists_patient_details_without_authority(self):
+        from apps.medical.models import PatientRepresentative
+        from apps.medical.patient_selectors import patient_demographics
+
+        details = {"mother_name": "Synthetic contact", "mother_phone": "+77000000003"}
+        response = self.register(demographics=details, source_detail="Colleague")
+        self.assertEqual(response.status_code, 201, response.data)
+        patient = PatientProfile.objects.get(pk=response.data["id"])
+        self.assertEqual(patient.client.source_detail, "Colleague")
+        self.assertEqual(patient_demographics(patient), details)
+        self.assertFalse(PatientRepresentative.objects.filter(patient=patient).exists())
+        self.assertNotIn(details["mother_phone"], str(response.data))
+
+    def test_demo_head_can_register_only_with_targeted_local_grant(self):
+        self.assignment.kind = "head"
+        self.assignment.save(update_fields=["kind"])
+        with self.settings(DEV_FULL_ACCESS_BUSINESS=self.business.slug, DEV_FULL_ACCESS_MEMBER_ID=0):
+            self.assertEqual(self.register().status_code, 403)
+        with self.settings(DEV_FULL_ACCESS_BUSINESS=self.business.slug, DEV_FULL_ACCESS_MEMBER_ID=self.member.pk):
+            response = self.register()
+            self.assertEqual(response.status_code, 201, response.data)
+
     def test_medical_and_core_role_denial_record_no_person_data(self):
         self.api.force_authenticate(self.owner)
         self.assertEqual(self.register().status_code, 403)
         self.assertTrue(MedicalAuditEvent.objects.filter(actor=self.owner, patient__isnull=True, action="access_denied").exists())
         self.api.force_authenticate(self.reception)
-        self.member.role = "specialist"; self.member.save(update_fields=["role"])
+        self.member.crm_access = {"clients": {"view": "business"}}
+        self.member.save(update_fields=["crm_access"])
         self.assertEqual(self.register().status_code, 403)
 
     def test_audit_failure_and_bad_fields_do_not_create_half_a_patient(self):

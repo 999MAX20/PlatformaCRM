@@ -45,10 +45,6 @@ type ConversationThreadPaneProps = {
   onToggleBot: () => void;
   toggleBotPending: boolean;
   canToggleBot: boolean;
-  onCloseConversation: () => void;
-  closePending: boolean;
-  onReopenConversation: () => void;
-  reopenPending: boolean;
   t: Translate;
 };
 
@@ -82,10 +78,6 @@ export function ConversationThreadPane({
   onToggleBot,
   toggleBotPending,
   canToggleBot,
-  onCloseConversation,
-  closePending,
-  onReopenConversation,
-  reopenPending,
   t,
 }: ConversationThreadPaneProps) {
   const { language } = useI18n();
@@ -115,7 +107,7 @@ export function ConversationThreadPane({
         </div>
       ) : (
         <>
-          <ConversationThreadHeader selected={selected} headerActions={headerActions} threadMenu={threadMenu} canUpdate={canUpdate} canToggleBot={canToggleBot} onMobileClose={onMobileClose} onAssign={onAssign} assignPending={assignPending} onToggleBot={onToggleBot} toggleBotPending={toggleBotPending} onCloseConversation={onCloseConversation} closePending={closePending} onReopenConversation={onReopenConversation} reopenPending={reopenPending} t={t} />
+          <ConversationThreadHeader selected={selected} headerActions={headerActions} threadMenu={threadMenu} canUpdate={canUpdate} canToggleBot={canToggleBot} onMobileClose={onMobileClose} onAssign={onAssign} assignPending={assignPending} onToggleBot={onToggleBot} toggleBotPending={toggleBotPending} t={t} />
             {paused && <div data-testid="inbox-bot-pause-alert" role="status" className="shrink-0 space-y-1 border-b border-l-4 border-platforma-warning/30 bg-[var(--platforma-warning-soft)] px-4 py-2 text-xs text-platforma-text">
               <p className="font-bold text-platforma-warning">{t(selected.handoff_required ? handoffReasonKey(selected) : "conversations.botPaused")}</p>
               {availableLabel && <p>{t("customerSafety.availableAt", { time: availableLabel })}</p>}
@@ -165,11 +157,10 @@ export function ConversationThreadPane({
           </div>
 
           <ConversationComposer
-            selected={selected}
             draft={draft}
             composerRef={composerRef}
             sendPending={sendPending}
-            canReply={canUpdate}
+            canReply={canUpdate && selected.status !== "archived" && !selected.is_archived}
             aiActions={aiActions}
             aiPreview={aiPreview}
             onDraftChange={onDraftChange}

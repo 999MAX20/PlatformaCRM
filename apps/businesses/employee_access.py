@@ -20,13 +20,13 @@ from apps.core.models import AuditLog
 from apps.support.models import SupportCase
 
 
-CONSENT_ACTIONS = {"restore", "role", "reissue"}
+CONSENT_ACTIONS = {"restore", "reissue"}
 REPAIR_ACTIONS = CONSENT_ACTIONS | {"disable", "revoke"}
 
 
 def revision(business, target):
-    fields = ("user_id", "role", "business_role_id", "is_active", "updated_at") if isinstance(target, BusinessMember) else (
-        "email", "role", "business_role_id", "team_id", "token", "expires_at", "accepted_at", "revoked_at", "updated_at")
+    fields = ("user_id", "crm_access", "is_active", "updated_at") if isinstance(target, BusinessMember) else (
+        "email", "crm_access", "team_id", "token", "expires_at", "accepted_at", "revoked_at", "updated_at")
     state = {field: getattr(target, field) for field in fields}
     state.update(owner=business.owner_id, target=target.pk)
     if isinstance(target, BusinessMember):
@@ -105,11 +105,9 @@ def prepare(request, business_id, *, action, target_id, target_role_id, support_
     case = get_object_or_404(SupportCase, pk=support_case_id, business=business)
     if case.status == "resolved":
         raise ValidationError("Reopen the support case first.")
-    if action != "role" and target_role_id is not None or action == "role" and target_role_id is None:
-        raise ValidationError({"target_role_id": "A target role is required only for a role change."})
-    role = selected_role(business, target_role_id if action == "role" else target.business_role_id) if action in CONSENT_ACTIONS else None
-    if action == "role" and role.pk == target.business_role_id:
-        raise ValidationError("Choose a different role.")
+    if target_role_id is not None:
+        raise ValidationError({"target_role_id": "Role repair has been retired."})
+    role = None
     owner = User.objects.select_for_update().get(pk=business.owner_id)
     if action in CONSENT_ACTIONS and (not owner.is_active or not BusinessMember.objects.filter(
             business=business, user=owner, is_active=True).exists()):
@@ -133,7 +131,7 @@ def locked_request(business_id, repair_id):
 
 
 def current(business, item):
-    if item.status != "pending" or item.expires_at <= timezone.now() or item.owner_id != business.owner_id:
+    if item.action not in REPAIR_ACTIONS or item.status != "pending" or item.expires_at <= timezone.now() or item.owner_id != business.owner_id:
         raise OwnershipConflict()
     target = target_for(business, item.action, item.target_id)
     role = selected_role(business, item.target_role_id)
@@ -188,10 +186,6 @@ def operate(request, business_id, repair_id, action):
         if item.action in {"disable", "restore"}:
             target.is_active = item.action == "restore"
             target.save(update_fields=["is_active", "updated_at"])
-        elif item.action == "role":
-            target.business_role = role
-            target.role = role_key(role)
-            target.save(update_fields=["business_role", "role", "updated_at"])
         elif item.action == "revoke":
             target.revoked_at = timezone.now()
             target.save(update_fields=["revoked_at", "updated_at"])

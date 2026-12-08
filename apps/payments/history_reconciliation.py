@@ -1,0 +1,81 @@
+"""Trial reconciliation of current CRM sources before a historical cutover."""
+from datetime import datetime, time
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+from django.db.models import BigIntegerField, Case, CharField, Count, F, Q, Sum, Value, When
+
+from apps.payments.charge_reconciliation import check_recorded_charges
+from apps.payments.models import FinancialEvent, Payment, PlanAllocation, VisitCalculation
+
+
+def _render_totals(summary):
+    return {
+        "source_count": summary["count"],
+        "source_amount": format(summary["source_total"] or Decimal("0.00"), ".2f"),
+        "matched_count": summary["matched_count"],
+        "matched_amount": format(summary["matched_amount"] or Decimal("0.00"), ".2f"),
+        "conflicting_count": summary["conflicting_count"],
+        "missing_count": summary["count"] - summary["matched_count"] - summary["conflicting_count"],
+    }
+
+
+def _source_report(queryset, *, amount, occurred_at, kind, business, issue_limit):
+    has_fact = Q(financialevent__isnull=False)
+    matches = Q(financialevent__business=business, financialevent__currency="KZT",
+                financialevent__kind=kind, financialevent__amount=F(amount),
+                financialevent__occurred_at=F(occurred_at))
+    groups = list(queryset.annotate(branch=Case(
+        When(appointment__branch__business=business, then=F("appointment__branch_id")),
+        default=Value(None), output_field=BigIntegerField(),
+    )).values("branch").annotate(
+        count=Count("pk"), source_total=Sum(amount),
+        matched_count=Count("pk", filter=matches), matched_amount=Sum(amount, filter=matches),
+        conflicting_count=Count("pk", filter=has_fact & ~matches),
+    ).order_by(F("branch").asc(nulls_last=True)))
+    summary = {column: sum(row[column] or 0 for row in groups)
+               for column in ("count", "source_total", "matched_count", "matched_amount", "conflicting_count")}
+    issues = queryset.exclude(matches).annotate(issue=Case(
+        When(has_fact, then=Value("conflict")), default=Value("missing"), output_field=CharField(),
+    )).order_by("pk").values("id", "issue")[:issue_limit]
+    return _render_totals(summary), [{"branch": row["branch"], **_render_totals(row)} for row in groups], list(issues)
+
+
+def reconcile_dental_history(business, *, start_date, end_date, issue_limit=10):
+    """Use an immutable copy of the source when making a cutover decision."""
+    zone = ZoneInfo(business.timezone)
+    start = datetime.combine(start_date, time.min, tzinfo=zone)
+    end = datetime.combine(end_date, time.min, tzinfo=zone)
+    payments = Payment.objects.filter(business=business, source="manual", occurred_at__gte=start, occurred_at__lt=end)
+    calculations = VisitCalculation.objects.filter(appointment__business=business,
+        confirmed_at__gte=start, confirmed_at__lt=end)
+    allocations = PlanAllocation.objects.filter(terms__plan__business=business, receipt__business=business,
+        appointment__business=business, created_at__gte=start, created_at__lt=end)
+    kzt_allocations = allocations.filter(terms__currency="KZT", receipt__currency="KZT")
+    receipts, refunds = (payments.filter(currency="KZT", kind=kind) for kind in (Payment.Kinds.RECEIPT, Payment.Kinds.REFUND))
+    sources = {
+        "receipts": (receipts, "amount", "occurred_at", FinancialEvent.Kinds.RECEIPT),
+        "refunds": (refunds, "amount", "occurred_at", FinancialEvent.Kinds.REFUND),
+        "charges": (calculations.filter(currency="KZT"), "total", "confirmed_at", FinancialEvent.Kinds.CHARGE),
+        "allocations": (kzt_allocations.filter(reversal_of__isnull=True), "amount", "created_at", FinancialEvent.Kinds.ALLOCATION),
+        "allocation_reversals": (kzt_allocations.filter(reversal_of__isnull=False), "amount", "created_at",
+                                 FinancialEvent.Kinds.ALLOCATION_REVERSED),
+    }
+    reconciled = {key: _source_report(rows, amount=amount, occurred_at=occurred_at, kind=kind,
+                                   business=business, issue_limit=issue_limit)
+                  for key, (rows, amount, occurred_at, kind) in sources.items()}
+    return {
+        "business": business.pk,
+        "currency": "KZT",
+        "timezone": business.timezone,
+        "start_date_inclusive": start_date.isoformat(),
+        "end_date_exclusive": end_date.isoformat(),
+        "scope": "manual_cash_confirmed_visit_calculations_and_plan_allocations",
+        "other_currency_payments": payments.exclude(currency="KZT").count(),
+        "other_currency_calculations": calculations.exclude(currency="KZT").count(),
+        "other_currency_allocations": allocations.exclude(terms__currency="KZT", receipt__currency="KZT").count(),
+        **{key: result[0] for key, result in reconciled.items()},
+        "by_branch": {key: result[1] for key, result in reconciled.items()},
+        "issue_sample": {key: result[2] for key, result in reconciled.items()},
+        "recorded_charge_checks": check_recorded_charges(business, start=start, end=end, issue_limit=issue_limit),
+    }

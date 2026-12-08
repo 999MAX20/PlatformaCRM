@@ -34,6 +34,12 @@ for (const [language, dictionary] of Object.entries({ ru, kk, en })) {
     await expect(start).toBeDisabled();
     await expect(page.getByText(t("invalidNumber"), { exact: true })).toBeVisible();
     await number.fill("+77010000000");
+    const syncContacts = page.getByRole("checkbox", { name: dictionary["integrations.whatsapp.syncContacts"], exact: true });
+    await expect(syncContacts).not.toBeChecked();
+    await page.keyboard.press("Tab");
+    await expect(syncContacts).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(syncContacts).toBeChecked();
     await page.keyboard.press("Tab"); await expect(start).toBeFocused();
     await page.screenshot({ path: info.outputPath(`${language}-form.png`), fullPage: true });
     await page.keyboard.press("Enter");
@@ -41,7 +47,8 @@ for (const [language, dictionary] of Object.entries({ ru, kk, en })) {
     await start.click();
     await expect(page.getByRole("link", { name: t("openSignup") })).toBeVisible();
     await expect(historyTip).toBeVisible();
-    expect(posts).toEqual(Array(2).fill({ action: "start", onboarding_type: "WHATSAPP_BUSINESS_APP", expected_phone_number: "+77010000000" }));
+    expect(posts).toEqual(Array(2).fill({ action: "start", onboarding_type: "WHATSAPP_BUSINESS_APP",
+      expected_phone_number: "+77010000000", contacts_confirmed: true }));
     expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain("synthetic");
     await page.reload();
     await expect(page.getByText(t("pendingHelp"), { exact: true })).toBeVisible();

@@ -8,7 +8,7 @@ from apps.core.domain_errors import ScheduleConflict, TemporaryServiceFailure
 from apps.integrations.google_calendar_models import GoogleCalendarBinding
 
 
-def busy_intervals(business, resource, start, end):
+def busy_intervals(business, resource, start, end, *, allow_fetch=True):
     if not settings.GOOGLE_CALENDAR_ENABLED or resource is None:
         return []
     binding = GoogleCalendarBinding.objects.select_related("connection").filter(
@@ -20,6 +20,8 @@ def busy_intervals(business, resource, start, end):
             or not binding.coverage_start or not binding.coverage_end):
         raise TemporaryServiceFailure("Google Calendar availability is not current. Refresh the calendar connection and try again.")
     if start < binding.coverage_start or end > binding.coverage_end:
+        if not allow_fetch:
+            raise TemporaryServiceFailure("The requested time is outside the synced calendar range.")
         from apps.integrations import google_calendar_provider as provider, google_oauth
         from apps.integrations.google_calendar_access import assert_connection
         from apps.integrations.google_calendar_sync import external_intervals
@@ -36,8 +38,8 @@ def busy_intervals(business, resource, start, end):
     return list(binding.busy.filter(start_at__lt=end, end_at__gt=start).values_list("start_at", "end_at"))
 
 
-def validate_slot(business, resource, start, end):
-    if busy_intervals(business, resource, start, end):
+def validate_slot(business, resource, start, end, *, allow_fetch=True):
+    if busy_intervals(business, resource, start, end, allow_fetch=allow_fetch):
         raise ScheduleConflict(errors={"start_at": "The specialist is busy in Google Calendar. Select another time."})
 
 

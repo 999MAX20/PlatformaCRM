@@ -767,7 +767,6 @@ Files:
 - `frontend/src/features/settings/SettingsPage.tsx`
 - `frontend/src/features/integrations/*`
 - `frontend/src/lib/i18n/*`
-- `docs/design-system.md`
 
 Expected changes:
 

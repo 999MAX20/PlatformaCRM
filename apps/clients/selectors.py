@@ -2,7 +2,7 @@ import re
 
 from rest_framework import serializers
 from django.db import models
-from django.db.models import BooleanField, Case, CharField, Count, DateTimeField, Exists, F, IntegerField, OuterRef, Q, Subquery, Value, When
+from django.db.models import BigIntegerField, BooleanField, Case, CharField, Count, DateTimeField, Exists, F, IntegerField, OuterRef, Q, Subquery, Value, When
 from django.db.models.functions import Cast, Coalesce, Greatest, NullIf
 
 from apps.activities.models import Segment, TaggedObject
@@ -215,10 +215,14 @@ def annotate_client_list_queryset(queryset, *, related_querysets=None, waiting_o
             default=Value(False),
             output_field=BooleanField(),
         ),
-        manager_user_id=Coalesce(
-            "latest_task_manager_id", "latest_deal_owner_id",
-            "latest_lead_manager_id", "latest_conversation_manager_id",
-            output_field=IntegerField(),
+        # PostgreSQL infers text when permission scoping reduces every subquery to NULL.
+        manager_user_id=Cast(
+            Coalesce(
+                "latest_task_manager_id", "latest_deal_owner_id",
+                "latest_lead_manager_id", "latest_conversation_manager_id",
+                output_field=BigIntegerField(),
+            ),
+            output_field=BigIntegerField(),
         ),
         manager_name=Coalesce(
             Subquery(latest_task.annotate(

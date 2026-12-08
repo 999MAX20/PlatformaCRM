@@ -7,8 +7,7 @@ from django.utils.text import slugify
 from rest_framework.exceptions import ValidationError
 
 from apps.billing.models import Subscription, SubscriptionPlan
-from apps.businesses.access import ensure_default_roles
-from apps.businesses.models import Business, BusinessMember, BusinessRole
+from apps.businesses.models import Business, BusinessMember
 from apps.businesses.profiles import profile_spec, assert_business_type_change_allowed, create_profiled_business
 from apps.core.domain_errors import OwnershipConflict
 from apps.crm.models import Pipeline, PipelineStage
@@ -288,16 +287,14 @@ def _get_or_create_business(
                 "updated_at",
             ]
         )
-    ensure_default_roles(business)
     return business, created
 
 
 def _ensure_owner_membership(business, owner):
-    role = BusinessRole.objects.filter(business=business, preset_key=BusinessMember.Roles.OWNER).first()
     membership, _ = BusinessMember.objects.update_or_create(
         business=business,
         user=owner,
-        defaults={"role": BusinessMember.Roles.OWNER, "business_role": role, "is_active": True},
+        defaults={"role": BusinessMember.Roles.OWNER, "is_active": True},
     )
     return membership
 

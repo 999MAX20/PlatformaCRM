@@ -5,7 +5,7 @@ from apps.businesses.profiles import (
     PROFILE_FIELDS, profile_spec, assert_business_type_change_allowed, initialize_business_profile,
 )
 
-from apps.businesses.models import Business, BusinessInvitation, BusinessMember, BusinessRole, RolePermission, RolePreset, Team, TeamMember
+from apps.businesses.models import Business, BusinessInvitation, BusinessMember, BusinessRole, RolePermission, Team, TeamMember
 
 
 @admin.register(Business)
@@ -38,24 +38,22 @@ class BusinessAdmin(admin.ModelAdmin):
 
 @admin.register(BusinessMember)
 class BusinessMemberAdmin(admin.ModelAdmin):
-    list_display = ("business", "user", "role", "business_role", "is_active", "created_at")
-    list_filter = ("role", "is_active")
+    list_display = ("business", "user", "is_active", "created_at")
+    list_filter = ("is_active",)
+    exclude = ("role", "business_role", "crm_access")
     search_fields = ("business__name", "user__email", "user__full_name")
 
 
 @admin.register(BusinessInvitation)
 class BusinessInvitationAdmin(admin.ModelAdmin):
-    list_display = ("email", "business", "role", "delivery_channel", "status", "expires_at", "created_at")
-    list_filter = ("role", "delivery_channel", "accepted_at", "revoked_at")
+    list_display = ("email", "business", "delivery_channel", "status", "expires_at", "created_at")
+    list_filter = ("delivery_channel", "accepted_at", "revoked_at")
     search_fields = ("business__name", "email", "phone", "telegram", "full_name")
     readonly_fields = ("token", "accepted_at", "revoked_at", "created_at", "updated_at")
+    exclude = ("role", "business_role", "crm_access")
 
-
-@admin.register(RolePreset)
-class RolePresetAdmin(admin.ModelAdmin):
-    list_display = ("key", "name", "is_active", "created_at")
-    list_filter = ("is_active",)
-    search_fields = ("key", "name")
+    def has_add_permission(self, request):
+        return False
 
 
 class RolePermissionInline(admin.TabularInline):
@@ -65,6 +63,18 @@ class RolePermissionInline(admin.TabularInline):
 
 @admin.register(BusinessRole)
 class BusinessRoleAdmin(admin.ModelAdmin):
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(preset_key__startswith="medical_")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
     list_display = ("business", "name", "preset_key", "is_system", "is_active", "created_at")
     list_filter = ("preset_key", "is_system", "is_active")
     search_fields = ("business__name", "name", "preset_key")

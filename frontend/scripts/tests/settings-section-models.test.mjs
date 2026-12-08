@@ -4,7 +4,7 @@ import vm from "node:vm";
 import test from "node:test";
 import ts from "typescript";
 
-const names = ["Team", "Messages", "QuickReplies", "CustomFields", "Security", "Billing"];
+const names = ["Team", "QuickReplies", "CustomFields", "Security", "Billing"];
 function harness() {
   const queries = [], invalidated = [], state = [], requests = [];
   let cursor = 0;
@@ -23,7 +23,7 @@ function harness() {
     "../../lib/permissions": { canonicalBusinessRole: role => role || "specialist" },
     "./settingsConfig": { teamRoleOptions: [{ value: "operator" }, { value: "owner" }] },
   };
-  for (const name of names) {
+  for (const name of [...names, "Messages"]) {
     const source = fs.readFileSync(new URL(`../../src/features/settings/useSettings${name}.ts`, import.meta.url), "utf8");
     const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
     const exports = {};
@@ -38,7 +38,11 @@ function harness() {
       queryClient: { invalidateQueries: key => { invalidated.push(key); }, setQueryData() {} }, t: key => key };
     return Object.assign({}, ...names.map(name => modules[name](context)));
   }
-  return { render, queries, invalidated, requests };
+  function renderMessages(business = { id: 7 }) {
+    cursor = 0; queries.length = 0;
+    return modules.Messages({ business, queryClient: { invalidateQueries: key => invalidated.push(key), setQueryData() {} } });
+  }
+  return { render, renderMessages, queries, invalidated, requests };
 }
 
 test("opening profile does not start unrelated section reads", () => {
@@ -51,7 +55,7 @@ test("direct section entry enables only its dependencies", async () => {
   const expected = {
     "team-access": ["team-members", "team-roles", "team-invitations", "team-departments"],
     roles: ["team-members", "team-roles", "team-invitations", "team-departments"],
-    "appointment-messages": ["appointment-message-settings"], "quick-replies": ["quick-replies"],
+    "appointment-messages": [], "quick-replies": ["quick-replies"],
     "custom-fields": ["custom-fields"], "security-center": ["security-audit", "security-login-history", "security-support-grants"],
     usage: ["billing-entitlements"], billing: [],
   };
@@ -73,15 +77,30 @@ test("denied permissions and missing Business never start domain reads", () => {
   }
 });
 
-test("switching sections preserves invitation and message drafts", () => {
+test("switching settings sections preserves invitation drafts", () => {
   const h = harness();
   let model = h.render("team-access");
   model.setInviteForm({ ...model.inviteForm, email: "draft@example.invalid" });
-  model.setAppointmentMessageDrafts({ 2: { text: "unsaved" } });
   h.render("security-center"); model = h.render("team-access");
   assert.equal(model.inviteForm.email, "draft@example.invalid");
-  assert.equal(model.appointmentMessageDrafts[2].text, "unsaved");
   assert.equal(harness().render("team-access").inviteForm.email, "");
+});
+
+test("dedicated message editor loads only its business and preserves its draft on rerender", async () => {
+  const h = harness();
+  let model = h.renderMessages();
+  assert.equal(h.queries.length, 1);
+  assert.equal(JSON.stringify(h.queries[0].queryKey), JSON.stringify(["appointment-message-settings", 7]));
+  assert.equal(h.queries[0].enabled, true);
+  await h.queries[0].queryFn();
+  assert.equal(h.requests[0].args[0].business, 7);
+  model.setAppointmentMessageDrafts({ 2: { template_text: "unsaved" } });
+  model = h.renderMessages();
+  assert.equal(model.appointmentMessageDrafts[2].template_text, "unsaved");
+  h.renderMessages(null);
+  assert.equal(h.queries[0].enabled, false);
+  const source = fs.readFileSync(new URL("../../src/features/settings/useSettingsModel.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /useSettingsMessages/);
 });
 
 test("custom field save still invalidates the shared field query", async () => {

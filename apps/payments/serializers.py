@@ -23,6 +23,7 @@ class PaymentWriteSerializer(serializers.Serializer):
     method = serializers.ChoiceField(choices=Payment.Methods.choices)
     note = serializers.CharField(max_length=1000, required=False, allow_blank=True)
     reason = serializers.CharField(max_length=500, required=False, allow_blank=True)
+    preparation_token = serializers.UUIDField(required=False)
 
     def validate(self, attrs):
         if attrs.get("original"):
@@ -36,13 +37,58 @@ class PaymentWriteSerializer(serializers.Serializer):
             raise serializers.ValidationError({"refund_plan": "Only refunds accept a source plan."})
         if attrs.get("plan") and not attrs.get("expected_revision"):
             raise serializers.ValidationError({"expected_revision": "Review current plan terms."})
+        if attrs.get("preparation_token") and (not attrs.get("appointment") or attrs.get("original") or attrs.get("plan")):
+            raise serializers.ValidationError({"preparation_token": "Use this preparation for a visit receipt."})
         return attrs
 
 
 class PaymentQuerySerializer(serializers.Serializer):
     client = serializers.IntegerField(min_value=1, required=False)
+    appointment = serializers.IntegerField(min_value=1, required=False)
     kind = serializers.ChoiceField(choices=Payment.Kinds.choices, required=False, allow_blank=True)
     q = serializers.CharField(max_length=200, required=False, allow_blank=True)
+
+
+class MixedReceiptLineSerializer(serializers.Serializer):
+    amount = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"))
+    method = serializers.ChoiceField(choices=Payment.Methods.choices)
+
+
+class MixedReceiptSerializer(serializers.Serializer):
+    business = serializers.IntegerField(min_value=1)
+    client = serializers.IntegerField(min_value=1)
+    appointment = serializers.IntegerField(min_value=1, required=False)
+    plan = serializers.IntegerField(min_value=1, required=False)
+    expected_revision = serializers.IntegerField(min_value=1, required=False)
+    submission_id = serializers.UUIDField()
+    currency = serializers.CharField(max_length=8)
+    occurred_at = serializers.DateTimeField()
+    note = serializers.CharField(max_length=1000, allow_blank=True, default="")
+    payments = MixedReceiptLineSerializer(many=True, min_length=2, max_length=4)
+
+    def validate(self, attrs):
+        if not attrs.get("plan") and not attrs.get("appointment"):
+            raise serializers.ValidationError({"appointment": "Select a visit or a payment plan."})
+        if bool(attrs.get("plan")) != bool(attrs.get("expected_revision")):
+            raise serializers.ValidationError({"expected_revision": "A plan must use its current revision."})
+        return attrs
+
+
+class VisitCalculationQuerySerializer(serializers.Serializer):
+    business = serializers.IntegerField(min_value=1, source="business_id")
+    appointment = serializers.IntegerField(min_value=1, source="appointment_id")
+
+
+class VisitCalculationAmountSerializer(serializers.Serializer):
+    procedure_id = serializers.UUIDField()
+    amount = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.00"))
+
+
+class VisitCalculationConfirmSerializer(VisitCalculationQuerySerializer):
+    source_version = serializers.IntegerField(min_value=1)
+    amounts = VisitCalculationAmountSerializer(many=True, allow_empty=False, max_length=100)
+    consent = serializers.BooleanField()
+    reason = serializers.CharField(required=False, allow_blank=True, max_length=500)
 
 
 class PaymentOptionQuerySerializer(serializers.Serializer):
@@ -90,7 +136,7 @@ class PaymentSerializer(serializers.ModelSerializer):
             except PermissionDenied:
                 return False
         return (obj.kind == "receipt" and obj.source == "manual" and Decimal(self.get_remaining_amount(obj)) > 0
-                and can(self.context["request"].user, obj.business, Resources.PAYMENTS, Actions.MANAGE, obj=obj).allowed)
+                and can(self.context["request"].user, obj.business, Resources.PAYMENTS, Actions.REFUND, obj=obj).allowed)
 
     def get_link(self, obj):
         from .plan_balances import receipt_plan

@@ -1,3 +1,4 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -120,6 +121,8 @@ export function VisitPlansPage() {
   } as const;
   const dialogLabel = creating ? "plans.create" : dialog ? dialogLabels[dialog.kind] : "plans.edit";
   const recovery = error ? <ErrorState message={getRecoverableMessage(error)} action={<Button variant="secondary" onClick={refresh}>{t("common.refresh")}</Button>} /> : null;
+  const sectionFailure = useSectionQueryFailure(id ? detail : list);
+  if (sectionFailure) return sectionFailure;
   if (!business) return <EmptyState title={t("appointments.noBusiness")} />;
   return <div className="space-y-4" data-testid="visit-plans">
     <nav className="flex flex-wrap gap-4 text-sm"><Link className="platforma-focus-ring rounded text-brand-700" to="/app/appointments">{t("appointments.title")}</Link>{id ? <Button variant="secondary" onClick={() => update("plan", "")}>{t("plans.title")}</Button> : null}</nav>

@@ -41,3 +41,11 @@ in the checkout during the isolated checks. The remote main SHA was read back
 as `2a41a9b2a0233011bad965681439baee3fedff07`, 20 pre-existing local commits
 behind the starting HEAD. Publication would include work outside this task.
 No push, CI, working migration, provider change, genuine send or deployment.
+
+## Local two-visit confirmation rehearsal on 4 Dec 2026
+
+The previous scoped implementation passed the two-visit case. The current request is to verify it again on the dirty canonical checkout at `aa18241c` on `codex/patients-list-reference`. Use two test appointments for one contact. Generate both confirmation templates with the existing notification service, capture the outbound requests in a fake YCloud client, and replay the later appointment's exact quick-reply payload through the signed inbound webhook. Read both records through the authenticated CRM API before and after. Check the earlier record and version remain unchanged, the selected appointment confirms once, replay is idempotent, and no network or provider access occurs. Disposable database and test evidence only.
+
+On 5 December 2026 (`Asia/Qyzylorda`), the first visit at 10:00 remained `created` with the same version, and the selected 15:30 visit changed from `created` to `confirmed` at its original time. The same button paired with the first message's WAMID left both visits unchanged. Replaying the valid second click also left the two records unchanged. The CRM activity log contains one WhatsApp confirmation for the 15:30 visit. Two distinct confirmation requests reached the fake YCloud client. The network guard recorded zero connection attempts during the rehearsal.
+
+The isolated SQLite run passed 33 tests across the rehearsal, `apps.integrations.tests_ycloud_visit_confirmation`, `apps.integrations.tests_ycloud.YCloudWebhookTests` and `apps.scheduling.tests_settings_delivery`. The source fixture initially lacked `medical.0058_form_057_draft`. The runner applied it and verified migration state only in a disposable copy before testing. `output/ycloud-two-visits-20261204` contains the runner, `backend-recheck.log` and `proof.json`. No application code, working database, live settings, provider delivery, commit, push, CI or deployment changed.

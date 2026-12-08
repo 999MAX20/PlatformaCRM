@@ -1,14 +1,16 @@
 from dataclasses import dataclass
 
 from django.contrib.auth import get_user_model
-from django.db.models import F
+from django.db.models import F, OuterRef, Subquery
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
 from apps.branches.access import accessible_branches
 from apps.branches.models import Branch
 from apps.businesses.capabilities import assert_resource_enabled
+from apps.businesses.access import has_local_demo_access
 from apps.businesses.models import Business, RolePermission
+from apps.core.domain_errors import ModuleDisabled
 from .models import MedicalRoleAssignment
 
 
@@ -32,6 +34,19 @@ _RECEPTION_ACTIONS = {
     "medical_patients": MEDICAL_PERMISSION_ACTIONS["medical_patients"],
     "medical_documents": frozenset({"issue"}),
 }
+
+def with_current_medical_kind(members):
+    """Display the current assignment for memberships already scoped by the caller."""
+    assignment = MedicalRoleAssignment.objects.filter(
+        member_id=OuterRef("pk"), business_role__business_id=OuterRef("business_id"),
+        business_role__is_active=True, granted_at__lte=timezone.now(), revoked_at__isnull=True,
+    ).exclude(granted_by_id=OuterRef("user_id")).values("kind")[:1]
+    return members.annotate(current_medical_kind=Subquery(assignment))
+
+
+def suggested_staff_position(member):
+    return {"doctor": "doctor", "head": "doctor", "assistant": "assistant",
+            "reception": "administrator"}.get(getattr(member, "current_medical_kind", None), "")
 
 
 def medical_action_allowed(kind, resource, action):
@@ -69,6 +84,10 @@ def assert_medical_role_permission(user, business, resource, action):
     if (assignment is None or assignment.member.user.is_platform_user or
             assignment.granted_by_id == assignment.member.user_id):
         raise PermissionDenied()
+    if has_local_demo_access(user, business):
+        assert_resource_enabled(business, "medical_records")
+        return MedicalRoleContext(assignment.pk, assignment.member_id, business.pk, user.pk,
+                                  assignment.kind, RolePermission.Scopes.BUSINESS, True)
     if not medical_action_allowed(assignment.kind, resource, action):
         raise PermissionDenied()
     assert_resource_enabled(business, "medical_records")
@@ -80,6 +99,31 @@ def assert_medical_role_permission(user, business, resource, action):
         raise PermissionDenied()
     return MedicalRoleContext(assignment.pk, assignment.member_id, business.pk, user.pk,
                               assignment.kind, permission.scope, assignment.all_branches)
+
+
+def medical_workspace_visibility(user, business):
+    from .local_appointment_overview import can_read_local_appointment_overview
+    from .owner_reads import can_read_medical_as_owner
+
+    def allows(resource, kinds=None):
+        try:
+            context = assert_medical_role_permission(user, business, resource, "view")
+        except (PermissionDenied, ModuleDisabled):
+            return False
+        return kinds is None or context.kind in kinds
+
+    registry_kinds = (MedicalRoleAssignment.Kinds.DOCTOR, MedicalRoleAssignment.Kinds.HEAD)
+    owner_read = can_read_medical_as_owner(user, business)
+    visibility = {
+        "patient_data": owner_read or allows("medical_patients"),
+        "record_registry": owner_read or allows("medical_records", registry_kinds),
+        "form_057": allows("medical_documents", registry_kinds),
+    }
+    if owner_read:
+        visibility["owner_read_only"] = True
+    if can_read_local_appointment_overview(user, business):
+        visibility["local_appointment_overview"] = True
+    return visibility
 
 
 def assert_medical_branch_permission(user, business, resource, action, *, branch, require_active=True):

@@ -1,9 +1,9 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { businessesApi } from "../../api/businesses";
 import { BusinessSettingsForm } from "../../components/forms/BusinessSettingsForm";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
-import { Button } from "../../components/ui/Button";
 import { ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { useActiveBusiness } from "../../hooks/useBusiness";
 import { useI18n } from "../../lib/i18n";
@@ -25,9 +25,11 @@ export function CompanyPage() {
       await Promise.all(["businesses", "branches", "branch-catalog", "branch-configuration"].map(key => cache.invalidateQueries({ queryKey: [key] })));
     },
   });
+  const sectionFailure = useSectionQueryFailure(query);
+  if (sectionFailure) return sectionFailure;
   return <div className="space-y-4">
     <BusinessWorkspaceNav />
-    {query.isLoading ? <LoadingState /> : query.error ? <ErrorState error={query.error} action={<Button onClick={() => void query.refetch()}>{t("common.retry")}</Button>} /> : query.business ?
+    {query.isLoading ? <LoadingState /> : query.error ? <ErrorState error={query.error} onReadRetry={() => query.refetch({ cancelRefetch: false })} retrying={query.isFetching} /> : query.business ?
       <section className="mx-auto max-w-3xl rounded-card border border-platforma-border bg-surface-card">
         <h2 className="border-b border-platforma-border px-5 py-4 text-base font-semibold">{t("business.company")}</h2>
         <BusinessSettingsForm key={query.business.id} initial={query.business} protectDraft

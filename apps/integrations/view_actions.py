@@ -64,6 +64,8 @@ def provider_sync_action(viewset, request, provider):
 
 def sync_response(result):
     response_status = status.HTTP_201_CREATED if result.get("ok") else status.HTTP_400_BAD_REQUEST
+    if result["sync_run"].status in ("queued", "running"):
+        response_status = status.HTTP_202_ACCEPTED
     return Response(
         {
             "ok": result.get("ok", False),

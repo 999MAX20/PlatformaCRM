@@ -2,7 +2,7 @@
   "name": "Platforma / neutral + emerald",
   "description": "Shared semantic values, separate adapters for Tailwind/CSS and Fluent UI. No framework migration.",
   "tokens": {
-    "surface.canvas": "#F6F8F7",
+    "surface.canvas": "#FFFFFF",
     "surface.default": "#FFFFFF",
     "surface.subtle": "#F0F4F2",
     "surface.hover": "#EAF0ED",

@@ -25,6 +25,8 @@ class PrimaryEncounterDraftTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         fixtures.EncounterContentTests.setUpTestData.__func__(cls)
+        cls.member.crm_access = {"clients": {"view": "business"}, "appointments": {"view": "own", "update": "own"}}
+        cls.member.save(update_fields=["crm_access"])
         # Synthetic verified state; this fixture does not certify a real identity protocol.
         type(cls.patient).objects.filter(pk=cls.patient.pk).update(identity_status="verified",
             verified_at=timezone.now(), verified_by=cls.owner, verification_evidence_encrypted="synthetic-evidence")

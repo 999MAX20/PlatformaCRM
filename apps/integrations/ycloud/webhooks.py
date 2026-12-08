@@ -3,14 +3,16 @@ import hashlib
 import hmac
 import json
 import re
+from functools import partial
 from uuid import UUID
 
 from django.conf import settings
+from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.core.domain_errors import TemporaryServiceFailure
-from apps.integrations.ycloud import client
+from apps.integrations.ycloud import client, contact_sync
 from apps.integrations.ycloud.models import YCloudConnection, YCloudEvent
 
 
@@ -21,6 +23,7 @@ KINDS = {
     "whatsapp.smb.message.echoes": "whatsappMessage",
     "whatsapp.smb.message.created": "whatsappMessage",
     "whatsapp.smb.history": "whatsappMessage",
+    contact_sync.EVENT_KIND: contact_sync.EVENT_KEY,
 }
 
 
@@ -47,7 +50,7 @@ def authenticate(body, header):
         raise PermissionDenied("Invalid signature.")
 
 
-def accept(body, header):
+def accept(body, header, *, dispatch_inbound=False):
     authenticate(body, header)
     try:
         payload = json.loads(body)
@@ -84,6 +87,8 @@ def accept(body, header):
             except ValueError:
                 return None  # Another partner customer, not a route into this CRM.
             connection = YCloudConnection.objects.filter(customer_id=customer_id).first()
+    elif kind == contact_sync.EVENT_KIND:
+        connection = contact_sync.route(data)
     else:
         number = data.get("to") if key == "whatsappInboundMessage" else data.get("from")
         if not isinstance(number, str) or not number or not isinstance(data.get("wabaId"), str) or not data["wabaId"]:
@@ -94,6 +99,8 @@ def accept(body, header):
             # Binding and message callbacks can arrive out of order. A 2xx here
             # would permanently discard a legitimate message before setup commits.
             raise MessageRouteNotReady()
+        return None
+    if kind == contact_sync.EVENT_KIND and not contact_sync.confirmed(connection):
         return None
     fields = ({"id", "partnerCustomerId", "updateEvent", "paymentMethodAttached"}
         if kind == "whatsapp.business_account.updated" else
@@ -111,25 +118,39 @@ def accept(body, header):
             value = item.get(subkey) if isinstance(item, dict) else None
             if isinstance(value, str) and 0 < len(value) <= 255:
                 data[field] = {subkey: value}
-    if kind == "whatsapp.inbound_message.received" and data.get("type") == "text":
+        from apps.integrations.ycloud.media_payload import describe
+        media = describe(incoming)
+        if media is not None:
+            data["media"] = media
+    if kind == "whatsapp.inbound_message.received" and (data.get("type") == "text" or data.get("media", {}).get("caption")):
         from apps.bots.models import BotConversation
         from apps.conversations.booking_contact import PRIVATE_MESSAGE, seal_intake_message
         text = data.get("text")
         sender = data.get("from")
-        if isinstance(sender, str) and isinstance(text, dict) and isinstance(text.get("body"), str) and 0 < len(text["body"]) <= 4096:
+        has_text = isinstance(text, dict) and isinstance(text.get("body"), str) and 0 < len(text["body"]) <= 4096
+        if isinstance(sender, str) and (has_text or "media" in data):
             bot = connection.channel.bot
             conversation = BotConversation.objects.filter(business_id=bot.business_id, bot=bot, channel="whatsapp",
                 external_user_id=sender, metadata_json__auto_booking__status="needs_intake").first()
             if conversation:
-                data["booking_contact_encrypted"] = seal_intake_message(conversation, text["body"])
-                data["text"] = {"body": PRIVATE_MESSAGE}
+                if "media" in data:
+                    data["media"]["caption"] = ""
+                elif has_text:
+                    data["booking_contact_encrypted"] = seal_intake_message(conversation, text["body"])
+                    data["text"] = {"body": PRIVATE_MESSAGE}
     # Whitelist the provider object: do not retain arbitrary top-level secrets/headers.
     stored_payload = {key: data}
+    if kind == contact_sync.EVENT_KIND:
+        stored_payload[key] = contact_sync.prepare(connection, incoming, payload.get("createTime"))
     if kind == "whatsapp.business_account.updated" and isinstance(payload.get("createTime"), str):
         stored_payload["createTime"] = payload["createTime"][:64]
-    event, _ = YCloudEvent.objects.get_or_create(external_id=event_id, defaults={
+    event, created = YCloudEvent.objects.get_or_create(external_id=event_id, defaults={
         "connection": connection, "kind": kind, "payload": stored_payload, "next_attempt_at": timezone.now(),
     })
     if event.connection_id != connection.pk or event.kind != kind:
         raise ValidationError("Event identity conflict.")
+    if dispatch_inbound and created and kind in {"whatsapp.inbound_message.received", "whatsapp.message.updated", contact_sync.EVENT_KIND}:
+        from apps.integrations.tasks import dispatch_ycloud_inbound
+
+        transaction.on_commit(partial(dispatch_ycloud_inbound, event.pk))
     return event

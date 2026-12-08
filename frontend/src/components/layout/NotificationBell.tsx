@@ -30,7 +30,8 @@ export function NotificationBell({ user, business, showNotifications, setShowNot
       aria-label={t("header.notifications")} aria-expanded={showNotifications} aria-controls="notification-menu"
       disabled={!business} onClick={() => setShowNotifications(current => !current)} data-testid="header-notifications-trigger">
       <Bell aria-hidden="true" size={20} strokeWidth={2} />
-      {unreadCount ? <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-brand-500 px-1.5 py-0.5 text-xs font-semibold text-white ring-2 ring-surface">{unreadCount > 99 ? "99+" : unreadCount}</span> : null}
+      {notificationSummary.isError ? <span className="absolute right-0 top-0 rounded-full bg-platforma-warning px-1 text-xs" title={t("notification.refreshFailed")} aria-label={t("notification.refreshFailed")}>!</span> : null}
+      {unreadCount ? <span className="absolute -right-1 top-1 min-w-5 rounded-full bg-brand-500 px-1.5 py-0.5 text-xs font-semibold text-white ring-2 ring-surface">{unreadCount > 99 ? "99+" : unreadCount}</span> : null}
     </Button>
     {showNotifications ? <section id="notification-menu" aria-label={t("header.notifications")} data-testid="notification-menu"
       className="fixed inset-x-3 top-16 flex max-h-[calc(100dvh-10rem)] flex-col overflow-hidden rounded-card border border-platforma-border bg-surface-card text-sm shadow-premium sm:absolute sm:inset-auto sm:right-0 sm:top-12 sm:max-h-[min(42rem,80dvh)] sm:w-[28rem]">
@@ -47,18 +48,17 @@ export function NotificationBell({ user, business, showNotifications, setShowNot
       </header>
       <div className="min-h-0 overflow-y-auto px-[16px]">
         {notifications.isPending ? <LoadingState /> : null}
-        {notifications.isError ? <ErrorState error={notifications.error} action={<Button variant="secondary" onClick={() => void notifications.refetch()}>{t("common.retry")}</Button>} /> : null}
-        {notificationSummary.isError ? <ErrorState error={notificationSummary.error} action={<Button variant="secondary" onClick={() => void notificationSummary.refetch()}>{t("common.retry")}</Button>} /> : null}
+        {notifications.isError ? <ErrorState error={notifications.error} onReadRetry={() => notifications.refetch({ cancelRefetch: false })} retrying={notifications.isFetching} /> : null}
+        {notificationSummary.isError ? <ErrorState error={notificationSummary.error} onReadRetry={() => notificationSummary.refetch({ cancelRefetch: false })} retrying={notificationSummary.isFetching} /> : null}
         {markReadMutation.isError || markAllReadMutation.isError ? <ErrorState error={markReadMutation.error || markAllReadMutation.error} /> : null}
         <ul className="divide-y divide-platforma-border">
           {latestNotifications.map(notification => <li key={notification.id} className="flex items-center gap-2 py-1" data-testid="notification-menu-row">
             <button type="button" disabled={markReadMutation.isPending} className="platforma-focus-ring flex min-h-16 min-w-0 flex-1 items-center gap-[12px] rounded-control py-2 text-left hover:bg-surface-hover disabled:cursor-wait"
               onClick={() => {
                 if (notification.kind !== "announcement" && notification.action_url) {
-                  markReadMutation.mutate(notification.id, { onSuccess: () => {
-                    setShowNotifications(false);
-                    navigate(resolveNotificationRoute(notification.action_url));
-                  } });
+                  markReadMutation.mutate(notification.id);
+                  setShowNotifications(false);
+                  navigate(resolveNotificationRoute(notification.action_url));
                 } else {
                   setSelectedNotification(notification.id);
                   setShowNotifications(false);

@@ -24,8 +24,8 @@ import { TaskDraftGuard } from "./TaskDraftGuard";
 const links: TaskRelationType[] = ["client", "lead", "deal", "appointment", "conversation", "parent_task", "specialist"];
 const resources = { client: "clients", lead: "leads", deal: "deals", appointment: "appointments", conversation: "conversations", parent_task: "tasks", specialist: "settings" } as const;
 
-export function TaskEditor({ task, business, zone, initialClient, initialAppointment, parentDirty = false, onClose, onSaved }: {
-  task?: Task; business: Id; zone: string; initialClient?: Id; initialAppointment?: Id; parentDirty?: boolean; onClose: () => void; onSaved: (task: Task) => void;
+export function TaskEditor({ task, business, zone, initialClient, initialAppointment, parentDirty = false, focusReminder = false, onClose, onSaved }: {
+  task?: Task; business: Id; zone: string; initialClient?: Id; initialAppointment?: Id; parentDirty?: boolean; focusReminder?: boolean; onClose: () => void; onSaved: (task: Task) => void;
 }) {
   const { t } = useI18n();
   const formId = useId();
@@ -39,7 +39,7 @@ export function TaskEditor({ task, business, zone, initialClient, initialAppoint
   }).current;
   const [draft, setDraft] = useState(initial);
   const [relation, setRelation] = useState<TaskRelationType>(initialAppointment ? "appointment" : "client");
-  const [more, setMore] = useState(Boolean(task?.description || task?.relations?.length || initialClient || initialAppointment));
+  const [more, setMore] = useState(Boolean(focusReminder || task?.description || task?.relations?.length || initialClient || initialAppointment));
   const attempt = useRef({ signature: "", key: "" });
   const saved = useRef(false);
   const assignees = useQuery({ queryKey: ["task-assignees", business, task ? "update" : "create"], queryFn: () => tasksApi.assignees(business, task ? "update" : "create") });
@@ -77,7 +77,7 @@ export function TaskEditor({ task, business, zone, initialClient, initialAppoint
     </div>}>
     <TaskDraftGuard dirty={dirty || parentDirty} pending={save.isPending} saved={saved} />
     <form id={formId} className="space-y-4" onSubmit={e => { e.preventDefault(); save.mutate(); }}>
-      <Input autoFocus required maxLength={255} label={t("taskWorkspace.name")} value={draft.title} onChange={e => change("title", e.target.value)} />
+      <Input autoFocus={!focusReminder} required maxLength={255} label={t("taskWorkspace.name")} value={draft.title} onChange={e => change("title", e.target.value)} />
       <div className="grid gap-4 sm:grid-cols-2">
         <Select label={t("taskWorkspace.assignee")} value={draft.assignee} disabled={assignees.isPending || Boolean(assignees.error)} onChange={e => change("assignee", e.target.value)} options={[
           { value: "", label: t("taskWorkspace.unassigned") },
@@ -93,7 +93,7 @@ export function TaskEditor({ task, business, zone, initialClient, initialAppoint
         <Textarea label={t("taskWorkspace.description")} value={draft.description} onChange={e => change("description", e.target.value)} rows={3} />
         <div className="grid gap-4 sm:grid-cols-2">
           <Select label={t("taskWorkspace.priority")} value={draft.priority} onChange={e => change("priority", e.target.value)} options={["low", "normal", "high", "urgent"].map(value => ({ value, label: t(`taskWorkspace.priority.${value}`) }))} />
-          <Input type="datetime-local" label={t("taskWorkspace.reminder")} value={draft.reminder_at} onChange={e => change("reminder_at", e.target.value)} />
+          <Input autoFocus={focusReminder} type="datetime-local" label={t("taskWorkspace.reminder")} value={draft.reminder_at} onChange={e => change("reminder_at", e.target.value)} />
         </div>
         {allowedLinks.length ? <fieldset className="space-y-3">
           <legend className="mb-2 text-sm font-semibold">{t("taskWorkspace.links")}</legend>

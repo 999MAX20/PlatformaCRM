@@ -17,10 +17,6 @@ Do not use this document to redesign the public landing page or to change CRM ba
 
 ## 1. Source Documents
 
-Primary implementation plan:
-
-- `actual_docs/APP_UI_UX_REDESIGN_TASK.md`
-
 Product and workflow map:
 
 - `actual_docs/CRM_TECHNICAL_MAP_AND_VERTICAL_MODES.md`
@@ -28,12 +24,6 @@ Product and workflow map:
 - `actual_docs/CRM_PHASE_2A_HARDENING_EVIDENCE.md`
 - `CRM_PRODUCTION_LAYER_PLAN.md`
 - `API_ACTION_CONTRACT.md`
-
-Design system and visual direction:
-
-- `docs/design-system.md`
-- `docs/WARM_PREMIUM_CRM_REDESIGN_BRIEF.md`
-- `plan/ui_ux_design_system_reform.md`
 
 Engineering rules:
 
@@ -137,7 +127,7 @@ Tasks:
 - [x] Document component interaction contract.
 - [x] Document typography direction and font stack.
 - [x] Decide whether this roadmap fully replaces ad-hoc UI task tracking.
-- [x] Add a cross-reference from `actual_docs/APP_UI_UX_REDESIGN_TASK.md` to this roadmap.
+- [x] Link the original redesign brief to this roadmap.
 
 Verification:
 
@@ -1043,7 +1033,7 @@ Verification:
 
 Completed:
 
-- added a status note to `actual_docs/APP_UI_UX_REDESIGN_TASK.md` pointing execution to this App 2.0 / WorkbenchLayout roadmap;
+- linked the original redesign brief to this App 2.0 / WorkbenchLayout roadmap;
 - preserved the old document as historical context instead of rewriting its existing mojibake content.
 
 Verification:

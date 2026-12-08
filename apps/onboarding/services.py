@@ -6,7 +6,6 @@ from django.utils.text import slugify
 
 from apps.automations.models import AutomationAction, AutomationRule
 from apps.bots.models import Bot, BotChannel, BotConversation, BotMessage
-from apps.businesses.access import ensure_default_roles
 from apps.businesses.capabilities import apply_business_type_defaults
 from apps.businesses.models import Business
 from apps.businesses.profiles import profile_spec
@@ -47,7 +46,6 @@ def apply_niche_template(business: Business, niche: str, actor=None):
     business.save(update_fields=["business_type", "updated_at"])
     apply_business_type_defaults(business, configured_by=actor)
 
-    ensure_default_roles(business)
     pipeline = _apply_pipeline(business, niche, template["stages"])
     services = _apply_services(business, template["services"])
     resources = _apply_resources(business, template["resources"])

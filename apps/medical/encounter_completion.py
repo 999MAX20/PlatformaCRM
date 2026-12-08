@@ -6,10 +6,15 @@ from rest_framework.exceptions import ValidationError
 
 from apps.core.domain_errors import InvalidTransition
 from apps.core.idempotency import CRMCommandResult, run_idempotent_crm_command
+from apps.payments.financial_events import record_booked_visit_event
 from apps.scheduling.services import complete_appointment
 from .audit import write_patient_audit
 from .encounter_completion_requirements import encounter_completion_requirements
+from .encounter_content import read_encounter_revision
 from .encounter_services import primary_draft_context
+from .form_057_courses import check_course_completion
+from .form_057_orthodontics import register_orthodontic_enrollment
+from .form_057_prevention import check_prevention_completion
 from .identity_crypto import medical_request_digest, MedicalDataUnavailable
 from .models import MedicalEncounterRevision
 
@@ -52,9 +57,13 @@ def complete_primary_encounter(*, actor, business_id, patient_id, encounter_id, 
         if encounter.record.state != "active":
             raise InvalidTransition("The medical record is archived.")
         version = _current_version(encounter)
-        requirements = encounter_completion_requirements(version)
+        content = read_encounter_revision(version)["content"]
+        requirements = encounter_completion_requirements(version, content=content)
         if not requirements["ready"]:
             raise InvalidTransition("Complete the required clinical sections and documents.", errors=requirements)
+        check_prevention_completion(encounter=encounter, version=version, actor=actor)
+        check_course_completion(encounter=encounter, version=version, actor=actor)
+        register_orthodontic_enrollment(version=version, content=content)
         now = timezone.now()
         encounter.state = "finalized"
         encounter.ended_at = now
@@ -63,8 +72,10 @@ def complete_primary_encounter(*, actor, business_id, patient_id, encounter_id, 
         encounter.save(update_fields=["state", "ended_at", "finalized_at", "finalized_by", "updated_at"])
         write_patient_audit(actor=actor, business=business, patient=patient,
             action="encounter_finalized", encounter_version=version)
-        complete_appointment(appointment=encounter.appointment, actor=actor,
+        visit = complete_appointment(appointment=encounter.appointment, actor=actor,
             expected_updated_at=expected_appointment_updated_at, reason=reason)
+        record_booked_visit_event(visit, version=version, items=content.get("procedure_items", ()),
+                                  service_ended_at=now, actor=actor)
         return CRMCommandResult(data={}, resource=version)
 
     result = run_idempotent_crm_command(business=business, actor=actor, action="medical.encounter.complete",

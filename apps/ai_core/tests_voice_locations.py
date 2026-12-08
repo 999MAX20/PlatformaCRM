@@ -35,7 +35,7 @@ class VoiceLocationTests(TestCase):
         turn = self.run_turn(draft)
         self.assertEqual(turn.status, "clarifying", turn.error_code)
         self.assertIn("Нет действующего филиала", turn.response)
-        self.assertIn("07.10.2020 12:00", turn.response)
+        self.assertIn("12:00 07.10.2020", turn.response)
         self.assertNotIn("выбранные условия недоступны", turn.response)
         self.assertEqual(turn.context_json["schedule_draft"]["client_name"], draft["client_name"])
         self.assertFalse(Client.objects.exists())
@@ -95,7 +95,7 @@ class VoiceLocationTests(TestCase):
                 payload, question, _ = resolve_schedule(business=self.business, user=self.owner, draft=draft, language=language)
                 self.assertIsNone(payload)
                 self.assertIn(COPY[language]["inactive_branches"], question)
-                self.assertIn(COPY[language]["past"].format(visit=1, when="07.10.2020 12:00"), question)
+                self.assertIn(COPY[language]["past"].format(visit=1, when="12:00 07.10.2020"), question)
         self.assertFalse(Client.objects.exists())
 
     def test_invalid_calendar_date_asks_for_date(self):

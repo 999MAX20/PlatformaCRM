@@ -20,6 +20,7 @@ DOCUMENT_FIELDS = (
     "clinical.plan_steps",
 )
 _TOKEN = re.compile(r"\{\{([^{}]{1,128})\}\}")
+_LEGACY_CLINICAL_FIELDS = {field: f"clinical.{field}" for field in ("complaints", "examination", "diagnosis", "plan")}
 MAX_TEXT = 131072
 
 
@@ -45,7 +46,7 @@ def document_snapshot_context(snapshot):
         "medical_credentials": snapshot.get("medical_credentials", {"clinic": None, "clinician": None})}
 
 
-def render_document_text(template_text, context, *, started_at):
+def render_document_text(template_text, context, *, started_at, legacy_clinical_fields=False):
     if not isinstance(template_text, str) or len(template_text) > MAX_TEXT:
         raise ValidationError({"template": "Provide template text of at most 131072 characters."})
     patient = context["patient_identity"]
@@ -83,6 +84,8 @@ def render_document_text(template_text, context, *, started_at):
     for match in _TOKEN.finditer(template_text):
         append(template_text[offset:match.start()])
         field = match.group(1).strip()
+        if legacy_clinical_fields:
+            field = _LEGACY_CLINICAL_FIELDS.get(field, field)
         if field not in values:
             unknown.add(field)
             append(match.group())

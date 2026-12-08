@@ -2,6 +2,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from django.test import TestCase
+from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -9,7 +10,7 @@ from apps.accounts.models import User
 from apps.ai_core.ai_client import AIClientError, AIClientResult
 from apps.ai_core.models import AIJob, AIRequestLog
 from apps.ai_core.services import process_ai_job, process_due_ai_jobs
-from apps.businesses.models import Business, BusinessMember
+from apps.businesses.models import Business, BusinessCapability, BusinessMember
 
 
 class AIJobRecoveryTests(TestCase):
@@ -56,6 +57,41 @@ class AIJobRecoveryTests(TestCase):
         self.assertEqual(active.status, "running")
         self.assertEqual(completed.result_json, {"answer": "Saved result"})
         provider.assert_not_called()
+
+    @override_settings(AI_ENABLED=True, AI_QUEUE_LIVE_REQUESTS=True, AI_PROVIDER="openrouter")
+    def test_completed_job_requires_its_current_source_scope_on_detail_and_replay(self):
+        api = APIClient()
+        api.force_authenticate(self.owner)
+        payload = {"business": self.business.pk, "idempotency_key": "scope-check", "message": "How many clients?"}
+        with patch("apps.ai_core.tasks.process_ai_job_task.apply_async") as dispatch:
+            queued = api.post("/api/ai/assistant/chat/", payload, format="json")
+            self.assertEqual(queued.status_code, 202, queued.data)
+            job_id = queued.data["job"]["id"]
+            self.assertNotIn("crm_context", AIJob.objects.get(pk=job_id).input_json["runtime_context"])
+            log = AIRequestLog.objects.create(business=self.business, user=self.owner, prompt_type="crm_assistant")
+            with patch("apps.ai_core.services.run_ai_request", return_value=(AIClientResult("Authorized answer", "model"), log)):
+                self.assertEqual(process_ai_job(job_id).status, "succeeded")
+            detail = api.get(f"/api/ai/jobs/{job_id}/")
+            self.assertEqual(detail.data["result_json"]["answer"], "Authorized answer")
+            self.assertNotIn("_scope_fingerprint", detail.data["result_json"])
+            self.assertEqual(api.get("/api/ai/jobs/").data["results"][0]["result_json"], {})
+            BusinessCapability.objects.update_or_create(business=self.business, module_key="clients", defaults={"is_enabled": False})
+            detail = api.get(f"/api/ai/jobs/{job_id}/")
+            self.assertEqual(detail.data["status"], "failed")
+            self.assertEqual(detail.data["result_json"], {})
+            replay = api.post("/api/ai/assistant/chat/", payload, format="json")
+            self.assertFalse(replay.data["created"])
+            self.assertEqual(replay.data["job"]["result_json"], {})
+            dispatch.assert_called_once()
+
+    def test_legacy_result_without_scope_proof_is_not_disclosed(self):
+        job = self.job(status="succeeded", result_json={"answer": "Legacy result"})
+        api = APIClient()
+        api.force_authenticate(self.owner)
+        response = api.get(f"/api/ai/jobs/{job.pk}/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["status"], "failed")
+        self.assertEqual(response.data["result_json"], {})
 
     def test_legacy_running_claim_without_lock_uses_last_update(self):
         stale = self.job(status="running", attempts=1)

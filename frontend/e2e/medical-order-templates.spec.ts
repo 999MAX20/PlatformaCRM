@@ -1,3 +1,4 @@
+import { withCrmConfirmation } from "./crm-confirm";
 import { openClinicalWorkspace } from "./clinical-card-navigation";
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
@@ -89,11 +90,11 @@ for (const language of ["ru", "kk", "en"] as const) for (const width of [1440, 3
     await expect(picker.getByRole("textbox", { name: t["medical.orders.text"], exact: true })).toHaveValue(new RegExp(`^Synthetic approved instruction for .+ / OT-${id}$`));
     await picker.screenshot({ path: info.outputPath("order-template-preview.png") });
     expect((await new AxeBuilder({ page }).include('[data-testid="order-template-picker"]').withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
-    page.once("dialog", dialog => dialog.dismiss());
-    await picker.getByRole("button", { name: t["medical.orders.applyTemplate"], exact: true }).click();
+
+    await withCrmConfirmation(page, "dismiss", () => picker.getByRole("button", { name: t["medical.orders.applyTemplate"], exact: true }).click());
     await expect(picker).toBeVisible();
-    page.once("dialog", dialog => dialog.accept());
-    await picker.getByRole("button", { name: t["medical.orders.applyTemplate"], exact: true }).click();
+
+    await withCrmConfirmation(page, "accept", () => picker.getByRole("button", { name: t["medical.orders.applyTemplate"], exact: true }).click());
     await expect(picker).not.toBeVisible();
     await expect(editor.getByRole("button", { name: t["medical.documents.chooseTemplate"], exact: true })).toBeFocused();
     await expect(text).toHaveValue(new RegExp(` / OT-${id}$`));

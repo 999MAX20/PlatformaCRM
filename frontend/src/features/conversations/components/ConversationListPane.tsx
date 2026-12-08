@@ -1,11 +1,11 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { ArrowRight, Inbox } from "lucide-react";
 import type { InboxConversation, InboxFilters } from "../../../api/inbox";
 import type { InboxSummary } from "../../../api/inbox";
 import { Link } from "react-router";
 import { WorkQueueListPane } from "../../../components/layout/WorkQueueLayout";
 import { Button } from "../../../components/ui/Button";
-import { LoadingState } from "../../../components/ui/StateViews";
+import { ErrorState, LoadingState } from "../../../components/ui/StateViews";
 import { StatusNotice } from "../../../components/ui/StatusNotice";
 import type { InboxSort, Translate } from "../conversationTypes";
 import { ConversationItem } from "./ConversationItem";
@@ -16,6 +16,9 @@ type AgentFilterOption = { value: string | number; label: string };
 
 type ConversationListPaneProps = {
   mobileThreadOpen: boolean;
+  listViewportRef: Ref<HTMLDivElement>;
+  search: string;
+  onSearchChange: (value: string) => void;
   connectChannelAction?: ReactNode;
   filters: InboxFilters;
   sortBy: InboxSort;
@@ -37,6 +40,7 @@ type ConversationListPaneProps = {
   sortedItems: InboxConversation[];
   selectedId?: number | null;
   loading: boolean;
+  canBulkUpdate: boolean;
   bulkMode: boolean;
   selectedIds: number[];
   onSelectVisible: () => void;
@@ -48,15 +52,18 @@ type ConversationListPaneProps = {
   priorityActions: InboxSummary["next_actions"];
   unavailableChannelCount: number;
   connectorReadinessLoading: boolean;
-  connectorReadinessError: boolean;
+  connectorReadinessError: unknown;
   connectorReadinessRetrying: boolean;
   onRetryConnectorReadiness: () => void;
-  canViewIntegrations: boolean;
+  canOpenChannelSetup: boolean;
   t: Translate;
 };
 
 export function ConversationListPane({
   mobileThreadOpen,
+  listViewportRef,
+  search,
+  onSearchChange,
   connectChannelAction,
   filters,
   sortBy,
@@ -78,6 +85,7 @@ export function ConversationListPane({
   sortedItems,
   selectedId,
   loading,
+  canBulkUpdate,
   bulkMode,
   selectedIds,
   onSelectVisible,
@@ -92,12 +100,14 @@ export function ConversationListPane({
   connectorReadinessError,
   connectorReadinessRetrying,
   onRetryConnectorReadiness,
-  canViewIntegrations,
+  canOpenChannelSetup,
   t,
 }: ConversationListPaneProps) {
   return (
-    <WorkQueueListPane className="relative" mobileDetailOpen={mobileThreadOpen}>
+    <WorkQueueListPane className="relative min-w-0" mobileDetailOpen={mobileThreadOpen}>
       <ConversationQueueFilters
+        search={search}
+        onSearchChange={onSearchChange}
         filters={filters}
         sortBy={sortBy}
         hasActiveFilters={hasActiveFilters}
@@ -110,6 +120,7 @@ export function ConversationListPane({
         statusOptions={statusOptions}
         sortOptions={sortOptions}
         labels={{
+          search: t("conversations.search"),
           filters: t("conversations.filters"),
           advancedFilters: t("conversations.advancedFilters"),
           resetFilters: t("conversations.resetFilters"),
@@ -138,7 +149,7 @@ export function ConversationListPane({
               to={action.href}
               className="platforma-focus-ring flex min-h-11 items-center justify-between gap-2 rounded-control px-1 text-xs font-semibold text-platforma-text transition hover:bg-brand-50 lg:min-h-8"
             >
-              <span className="truncate">{action.code ? t(`conversations.nextAction.${action.code}`) : action.label}</span>
+              <span className="min-w-0 break-words">{action.code ? t(`conversations.nextAction.${action.code}`) : action.label}</span>
               <ArrowRight aria-hidden="true" size={14} className="shrink-0 text-brand-700" />
             </Link>
           ))}
@@ -146,12 +157,9 @@ export function ConversationListPane({
       ) : null}
 
       {connectorReadinessError ? (
-        <StatusNotice
-          compact
-          className="rounded-none border-x-0 border-t-0 shadow-none"
-          data-testid="inbox-provider-status-unavailable"
-          tone="warning"
-          role="status"
+        <ErrorState
+          error={connectorReadinessError}
+          testId="inbox-provider-status-unavailable"
           title={t("conversations.channelStatusUnavailable")}
           action={<Button
             type="button"
@@ -170,11 +178,11 @@ export function ConversationListPane({
       {unavailableChannelCount ? (
         <StatusNotice
           compact
-          className="rounded-none border-x-0 border-t-0 shadow-none"
+          className="mx-auto"
           data-testid="inbox-provider-unavailable"
           tone="warning"
           title={t("conversations.channelsUnavailable", { count: unavailableChannelCount })}
-          action={canViewIntegrations ? (
+          action={canOpenChannelSetup ? (
             <Link className="platforma-focus-ring inline-flex rounded-control px-2 py-1 font-bold text-platforma-warning underline" to="/app/ai-agents">
               {t("conversations.openIntegrations")}
             </Link>
@@ -182,7 +190,7 @@ export function ConversationListPane({
         />
       ) : null}
 
-      {items.length ? (
+      {canBulkUpdate && items.length ? (
         <div className="border-b border-platforma-border px-3 py-2">
           {!bulkMode ? (
             <button type="button" data-testid="conversation-select-multiple" className="platforma-focus-ring rounded-control text-xs font-bold text-brand-700" onClick={onSelectVisible}>
@@ -218,7 +226,7 @@ export function ConversationListPane({
         </div>
       ) : null}
 
-      <div className="min-h-0 flex-1 overflow-y-auto" data-testid="inbox-conversation-list" aria-busy={loading || connectorReadinessLoading}>
+      <div ref={listViewportRef} tabIndex={-1} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain" data-testid="inbox-conversation-list" aria-busy={loading || connectorReadinessLoading}>
         {loading && !items.length ? <LoadingState /> : null}
         {!loading && !items.length ? (
           <div className="pointer-events-none absolute inset-0 grid place-items-center px-5 text-center">

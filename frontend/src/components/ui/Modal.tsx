@@ -12,6 +12,8 @@ export function Modal({
   testId,
   focusReturnId,
   footer,
+  headerActions,
+  backdropClassName,
 }: {
   title: React.ReactNode;
   open: boolean;
@@ -24,6 +26,8 @@ export function Modal({
   testId?: string;
   focusReturnId?: string;
   footer?: React.ReactNode;
+  headerActions?: React.ReactNode;
+  backdropClassName?: string;
 }) {
   return (
     <Dialog
@@ -37,6 +41,8 @@ export function Modal({
       testId={testId}
       focusReturnId={focusReturnId}
       footer={footer}
+      headerActions={headerActions}
+      backdropClassName={backdropClassName}
     >
       {children}
     </Dialog>

@@ -23,7 +23,7 @@ export function EntityActions({ business, kind, id, name, active, archived, canM
   const calendar = new URLSearchParams({ [kind === "rooms" ? "physical_resource" : kind === "services" ? "service" : kind === "branches" ? "branch" : "resource"]: String(id) });
   if (branch && kind !== "branches") calendar.set("branch", String(branch));
   return <div className="space-y-2">
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="management-entity-actions flex flex-wrap items-center gap-2">
       {canManage && !archived && <Button variant="secondary" onClick={edit}>{t("common.edit")}</Button>}
       <details ref={details} className="relative" onKeyDown={event => { if (event.key === "Escape" && details.current) { details.current.open = false; details.current.querySelector("summary")?.focus(); } }}>
         <summary className="platforma-focus-ring flex min-h-11 cursor-pointer list-none items-center rounded-control border border-platforma-border px-3 text-sm" aria-label={`${t("management.actions")}: ${name}`}>···</summary>

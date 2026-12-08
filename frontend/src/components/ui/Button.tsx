@@ -38,7 +38,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     <button
       ref={ref}
       className={twMerge(cn(
-        "inline-flex max-w-full items-center justify-center gap-2 whitespace-normal text-center font-semibold transition duration-150 active:scale-[0.99] disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-100",
+        "inline-flex max-w-full items-center justify-center gap-2 whitespace-normal text-center font-semibold transition duration-150 active:scale-[0.99] disabled:opacity-100",
         "focus-visible:outline-hidden focus-visible:ring-4 focus-visible:ring-[var(--platforma-focus-ring)] focus-visible:ring-offset-2",
         "disabled:border-disabled-border disabled:bg-disabled-surface disabled:text-disabled-content disabled:shadow-none disabled:ring-1 disabled:ring-disabled-border",
         variants[variant],

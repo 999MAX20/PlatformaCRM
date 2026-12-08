@@ -21,8 +21,8 @@ class PatientRegistrationTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         correction_fixtures.AdministrativeIdentityCorrectionTests.setUpTestData.__func__(cls)
-        cls.member.role = "admin"
-        cls.member.save(update_fields=["role"])
+        cls.member.crm_access = {"clients": {"view": "business", "create": "business"}}
+        cls.member.save(update_fields=["crm_access"])
 
     def setUp(self):
         correction_fixtures.AdministrativeIdentityCorrectionTests.setUp(self)
@@ -77,10 +77,12 @@ class PatientRegistrationTests(TestCase):
         self.assertFalse(CRMCommandIdempotency.objects.filter(action="medical.patient.register").exists())
 
     def test_current_crm_create_and_medical_branch_are_both_required(self):
-        self.member.role = "specialist"; self.member.save(update_fields=["role"])
+        self.member.crm_access = {"clients": {"view": "business"}}
+        self.member.save(update_fields=["crm_access"])
         with self.assertRaises(PermissionDenied):
             self.register()
-        self.member.role = "admin"; self.member.save(update_fields=["role"])
+        self.member.crm_access = {"clients": {"view": "business", "create": "business"}}
+        self.member.save(update_fields=["crm_access"])
         self.assignment.branches.clear()
         with self.assertRaises(PermissionDenied):
             self.register()

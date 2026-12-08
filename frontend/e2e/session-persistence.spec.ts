@@ -1,6 +1,7 @@
 import { refreshCookieName } from "./support/auth-cookies";
 import { expect, test, type Page } from "@playwright/test";
 import { crmSession } from "./support/crm-workspace";
+import { ru } from "../src/lib/i18n/ru";
 
 test.beforeEach(async ({}, testInfo) => {
   test.skip(process.env.ZANI_QUALITY_GATE !== "1" || testInfo.project.name !== "desktop-chromium", "Isolated multi-tab session acceptance");
@@ -70,31 +71,38 @@ for (const failure of [503, 429, "offline"] as const) test(`refresh ${failure} k
 
 test("a temporary startup failure preserves the cookie and restores the original route", async ({ page, context }) => {
   await crmSession(page);
-  await refresh(page);
-  const before = (await context.cookies()).find(cookie => cookie.name === refreshCookieName)!;
+  const before = (await context.cookies()).find(cookie => cookie.name === refreshCookieName);
+  expect(before?.httpOnly).toBe(true);
   await page.route("**/api/auth/token/refresh/", route => route.fulfill({ status: 503, json: { detail: "Unavailable" } }));
   await page.goto("/app/deals?status=all");
   await expect(page.getByTestId("session-recovery")).toBeVisible();
   expect(new URL(page.url()).pathname).toBe("/app/deals");
-  expect((await context.cookies()).find(cookie => cookie.name === refreshCookieName)?.value).toBe(before.value);
+  expect((await context.cookies()).find(cookie => cookie.name === refreshCookieName)?.value).toBe(before?.value);
   await page.unroute("**/api/auth/token/refresh/");
   await page.getByTestId("session-recovery").getByRole("button", { name: "Повторить" }).click();
   await expect(page.getByTestId("header-account-link")).toBeVisible();
   await expect(page).toHaveURL(/\/app\/deals\?status=all/);
 });
 
-test("startup current-user failure never sends logout and retries successfully", async ({ page }) => {
+test("startup profile 502 on the dated dashboard offers a page retry without logout or reload", async ({ page }) => {
   await crmSession(page);
   let logouts = 0;
   page.on("request", request => { if (request.url().endsWith("/api/auth/logout/")) logouts++; });
-  await page.route("**/api/auth/me/", route => route.fulfill({ status: 503, json: { detail: "Unavailable" } }));
-  await page.goto("/app/deals");
-  await expect(page.getByTestId("session-recovery")).toBeVisible();
+  await page.route("**/api/auth/me/", route => route.fulfill({ status: 502, contentType: "text/plain", body: "Bad Gateway" }));
+  await page.goto("/app/dashboard?date=2026-12-09");
+  const recovery = page.getByRole("main").getByTestId("session-recovery");
+  await expect(recovery).toBeVisible();
+  await expect(page.getByTestId("notification-host").getByTestId("session-recovery")).toHaveCount(0);
   expect(logouts).toBe(0);
   await page.unroute("**/api/auth/me/");
-  await page.getByTestId("session-recovery").getByRole("button", { name: "Повторить" }).click();
+  let documentRequests = 0;
+  page.on("request", request => { if (request.resourceType() === "document") documentRequests++; });
+  await recovery.getByRole("button", { name: "Повторить" }).click();
   await expect(page.getByTestId("header-account-link")).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/dashboard\?date=2026-12-09$/);
+  await expect(recovery).toHaveCount(0);
   expect(logouts).toBe(0);
+  expect(documentRequests).toBe(0);
 });
 
 test("browser restart restores from the HttpOnly cookie without a stored access token", async ({ page, context, browser }) => {
@@ -178,20 +186,26 @@ test("explicit logout clears a temporary recovery notice and leaves the login us
 
 test("invalid refresh requires login and preserves the original return route", async ({ page }) => {
   await crmSession(page);
-  await page.goto("/app/deals?status=all");
-  await expect(page.getByTestId("header-account-link")).toBeVisible();
-  await page.route("**/api/auth/token/refresh/", route => route.fulfill({ status: 401, json: { code: "token_not_valid" } }));
-  await page.route("**/api/tasks/999999/", route => route.fulfill({ status: 401, json: { detail: "Expired access" } }));
-  await page.evaluate(async () => {
-    const path = "/src/api/client.ts";
-    await (await import(path)).apiClient.get("/api/tasks/999999/").catch(() => undefined);
-  });
+  const returnPath = "/app/settings?via=session-check#security-center";
+  await page.goto(returnPath);
+  const security = page.locator("#security-center");
+  await security.getByRole("button", { name: ru["settings.redesign.loginsTab"], exact: true }).click();
+  const refreshRoute = "**/api/auth/token/refresh/";
+  const failedHistoryRoute = /\/api\/security\/login-history\/\?.*\bstatus=failed(?:&|$)/;
+  await page.route(refreshRoute, route => route.fulfill({ status: 401, json: { code: "token_not_valid" } }));
+  await page.route(failedHistoryRoute, route => route.fulfill({ status: 401, json: { detail: "Expired access" } }));
+  const rejectedRefresh = page.waitForResponse(response =>
+    response.url().endsWith("/api/auth/token/refresh/") && response.status() === 401,
+  );
+  await security.getByRole("checkbox", { name: ru["settings.workflow.failedOnly"], exact: true }).check();
+  await rejectedRefresh;
   await expect(page).toHaveURL(/\/login/);
   await expect(page.getByTestId("session-recovery")).toBeHidden();
-  await page.unroute("**/api/auth/token/refresh/");
+  await page.unroute(failedHistoryRoute);
+  await page.unroute(refreshRoute);
   await page.locator('form input[type="email"]').fill("business_owner@example.com");
   await page.locator('form input[type="password"]').fill(process.env.E2E_PASSWORD || "ZaniTest123!");
   await page.locator('form button[type="submit"]').click();
   await expect(page.getByTestId("header-account-link")).toBeVisible();
-  await expect(page).toHaveURL(/\/app\/deals\?status=all/);
+  await expect(page).toHaveURL(new URL(returnPath, page.url()).href);
 });

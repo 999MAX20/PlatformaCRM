@@ -729,6 +729,14 @@
   min-width: 0;
 }
 
+.serenity-login__field-grid--business > div {
+  min-width: 0;
+}
+
+.serenity-login__field-grid--business > div > span:first-child {
+  margin-bottom: 4px;
+}
+
 .serenity-login__field-grid [role="alert"] {
   white-space: normal;
   overflow-wrap: anywhere;
@@ -1037,7 +1045,8 @@
   margin-top: 20px;
 }
 
-.serenity-login--signup .serenity-login__card input:not([type="checkbox"]) {
+.serenity-login--signup .serenity-login__card input:not([type="checkbox"]),
+.serenity-login--signup .serenity-login__card [role="combobox"] {
   height: 44px;
   min-height: 44px;
 }
@@ -1198,7 +1207,7 @@
 
   .serenity-login--signup .serenity-login__card input,
   .serenity-login--signup .serenity-login__card [role="combobox"] {
-    min-height: 42px;
+    min-height: 44px;
   }
 
   .serenity-login__links {

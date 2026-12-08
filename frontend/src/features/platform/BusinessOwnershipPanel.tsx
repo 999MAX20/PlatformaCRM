@@ -29,25 +29,24 @@ function OwnershipEditor({ business, data, onDraft, reload }: Props & { data: Ow
   const confirm = useActionConfirm();
   const queryClient = useQueryClient();
   const [recipient, setRecipient] = useState("");
-  const [previousRole, setPreviousRole] = useState("");
   const [caseId, setCaseId] = useState("");
   const [reason, setReason] = useState("");
   const [mfa, setMfa] = useState("");
   const [reloading, setReloading] = useState(false);
   const hasPending = data.transfers.some(row => row.status === "pending");
-  const dirty = Boolean(recipient || previousRole || caseId || reason || mfa);
+  const dirty = Boolean(recipient || caseId || reason || mfa);
   const mutation = useMutation({
     mutationFn: async (action: { type: "prepare" } | { type: "execute" | "cancel"; item: OwnershipTransfer }) => {
       const token = (await issueMfaStepUp(mfa)).step_up_token;
       return action.type === "prepare" ? ownershipApi.prepare(business, {
         new_owner_id: Number(recipient), expected_owner_id: data.owner.id,
-        previous_owner_business_role_id: previousRole === "disabled" ? null : Number(previousRole),
+        previous_owner_business_role_id: null,
         support_case_id: Number(caseId), reason,
       }, token) : ownershipApi.act(business, action.item.id, action.type, token);
     },
     retry: false,
     onSuccess: async () => {
-      setRecipient(""); setPreviousRole(""); setCaseId(""); setReason(""); setMfa("");
+      setRecipient(""); setCaseId(""); setReason(""); setMfa("");
       await reload();
       for (const key of ["platform-merchant", "platform-merchants", "platform-clinic-access"]) void queryClient.invalidateQueries({ queryKey: [key] });
     },
@@ -59,7 +58,7 @@ function OwnershipEditor({ business, data, onDraft, reload }: Props & { data: Ow
   async function refresh() {
     if (dirty && !(await confirm({ title: t("taskWorkspace.discardTitle"), confirmLabel: t("taskWorkspace.discard"), cancelLabel: t("taskWorkspace.keepEditing"), tone: "warning" })).confirmed) return;
     setReloading(true);
-    try { await reload(); setRecipient(""); setPreviousRole(""); setCaseId(""); setReason(""); setMfa(""); mutation.reset(); }
+    try { await reload(); setRecipient(""); setCaseId(""); setReason(""); setMfa(""); mutation.reset(); }
     finally { setReloading(false); }
   }
   async function act(item: OwnershipTransfer, type: "execute" | "cancel") {
@@ -71,16 +70,16 @@ function OwnershipEditor({ business, data, onDraft, reload }: Props & { data: Ow
   if (error?.category === "permission") return <PlatformLoadError error={mutation.error} message={t("platform.merchantDetail.error")} onRetry={() => void refresh()} />;
   return <div data-testid="business-ownership" className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">{t("ownership.title")}</h2><Button variant="secondary" disabled={pending} onClick={() => void refresh()}>{t("common.refresh")}</Button></div>
-    {data.can_prepare && <Card padding="md"><form data-testid="ownership-prepare" className="space-y-4" onSubmit={event => { event.preventDefault(); if (!pending && !hasPending && recipient && previousRole && caseId && reason.trim() && mfa.trim()) mutation.mutate({ type: "prepare" }); }}>
+    {data.can_prepare && <Card padding="md"><form data-testid="ownership-prepare" className="space-y-4" onSubmit={event => { event.preventDefault(); if (!pending && !hasPending && recipient && caseId && reason.trim() && mfa.trim()) mutation.mutate({ type: "prepare" }); }}>
       {!hasPending && <fieldset disabled={pending} className="grid gap-4 sm:grid-cols-2">
         <Select name="new_owner" label={t("ownership.newOwner")} value={recipient} required options={[{ value: "", label: t("common.select") }, ...data.candidates.map(person => ({ value: person.id, label: `${person.name} · ${person.email}` }))]} onChange={event => setRecipient(event.target.value)} />
-        <Select name="previous_role" label={t("ownership.previousAccess")} value={previousRole} required options={[{ value: "", label: t("common.select") }, { value: "disabled", label: t("ownership.disableAccess") }, ...data.employee_roles.map(role => ({ value: role.id, label: role.name }))]} onChange={event => setPreviousRole(event.target.value)} />
+        <p className="self-center text-sm text-platforma-subtle">{t("ownership.disableAccess")}</p>
         <Input name="support_case_id" label={t("businessDetails.caseId")} inputMode="numeric" pattern="[1-9][0-9]*" required value={caseId} onChange={event => setCaseId(event.target.value)} />
         <div className="sm:col-span-2"><Textarea label={t("supportCases.reason")} required maxLength={2000} value={reason} onChange={event => setReason(event.target.value)} /></div>
       </fieldset>}
       {!hasPending && !data.candidates.length && <p role="status" className="text-sm text-platforma-subtle">{t("ownership.noCandidates")}</p>}
       <Input name="mfa" label={t("mfa.codeLabel")} autoComplete="one-time-code" value={mfa} disabled={pending} onChange={event => setMfa(event.target.value)} />
-      {!hasPending && <Button type="submit" isLoading={mutation.isPending} disabled={pending || !recipient || !previousRole || !caseId || !reason.trim() || !mfa.trim()}>{t("ownership.prepare")}</Button>}
+      {!hasPending && <Button type="submit" isLoading={mutation.isPending} disabled={pending || !recipient || !caseId || !reason.trim() || !mfa.trim()}>{t("ownership.prepare")}</Button>}
       {hasPending && <p className="text-sm text-platforma-subtle">{t("ownership.confirmInAccount")}</p>}
     </form></Card>}
     {error && (["mfa_code_invalid", "mfa_step_up_required"].includes(error.code) ? <p role="alert" className="text-sm text-platforma-danger">{t("businessDetails.mfaError")}</p> : <ErrorState error={mutation.error} />)}

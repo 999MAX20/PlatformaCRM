@@ -5,7 +5,9 @@ export function branchIntervals(catalog: BranchCatalog | undefined, date: string
   const weekday = (new Date(`${date}T12:00:00`).getDay() + 6) % 7;
   const forResource = (id: Id | null) => {
     const rows = catalog?.days?.filter((row) => row.resource === id) || [];
-    return (rows.find((row) => row.date === date) || rows.find((row) => !row.date && row.weekday === weekday))?.intervals || [];
+    const regular = rows.filter(row => !row.date && row.weekday === weekday && (!row.effective_from || row.effective_from <= date))
+      .sort((left, right) => (right.effective_from || "").localeCompare(left.effective_from || ""))[0];
+    return (rows.find((row) => row.date === date) || regular)?.intervals || [];
   };
   const opening = forResource(null);
   if (!resource) return opening;
@@ -13,7 +15,7 @@ export function branchIntervals(catalog: BranchCatalog | undefined, date: string
   return opening.flatMap((left) => forResource(resource).flatMap((right) => {
     const start = left.start > right.start ? left.start : right.start;
     const end = left.end < right.end ? left.end : right.end;
-    return start < end ? [{ start, end }] : [];
+    return start < end ? [{ ...right, start, end }] : [];
   }));
 }
 

@@ -128,8 +128,8 @@ export type WorkQueuesResponse = {
 };
 
 export const workQueuesApi = {
-  get: async (params: { business: Id; limit?: number; workflow?: "appointments" | "legacy" }) => {
-    const { data } = await apiClient.get<WorkQueuesResponse>("/api/work-queues/", { params });
+  get: async (params: { business: Id; limit?: number; workflow?: "appointments" | "legacy" }, signal?: AbortSignal) => {
+    const { data } = await apiClient.get<WorkQueuesResponse>("/api/work-queues/", { params, signal });
     return data;
   },
 };

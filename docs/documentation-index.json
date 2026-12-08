@@ -3,8 +3,10 @@
   "asOf": "2026-10-21",
   "archivePolicy": "Historical evidence only; excluded from default search. No task or requirement authority.",
   "documents": [
+    {"path": "docs/current/ai-agents-production-spec.md", "role": "contract"},
     {"path": "docs/current/dental-entity-pages-reference-spec.md", "role": "contract"},
     {"path": "docs/testing/task-state/DENTAL-MCS-20261122.md", "role": "procedure"},
+    {"path": "docs/testing/task-state/RELEASE-TEST-INVENTORY.md", "role": "evidence"},
     {"path": "docs/testing/evidence/crm-core-dentistry-map-20261122.md", "role": "evidence"},
     {"path": "docs/testing/evidence/qa-016-task-search-20261121.md", "role": "evidence"},
     {"path": "docs/testing/evidence/qa-006-client-filters-20261121.md", "role": "evidence"},
@@ -102,6 +104,7 @@
     {"path": "docs/testing/evidence/remediation-c02-20261104.md", "role": "evidence"},
     {"path": "docs/testing/evidence/remediation-c01-20261104.md", "role": "evidence"},
     {"path": "docs/current/audit-remediation-cycles.md", "role": "roadmap"},
+    {"path": "audit/FORM-057.md", "role": "evidence"},
     {"path": "output/full-audit-20261104/report/api-and-jobs.csv", "role": "generated-evidence"},
     {"path": "output/full-audit-20261104/report/architecture.md", "role": "evidence"},
     {"path": "output/full-audit-20261104/report/baseline.md", "role": "evidence"},
@@ -278,14 +281,6 @@
     },
     {
       "path": ".agents/skills/zani-review-code/SKILL.md",
-      "role": "agent-skill"
-    },
-    {
-      "path": ".agents/skills/zani-review-frontend/references/frontend-checklist.md",
-      "role": "agent-skill"
-    },
-    {
-      "path": ".agents/skills/zani-review-frontend/SKILL.md",
       "role": "agent-skill"
     },
     {
@@ -505,24 +500,16 @@
       "role": "passport"
     },
     {
-      "path": ".agents/skills/zani-audit-ui-purpose/SKILL.md",
-      "role": "agent-skill"
-    },
-    {
-      "path": ".agents/skills/zani-audit-ui-purpose/references/provenance.md",
-      "role": "agent-skill"
-    },
-    {
-      "path": ".agents/skills/zani-audit-ui-purpose/LICENSE-upstream",
-      "role": "agent-skill"
-    },
-    {
       "path": "docs/testing/ui-purpose-audit-20261102.md",
       "role": "evidence"
     },
     {
       "path": "docs/testing/ui-purpose-audit-20261102-manifest.json",
       "role": "generated-evidence"
+    },
+    {
+      "path": "docs/testing/evidence/ui-calendar-consistency-20261126.md",
+      "role": "evidence"
     }
   ]
 }

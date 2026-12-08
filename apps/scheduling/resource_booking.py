@@ -10,18 +10,19 @@ from .models import Appointment, AppointmentResource, Resource, ScheduleExceptio
 
 
 def required_resources(business, service, branch, *, appointment=None):
-    if appointment is not None and appointment.branch_id == getattr(branch, "pk", None) and appointment.service_id == service.pk:
-        return [row.resource for row in appointment.reserved_resources.select_related("resource")]
-    if branch is None:
+    if appointment is not None and appointment.branch_id == getattr(branch, "pk", None) and appointment.service_id == getattr(service, "pk", None):
+        return [row.resource for row in appointment.reserved_resources.select_related("resource")
+                if row.resource_id != appointment.second_room_id]
+    if branch is None or service is None:
         return []
     return [row.resource for row in ServiceResourceRequirement.objects.filter(
         branch=branch, service=service, is_alternative=False).select_related("resource").order_by("resource_id")]
 
 
 def room_options(service, branch, *, appointment=None):
-    if appointment is not None and appointment.branch_id == getattr(branch, "pk", None) and appointment.service_id == service.pk:
+    if appointment is not None and appointment.branch_id == getattr(branch, "pk", None) and appointment.service_id == getattr(service, "pk", None):
         return None
-    if not service.requires_room:
+    if service is None or not service.requires_room:
         return None
     if branch is None:
         return []
@@ -131,9 +132,19 @@ def filter_resource_slots(business, service, branch, slots, duration, *, exclude
         and (options is None or any(room.permits(start, start + delta) for room in rooms))]
 
 
-def validate_resource_availability(business, service, branch, start, end, *, exclude_appointment=None, preserve_snapshot=True, unavailable_ids=()):
+def validate_resource_availability(business, service, branch, start, end, *, exclude_appointment=None,
+                                   preserve_snapshot=True, unavailable_ids=(), room_id=None):
     resources = required_resources(business, service, branch, appointment=exclude_appointment if preserve_snapshot else None)
     options = room_options(service, branch, appointment=exclude_appointment if preserve_snapshot else None)
+    if room_id is not None:
+        room = Resource.objects.filter(pk=room_id, business=business, branch=branch, resource_type=Resource.ResourceTypes.ROOM,
+            is_active=True, retired_at__isnull=True).first()
+        if (room is None or (options is not None and room not in options)
+                or any(item.resource_type == Resource.ResourceTypes.ROOM and item != room for item in resources)):
+            raise ScheduleConflict(errors={"start_at": "The selected room is unavailable for this service."})
+        if room not in resources:
+            resources.append(room)
+        options = None
     availability = ResourceAvailability(business, branch, resources, start, end, exclude=exclude_appointment)
     if not availability.permits(start, end) or any(resource.pk in unavailable_ids for resource in resources):
         raise ScheduleConflict(errors={"start_at": "Required room or equipment is unavailable. Select another time or review the service resources."})
@@ -156,7 +167,10 @@ def set_reserved_resources(appointment, resources):
             defaults={"resource_name": resource.name})
 
 
-def reserve_appointment_resources(appointment):
+def reserve_appointment_resources(appointment, *, room_id=None):
     resources = validate_resource_availability(appointment.business, appointment.service, appointment.branch,
-        appointment.start_at, appointment.end_at, exclude_appointment=appointment, preserve_snapshot=False)
+        appointment.start_at, appointment.end_at, exclude_appointment=appointment, preserve_snapshot=False, room_id=room_id,
+        unavailable_ids=(appointment.second_room_id,))
+    if appointment.second_room_id:
+        resources.append(appointment.second_room)
     set_reserved_resources(appointment, resources)

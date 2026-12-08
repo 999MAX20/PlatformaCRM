@@ -169,6 +169,7 @@ export function useLeadsWorkspaceData({
     resources,
     tasks,
     leads,
+    leadsQuery: leads,
     retryWorkspace: () => { void Promise.all([clients.refetch(), services.refetch(), leads.refetch(), leadSummary.refetch()]); },
     pageError: usingOfflineCache ? undefined : pageError,
     pageErrorMessage: getApiErrorMessage(pageError),

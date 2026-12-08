@@ -64,6 +64,25 @@ class DuplicateDetectionFoundationTests(TestCase):
         self.assertEqual(ids, {self.target.id, self.duplicate.id})
         self.assertTrue(all("phone" in item["matched_fields"] for item in response.data["duplicates"]))
 
+    def test_booking_client_create_replays_and_enforces_scope(self):
+        headers = {"HTTP_IDEMPOTENCY_KEY": "booking-client-create-test"}
+        payload = {"business": self.business.id, "full_name": "Booking registration"}
+        first = self.api.post("/api/clients/", payload, format="json", **headers)
+        self.assertEqual(first.status_code, 201, first.data)
+        replay = self.api.post("/api/clients/", payload, format="json", **headers)
+        self.assertEqual(replay.status_code, 201, replay.data)
+        self.assertEqual(first.data["id"], replay.data["id"])
+        self.assertEqual(set(first.data), {"id"})
+        self.assertEqual(set(replay.data), {"id"})
+        self.assertEqual(Client.objects.filter(business=self.business, full_name=payload["full_name"]).count(), 1)
+        conflict = self.api.post("/api/clients/", {**payload, "full_name": "Different draft"}, format="json", **headers)
+        self.assertEqual(conflict.status_code, 409)
+        outside = self.api.post("/api/clients/", {**payload, "business": self.other_business.id}, format="json", **headers)
+        self.assertEqual(outside.status_code, 403)
+        self.api.force_authenticate(self.view_only_user)
+        forbidden = self.api.post("/api/clients/", payload, format="json", **headers)
+        self.assertEqual(forbidden.status_code, 403)
+
     def test_client_identity_is_normalized_for_duplicates_and_search(self):
         self.target.refresh_from_db()
         self.duplicate.refresh_from_db()

@@ -3,6 +3,7 @@ from apps.clients.duplicate_visibility import project_duplicate_rows
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import OuterRef, Subquery
+from django.db.models.fields.json import KT
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import action
@@ -22,12 +23,12 @@ from apps.bots.inbox_service import (
     record_inbox_crm_activity,
     record_message_retry,
     reopen_conversation,
-    send_outbound_message,
+    send_inbox_staff_reply,
     set_conversation_priority,
 )
 from apps.bots.models import BotConversation, BotMessage
-from apps.businesses.access import Actions, Resources, assert_can, can, scope_queryset
-from apps.businesses.capabilities import assert_resource_enabled, resource_is_enabled
+from apps.businesses.access import Actions, Resources, assert_can, can_edit_client_notes
+from apps.businesses.capabilities import assert_resource_enabled
 from apps.clients.models import Client
 from apps.clients.serializers import ClientSerializer
 from apps.clients.services import duplicate_payload, find_duplicate_clients
@@ -53,6 +54,7 @@ from apps.conversations.inbox_serializers import (
 )
 from apps.conversations.ai_qualification import qualification_from_payload, qualify_conversation
 from apps.conversations.booking import create_appointment_from_conversation
+from apps.conversations.booking_contact import sender_phone
 from apps.conversations.inbox_context import build_inbox_context, inbox_link_candidates
 from apps.conversations.inbox_helpers import (
     QUALIFICATION_PREVIEW_META_KEY,
@@ -61,6 +63,7 @@ from apps.conversations.inbox_helpers import (
     build_message_page,
     last_message_id,
     qualification_preview_for_execution,
+    scope_inbox_conversations,
 )
 from apps.conversations.pipeline import run_conversation_pipeline, source_from_channel
 from apps.conversations.services import create_task_from_conversation
@@ -128,24 +131,21 @@ class InboxConversationViewSet(ReadOnlyModelViewSet):
             latest_message_direction=Subquery(latest_message.values("direction")[:1]),
             latest_message_sender_type=Subquery(latest_message.values("sender_type")[:1]),
             latest_message_text=Subquery(latest_message.values("text")[:1]),
+            latest_message_media_kind=Subquery(latest_message.annotate(
+                media_kind=KT("payload_json__inbound_media__kind")).values("media_kind")[:1]),
             latest_message_status=Subquery(latest_message.values("status")[:1]),
             latest_message_created_at=Subquery(latest_message.values("created_at")[:1]),
         )
-        businesses = list(accessible_businesses(self.request.user))
-        filtered = queryset.filter(business__in=businesses)
+        businesses = accessible_businesses(self.request.user)
+        business_id = self.request.query_params.get("business")
+        if business_id:
+            try:
+                businesses = businesses.filter(pk=int(business_id))
+            except ValueError as exc:
+                raise ValidationError({"business": "Select a valid business."}) from exc
         scoped_queryset = queryset.none()
         for business in businesses:
-            if not resource_is_enabled(business, Resources.CONVERSATIONS):
-                continue
-            if not can(self.request.user, business, Resources.CONVERSATIONS, Actions.VIEW).allowed:
-                continue
-            scoped_queryset = scoped_queryset | scope_queryset(
-                filtered.filter(business=business),
-                self.request.user,
-                business,
-                Resources.CONVERSATIONS,
-                Actions.VIEW,
-            )
+            scoped_queryset = scoped_queryset | scope_inbox_conversations(queryset, self.request.user, business)
         return apply_inbox_filters(
             scoped_queryset.distinct(),
             self.request.query_params,
@@ -160,7 +160,8 @@ class InboxConversationViewSet(ReadOnlyModelViewSet):
         It summarizes the channels already flowing through the inbox and shows
         WhatsApp/Instagram as pilot roadmap channels when they are not connected yet.
         """
-        return Response(build_inbox_summary_payload(self.get_queryset(), request.user))
+        return Response(build_inbox_summary_payload(self.get_queryset(), request.user,
+                                                    include_handoff_categories=bool(request.query_params.get("bot"))))
 
     @action(detail=True, methods=["get", "post"])
     def messages(self, request, pk=None):
@@ -169,11 +170,10 @@ class InboxConversationViewSet(ReadOnlyModelViewSet):
             assert_can(request.user, conversation.business, Resources.CONVERSATIONS, Actions.UPDATE, obj=conversation)
             serializer = InboxOutboundMessageSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
-            message = send_outbound_message(
+            message = send_inbox_staff_reply(
                 conversation=conversation,
                 text=serializer.validated_data["text"],
                 user=request.user,
-                sender_type=BotMessage.SenderTypes.MANAGER,
                 idempotency_key=request.headers.get("Idempotency-Key", ""),
             )
             return Response(InboxMessageSerializer(message).data, status=status.HTTP_201_CREATED)
@@ -553,8 +553,11 @@ class InboxConversationViewSet(ReadOnlyModelViewSet):
             return Response({"client": ClientSerializer(conversation.client, context={"request": request}).data if visible_client(conversation.client, actor=request.user, business=conversation.business) is not None else None, "duplicates": [], "created": False})
 
         full_name = serializer.validated_data.get("full_name") or conversation.external_user_id or conversation.external_thread_id or f"Inbox visitor #{conversation.id}"
-        phone = serializer.validated_data.get("phone", "")
+        phone = serializer.validated_data.get("phone", "") or sender_phone(conversation)
         email = serializer.validated_data.get("email", "")
+        notes = serializer.validated_data.get("notes", "")
+        if notes and conversation.business.business_type == "dentistry" and not can_edit_client_notes(request.user, conversation.business):
+            raise PermissionDenied("This field is not available to your role.")
         duplicates = find_duplicate_clients(conversation.business, phone=phone, email=email)
         if duplicates and not serializer.validated_data.get("force_create", False):
             return Response(
@@ -572,6 +575,7 @@ class InboxConversationViewSet(ReadOnlyModelViewSet):
             full_name=full_name,
             phone=phone,
             email=email,
+            notes=notes,
             source=source_from_channel(conversation.channel),
         )
         conversation.client = client

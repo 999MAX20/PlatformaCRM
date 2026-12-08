@@ -105,6 +105,26 @@ class ProviderQualityTests(SimpleTestCase):
         self.assertNotIn("999999", result.output_text)
         self.assertIn("not enough", result.output_text)
 
+    def test_no_data_without_citations_discards_provider_claim(self):
+        result = validate_answer(AIClientResult('{"answer":"Unsupported profit is 999999","source_ids":[],"no_data":true}', 'm'), [], 'en')
+        self.assertEqual(result.provider_state, "no_data")
+        self.assertEqual(result.sources, [])
+        self.assertIn("not enough", result.output_text)
+        self.assertNotIn("999999", result.output_text)
+
+    def test_knowledge_answer_shows_original_sentence_instead_of_provider_claim(self):
+        sources = [{"id": "KNOWLEDGE-1", "label": "Rules", "data": "Parking is not free. Use the entrance from Main Street."}]
+        payload = {"answer": "Parking is free.", "source_ids": ["KNOWLEDGE-1"],
+                   "knowledge_evidence": {"KNOWLEDGE-1": "Parking is not free."}}
+        result = validate_answer(AIClientResult(json.dumps(payload), 'm'), sources, 'en')
+        self.assertEqual(result.output_text, "Parking is not free.")
+        self.assertEqual(result.sources, [{"id": "KNOWLEDGE-1", "label": "Rules"}])
+        for evidence in (None, {}, {"KNOWLEDGE-1": "free."}, {"KNOWLEDGE-1": "Parking is free."},
+                         {"KNOWLEDGE-2": "Parking is not free."}):
+            with self.subTest(evidence=evidence), self.assertRaises(AIClientError):
+                invalid = {**payload, "knowledge_evidence": evidence}
+                validate_answer(AIClientResult(json.dumps(invalid), 'm'), sources, 'en')
+
     def test_grounding_accepts_json_fence_but_still_validates_sources(self):
         for source, accepted in [('known', True), ('invented', False)]:
             raw = '```json\n' + json.dumps({'answer': 'Fact', 'source_ids': [source]}) + '\n```'
@@ -166,16 +186,28 @@ class AIWorkflowQualityTests(TestCase):
         self.assertEqual(response.data['insights'], [])
         provider.assert_not_called()
 
-    def test_knowledge_lookup_prioritizes_matching_item_beyond_first_eight(self):
+    def test_knowledge_lookup_can_find_matching_item_after_the_former_500_item_limit(self):
         agent = Bot.objects.create(business=self.business, name="Knowledge search")
-        for index in range(9):
-            BusinessKnowledgeItem.objects.create(customer_visible=True, business=self.business, bot=agent, title=f'A{index}', content='General')
+        BusinessKnowledgeItem.objects.bulk_create([
+            BusinessKnowledgeItem(customer_visible=True, business=self.business, bot=agent, title=f'A{index}', content='General')
+            for index in range(501)
+        ])
         wanted = BusinessKnowledgeItem.objects.create(customer_visible=True, business=self.business, bot=agent, title='Z Whitening', content='Whitening costs 14000')
         BusinessKnowledgeItem.objects.create(business=self.foreign, title='Whitening', content='SECRET')
         result = get_business_knowledge_context(self.business, query='Whitening', agent=agent)
-        self.assertEqual(result[0]['id'], wanted.pk)
-        self.assertEqual(len(result), 8)
-        self.assertNotIn('SECRET', str(result))
+        self.assertEqual([item['id'] for item in result], [wanted.pk])
+
+    def test_knowledge_lookup_accepts_word_endings_and_ignores_unrelated_material(self):
+        agent = Bot.objects.create(business=self.business, name="Knowledge search")
+        examples = (("Парковка", "Подскажите, где парковку найти?"), ("Мамандар", "Маманға қалай жазыламын?"),
+                    ("Consultation", "Do you offer consultations?"))
+        for title, query in examples:
+            item = BusinessKnowledgeItem.objects.create(customer_visible=True, business=self.business, bot=agent,
+                                                        title=title, content='General')
+            with self.subTest(query=query):
+                result = get_business_knowledge_context(self.business, query=query, agent=agent)
+                self.assertEqual([match['id'] for match in result], [item.pk])
+        self.assertEqual(get_business_knowledge_context(self.business, query='Подскажите, есть ли?', agent=agent), [])
 
     def test_staff_context_with_decimal_prices_and_due_dates_is_json_serializable(self):
         from apps.services.models import Service
@@ -270,39 +302,71 @@ class AIWorkflowQualityTests(TestCase):
         self.assertEqual(first.pk, second.pk)
         dispatch.assert_called_once()
 
-    def _conversation(self):
-        bot = Bot.objects.create(business=self.business, name='Quality bot', status='active', settings_json={'auto_crm_pipeline': {'enabled': True, 'mode': 'triage', 'auto_send_reply': True}})
+    def _conversation(self, *, text='Connect me to a manager', auto_send_reply=True):
+        bot = Bot.objects.create(
+            business=self.business, name='Quality bot', status='active',
+            settings_json={'auto_crm_pipeline': {
+                'enabled': True, 'mode': 'triage', 'auto_send_reply': auto_send_reply,
+            }},
+        )
         AgentProfile.objects.create(business=self.business, bot=bot, name='Receptionist')
         BusinessKnowledgeItem.objects.create(customer_visible=True, business=self.business, bot=bot, title='Clinic', content='Synthetic clinic')
         BotChannel.objects.create(bot=bot, channel='website', status='active')
         conversation = BotConversation.objects.create(business=self.business, bot=bot, channel='website', external_user_id='quality')
-        message = BotMessage.objects.create(conversation=conversation, direction='inbound', text='Connect me to a manager')
+        message = BotMessage.objects.create(conversation=conversation, direction='inbound', text=text)
         return conversation, message
 
     @override_settings(OPENROUTER_API_KEY="synthetic-test-key", OPENROUTER_BASE_URL="https://openrouter.ai/api/v1")
-    def test_provider_failure_preserves_inbound_and_hands_off_without_reply(self):
-        conversation, message = self._conversation()
-        with patch('apps.conversations.auto_pipeline.qualify_conversation', side_effect=AIClientError()) as qualify, patch('apps.conversations.auto_pipeline.send_outbound_message') as send:
+    def test_provider_failure_preserves_inbound_without_handoff_when_auto_reply_is_disabled(self):
+        text = 'Could you explain the available services?'
+        conversation, message = self._conversation(text=text, auto_send_reply=False)
+        with (
+            patch('apps.conversations.auto_pipeline.qualify_conversation', side_effect=AIClientError()) as qualify,
+            patch('apps.conversations.auto_pipeline.suggest_bot_reply') as generate,
+            patch('apps.conversations.auto_pipeline.send_outbound_message') as send,
+        ):
             decision = maybe_run_auto_pipeline(conversation=conversation, message=message)
         qualify.assert_called_once()
         conversation.refresh_from_db()
-        self.assertTrue(conversation.handoff_required)
-        self.assertFalse(conversation.bot_enabled)
-        self.assertTrue(BotMessage.objects.filter(pk=message.pk).exists())
-        self.assertEqual(decision.status, 'blocked_fallback')
+        self.assertFalse(conversation.handoff_required)
+        self.assertTrue(conversation.bot_enabled)
+        message.refresh_from_db()
+        self.assertEqual((message.direction, message.text), ('inbound', text))
+        self.assertEqual((decision.status, decision.reason), ('qualified_only', 'model_unavailable'))
+        self.assertEqual(decision.provider_failure, {'stage': 'qualification', 'code': 'ai_unavailable'})
+        self.assertIsNone(decision.reply_message)
+        self.assertFalse(conversation.messages.filter(direction='outbound').exists())
+        generate.assert_not_called()
         send.assert_not_called()
 
     @override_settings(OPENROUTER_API_KEY="synthetic-test-key", OPENROUTER_BASE_URL="https://openrouter.ai/api/v1")
     def test_complaint_in_triage_hands_off_without_automatic_crm_creation(self):
+        from apps.bots.safety_content import safety_text
         from apps.leads.models import Lead
         from apps.tasks.models import Task
-        conversation, message = self._conversation()
-        qualification = ConversationQualification(intent='complaint', confidence=0.99, summary='Complaint', requires_human_review=True)
-        with patch('apps.conversations.auto_pipeline.qualify_conversation', return_value=(qualification, None)) as qualify, patch('apps.conversations.auto_pipeline.send_outbound_message') as send:
-            maybe_run_auto_pipeline(conversation=conversation, message=message)
+        conversation, message = self._conversation(text='I have a billing complaint.')
+        rule = 'Escalate billing complaints'
+        AgentProfile.objects.filter(bot=conversation.bot).update(escalation_rules_json={'items': [rule]})
+        qualification = ConversationQualification(
+            intent='complaint', confidence=0.99, summary='Billing complaint', requires_human_review=True,
+            review_evidence='billing complaint', review_rule=rule,
+        )
+        with (
+            patch('apps.conversations.auto_pipeline.qualify_conversation', return_value=(qualification, None)) as qualify,
+            patch('apps.conversations.auto_pipeline.suggest_bot_reply') as generate,
+            patch('apps.conversations.auto_pipeline.send_outbound_message') as send,
+        ):
+            decision = maybe_run_auto_pipeline(conversation=conversation, message=message)
         qualify.assert_called_once()
         conversation.refresh_from_db()
+        self.assertEqual((decision.status, decision.reason), ('safety_handoff', 'configured_handoff'))
         self.assertTrue(conversation.handoff_required)
+        self.assertFalse(conversation.bot_enabled)
         self.assertFalse(Lead.objects.exists())
         self.assertFalse(Task.objects.exists())
+        self.assertEqual(
+            list(conversation.messages.filter(direction='outbound').values_list('sender_type', 'text')),
+            [(BotMessage.SenderTypes.SYSTEM, safety_text(conversation, 'handoff'))],
+        )
+        generate.assert_not_called()
         send.assert_not_called()

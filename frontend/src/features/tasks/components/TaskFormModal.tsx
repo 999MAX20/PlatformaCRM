@@ -6,9 +6,11 @@ import { Select } from "../../../components/ui/Select";
 import { ErrorState } from "../../../components/ui/StateViews";
 import { formatDateTime } from "../../../lib/format";
 import { useI18n } from "../../../lib/i18n";
+import { staffLabelKey } from "../../../lib/staffPosition";
 import type { TaskTemplate } from "../../../api/tasks";
 import type { Appointment, BotConversation, Client, Deal, Lead, Service, Task, TeamMember } from "../../../types";
 import { toDateTimeLocal } from "../taskFormUtils";
+import { useDentalWorkspace } from "../../medical/PatientWorkspaceScope";
 
 export type TaskFormState = {
   title: string;
@@ -63,6 +65,7 @@ export function TaskFormModal({
   onSubmit,
 }: TaskFormModalProps) {
   const { t } = useI18n();
+  const dental = useDentalWorkspace();
   const activeTeamMembers = teamMembers.filter((member) => member.is_active);
   const clientOptions: SearchableSelectOption[] = clients.map((client) => ({
     value: String(client.id),
@@ -70,12 +73,15 @@ export function TaskFormModal({
     description: [client.phone, client.email].filter(Boolean).join(" · "),
     searchText: [client.full_name, client.phone, client.email, client.source].filter(Boolean).join(" "),
   }));
-  const assigneeOptions: SearchableSelectOption[] = activeTeamMembers.map((member) => ({
-    value: String(member.user.id),
-    label: member.user.full_name || member.user.email || t("tasks.assignee"),
-    description: member.business_role_name || member.role,
-    searchText: [member.user.full_name, member.user.email, member.role, member.business_role_name].filter(Boolean).join(" "),
-  }));
+  const assigneeOptions: SearchableSelectOption[] = activeTeamMembers.map((member) => {
+    const role = dental ? t(staffLabelKey(member, true)) : member.business_role_name || member.role;
+    return {
+      value: String(member.user.id),
+      label: member.user.full_name || member.user.email || t("tasks.assignee"),
+      description: role,
+      searchText: [member.user.full_name, member.user.email, role].filter(Boolean).join(" "),
+    };
+  });
   const leadOptions: SearchableSelectOption[] = leads.map((lead) => {
     const client = clients.find((item) => item.id === lead.client);
     const service = services.find((item) => item.id === lead.service);

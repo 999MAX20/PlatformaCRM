@@ -8,11 +8,13 @@ from django.conf import settings
 from django.core.mail import get_connection, send_mail
 from django.db import transaction
 from django.utils import timezone
-from rest_framework.exceptions import Throttled, ValidationError
+from rest_framework.exceptions import PermissionDenied, Throttled, ValidationError
 
 from apps.billing.entitlements import EntitlementMetrics, assert_entitlement_allows
 from apps.businesses.access import Actions, Resources, assert_can
-from apps.businesses.models import Business, BusinessInvitation, BusinessMember, BusinessRole
+from apps.businesses.models import Business, BusinessInvitation, BusinessMember
+from .individual_crm_access import access_cells, with_access_cells
+from .colleague_access import validate_colleague_access
 from apps.core.audit import write_audit_log
 from apps.core.domain_errors import InvalidTransition
 from apps.core.models import AuditLog
@@ -31,6 +33,29 @@ def assert_available(invitation):
         raise ValidationError("The invitation team is no longer available.")
     if BusinessMember.objects.filter(business_id=invitation.business_id, user__email__iexact=invitation.email, is_active=True).exists():
         raise ValidationError("This user is already an active member of the business.")
+    if invitation.branch_access is not None:
+        assert_invitation_branch_access(invitation.business, invitation.invited_by, invitation.branch_access)
+    if invitation.colleague_access and (not invitation.invited_by or not invitation.invited_by.is_active
+            or invitation.invited_by.is_platform_user or invitation.invited_by_id != invitation.business.owner_id):
+        raise PermissionDenied("Only the current director can authorize colleague access.")
+
+
+def assert_invitation_branch_access(business, actor, access):
+    from apps.branches.models import Branch
+
+    if (not actor or not actor.is_active
+            or actor.pk != business.owner_id or actor.is_platform_user):
+        raise PermissionDenied("The clinic owner must authorize branch access for this invitation.")
+    ids = access["branch_ids"]
+    if Branch.objects.filter(business=business, is_active=True, archived_at__isnull=True, pk__in=ids).count() != len(ids):
+        raise ValidationError({"branch_access": "Select active branches of this clinic."})
+
+
+def apply_invitation_branch_access(invitation, member):
+    from apps.branches.services import set_branch_access
+
+    if invitation.branch_access is not None:
+        set_branch_access(member=member, actor=invitation.invited_by, **invitation.branch_access)
 
 
 @transaction.atomic
@@ -38,17 +63,27 @@ def issue_invitation(request, serializer):
     business = Business.objects.select_for_update().get(pk=serializer.validated_data["business"].pk)
     assert_can(request.user, business, Resources.TEAM, Actions.MANAGE)
     assert_entitlement_allows(business, EntitlementMetrics.USERS)
-    # Repeat duplicate/member validation under the same business lock as acceptance.
+    # Repeat duplicate and tenant validation under the same lock as acceptance.
     serializer.validate(dict(serializer.validated_data))
-    role = serializer.validated_data.get("role", BusinessMember.Roles.SPECIALIST)
-    business_role = serializer.validated_data.get("business_role") or BusinessRole.objects.filter(
-        business=business, preset_key=role, is_active=True,
-    ).first()
-    invitation = serializer.save(invited_by=request.user, business_role=business_role,
+    cells = serializer.validated_data.pop("access_cells")
+    grants = with_access_cells({}, cells)
+    colleagues = serializer.validated_data.get("colleague_access", [])
+    if (grants or colleagues) and (business.owner_id != request.user.pk or request.user.is_platform_user):
+        raise PermissionDenied("Only the business owner can grant employee access.")
+    validate_colleague_access(business, colleagues)
+    branch_access = serializer.validated_data.get("branch_access")
+    if branch_access is not None:
+        assert_invitation_branch_access(business, request.user, branch_access)
+    invitation = serializer.save(invited_by=request.user, crm_access=grants,
         expires_at=timezone.now() + INVITATION_LIFETIME,
         delivery_status="pending" if serializer.validated_data.get("delivery_channel") == "email" else "not_requested")
     assert_available(invitation)
-    write_audit_log(request, AuditLog.Actions.CREATE, invitation, business=business)
+    metadata = {"access_cells": cells} if cells else {}
+    if branch_access is not None:
+        metadata["branch_access"] = branch_access
+    if colleagues:
+        metadata["colleague_access"] = colleagues
+    write_audit_log(request, AuditLog.Actions.CREATE, invitation, business=business, metadata=metadata or None)
     queue_delivery(invitation, request)
     return invitation
 
@@ -73,7 +108,7 @@ def resend_invitation(request, invitation, *, revision):
     invitation.delivery_channel = "email"
     invitation.delivery_status = "pending"
     invitation.delivery_error = ""
-    invitation.save(update_fields=["token", "expires_at", "delivery_channel", "delivery_status", "delivery_error", "updated_at"])
+    _save_revision(invitation, ["token", "expires_at", "delivery_channel", "delivery_status", "delivery_error"])
     write_audit_log(request, AuditLog.Actions.UPDATE, invitation, business=business, metadata={"event": "invitation_resent"})
     queue_delivery(invitation, request)
     return invitation
@@ -85,25 +120,32 @@ def queue_delivery(invitation, request):
         transaction.on_commit(lambda: deliver_invitation(invitation.pk, invitation.token, request))
 
 
+def _save_revision(invitation, fields):
+    # The revision must advance even when both writes occur in the same clock tick.
+    invitation.updated_at = max(timezone.now(), invitation.updated_at + timedelta(microseconds=1))
+    BusinessInvitation.objects.filter(pk=invitation.pk).update(
+        **{field: getattr(invitation, field) for field in [*fields, "updated_at"]},
+    )
+
+
 def mail_body(invitation, link):
     language = invitation.business.language
-    role = invitation.business_role.name if invitation.business_role else invitation.role
     if language == "kk":
         return "PlatformaCRM: бизнеске шақыру", (
-            f'Сізді «{invitation.business.name}» бизнесіне шақырды.\nРөл: {role}\n'
+            f'Сізді «{invitation.business.name}» бизнесіне шақырды.\n'
             f'Шақыруды қабылдау: {link}\nСілтеме берілген сәттен бастап 24 сағат жарамды.\n'
             'Тіркелгіңіз болса, осы email арқылы кіріңіз. Әйтпесе, құпиясөзді өзіңіз орнатыңыз.\n'
             'Бұл шақыруды күтпесеңіз, хатты елемеңіз.'
         )
     if language == "en":
         return "PlatformaCRM: business invitation", (
-            f'You are invited to "{invitation.business.name}".\nRole: {role}\n'
+            f'You are invited to "{invitation.business.name}".\n'
             f'Accept invitation: {link}\nThis link expires 24 hours after issue.\n'
             'Already have an account? Sign in with this email. Otherwise, choose your own password.\n'
             'If you were not expecting this invitation, ignore this email.'
         )
     return "PlatformaCRM: приглашение в бизнес", (
-        f'Вас пригласили в «{invitation.business.name}».\nРоль: {role}\n'
+        f'Вас пригласили в «{invitation.business.name}».\n'
         f'Принять приглашение: {link}\nСсылка действует 24 часа с момента выпуска.\n'
         'Если аккаунт уже есть, войдите с этим email. Если нет — задайте свой пароль.\n'
         'Если вы не ожидали приглашения, проигнорируйте письмо.'
@@ -144,29 +186,14 @@ def deliver_invitation(invitation_id, token, request):
                 invitation.delivery_error = ""
         except (SMTPException, OSError, ValueError):
             pass  # Never persist provider errors: they can contain credentials or bearer links.
-    invitation.save(update_fields=["delivery_status", "delivery_error", "delivery_attempted_at", "updated_at"])
+    _save_revision(invitation, ["delivery_status", "delivery_error", "delivery_attempted_at"])
     write_audit_log(request, AuditLog.Actions.UPDATE, invitation, business=invitation.business,
         metadata={"event": "invitation_email", "delivery_status": invitation.delivery_status, "error": invitation.delivery_error})
 
 
 def invitation_access_summary(invitation):
-    """Configured role grants only; object and branch checks still apply at use."""
-    from .access import PERMISSION_CATALOG, role_allows, role_permission_allows
-    from .models import RolePermission
-
+    """Configured CRM grants, subject to tenant, branch and record checks at use."""
     role = invitation.business_role
     if role and (role.business_id != invitation.business_id or not role.is_active):
         return []
-    if role:
-        role._permission_read_rules = {
-            (resource, action): (allowed, scope)
-            for resource, action, allowed, scope in role.permissions.values_list("resource", "action", "is_allowed", "scope")
-        }
-    result = []
-    for resource, actions in PERMISSION_CATALOG.items():
-        for action in actions:
-            explicit = role_permission_allows(role, resource, action)
-            scope = explicit if explicit is not None else role_allows(invitation.role, resource, action)
-            if scope and scope != RolePermission.Scopes.NONE:
-                result.append({"resource": resource, "action": action, "scope": scope})
-    return result
+    return list(access_cells(invitation.crm_access))

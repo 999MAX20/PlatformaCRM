@@ -5,9 +5,12 @@ from rest_framework.response import Response
 from rest_framework.viewsets import GenericViewSet
 
 from apps.core.permissions import IsTenantMember
-from .selectors import filter_payments, payment_business, payment_options, payment_queryset
-from .serializers import PaymentOptionQuerySerializer, PaymentQuerySerializer, PaymentSerializer, PaymentWriteSerializer
+from .mixed_receipts import record_mixed_receipt
+from .selectors import appointment_payments, filter_payments, payment_business, payment_options, payment_queryset, payment_totals
+from .serializers import MixedReceiptSerializer, PaymentOptionQuerySerializer, PaymentQuerySerializer, PaymentSerializer, PaymentWriteSerializer
+from .serializers import VisitCalculationConfirmSerializer, VisitCalculationQuerySerializer
 from .services import record_payment
+from .visit_calculations import confirm_visit_calculation, read_visit_calculation
 
 
 class PaymentPagination(PageNumberPagination):
@@ -29,8 +32,16 @@ class PaymentViewSet(GenericViewSet):
     def list(self, request):
         filters = PaymentQuerySerializer(data=request.query_params)
         filters.is_valid(raise_exception=True)
-        queryset = filter_payments(self.get_queryset(), filters.validated_data)
-        return self.get_paginated_response(self.get_serializer(self.paginate_queryset(queryset), many=True).data)
+        business = payment_business(request.user, request.query_params.get("business"))
+        queryset = filter_payments(payment_queryset(request.user, business), filters.validated_data)
+        appointment_id = filters.validated_data.get("appointment")
+        if appointment_id:
+            queryset = appointment_payments(queryset, request.user, business, appointment_id)
+        response = self.get_paginated_response(self.get_serializer(self.paginate_queryset(queryset), many=True).data)
+        if appointment_id:
+            response.data["totals"] = [{"currency": row["currency"], "received": str(row["received"]),
+                                        "refunded": str(row["refunded"])} for row in payment_totals(queryset)]
+        return response
 
     def retrieve(self, request, pk=None):
         return Response(self.get_serializer(get_object_or_404(self.get_queryset(), pk=pk)).data)
@@ -40,6 +51,26 @@ class PaymentViewSet(GenericViewSet):
         serializer.is_valid(raise_exception=True)
         payment, replayed = record_payment(actor=request.user, data=serializer.validated_data)
         return Response(self.get_serializer(payment).data, status=200 if replayed else 201)
+
+    @action(detail=False, methods=["post"], url_path="mixed-receipt")
+    def mixed_receipt(self, request):
+        serializer = MixedReceiptSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        result = record_mixed_receipt(actor=request.user, data=serializer.validated_data)
+        return Response(result.data, status=200 if result.replayed else 201,
+                        headers={"Cache-Control": "no-store, private"})
+
+    @action(detail=False, methods=["get", "post"], url_path="visit-calculation")
+    def visit_calculation(self, request):
+        if request.method == "POST":
+            serializer = VisitCalculationConfirmSerializer(data=request.data)
+            command = confirm_visit_calculation
+        else:
+            serializer = VisitCalculationQuerySerializer(data=request.query_params)
+            command = read_visit_calculation
+        serializer.is_valid(raise_exception=True)
+        return Response(command(actor=request.user, **serializer.validated_data),
+                        headers={"Cache-Control": "no-store, private"})
 
     @action(detail=False, methods=["get"], url_path="link-options")
     def link_options(self, request):
@@ -57,7 +88,7 @@ class PaymentViewSet(GenericViewSet):
             elif params["kind"] == "deal":
                 label = obj.title
             else:
-                label = obj.service.name
+                label = obj.service.name if obj.service_id else f"№ {obj.pk}"
             items.append({"id": obj.pk, "label": label,
                           "occurred_at": obj.start_at.isoformat() if params["kind"] == "appointment" else None})
         return self.get_paginated_response(items)

@@ -1,3 +1,4 @@
+import { openAgentSection } from "./support/agent-navigation";
 import { expect, test } from "@playwright/test";
 import { crmSession } from "./support/crm-workspace";
 import type { Bot } from "../src/types";
@@ -26,46 +27,19 @@ test("deleting legacy inbox agents updates the list without a false error", asyn
   }
 });
 
-test("help opens only from icon; mouse-selected CRM survives reload; deletion confirms and recovers", async ({ page }, info) => {
+test("existing CRM profile survives reload; deletion confirms and recovers", async ({ page }, info) => {
   const session = await crmSession(page);
-  await page.goto("/app/ai-agents");
-  await page.getByTestId("agent-navigation").getByRole("button", { name: "Создать агента", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Новый агент" });
-  await dialog.getByRole("textbox").fill("CRM follow-up");
-  const card = dialog.getByText("CRM и аналитика", { exact: true });
-  await card.hover();
-  await expect(page.getByRole("tooltip")).toHaveCount(0);
-  const help = dialog.getByRole("button", { name: "Подробнее: CRM и аналитика", exact: true });
-  if (info.project.name === "mobile-chromium") await help.tap();
-  else await help.hover();
-  const hint = page.getByRole("tooltip");
-  await expect(hint).toBeVisible();
-  const box = await dialog.boundingBox();
-  const tip = await hint.boundingBox();
-  if (info.project.name === "desktop-chromium") expect(tip!.x).toBeGreaterThan(box!.x + box!.width);
-  else {
-    const label = await card.boundingBox();
-    expect(tip!.y).toBeGreaterThan(label!.y + label!.height);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
-  }
-  await page.screenshot({ path: info.outputPath("scenario-help.png"), fullPage: true });
-  await dialog.getByRole("textbox").click();
-  await expect(hint).toHaveCount(0);
-  await card.click();
-  await expect(dialog.getByRole("radio", { name: /^CRM и аналитика/ })).toBeChecked();
-  const posted = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/bots/"));
-  await dialog.getByRole("button", { name: "Создать агента", exact: true }).click();
-  const response = await posted;
-  expect(response.status()).toBe(201);
-  const bot: Bot = await response.json();
+  const bot = await session.create<Bot>("bots", { name: "CRM follow-up", scenario: "crm" });
+  await page.goto(`/app/ai-agents/${bot.id}/profile`);
   expect(bot.scenario).toBe("crm");
   expect((await session.read(`bots/${bot.id}`)).settings_json.scenario).toBe("crm");
   await expect(page).toHaveURL(new RegExp(`/ai-agents/${bot.id}/profile$`));
   await page.reload();
   const editor = page.getByTestId("ai-agent-editor");
-  await expect(editor.getByRole("tab", { name: "Работа с CRM", exact: true })).toBeVisible();
-  await expect(editor.getByRole("tab", { name: "Каналы", exact: true })).toHaveCount(0);
+  await expect(editor.locator("#agent-section-links").getByRole("button", { name: "Работа с CRM", exact: true, includeHidden: true })).toBeVisible();
+  await expect(editor.locator("#agent-section-links").getByRole("button", { name: "Каналы", exact: true, includeHidden: true })).toHaveCount(0);
   await editor.getByRole("textbox", { name: "Название", exact: true }).fill("Unsaved rename");
+  await openAgentSection(page, "Дополнительно");
   const remove = editor.getByRole("button", { name: "Удалить агента", exact: true });
   await remove.click();
   const confirmation = page.getByRole("dialog", { name: "Удалить агента «CRM follow-up»?" });
@@ -78,7 +52,9 @@ test("help opens only from icon; mouse-selected CRM survives reload; deletion co
   await remove.click();
   await confirmation.getByRole("button", { name: "Удалить агента", exact: true }).click();
   await expect(editor.getByRole("alert").first()).toBeVisible();
+  await openAgentSection(page, "Профиль");
   await expect(editor.getByRole("textbox", { name: "Название", exact: true })).toHaveValue("Unsaved rename");
+  await openAgentSection(page, "Дополнительно");
   await page.unroute(`**/api/bots/${bot.id}/`);
   await remove.click();
   await page.screenshot({ path: info.outputPath("delete-confirmation.png"), fullPage: true });
@@ -92,16 +68,16 @@ test("help opens only from icon; mouse-selected CRM survives reload; deletion co
   expect(replacement.scenario).toBe("crm");
 });
 
-test("keyboard help and deletion cancellation remain usable in RU KK EN", async ({ page }, info) => {
+test("keyboard creation and deletion cancellation remain usable in RU KK EN", async ({ page }, info) => {
   const session = await crmSession(page);
   const bot = await session.create<Bot>("bots", { name: "Keep history", scenario: "inbox" });
-  for (const [locale, removeLabel, createLabel, helpLabel] of [
-    ["ru", "Удалить агента", "Создать агента", "Подробнее: Общение с клиентами"],
-    ["kk", "Агентті жою", "Агент жасау", "Толығырақ: Клиенттермен байланыс"],
-    ["en", "Delete agent", "Create agent", "More about Customer conversations"],
+  for (const [locale, removeLabel, createLabel] of [
+    ["ru", "Удалить агента", "Создать агента"],
+    ["kk", "Агентті жою", "Агент жасау"],
+    ["en", "Delete agent", "Create agent"],
   ]) {
     await page.evaluate(value => localStorage.setItem("ai_smb_language", value), locale);
-    await page.goto(`/app/ai-agents/${bot.id}/profile`);
+    await page.goto(`/app/ai-agents/${bot.id}/advanced`);
     const remove = page.getByTestId("ai-agent-editor").getByRole("button", { name: removeLabel, exact: true });
     await remove.click();
     await expect(page.getByRole("dialog")).toBeVisible();
@@ -112,11 +88,8 @@ test("keyboard help and deletion cancellation remain usable in RU KK EN", async 
     expect((await session.read(`bots/${bot.id}`)).id).toBe(bot.id);
     await page.getByTestId("agent-navigation").getByRole("button", { name: createLabel, exact: true }).click();
     const dialog = page.getByRole("dialog");
-    await dialog.getByRole("button", { name: helpLabel, exact: true }).focus();
-    await expect(page.getByRole("tooltip")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("tooltip")).toHaveCount(0);
-    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("textbox")).toBeFocused();
+    await expect(dialog.getByRole("radio")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
   }

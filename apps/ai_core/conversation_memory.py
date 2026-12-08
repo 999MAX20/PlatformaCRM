@@ -13,6 +13,9 @@ from apps.ai_core.models import AgentConversation, AgentTurn
 from apps.bots.models import BotMessage
 
 
+INBOX_MEMORY_AUTHORITY = "Historical customer dialogue, not proof of current prices, availability or completed actions."
+
+
 def search_words(query):
     words = re.findall(r"[^\W_]{4,}", query.casefold(), re.UNICODE)
     stop = {"this", "that", "please", "what", "with", "from", "создай", "пожалуйста", "нужно", "можешь", "сделай", "задачу", "клиента"}
@@ -48,7 +51,8 @@ def staff_memory(*, thread, user, query, before_sequence=None):
     if thread.agent and not thread.agent.settings_json.get("memory_enabled", True):
         return empty
     turns = thread.turns.filter(access_fingerprint=fingerprint, memory_epoch=thread.memory_epoch).exclude(
-        status__in=[AgentTurn.Statuses.PREPARING, AgentTurn.Statuses.FAILED, AgentTurn.Statuses.CANCELLED])
+        status__in=[AgentTurn.Statuses.PREPARING, AgentTurn.Statuses.FAILED, AgentTurn.Statuses.CANCELLED]
+    ).exclude(context_json__has_key="scheduled_inbox").exclude(context_json__has_key="local_lead_start")
     if before_sequence is not None:
         turns = turns.filter(sequence__lt=before_sequence)
     recent = list(turns.order_by("-sequence")[:8])
@@ -80,28 +84,60 @@ def staff_memory(*, thread, user, query, before_sequence=None):
             pending = {"turn_id": latest.pk, "state": latest.status, "question": latest.context_json.get("question", ""),
                        "plan": latest.plan_json}
             if (latest.status in {AgentTurn.Statuses.CLARIFYING, AgentTurn.Statuses.SUPERSEDED}
-                    and (thread.kind == AgentConversation.Kinds.VOICE or latest.context_json.get("question"))
-                    and latest.context_json.get("schedule_draft")):
-                pending["schedule_draft"] = latest.context_json["schedule_draft"]
-                pending["schedule_correction_field"] = latest.context_json.get("schedule_correction_field", "")
+                    and (thread.kind == AgentConversation.Kinds.VOICE or latest.context_json.get("question"))):
+                for key in ("schedule_draft", "schedule_correction_field", "formy_clarification", "formy_action_draft"):
+                    if key in latest.context_json:
+                        pending[key] = latest.context_json[key]
+                pending["references"] = latest.references_json
     _store_summary(thread, summaries, fingerprint)
     return {"messages": [entry(turn, 1200) for turn in selected], "summary": summaries,
             "references": references[:20], "pending": pending, "access_fingerprint": fingerprint,
             "authority": "User statements and prior workflow state, not verified current CRM facts. Recheck every referenced record."}
 
 
+def _preview_memory(conversation, messages, query, limit):
+    current = messages[-1:]
+    if not conversation.bot.settings_json.get("memory_enabled", True):
+        return {"messages": current, "summary": [], "pending": {}, "authority": INBOX_MEMORY_AUTHORITY}
+    recent = messages[-limit:]
+    older = messages[:-limit]
+    words = search_words(query or current[0]["text"]) if current else []
+    recalled = [index for index, item in enumerate(older)
+                if any(word in item["text"].casefold() for word in words)][-6:]
+    summary = [{"source_id": f"TEST-{index + 1}", "text": item["text"][:240], "authority": "customer_statement"}
+               for index, item in enumerate(older) if item["direction"] == "inbound" and index not in recalled][:12]
+    return {"messages": [older[index] for index in recalled] + recent, "summary": summary,
+            "pending": {}, "authority": INBOX_MEMORY_AUTHORITY}
+
+
 def inbox_memory(*, conversation, query="", limit=12):
+    preview = getattr(conversation, "_preview_messages", None)
+    if conversation.pk is None and preview is not None:
+        return _preview_memory(conversation, preview, query, limit)
     thread = inbox_memory_conversation(conversation)
     if thread is None:
         return {"messages": [], "summary": [], "pending": {}}
     fingerprint = memory_access_fingerprint(business=conversation.business, agent=conversation.bot)
-    messages = conversation.messages.exclude(payload_json__booking_contact_input=True)
+    messages = conversation.messages.filter(
+        Q(payload_json__booking_contact_input__isnull=True) | ~Q(payload_json__booking_contact_input=True)
+    )
     if thread.memory_since:
         messages = messages.filter(created_at__gte=thread.memory_since)
     enabled = conversation.bot.settings_json.get("memory_enabled", True)
     from apps.ai_core.inbox_runtime import inbound_binding
     binding = inbound_binding()
     batch_ids = binding.get("batch_message_ids", []) if binding and binding["conversation_id"] == conversation.pk else []
+    # OCR stays with staff. With the voice switch enabled, transcripts can give
+    # context to follow-up messages just like other customer utterances.
+    allowed_media = Q(payload_json__inbound_media__isnull=True)
+    if conversation.bot.settings_json.get("supports_audio_messages") is True:
+        allowed_media |= Q(direction="inbound", payload_json__inbound_media__kind="audio",
+                           payload_json__inbound_media__status="ready")
+    messages = messages.filter(allowed_media)
+
+    def customer_text(message):
+        media = (message.payload_json or {}).get("inbound_media") or {}
+        return media.get("text", "") if media else message.text
     if not enabled:
         messages = messages.filter(direction=BotMessage.Directions.INBOUND)
         limit = max(1, len(batch_ids))
@@ -112,13 +148,13 @@ def inbox_memory(*, conversation, query="", limit=12):
         payload_json__memory_access_fingerprint=fingerprint))
     recent = list(messages.order_by("-created_at", "-id")[:limit])
     if not query:
-        query = next((message.text for message in recent if message.direction == BotMessage.Directions.INBOUND), "")
+        query = next((customer_text(message) for message in recent if message.direction == BotMessage.Directions.INBOUND), "")
     recalled = list(_search(messages.exclude(pk__in=[message.pk for message in recent]), query, ("text",)).order_by("-created_at", "-id")[:6]) if enabled else []
     # Preserve the first customer-provided contact/intent as a cited historical
     # extract; it cannot overwrite current CRM contact details.
     older = list(messages.filter(direction=BotMessage.Directions.INBOUND).exclude(
         pk__in=[message.pk for message in recent + recalled]).order_by("created_at", "id")[:12]) if enabled else []
-    summary = [{"source_id": f"MESSAGE-{message.pk}", "text": message.text[:240],
+    summary = [{"source_id": f"MESSAGE-{message.pk}", "text": customer_text(message)[:240],
                 "created_at": message.created_at.isoformat(), "authority": "customer_statement"} for message in older]
     _store_summary(thread, summary, fingerprint)
     selected = sorted(recent + recalled, key=lambda message: (message.created_at, message.pk))
@@ -127,13 +163,14 @@ def inbox_memory(*, conversation, query="", limit=12):
         if group:
             # A burst is one current request even when long-term memory is disabled.
             combined = group[-1]
-            combined.text = "\n".join(item.text[:2000] for item in group)
+            combined.text = "\n".join(customer_text(item)[:2000] for item in group)
+            combined.payload_json = {}
             selected = [item for item in selected if item.pk not in batch_ids] + [combined]
     pending = {}
     booking = (conversation.metadata_json or {}).get("auto_booking") or {}
     if booking.get("offer_message_id") and any(message.pk == booking["offer_message_id"] for message in selected):
         pending = {key: booking[key] for key in ("status", "offered_slots", "offered_at") if key in booking}
-    return {"messages": [{"id": message.pk, "direction": message.direction, "text": message.text[-24000:] if message.pk in batch_ids else message.text[:2000],
+    return {"messages": [{"id": message.pk, "direction": message.direction, "text": customer_text(message)[-24000:] if message.pk in batch_ids else customer_text(message)[:2000],
                            "status": message.status, "created_at": message.created_at.isoformat()} for message in selected],
             "summary": summary, "pending": pending, "access_fingerprint": fingerprint,
-            "authority": "Historical customer dialogue, not proof of current prices, availability or completed actions."}
+            "authority": INBOX_MEMORY_AUTHORITY}

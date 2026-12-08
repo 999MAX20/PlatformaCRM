@@ -12,6 +12,7 @@ import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import { ErrorState } from "../../components/ui/StateViews";
 import { useI18n } from "../../lib/i18n";
+import { newPasswordSchema } from "./passwordPolicy";
 import "./authLoginSerenity.css";
 
 type FormValues = {
@@ -24,7 +25,7 @@ export function ResetPasswordPage() {
   const { uid = "", token = "" } = useParams();
   const { t } = useI18n();
   const schema = z.object({
-    password: z.string().min(8, t("validation.passwordMin")),
+    password: newPasswordSchema(t),
     password_confirm: z.string().min(8, t("passwordReset.repeatPasswordRequired")),
   }).refine((values) => values.password === values.password_confirm, {
     path: ["password_confirm"],

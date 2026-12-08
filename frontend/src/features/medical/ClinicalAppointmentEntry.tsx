@@ -1,13 +1,16 @@
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
 import { useQueryClient } from "@tanstack/react-query";
+import { ChevronDown } from "lucide-react";
 import { offerPurchaseAfterCompletion } from "../procurement/PurchasePrompt";
 import type { PurchasePromptScope } from "../../api/medicalPurchasePrompt";
 import { refreshAppointmentQueries } from "../../lib/appointmentCache";
 import { ClinicalViewNavigationProvider } from "./clinicalViewNavigation";
 import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { Link } from "react-router";
 import { ClinicalPageSlots } from "./clinicalPageSlots";
 import axios from "axios";
-import { medicalClinicalApi, type AppointmentClinicalContext } from "../../api/medicalClinical";
+import { isAppointmentPatientProfileRequired, medicalClinicalApi, type AppointmentClinicalContext } from "../../api/medicalClinical";
 import { getApiErrorMessage } from "../../api/client";
 import { Button } from "../../components/ui/Button";
 import { Modal } from "../../components/ui/Modal";
@@ -21,7 +24,7 @@ import { ClinicalHistory } from "./ClinicalHistory";
 import { ToothChart } from "./ToothChart";
 import { SourceProposalEntry } from "./SourceProposalWorkspace";
 import { AppointmentAssistants } from "./AppointmentAssistants";
-import { DocumentWorkspace } from "./documents/DocumentWorkspace";
+import { DocumentCreationPage, DocumentWorkspace, type DocumentCreationNavigation } from "./documents/DocumentWorkspace";
 import { OrderWorkspace } from "./orders/OrderWorkspace";
 import { ClinicalOverview } from "./ClinicalOverview";
 import { ClinicalVisitPlans } from "./ClinicalVisitPlans";
@@ -32,23 +35,40 @@ import { MedicalFilesWorkspace, type MedicalFilesState, type MedicalFilesNavigat
 
 export type ClinicalEntryHandle = { beforeLeave: () => Promise<boolean> };
 
-export function ClinicalAppointmentEntry({ businessId, appointmentId, embedded = false, navigationRef, onDirtyChange, onInitialAccessDenied, initialTab, pageLayout = false, externalTab }: {
+export function ClinicalAppointmentEntry({ businessId, appointmentId, appointmentCompleted = false, embedded = false, navigationRef, onDirtyChange, onInitialAccessDenied, initialTab, pageLayout = false, externalTab, onOpenDocuments, createDocument, onCreateDocumentHandled, documentCreation }: {
+  appointmentCompleted?: boolean;
+  documentCreation?: DocumentCreationNavigation;
+  onOpenDocuments?: (create?: boolean | number) => void;
+  createDocument?: number | false; onCreateDocumentHandled?: () => void;
   externalTab?: ClinicalTab; pageLayout?: boolean; initialTab?: ClinicalTab; businessId: number; appointmentId: number; embedded?: boolean; navigationRef?: Ref<ClinicalEntryHandle>; onDirtyChange?: (dirty: boolean) => void; onInitialAccessDenied?: () => void;
 }) {
+  const confirmCrm = useCrmConfirm();
   const { t } = useI18n();
   const { user } = useAuth();
   const cache = useQueryClient();
-  const [completed, setCompleted] = useState(false);
+  const [completedVersion, setCompletedVersion] = useState<number | null>(null);
   const memory = useMemo(() => clinicalCardMemory(`${businessId}:${user?.id}`, appointmentId), [businessId, user?.id, appointmentId]);
   const [tab, setTabState] = useState<ClinicalTab>(initialTab ?? memory.tab);
   const setTab = (next: ClinicalTab) => { memory.tab = next; setTabState(next); };
-  useEffect(() => { if (externalTab) setTabState(externalTab); }, [externalTab]);
+  const restoreSectionFocus = useRef<ClinicalTab | null>(null);
   const historyMemory: HistoryMemory = useRef(memory.history);
   const [context, setContext] = useState<AppointmentClinicalContext | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(embedded);
   const [refresh, setRefresh] = useState(0);
+  const lastExternalTab = useRef(externalTab);
+  useEffect(() => {
+    if (!externalTab) return;
+    setTabState(externalTab);
+    if (lastExternalTab.current !== externalTab && externalTab === "encounter") setRefresh(value => value + 1);
+    lastExternalTab.current = externalTab;
+  }, [externalTab]);
+  useEffect(() => {
+    if (!context || restoreSectionFocus.current !== tab) return;
+    restoreSectionFocus.current = null;
+    document.getElementById(`clinical-${appointmentId}-tab-${tab}`)?.focus();
+  }, [appointmentId, context, tab]);
   const [dirty, setDirty] = useState(false);
   const [toothOpen, setToothOpen] = useState(false);
   const [navigationBusy, setNavigationBusy] = useState(false);
@@ -78,11 +98,17 @@ export function ClinicalAppointmentEntry({ businessId, appointmentId, embedded =
   useUnsavedEntryWarning(dirty || fileState.dirty);
   useEffect(() => { onDirtyChange?.(dirty || fileState.dirty || fileState.pending || toothOpen || navigationBusy); }, [dirty, fileState.dirty, fileState.pending, toothOpen, navigationBusy, onDirtyChange]);
   const focusId = `clinical-open-${businessId}-${appointmentId}`;
+  const showCompleted = pageLayout && appointmentCompleted && externalTab === "encounter";
   useEffect(() => {
+    if (showCompleted || completedVersion) return;
     const controller = new AbortController();
     setLoading(true); setContext(null); setError(null); setDirty(false);
     medicalClinicalApi.appointmentContext({ business_id: businessId, appointment_id: appointmentId }, controller.signal)
-      .then(value => { if (!controller.signal.aborted) { setContext(value); setAdmitted(true); admittedScope.current = `${businessId}:${appointmentId}`; } })
+      .then(value => {
+        if (controller.signal.aborted) return;
+        if (pageLayout) setTabState(current => (current === "orders" || current === "files") && !value.sections?.[current] ? "encounter" : current);
+        setContext(value); setAdmitted(true); admittedScope.current = `${businessId}:${appointmentId}`;
+      })
       .catch(cause => {
         if (controller.signal.aborted) return;
         setError(cause);
@@ -90,31 +116,46 @@ export function ClinicalAppointmentEntry({ businessId, appointmentId, embedded =
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [businessId, appointmentId, refresh, open, onInitialAccessDenied]);
+  }, [businessId, appointmentId, refresh, open, completedVersion, showCompleted, onInitialAccessDenied, pageLayout]);
   const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+  const needsProfile = isAppointmentPatientProfileRequired(error);
   function resolveLeave(allowed: boolean) {
     leaveRequest.current?.(allowed); leaveRequest.current = null;
   }
   const finishClose = () => { setConfirmClose(false); if (!embedded) setOpen(false); setDirty(false); resolveLeave(true); offerAfterLeave(); };
   const keepEditing = () => { setConfirmClose(false); resolveLeave(false); };
-  useImperativeHandle(navigationRef, () => ({ beforeLeave: async () => {
+  async function beforeLeave() {
     if (toothNavigation.current && !(await toothNavigation.current.beforeLeave())) return false;
-    if (fileGuard.current.pending || (fileGuard.current.dirty && !window.confirm(t("medical.clinical.discard")))) return false;
+    if (fileGuard.current.pending || (fileGuard.current.dirty && !(await confirmCrm(t("medical.clinical.discard"))))) return false;
     if (documentEditor.current || workspacePending.current || closeInFlight.current || draftControl.current?.isPending() || leaveRequest.current) return false;
     if (draftControl.current?.isDirty() && context?.encounter) {
       setCloseFailed(false); setConfirmClose(true);
       return new Promise<boolean>(resolve => { leaveRequest.current = resolve; });
     }
-    const allowed = !dirty || window.confirm(t("medical.clinical.discard"));
+    const allowed = !dirty || (await confirmCrm(t("medical.clinical.discard")));
     if (allowed) offerAfterLeave();
     return allowed;
-  } }));
+  }
+  useImperativeHandle(navigationRef, () => ({ beforeLeave }));
+  async function selectPageTab(next: ClinicalTab) {
+    if (next === tab) return;
+    if (!(await beforeLeave())) {
+      document.getElementById(`clinical-${appointmentId}-tab-${tab}`)?.focus();
+      return;
+    }
+    restoreSectionFocus.current = next;
+    setTab(next);
+    if (next === "encounter") {
+      // A draft saved before opening another section may have a newer version.
+      reload();
+    }
+  }
   useEffect(() => () => resolveLeave(false), []);
-  const close = () => {
-    if (fileGuard.current.pending || (fileGuard.current.dirty && !window.confirm(t("medical.clinical.discard")))) return;
+  const close = async () => {
+    if (fileGuard.current.pending || (fileGuard.current.dirty && !(await confirmCrm(t("medical.clinical.discard"))))) return;
     if (documentEditor.current || workspacePending.current || closeInFlight.current || draftControl.current?.isPending()) return;
     if (draftControl.current?.isDirty() && context?.encounter) { setCloseFailed(false); setConfirmClose(true); return; }
-    if (dirty && !window.confirm(t("medical.clinical.discard"))) return;
+    if (dirty && !(await confirmCrm(t("medical.clinical.discard")))) return;
     finishClose();
   };
   async function saveAndClose() {
@@ -127,20 +168,39 @@ export function ClinicalAppointmentEntry({ businessId, appointmentId, embedded =
   }
   const denied = useCallback((cause: unknown) => { setContext(null); setError(cause); setDirty(false); setConfirmClose(false); }, []);
   const reload = () => { setLoading(true); setContext(null); setError(null); setRefresh(value => value + 1); };
-  const completedEncounter = () => {
+  const completedEncounter = (versionId: number) => {
     if (context?.encounter && !pageLayout) completionOffer.current = { business_id: businessId, encounter_id: context.encounter.id };
-    setContext(null); setDirty(false); setCompleted(true); setError(null);
+    setContext(null); setDirty(false); setCompletedVersion(versionId); setError(null);
     memory.tab = "overview";
     void refreshAppointmentQueries(cache);
   };
-  const workspace = completed ? <p role="status" className="py-4 text-sm" data-testid="encounter-completed">{t("medical.completion.done")}</p> : loading ? <LoadingState /> : error ? <ErrorState message={status === 401 || status === 403 ? t("medical.denied") : getApiErrorMessage(error)}
+  const preparation = <div className={pageLayout ? "appointment-summary-card space-y-3" : "space-y-3 py-4"} data-testid="clinical-preparation">
+    {pageLayout && <h2>{t("medical.preparation.title")}</h2>}
+    <p role="status">{t(pageLayout ? "medical.preparation.waitForProfile" : "medical.clinical.noProfile")}</p>
+    <Button variant="secondary" onClick={reload}>{t("common.refresh")}</Button>
+  </div>;
+  const completion = <div className="space-y-3 py-4" data-testid="encounter-completed">
+    <p role="status" className="text-sm">{t("medical.completion.done")}</p>
+    {pageLayout && user?.capabilities?.[String(businessId)]?.medical_workspace?.record_registry && <div className="flex flex-wrap gap-4">
+      <Link className="entity-text-link platforma-focus-ring"
+        to={`/app/appointments/${appointmentId}?tab=timeline${completedVersion ? `&exam=${completedVersion}` : ""}`}>
+        {t("medical.history.viewExam")}
+      </Link>
+      <Link className="entity-text-link platforma-focus-ring" to={`/app/appointments/${appointmentId}?tab=documents`}>
+        {t("medical.documents.title")}
+      </Link>
+    </div>}
+  </div>;
+  const workspace = (showCompleted || completedVersion) ? completion : loading ? <LoadingState /> : needsProfile ? preparation : error ? <ErrorState error={error} onReadRetry={reload} message={status === 401 || status === 403 ? t("medical.denied") : getApiErrorMessage(error)}
     action={<Button size="lg" variant="secondary" onClick={reload}>{t("common.retry")}</Button>} /> : context ?
-    <ClinicalWorkspace toothNavigation={toothNavigation} onToothOpen={setToothOpen} pageLayout={pageLayout} onCompleted={completedEncounter} compact={embedded} onPending={onWorkspacePending} historyMemory={historyMemory} tab={tab} onTabChange={setTab} draftControl={draftControl} context={context} onChanged={reload} onDirty={setDirty} onDenied={denied}
-      onDocumentEditor={onDocumentEditor} canEditDocument={canEditDocument} onFilesState={onFilesState} /> : null;
+    <ClinicalWorkspace toothNavigation={toothNavigation} onToothOpen={setToothOpen} pageLayout={pageLayout} onCompleted={completedEncounter} compact={embedded} onPending={onWorkspacePending} historyMemory={historyMemory}
+      tab={tab} onTabChange={pageLayout ? selectPageTab : setTab} draftControl={draftControl} context={context} onChanged={reload} onDirty={setDirty} onDenied={denied}
+      onDocumentEditor={onDocumentEditor} canEditDocument={canEditDocument} onFilesState={onFilesState} onOpenDocuments={onOpenDocuments} saveErrorInDialog={confirmClose}
+      createDocument={createDocument} onCreateDocumentHandled={onCreateDocumentHandled} documentCreation={documentCreation} /> : null;
   if (!open && (status === 401 || status === 403)) return null;
   return <div className={pageLayout ? "appointment-clinical-entry" : "mt-4"} data-testid="clinical-appointment-entry">
-    {loading && !open ? <LoadingState /> : !open && error ? <ErrorState
-      message={status === 404 ? t("medical.clinical.noProfile") : getApiErrorMessage(error)}
+    {loading && !open ? <LoadingState /> : !open && needsProfile ? preparation : !open && error ? <ErrorState error={error} onReadRetry={reload}
+      message={getApiErrorMessage(error)}
       action={<Button size="lg" variant="secondary" onClick={reload}>{t("common.retry")}</Button>} /> : null}
     {!embedded ? <div className="flex flex-wrap gap-2">{admitted ? <Button size="lg" variant="secondary" data-focus-return-id={focusId} onClick={() => {
       setLoading(true); setContext(null); setError(null); setOpen(true);
@@ -163,9 +223,13 @@ export function ClinicalAppointmentEntry({ businessId, appointmentId, embedded =
   </div>;
 }
 
-function ClinicalWorkspace({ onCompleted, context, onChanged, onDirty, onDenied, draftControl, onDocumentEditor, canEditDocument, tab, onTabChange, historyMemory, compact = false, onPending, onFilesState, pageLayout = false, toothNavigation, onToothOpen }: {
+function ClinicalWorkspace({ onCompleted, context, onChanged, onDirty, onDenied, draftControl, onDocumentEditor, canEditDocument, tab, onTabChange, historyMemory, compact = false, onPending, onFilesState, pageLayout = false, toothNavigation, onToothOpen, onOpenDocuments, createDocument, onCreateDocumentHandled, documentCreation, saveErrorInDialog }: {
+  documentCreation?: DocumentCreationNavigation;
+  saveErrorInDialog: boolean;
+  onOpenDocuments?: (create?: boolean | number) => void;
+  createDocument?: number | false; onCreateDocumentHandled?: () => void;
   toothNavigation: RefObject<ClinicalEntryHandle | null>; onToothOpen: (open: boolean) => void;
-  onCompleted: () => void;
+  onCompleted: (versionId: number) => void;
   onFilesState: (state: MedicalFilesState) => void;
   pageLayout?: boolean; compact?: boolean;
   onPending: (pending: boolean) => void;
@@ -175,10 +239,17 @@ function ClinicalWorkspace({ onCompleted, context, onChanged, onDirty, onDenied,
   draftControl: Ref<ClinicalDraftControl>;
   context: AppointmentClinicalContext; onChanged: () => void; onDirty: (value: boolean) => void; onDenied: (cause: unknown) => void;
 }) {
+  const confirmCrm = useCrmConfirm();
   const { t } = useI18n();
+  const cache = useQueryClient();
   const [number, setNumber] = useState("");
   const pageSlots = useContext(ClinicalPageSlots);
   const tabPrefix = `clinical-${context.appointment.id}`;
+  const pageTabs: { value: ClinicalTab; label: string }[] = [{ value: "encounter", label: t("medical.clinical.note") }];
+  if (context.owner_read_only) pageTabs.push({ value: "plan", label: t("medical.clinical.plan") });
+  if (context.sections?.orders) pageTabs.push({ value: "orders", label: t("medical.orders.title") });
+  if (context.sections?.files) pageTabs.push({ value: "files", label: t("medical.files.title") });
+  const showPageTabs = pageLayout && tab !== "documents" && pageTabs.length > 1;
   const planScope = useMemo(() => ({ business_id: context.business_id, patient_id: context.patient.id,
     appointment_id: context.appointment.id }), [context]);
   const fileScope = useMemo(() => context.active_record ? { ...planScope, record_id: context.active_record.id,
@@ -204,8 +275,10 @@ function ClinicalWorkspace({ onCompleted, context, onChanged, onDirty, onDenied,
     setPending(true); setError(null);
     const signal = controller.current.signal;
     try {
-      if ("record_id" in payload) await medicalClinicalApi.openEncounter(payload, request.current.key, signal);
-      else await medicalClinicalApi.openRecord(payload, request.current.key, signal);
+      if ("record_id" in payload) {
+        await medicalClinicalApi.openEncounter(payload, request.current.key, signal);
+        void refreshAppointmentQueries(cache);
+      } else await medicalClinicalApi.openRecord(payload, request.current.key, signal);
       if (!signal.aborted) { onDirty(false); onChanged(); }
     } catch (cause) {
       if (!signal.aborted) {
@@ -214,6 +287,9 @@ function ClinicalWorkspace({ onCompleted, context, onChanged, onDirty, onDenied,
       }
     } finally { if (!signal.aborted) setPending(false); }
   }
+  if (documentCreation && !context.owner_read_only) return context.encounter ?
+    <DocumentCreationPage key={context.encounter.id} context={context} navigation={documentCreation} onPending={onDocumentEditor} /> :
+    <p role="status">{t("medical.clinical.noEncounter")}</p>;
   const administration = <>
     <aside className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2 border-b border-platforma-border pb-3">
       {!compact ? <h2 className="break-words text-lg font-semibold text-platforma-text">{context.patient.full_name}</h2> : null}
@@ -222,11 +298,13 @@ function ClinicalWorkspace({ onCompleted, context, onChanged, onDirty, onDenied,
       {context.patient.identity_status !== "verified" ? <p role="status" className="text-sm text-platforma-subtle">{t("medical.clinical.verifyFirst")}</p> : null}
       {compact && !pageLayout ? <SourceProposalEntry scope={{ business_id: context.business_id, patient_id: context.patient.id, source_appointment_id: context.appointment.id }} /> : null}
     </aside>
-    <details open={pageLayout ? undefined : true}><summary hidden={!pageLayout} className="entity-text-link">{t("medical.pageAdministration")}</summary><AppointmentAssistants key={`${context.business_id}:${context.appointment.id}`} scope={planScope} onPending={setAssistantPending} /></details>
+    {!context.owner_read_only && <AppointmentAssistants key={`${context.business_id}:${context.appointment.id}`} scope={planScope} onPending={setAssistantPending} />}
     </>;
   return <div className={pageLayout ? "appointment-clinical-workspace" : "min-w-0 space-y-4"}>
-    {pageLayout && pageSlots?.context ? createPortal(<details className="appointment-administration"><summary>{t("medical.pageAdministration")}</summary>{administration}</details>, pageSlots.context) : administration}
+    {pageLayout && pageSlots?.context ? createPortal(<details className="appointment-administration"><summary className="platforma-focus-ring">{t("medical.pageAdministration")}<ChevronDown size={18} aria-hidden /></summary>{administration}</details>, pageSlots.context) : administration}
     <div className="min-w-0 space-y-4">
+      {showPageTabs && <Tabs value={tab} onChange={onTabChange} idPrefix={tabPrefix} ariaLabel={t("medical.clinical.title")}
+        options={pageTabs} appearance="underline" className="[&_[role=tab]]:min-h-11" />}
       {!pageLayout && <details open><summary hidden className="entity-clinical-sections">{t("medical.clinical.title")}</summary>
       <Tabs value={tab} onChange={async next => { if (pageLayout && toothNavigation.current && !(await toothNavigation.current.beforeLeave())) return; onTabChange(next); }} idPrefix={tabPrefix} ariaLabel={t("medical.clinical.title")}
         className="[&_[role=tab]]:min-h-11" appearance="underline"
@@ -240,24 +318,28 @@ function ClinicalWorkspace({ onCompleted, context, onChanged, onDirty, onDenied,
         }} /> : null}
       </div>
       <div role={pageLayout ? undefined : "tabpanel"} id={`${tabPrefix}-panel-${tab === "plan" ? "encounter" : "plan"}`} aria-labelledby={pageLayout ? undefined : `${tabPrefix}-tab-${tab === "plan" ? "encounter" : "plan"}`} hidden />
-      <div role={pageLayout ? undefined : "tabpanel"} id={`${tabPrefix}-panel-${tab === "plan" ? "plan" : "encounter"}`} aria-labelledby={pageLayout ? undefined : `${tabPrefix}-tab-${tab === "plan" ? "plan" : "encounter"}`} hidden={tab !== "encounter" && tab !== "plan"} className="space-y-4">
+      <div role={pageLayout && !showPageTabs ? undefined : "tabpanel"} id={`${tabPrefix}-panel-${tab === "plan" ? "plan" : "encounter"}`} aria-labelledby={pageLayout && !showPageTabs ? undefined : `${tabPrefix}-tab-${tab === "plan" ? "plan" : "encounter"}`} hidden={tab !== "encounter" && tab !== "plan"} className="space-y-4">
       {tab === "plan" ? <ClinicalVisitPlans scope={planScope} entry="plan" /> : null}
-      {context.encounter ? <ClinicalDraftForm interactionBlocked={toothEditorOpen} pageLayout={pageLayout} chart={pageLayout ? <ToothChart context={context} onDenied={onDenied} compact navigationRef={toothNavigation} onOpenChange={onToothEditorOpen} /> : undefined} onCompleted={onCompleted} view={tab === "plan" ? "plan" : "encounter"} draftControl={draftControl} context={context} onDirty={onDirty} onDenied={onDenied} onReload={onChanged} /> : <>
-        <p className="text-sm text-platforma-subtle">{t(context.active_record ? "medical.clinical.noEncounter" : "medical.clinical.noRecord")}</p>
+      {context.encounter ? (!pageLayout || tab === "encounter" || tab === "plan") && <ClinicalDraftForm onOpenDocuments={onOpenDocuments} interactionBlocked={toothEditorOpen} saveErrorInDialog={saveErrorInDialog} pageLayout={pageLayout} chart={pageLayout ? <ToothChart context={context} onDenied={onDenied} compact navigationRef={toothNavigation} onOpenChange={onToothEditorOpen} /> : undefined} onCompleted={onCompleted} view={tab === "plan" ? "plan" : "encounter"} draftControl={draftControl} context={context} onDirty={onDirty} onDenied={onDenied} onReload={onChanged} /> : <div className={pageLayout ? "appointment-summary-card space-y-3" : "space-y-4"}>
+        {pageLayout && <h2>{t("medical.preparation.title")}</h2>}
+        <p role="status" className="text-sm text-platforma-subtle">{t(context.readiness === "identity_required"
+          ? pageLayout ? "medical.preparation.waitForIdentity" : "medical.clinical.verifyFirst"
+          : context.active_record ? "medical.clinical.noEncounter" : "medical.clinical.noRecord")}</p>
+        {context.readiness === "identity_required" && <Button variant="secondary" onClick={onChanged}>{t("common.refresh")}</Button>}
         {context.actions.create_record ? <Input label={t("medical.clinical.number")} value={number} maxLength={64} disabled={pending}
           onChange={event => { setNumber(event.target.value); onDirty(Boolean(event.target.value)); }} /> : null}
         {context.actions.create_record || context.actions.open_encounter ? <Button size="lg" isLoading={pending}
           disabled={context.actions.create_record && !number.trim()} onClick={() => void create()}>
           {t(context.active_record ? "medical.clinical.start" : "medical.clinical.createRecord")}</Button> : null}
         {error ? <ErrorState message={getApiErrorMessage(error)} action={axios.isAxiosError(error) && error.response?.status === 409 ?
-          <Button size="lg" variant="secondary" onClick={() => {
-            if (!number || window.confirm(t("medical.clinical.discard"))) onChanged();
+          <Button size="lg" variant="secondary" onClick={async () => {
+            if (!number || (await confirmCrm(t("medical.clinical.discard")))) onChanged();
           }}>{t("medical.clinical.reload")}</Button> : undefined} /> : null}
-      </>}
+      </div>}
       </div>
       <div role={pageLayout ? undefined : "tabpanel"} id={`${tabPrefix}-panel-teeth`} aria-labelledby={pageLayout ? undefined : `${tabPrefix}-tab-teeth`} hidden={tab !== "teeth"}>
-        {tab === "teeth" ? <ToothChart context={context} onDenied={onDenied} onFiles={fileScope ? tooth => {
-          if (!filesNavigation.current?.openTooth(tooth)) return;
+        {tab === "teeth" ? <ToothChart context={context} onDenied={onDenied} onFiles={fileScope ? async tooth => {
+          if (!(await filesNavigation.current?.openTooth(tooth))) return;
           onTabChange("files");
           requestAnimationFrame(() => document.getElementById(`${tabPrefix}-tab-files`)?.focus());
         } : undefined} /> : null}
@@ -266,15 +348,18 @@ function ClinicalWorkspace({ onCompleted, context, onChanged, onDirty, onDenied,
         {tab === "history" ? <ClinicalHistory context={context} onDenied={onDenied} memory={historyMemory} /> : null}
       </div>
       <div role={pageLayout ? undefined : "tabpanel"} id={`${tabPrefix}-panel-documents`} aria-labelledby={pageLayout ? undefined : `${tabPrefix}-tab-documents`} hidden={tab !== "documents"}>
-        {context.encounter ? <DocumentWorkspace context={context} active={tab === "documents"} onEditor={onDocumentEditor} canEdit={canEditDocument} /> :
+        {context.encounter ? <DocumentWorkspace context={context} active={tab === "documents"} onEditor={onDocumentEditor} canEdit={canEditDocument}
+          createRequested={createDocument} onCreateHandled={onCreateDocumentHandled}
+          onCreatePage={pageLayout && onOpenDocuments ? () => onOpenDocuments(true) : undefined} /> :
           <p className="text-sm text-platforma-subtle">{t("medical.clinical.noEncounter")}</p>}
       </div>
-      <div role={pageLayout ? undefined : "tabpanel"} id={`${tabPrefix}-panel-orders`} aria-labelledby={pageLayout ? undefined : `${tabPrefix}-tab-orders`} hidden={tab !== "orders"}>
-        {context.encounter ? <OrderWorkspace context={context} active={tab === "orders"} onEditor={onDocumentEditor} canEdit={canEditDocument} /> :
+      <div role={pageLayout && !showPageTabs ? undefined : "tabpanel"} id={`${tabPrefix}-panel-orders`} aria-labelledby={pageLayout && !showPageTabs ? undefined : `${tabPrefix}-tab-orders`} hidden={tab !== "orders"}>
+        {context.encounter ? (!pageLayout || context.sections?.orders && tab === "orders") && <OrderWorkspace context={context} active={tab === "orders"} onEditor={onDocumentEditor} canEdit={canEditDocument} /> :
           <p className="text-sm text-platforma-subtle">{t("medical.clinical.noEncounter")}</p>}
       </div>
-      <div role={pageLayout ? undefined : "tabpanel"} id={`${tabPrefix}-panel-files`} aria-labelledby={pageLayout ? undefined : `${tabPrefix}-tab-files`} hidden={tab !== "files"}>
-        {fileScope ? <MedicalFilesWorkspace scope={fileScope} active={tab === "files"} onState={onFilesState} onDenied={onDenied} navigationRef={filesNavigation} /> :
+      <div role={pageLayout && !showPageTabs ? undefined : "tabpanel"} id={`${tabPrefix}-panel-files`} aria-labelledby={pageLayout && !showPageTabs ? undefined : `${tabPrefix}-tab-files`} hidden={tab !== "files"}>
+        {fileScope ? (!pageLayout || context.sections?.files && tab === "files") && <MedicalFilesWorkspace scope={fileScope} active={tab === "files"}
+          initialCurrentEncounter={pageLayout} onState={onFilesState} onDenied={onDenied} navigationRef={filesNavigation} /> :
           <p className="text-sm text-platforma-subtle">{t("medical.clinical.noRecord")}</p>}
       </div>
     </div>

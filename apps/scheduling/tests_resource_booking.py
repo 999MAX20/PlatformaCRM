@@ -12,7 +12,7 @@ from apps.branches.physical_resources import save_resource_requirements
 from apps.branches.services import create_branch
 from apps.branches.tests_legacy_fixtures import ensure_legacy_initial_location as ensure_initial_location
 from apps.businesses.access import Actions, Resources, can
-from apps.businesses.models import Business, BusinessMember, BusinessRole, RolePermission
+from apps.businesses.models import Business, BusinessMember
 from apps.clients.models import Client
 from apps.core.domain_errors import ScheduleConflict
 from apps.services.models import Service
@@ -215,17 +215,16 @@ class ResourceBookingTests(TestCase):
         self.assertEqual(list(other.reserved_resources.values_list("resource_id", flat=True)), [room.pk])
         self.assertEqual(self.workspace(physical_resource=room.pk).data["count"], 1)
         admin = User.objects.create_user(username="first-location-admin")
-        member = BusinessMember.objects.create(business=self.business, user=admin, role="admin")
+        member = BusinessMember.objects.create(business=self.business, user=admin, role="admin",
+            crm_access={"appointments": {"view": "business", "update": "business"}})
         grant, _ = BranchAccess.objects.get_or_create(member=member)
         grant.branches.set([self.branch])
         self.api.force_authenticate(admin)
         self.assertEqual(self.workspace(physical_resource=self.room.pk).data["count"], 1)
-        self.assertEqual(self.workspace(physical_resource=room.pk, branch=second.pk).data["count"], 1)
+        self.assertEqual(self.workspace(physical_resource=room.pk, branch=second.pk).data["count"], 0)
         self.assertFalse(can(admin, self.business, Resources.APPOINTMENTS, Actions.UPDATE, obj=other).allowed)
-        role = BusinessRole.objects.create(business=self.business, name="Own visits")
-        RolePermission.objects.create(business_role=role, resource="appointments", action="view", scope="own", is_allowed=True)
-        member.business_role = role
-        member.save(update_fields=["business_role"])
+        member.crm_access = {"appointments": {"view": "own"}}
+        member.save(update_fields=["crm_access"])
         self.staff.linked_user = admin
         self.staff.save(update_fields=["linked_user"])
         self.assertEqual(self.workspace(physical_resource=self.room.pk).data["count"], 1)

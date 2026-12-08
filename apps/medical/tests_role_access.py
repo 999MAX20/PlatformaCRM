@@ -55,6 +55,18 @@ class MedicalRoleAccessTests(TestCase):
         with self.assertRaises(PermissionDenied):
             self.check()
 
+    def test_me_projects_owner_reads_and_explicit_medical_workspace_permissions(self):
+        api = APIClient()
+        for actor in (self.owner, self.doctor):
+            api.force_authenticate(actor)
+            response = api.get("/api/auth/me/")
+            self.assertEqual(response.status_code, 200, response.data)
+            workspace = response.data["capabilities"][str(self.business.pk)]["medical_workspace"]
+            expected = {"record_registry": True, "patient_data": actor == self.owner, "form_057": False}
+            if actor == self.owner:
+                expected["owner_read_only"] = True
+            self.assertEqual(workspace, expected)
+
     def test_anonymous_and_unknown_actions_fail_closed(self):
         with self.assertRaises(PermissionDenied):
             self.check(AnonymousUser())
@@ -183,9 +195,9 @@ class MedicalRoleAccessTests(TestCase):
     def test_team_delete_retains_medical_history_but_disabling_membership_still_works(self):
         api = APIClient()
         api.force_authenticate(self.owner)
-        for path in (f"/api/team/members/{self.member.pk}/", f"/api/team/roles/{self.role.pk}/"):
-            response = api.delete(path)
-            self.assertEqual(response.status_code, 409, response.data)
+        response = api.delete(f"/api/team/members/{self.member.pk}/")
+        self.assertEqual(response.status_code, 409, response.data)
+        self.assertEqual(api.delete(f"/api/team/roles/{self.role.pk}/").status_code, 404)
         self.assertTrue(MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).exists())
         response = api.patch(f"/api/team/members/{self.member.pk}/", {"is_active": False}, format="json")
         self.assertEqual(response.status_code, 200, response.data)
@@ -195,11 +207,12 @@ class MedicalRoleAccessTests(TestCase):
     def test_http_permission_writer_cannot_add_medical_privileges(self):
         api = APIClient()
         api.force_authenticate(self.owner)
-        response = api.post("/api/team/role-permissions/", {"business_role": self.role.pk,
-            "resource": "medical_documents", "action": "sign", "scope": "business", "is_allowed": True}, format="json")
-        self.assertEqual(response.status_code, 400, response.data)
-        response = api.patch(f"/api/team/role-permissions/{self.permission.pk}/", {"scope": "business"}, format="json")
-        self.assertEqual(response.status_code, 400, response.data)
+        for resource, action in (("medical_documents", "sign"), ("medical_records", "view")):
+            response = api.post(f"/api/team/members/{self.member.pk}/individual-access/", {
+                "expected_updated_at": self.member.updated_at.isoformat(),
+                "cells": [{"resource": resource, "action": action, "scope": "business"}],
+            }, format="json")
+            self.assertEqual(response.status_code, 400, response.data)
         self.permission.refresh_from_db()
         self.assertEqual(self.permission.scope, "own")
 

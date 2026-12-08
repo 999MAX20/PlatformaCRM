@@ -1,0 +1,40 @@
+{
+  "20261127": {
+    "candidate": "20261128-candidate-e504edbc",
+    "source_manifest": "candidate-final-hashes.json",
+    "runs": {
+      "django-sqlite": ["full-gate-1.log", "full-gate-2.log", "full-gate-3.log", "readiness-final.log", "signup-extra.log", "signup-policy-fixtures.log", "medical-failure-recheck.log", "medical-failure-fixed.log", "artifact-migration-before.log", "artifact-migration-after.log"],
+      "django-postgresql": ["postgres-gate.log", "postgres-gate-v2.log", "postgres-gate-cleanup.log", "postgres-gate-missing.log", "postgres-gate-missing-fixed.log"],
+      "node": ["frontend-unit.log", "frontend-unit-final.log", "frontend-policy-focused.log", "frontend-policy-focused-v2.log", "frontend-fixtures-focused.log", "frontend-fixtures-focused-v2.log", "frontend-settings-focused.log", "route-certification-after.log", "route-certification-after-v2.log"],
+      "playwright": ["browser-results.json", "browser-signup-v2-results.json", "browser-signup-v3-results.json"]
+    },
+    "operations": {
+      "runner": ["gate-isolation-before.log", "gate-isolation-after.log", "FINAL-CHECKS.json"],
+      "package": ["package-receipt.json", "package-content-check.json"],
+      "build": ["frontend-gate-result.json", "production-build-result.json"],
+      "dependencies": ["linux-dependencies-result.json", "remaining-checks.json"],
+      "predeploy": ["server-auth-readiness.json", "server-readonly-inventory.json", "deployed-backup-receipt.json"],
+      "database-rehearsal": ["server-db-rehearsal.json", "local-db-rehearsal.json", "restore-comparison-v3.json"],
+      "postdeploy": ["deployed-migration-receipt.json", "postdeploy-check.json", "public-deployment-check.json", "formy-patient-card-recheck.log", "formy-crm-text-matrix.log"]
+    }
+  },
+  "20261201": {
+    "candidate": "20261201-candidate-faa37228b77f",
+    "source_manifest": "source-c11b14590188e9da.json",
+    "runs": {
+      "django-sqlite": ["full-gate.log", "full-gate-retry.log", "full-gate-clean-runtime.log", "full-gate-verified-runtime.log", "full-gate-final-runtime.log", "affected-backend.log", "affected-backend-verified-runtime.log", "local-demo-access-recheck.log"],
+      "django-postgresql": [],
+      "node": ["frontend-unit-final.log", "frontend-unit-rechecked.log", "frontend-owner-decisions.log", "route-certification-tests.log"],
+      "playwright": ["browser-results-initial.json", "browser-results.json"]
+    },
+    "operations": {
+      "runner": ["verify-tool-tests.log", "verify-tool-final.log", "diff-check.log"],
+      "package": ["package-receipt-initial.json", "package-receipt.json", "server-stage-initial.json", "server-stage.json"],
+      "build": ["frontend-build.log", "frontend-build-after.log", "frontend-bundle.log", "production-build-result.json", "route-certification-after.log", "failure-certification.log"],
+      "dependencies": ["npm-ci-isolated.log", "npm-ci-security.log", "npm-audit.json", "npm-audit-after.json", "pip-audit.json", "pip-audit-after.json", "candidate-dependency-install.log", "candidate-dependency-dev-install.log"],
+      "predeploy": ["server-preflight.json", "server-backup-preflight.json", "cutover-preflight.json", "staged-readonly.json"],
+      "database-rehearsal": ["historical-backup-rehearsal.json", "server-db-rehearsal.json"],
+      "postdeploy": []
+    }
+  }
+}

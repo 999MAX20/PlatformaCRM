@@ -3,7 +3,7 @@ from django.db import transaction
 from rest_framework.exceptions import NotFound, ValidationError
 
 from apps.activities.services import write_activity_event
-from apps.businesses.access import Actions, Resources, assert_can
+from apps.businesses.access import Actions, Resources, assert_can, can
 from apps.businesses.capabilities import assert_resource_enabled
 from apps.businesses.models import Business
 from apps.core.audit import write_audit_log
@@ -20,12 +20,12 @@ from .services import create_branch, update_branch
 ROOM_TYPES = {"room", "hall", "box"}
 
 
-def authorize_write(business, actor, instance=None):
+def authorize_write(business, actor, instance=None, *, resource=Resources.SETTINGS):
     Business.objects.select_for_update().get(pk=business.pk)
     if instance is not None and instance.pk:
         instance.refresh_from_db()
     assert_resource_enabled(business, Resources.SETTINGS)
-    assert_can(actor, business, Resources.SETTINGS, Actions.UPDATE, obj=instance)
+    assert_can(actor, business, resource, Actions.UPDATE, obj=instance)
 
 
 def entity(model, business, identifier, **filters):
@@ -76,7 +76,7 @@ def save_service(*, business, request, values):
     values.pop("business", None)
     location_values = values.pop("locations")
     service = entity(Service, business, identifier) if identifier else None
-    authorize_write(business, request.user, service or Service(business=business))
+    authorize_write(business, request.user, service or Service(business=business), resource=Resources.CLINIC_SERVICES)
     assert_all_branch_access(request.user, business)
     if service and service.is_archived:
         raise InvalidTransition("Restore the service before editing it.")
@@ -104,6 +104,10 @@ def save_service(*, business, request, values):
         if selected.count() != len(people):
             raise ValidationError({"specialist_ids": "Select current specialists of this business."})
         links = {link.resource_id: link for link in SpecialistBranch.objects.filter(branch=branch).prefetch_related("services")}
+        if not can(request.user, business, Resources.SETTINGS, Actions.UPDATE).allowed and any(
+            identifier not in links or not links[identifier].is_active for identifier in people
+        ):
+            raise ValidationError({"specialist_ids": "Select specialists already assigned to this branch."})
         affected = people | {pk for pk, link in links.items() if service.pk in {row.pk for row in link.services.all()}}
         for resource_id in affected:
             old = links.get(resource_id)
@@ -112,7 +116,7 @@ def save_service(*, business, request, values):
             if resource_id in people:
                 services.add(service.pk)
             save_assignment(branch=branch, actor=request.user, resource_id=resource_id, service_ids=sorted(services),
-                is_active=True if resource_id in people else old.is_active)
+                is_active=True if resource_id in people else old.is_active, permission_resource=Resources.CLINIC_SERVICES)
         if service.requires_room:
             save_room_options(branch, service, item["room_ids"])
         else:

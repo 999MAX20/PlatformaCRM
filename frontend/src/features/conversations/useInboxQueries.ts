@@ -3,10 +3,12 @@ import {
   keepPreviousData,
   useInfiniteQuery,
   useQuery,
+  useQueryClient,
 } from "@tanstack/react-query";
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 
+import { subscribeInboxEvents } from "../../api/announcementEvents";
 import { botsApi } from "../../api/bots";
 import { businessConnectorsApi } from "../../api/connectors";
 import { quickRepliesApi } from "../../api/quickReplies";
@@ -39,9 +41,19 @@ export function useInboxQueries({
   selectedId,
   userId,
 }: Args) {
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (!businessId || !userId) return;
+    const keys = ["inbox-conversations", "inbox-summary", "inbox-conversation", "inbox-messages", "inbox-context"];
+    return subscribeInboxEvents(businessId, {
+      invalidate: () => Promise.all(keys.map(key => queryClient.invalidateQueries({ queryKey: [key] }))),
+      forbidden: () => Promise.all(keys.map(key => queryClient.resetQueries({ queryKey: [key] }))),
+    });
+  }, [businessId, userId, queryClient]);
+
   const summary = useQuery({
     queryKey: ["inbox-summary", businessId],
-    queryFn: inboxApi.getSummary,
+    queryFn: () => inboxApi.getSummary(businessId),
     refetchInterval: realtimeIntervals.inboxConversationsMs,
     ...realtimeQueryOptions,
   });
@@ -51,9 +63,10 @@ export function useInboxQueries({
     enabled: Boolean(businessId && canViewIntegrations),
     retry: false,
   });
+  const filters = { ...normalizedFilters, business: businessId };
   const conversations = useQuery({
-    queryKey: inboxQueryKeys.conversations(normalizedFilters),
-    queryFn: () => inboxApi.listConversations(normalizedFilters),
+    queryKey: inboxQueryKeys.conversations(filters),
+    queryFn: () => inboxApi.listConversations(filters),
     refetchInterval: realtimeIntervals.inboxConversationsMs,
     ...realtimeQueryOptions,
     placeholderData: keepPreviousData,

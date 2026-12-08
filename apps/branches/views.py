@@ -7,7 +7,7 @@ from apps.businesses.access import Actions, Resources, assert_can
 from apps.businesses.models import BusinessMember
 from apps.core.viewsets import TenantModelViewSet
 from apps.core.permissions import accessible_businesses
-from .access import branch_grant_capabilities
+from .access import accessible_branches, branch_grant_capabilities
 from .models import Branch
 from .serializers import BranchSerializer, BranchGrantSerializer, BranchGrantTargetSerializer
 from .services import set_branch_access
@@ -22,7 +22,13 @@ class BranchViewSet(BranchConfigurationMixin, TenantModelViewSet):
     pagination_class = None
 
     def get_access_resource(self):
-        return Resources.APPOINTMENTS if self.action in {"list", "retrieve", "catalog"} else Resources.SETTINGS
+        if self.action in {"list", "retrieve", "catalog"}:
+            return Resources.CLINIC_SCHEDULE if self.request.query_params.get("section") == "schedule" else Resources.APPOINTMENTS
+        if self.action in {"configuration", "schedule", "schedule_weekdays", "travel"}:
+            return Resources.CLINIC_SCHEDULE
+        if self.action == "offers":
+            return Resources.CLINIC_SERVICES
+        return Resources.SETTINGS
 
     def get_access_action(self):
         return Actions.VIEW if self.action in {"list", "retrieve", "catalog", "configuration"} else Actions.UPDATE
@@ -32,6 +38,11 @@ class BranchViewSet(BranchConfigurationMixin, TenantModelViewSet):
         queryset = super().get_queryset()
         if self.request.query_params.get("business"):
             queryset = queryset.filter(business_id=self.request.query_params["business"])
+        if self.request.query_params.get("section") == "schedule":
+            permitted = set()
+            for business in accessible_businesses(self.request.user):
+                permitted.update(accessible_branches(self.request.user, business).values_list("pk", flat=True))
+            queryset = queryset.filter(pk__in=permitted)
         return with_setup_state(queryset)
 
     def perform_create(self, serializer):

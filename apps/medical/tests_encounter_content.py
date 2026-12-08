@@ -92,6 +92,42 @@ class EncounterContentTests(TestCase):
         self.assertEqual(read_encounter_revision(second)["content"]["procedure_items"], [])
         self.assertNotIn(item["service_name"], first.content_encrypted)
 
+    def test_treatment_cites_only_exact_surfaces_of_the_current_encounter(self):
+        from datetime import timedelta
+        from apps.scheduling.models import Appointment
+        from .models import DentalToothState
+        from .tooth_content import append_tooth_history
+
+        state = DentalToothState.objects.create(business=self.business, patient=self.patient, tooth=16, surface="occlusal")
+        source = append_tooth_history(tooth_state=state, encounter=self.encounter_record, author=self.doctor,
+                                     observation="Synthetic source", surface_protocol={"reference": "qa", "approval_reference": "test"})
+        link = {"history_id": source.pk, "tooth": 16, "surface": "occlusal"}
+        item = {"id": "00000000-0000-4000-8000-000000000001", "service_name": "Synthetic treatment",
+                "teeth": [16, 55], "description": "", "duration_minutes": 30, "surface_observations": [link]}
+        version = self.append(content={"procedure_items": [item]})
+
+        DentalToothState.objects.filter(pk=state.pk).update(revision=2)
+        state.refresh_from_db()
+        newer = append_tooth_history(tooth_state=state, encounter=self.encounter_record, author=self.doctor,
+                                    observation="New synthetic source", surface_protocol={"reference": "qa", "approval_reference": "test"})
+        self.assertNotEqual(newer.pk, source.pk)
+        self.assertEqual(read_encounter_revision(version)["content"]["procedure_items"][0]["surface_observations"], [link])
+        other_visit = Appointment.objects.create(business=self.business, client=self.patient.client, branch=self.first,
+            service=self.appointment.service, resource=self.appointment.resource,
+            start_at=self.appointment.start_at + timedelta(days=1), end_at=self.appointment.end_at + timedelta(days=1))
+        other_encounter = MedicalEncounter.objects.create(business=self.business, patient=self.patient,
+            record=self.record, appointment=other_visit, branch=self.first, primary_clinician=self.member)
+        other_surface = DentalToothState.objects.create(business=self.business, patient=self.patient, tooth=16, surface="distal")
+        other_source = append_tooth_history(tooth_state=other_surface, encounter=other_encounter, author=self.doctor,
+            observation="Another examination", surface_protocol={"reference": "qa", "approval_reference": "test"})
+        self.advance()
+        for invalid in ({**link, "tooth": 19}, {**link, "tooth": 55}, {**link, "surface": "distal"},
+                        {**link, "history_id": newer.pk + 100}, {**link, "surface": ""},
+                        {**link, "history_id": other_source.pk, "surface": "distal"}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValidationError):
+                self.append(content={"procedure_items": [{**item, "surface_observations": [invalid]}]})
+        self.assertEqual(self.encounter_record.clinical_revisions.count(), 1)
+
     def test_performed_treatment_validation_and_completion_presence(self):
         from .encounter_completion_requirements import encounter_completion_requirements
         from .encounter_content import CLINICAL_FIELDS

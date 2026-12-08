@@ -17,17 +17,18 @@ from .audit import write_patient_audit
 from .identity_crypto import encrypt_medical_value, iin_digest, medical_request_digest, normalize_iin
 from .identity_history import retain_identity_revision
 from .models import MedicalAuditEvent, PatientProfile
+from .patient_demographic_fields import PATIENT_DEMOGRAPHIC_LIMITS
 from .role_access import assert_medical_branch_permission
 
 
 def _demographics(values, business):
-    if not isinstance(values, dict) or set(values) - {"date_of_birth", "sex", "address"}:
+    if not isinstance(values, dict) or set(values) - PATIENT_DEMOGRAPHIC_LIMITS.keys():
         raise ValidationError({"demographics": "Provide only supported administrative fields."})
     result = {}
     for key, value in values.items():
         if value is None or value == "":
             continue
-        if not isinstance(value, str) or len(value) > {"date_of_birth": 10, "sex": 32, "address": 2000}[key]:
+        if not isinstance(value, str) or len(value) > PATIENT_DEMOGRAPHIC_LIMITS[key]:
             raise ValidationError({key: "Invalid administrative field."})
         if key == "date_of_birth":
             try:

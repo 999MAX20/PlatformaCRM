@@ -1,3 +1,4 @@
+import { withCrmConfirmation } from "./crm-confirm";
 import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { ru } from "../src/lib/i18n/ru";
@@ -80,9 +81,9 @@ test("personally hand code, activate, open exact PDF and revoke", async ({ page,
   await page.setViewportSize({ width: 390, height: 844 });
   await booking.getByTestId("appointment-submit").evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
   await page.screenshot({ path: info.outputPath("core-repeat-mobile.png") });
-  page.once("dialog", dialog => dialog.accept());
+
   const booked = page.waitForResponse(r => r.url().endsWith(`/api/reception/booking-requests/${requestId}/book/`));
-  await booking.getByTestId("appointment-submit").click();
+  await withCrmConfirmation(page, "accept", () => booking.getByTestId("appointment-submit").click());
   expect((await booked).status()).toBe(200);
   await expect(row).toContainText(ru["medical.reception.state.booked"]);
   await page.setViewportSize({ width: 1440, height: 1000 });

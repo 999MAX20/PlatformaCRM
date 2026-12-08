@@ -120,14 +120,14 @@ export function useI18n() {
 }
 
 export function TerminologyProvider({ transform, children }: {
-  transform: (key: string, template: string) => string;
+  transform: (key: string, template: string, language: Language) => string;
   children: ReactNode;
 }) {
   const parent = useI18n();
   const value = useMemo<I18nContextValue>(() => ({
     ...parent,
     t: (key, vars) => {
-      const template = transform(key, parent.t(key));
+      const template = transform(key, parent.t(key), parent.language);
       if (!vars) return template;
       return Object.entries(vars).reduce((text, [name, value]) => text.split(`{${name}}`).join(String(value)), template);
     },

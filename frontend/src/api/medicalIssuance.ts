@@ -35,6 +35,26 @@ async function csrf(signal?: AbortSignal) {
   if (!data.csrf_token) throw new Error("Missing CSRF token");
   return { signal, headers: { "X-CSRFToken": data.csrf_token } };
 }
+export type PatientSigningStatus = {
+  title: string;
+  revision: number;
+  iin_masked: string;
+  reviewed: boolean;
+  signed_at: string | null;
+  expires_at: string;
+};
+export const patientSmsApi = {
+  status: async (token: string, iin: string, signal?: AbortSignal) =>
+    (await publicClient.post<PatientSigningStatus>("/api/medical/patient-signing/status/", { token, iin }, await csrf(signal))).data,
+  requestCode: async (token: string, iin: string, signal?: AbortSignal) =>
+    publicClient.post("/api/medical/patient-signing/request-code/", { token, iin }, await csrf(signal)),
+  pdf: async (action: "preview" | "download", token: string, iin: string, signal?: AbortSignal) =>
+    (await publicClient.post<Blob>(`/api/medical/patient-signing/${action}/`, { token, iin },
+      { ...await csrf(signal), responseType: "blob" })).data,
+  confirm: async (token: string, iin: string, code: string, signal?: AbortSignal) =>
+    (await publicClient.post<PatientSigningStatus>("/api/medical/patient-signing/confirm/", { token, iin, code },
+      await csrf(signal))).data,
+};
 export const medicalPortalApi = {
   login: async (slug: string, code: string, signal?: AbortSignal) =>
     publicClient.post(portalPath(slug), { code }, await csrf(signal)),

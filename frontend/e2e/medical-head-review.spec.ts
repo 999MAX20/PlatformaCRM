@@ -1,3 +1,4 @@
+import { withCrmConfirmation } from "./crm-confirm";
 import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { ru } from "../src/lib/i18n/ru";
@@ -52,8 +53,8 @@ for (const language of ["ru", "kk", "en"] as const) test(`head confirms ${langua
     await head.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
     await page.screenshot({ path: info.outputPath("head-conflict-mobile.png") });
     await page.unroute("**/head-confirm/");
-    page.once("dialog", dialog => dialog.accept());
-    await head.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).click();
+
+    await withCrmConfirmation(page, "accept", () => head.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).click());
     await expect(confirm).toBeEnabled();
   }
   await page.route("**/head-confirm/", route => route.fulfill({ status: 503, json: { detail: "Synthetic head review outage" } }));

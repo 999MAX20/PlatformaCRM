@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from django.db import transaction
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from rest_framework.exceptions import ValidationError
 
 from apps.analytics.models import AnalyticsEvent
@@ -19,11 +20,12 @@ from apps.core.audit import (
     write_actor_audit_log,
     write_audit_log,
 )
-from apps.core.domain_errors import InvalidTransition
+from apps.core.domain_errors import InvalidTransition, ScheduleConflict
 from apps.core.models import AuditLog
 from apps.notifications.models import Notification
 from apps.scheduling.availability import (
     apply_working_hours_preset,
+    appointment_duration_minutes,
     business_zone as _business_zone,
     get_available_slots,
     validate_appointment_availability,
@@ -145,7 +147,7 @@ def create_appointment_from_lead(
 
 
 @transaction.atomic
-def handle_appointment_created(appointment):
+def handle_appointment_created(appointment, *, room_id=None):
     from apps.integrations.models import BusinessEvent
 
     Business.objects.select_for_update().get(pk=appointment.business_id)
@@ -161,10 +163,12 @@ def handle_appointment_created(appointment):
     )
     if not created:
         return event
+    from apps.payments.financial_events import capture_booking_price
+    capture_booking_price(appointment)
     from .resource_booking import reserve_appointment_resources
-    reserve_appointment_resources(appointment)
+    reserve_appointment_resources(appointment, room_id=room_id)
     schedule_appointment_followups(appointment)
-    notify_appointment_responsible(appointment, "New appointment created")
+    notify_appointment_responsible(appointment, "New appointment created", event_code="visit-created")
     run_automations_for_event(
         business=appointment.business,
         trigger_type=AutomationRule.TriggerTypes.APPOINTMENT_CREATED,
@@ -315,13 +319,14 @@ def add_appointment_note(*, appointment, actor, text, request=None):
 
 
 @transaction.atomic
-def reschedule_appointment(*, appointment, actor, start_at, resource=None, branch=None, reason="", request=None, expected_updated_at=None):
+def reschedule_appointment(*, appointment, actor, start_at, resource=None, branch=None, reason="", request=None,
+                           expected_updated_at=None, expected_end_at=None, use_service_duration=False, room_id=None):
     Business.objects.select_for_update().get(pk=appointment.business_id)
     from apps.scheduling.plan_lifecycle import lock_appointment_plan, touch_appointment_plan
     plan = lock_appointment_plan(appointment)
     appointment = Appointment.objects.select_related("business", "client", "lead", "service", "resource").get(pk=appointment.pk)
     if actor is not None:
-        assert_can(actor, appointment.business, Resources.APPOINTMENTS, Actions.UPDATE, obj=appointment)
+        assert_can(actor, appointment.business, Resources.APPOINTMENTS, Actions.RESCHEDULE, obj=appointment)
     _assert_appointment_version(appointment, expected_updated_at)
     if appointment.is_archived:
         raise InvalidTransition(
@@ -340,13 +345,23 @@ def reschedule_appointment(*, appointment, actor, start_at, resource=None, branc
     previous_start_at = appointment.start_at
     previous_end_at = appointment.end_at
     previous_resource_id = appointment.resource_id
-
-    from apps.branches.schedule import appointment_snapshot
+    from apps.branches.schedule import appointment_snapshot, booking_terms
     from apps.branches.access import assert_branch_access
     previous_branch_id = appointment.branch_id
     snapshot = appointment_snapshot(appointment.business, appointment.service, resource, branch or appointment.branch, appointment=appointment)
     if snapshot["branch"] and actor:
         assert_branch_access(actor, appointment.business, snapshot["branch"], active=True)
+
+    if use_service_duration and appointment.service_id:
+        _, duration_minutes, _ = booking_terms(appointment.business, appointment.service, resource, snapshot["branch"])
+    else:
+        duration_minutes = appointment_duration_minutes(appointment)
+
+    if not appointment.service_id and room_id is None:
+        from apps.branches.schedule import dental_slot_room
+
+        room_id = dental_slot_room(snapshot["branch"], resource, start_at,
+                                  start_at + timedelta(minutes=duration_minutes))
 
     end_at = validate_appointment_availability(
         appointment.business,
@@ -355,19 +370,47 @@ def reschedule_appointment(*, appointment, actor, start_at, resource=None, branc
         resource=resource,
         exclude_appointment=appointment,
         branch=snapshot["branch"],
+        duration_minutes=duration_minutes,
+        room_id=room_id,
     )
+    if expected_end_at is not None and end_at != expected_end_at:
+        raise ScheduleConflict(errors={"start_at": "The slot duration changed. Select a new slot."})
+    if duration_minutes == int(duration_minutes):
+        snapshot["booked_duration_minutes"] = int(duration_minutes)
     from .resource_booking import validate_resource_availability, set_reserved_resources
     previous_physical_resources = list(appointment.reserved_resources.values_list("resource_id", flat=True))
     physical_resources = validate_resource_availability(appointment.business, appointment.service, snapshot["branch"],
-        start_at, end_at, exclude_appointment=appointment)
+        start_at, end_at, exclude_appointment=appointment, room_id=room_id, unavailable_ids=(appointment.second_room_id,),
+        preserve_snapshot=appointment.service_id is not None)
+    if appointment.second_resource_id:
+        from .booking_extras import validate_second_assignment
+        _, second_room = validate_second_assignment(
+            business=appointment.business, branch=snapshot["branch"], primary=resource,
+            doctor_id=appointment.second_resource_id, room_id=appointment.second_room_id,
+            start=start_at, end=end_at, exclude=appointment,
+        )
+        physical_resources.append(second_room)
+    if appointment.booking_assistant_id:
+        from .booking_extras import validate_booking_assistant
+        validate_booking_assistant(business=appointment.business, branch=snapshot["branch"],
+            assistant_id=appointment.booking_assistant_id, primary=resource, secondary=appointment.second_resource,
+            start=start_at, end=end_at, exclude=appointment)
 
+    fields = ["start_at", "end_at", "resource", "status", "updated_at", *snapshot]
+    if appointment.booking_reminder:
+        planned = parse_datetime(appointment.booking_reminder["send_at"])
+        appointment.booking_reminder = {
+            **appointment.booking_reminder,
+            "send_at": (planned + (start_at - appointment.start_at)).isoformat(),
+        }
+        fields.append("booking_reminder")
     appointment.start_at = start_at
     appointment.end_at = end_at
     appointment.resource = resource
     appointment.status = previous_status
     for key, value in snapshot.items():
         setattr(appointment, key, value)
-    appointment.save(update_fields=["start_at", "end_at", "resource", "status", "updated_at", *snapshot])
+    appointment.save(update_fields=fields)
     set_reserved_resources(appointment, physical_resources)
     touch_appointment_plan(plan)
 
@@ -451,7 +494,8 @@ def apply_appointment_status(
         .get(pk=appointment.pk)
     )
     if actor is not None:
-        assert_can(actor, appointment.business, Resources.APPOINTMENTS, Actions.UPDATE, obj=appointment)
+        action = Actions.CANCEL if status_value == Appointment.Statuses.CANCELLED else Actions.UPDATE
+        assert_can(actor, appointment.business, Resources.APPOINTMENTS, action, obj=appointment)
     _assert_appointment_version(appointment, expected_updated_at)
     previous_status = appointment.status
     if appointment.is_archived:
@@ -487,7 +531,7 @@ def apply_appointment_status(
     appointment.save(update_fields=["status", "updated_at"])
     if plan is not None and status_value == Appointment.Statuses.COMPLETED:
         from apps.payments.plan_services import allocate_completed
-        allocate_completed(plan, actor, appointment=appointment)
+        allocate_completed(plan, actor, appointment=appointment, completed_at=completed_at)
     touch_appointment_plan(plan)
 
     if status_value in TERMINAL_APPOINTMENT_STATUSES:
@@ -515,7 +559,9 @@ def apply_appointment_status(
         run_appointment_cancelled_automations(appointment)
     if status_value == Appointment.Statuses.COMPLETED:
         run_appointment_completed_automations(appointment)
-    notify_appointment_responsible(appointment, f"Appointment status changed to {status_value}", actor=actor)
+    notify_appointment_responsible(appointment, f"Appointment status changed to {status_value}", actor=actor,
+        event_code={"confirmed": "visit-confirmed", "rescheduled": "visit-rescheduled", "cancelled": "visit-cancelled",
+                    "completed": "visit-completed", "no_show": "visit-no-show"}.get(status_value, ""))
     if audit_metadata is not None:
         lifecycle_metadata = {
             "kind": "lifecycle",
@@ -639,7 +685,7 @@ def create_appointment_follow_up_task(*, appointment, actor, request=None, reaso
             },
         )
     if task.assignee_id:
-        create_task_notification(task, f"New appointment follow-up task: {task.title}")
+        create_task_notification(task, f"New appointment follow-up task: {task.title}", event_code="task-created")
     return task
 
 
@@ -670,7 +716,7 @@ def _appointment_follow_up_task_spec(appointment, *, reason=""):
     return None
 
 
-def notify_appointment_responsible(appointment, text, *, actor=None, priority=None):
+def notify_appointment_responsible(appointment, text, *, actor=None, priority=None, event_code=""):
     from apps.notifications.routing import filter_notification_recipients
 
     recipient = appointment_responsible_user(appointment, actor=actor)
@@ -678,7 +724,7 @@ def notify_appointment_responsible(appointment, text, *, actor=None, priority=No
         return None
     priority = priority or Notification.Priorities.NORMAL
     if not filter_notification_recipients(business=appointment.business, users=[recipient],
-                                         category=Notification.Categories.SALES, priority=priority):
+                                         category=Notification.Categories.APPOINTMENTS, priority=priority):
         return None
     return Notification.objects.create(
         business=appointment.business,
@@ -686,9 +732,10 @@ def notify_appointment_responsible(appointment, text, *, actor=None, priority=No
         client=appointment.client,
         appointment=appointment,
         channel=Notification.Channels.SYSTEM,
-        category=Notification.Categories.SALES,
+        category=Notification.Categories.APPOINTMENTS,
         priority=priority,
         text=text,
+        event_code=event_code,
         send_at=timezone.now(),
         status=Notification.Statuses.PENDING,
         action_url=f"/app/appointments/{appointment.id}",
@@ -774,7 +821,7 @@ def schedule_post_service_followup(appointment, *, responsible_user=None):
 def cancel_appointment_followups(appointment):
     from apps.scheduling.message_settings import UNFINISHED_DELIVERY_STATUSES
     labels = {APPOINTMENT_CONFIRMATION_LABEL, APPOINTMENT_REMINDER_LABEL, APPOINTMENT_THANK_YOU_LABEL}
-    labels.update(appointment.business.appointment_message_settings.values_list("label", flat=True))
+    labels.update(appointment.business.appointment_message_settings.filter(is_custom=False).values_list("label", flat=True))
     return Notification.objects.filter(
         business=appointment.business,
         appointment=appointment,
@@ -786,7 +833,7 @@ def cancel_appointment_followups(appointment):
 def queue_appointment_message(appointment, setting, *, responsible_user=None):
     from apps.notifications.routing import filter_notification_recipients
 
-    if not setting.is_enabled:
+    if setting.is_custom or not setting.is_enabled:
         return None
     channel = _appointment_notification_channel(appointment.client, setting.channel_policy, scenario=setting.scenario)
     if setting.scenario == "confirmation" and channel == "whatsapp" and appointment.status == Appointment.Statuses.CONFIRMED:
@@ -796,13 +843,14 @@ def queue_appointment_message(appointment, setting, *, responsible_user=None):
             return None
     recipient = None if channel != Notification.Channels.SYSTEM else (responsible_user or appointment_responsible_user(appointment))
     priority = Notification.Priorities.HIGH if setting.scenario == "confirmation" else Notification.Priorities.NORMAL
-    if recipient is not None and not filter_notification_recipients(business=appointment.business, users=[recipient], category=Notification.Categories.SALES, priority=priority):
+    if recipient is not None and not filter_notification_recipients(business=appointment.business, users=[recipient], category=Notification.Categories.APPOINTMENTS, priority=priority):
         return None
     anchor = appointment.end_at if setting.scenario == "thank_you" else appointment.start_at
     return Notification.objects.create(
         business=appointment.business, recipient=recipient, client=appointment.client, appointment=appointment,
-        channel=channel, category=Notification.Categories.SALES, priority=priority,
+        channel=channel, category=Notification.Categories.APPOINTMENTS, priority=priority,
         text=render_appointment_message(appointment, setting.template_text),
+        event_code={"confirmation": "visit-confirmation", "reminder": "visit-reminder", "thank_you": "visit-thank-you"}.get(setting.scenario, "") if channel == "system" else "",
         send_at=max(timezone.now() + timedelta(minutes=5), anchor + timedelta(minutes=setting.offset_minutes)),
         status=Notification.Statuses.PENDING, action_url=f"/app/appointments/{appointment.id}",
         action_label=APPOINTMENT_MESSAGE_DEFAULTS[setting.scenario]["label"],
@@ -815,6 +863,7 @@ def ensure_appointment_message_settings(business):
         setting, _ = AppointmentMessageSetting.objects.get_or_create(
             business=business,
             scenario=scenario,
+            is_custom=False,
             defaults={
                 "label": defaults["label"],
                 "offset_minutes": defaults["offset_minutes"],
@@ -828,7 +877,7 @@ def ensure_appointment_message_settings(business):
 
 
 def get_appointment_message_setting(business, scenario):
-    setting = AppointmentMessageSetting.objects.filter(business=business, scenario=scenario).first()
+    setting = AppointmentMessageSetting.objects.filter(business=business, scenario=scenario, is_custom=False).first()
     if setting:
         return setting
     defaults = APPOINTMENT_MESSAGE_DEFAULTS[scenario]
@@ -850,7 +899,7 @@ def render_appointment_message(appointment, template_text):
     values = {
         "business_name": appointment.business.name,
         "client_name": appointment.client.full_name or appointment.client.phone or "клиент",
-        "service_name": appointment.service.name,
+        "service_name": appointment.service.name if appointment.service_id else "",
         "resource_name": appointment.resource.name if appointment.resource_id else "",
         "resource_text": f" у {appointment.resource.name}" if appointment.resource_id else "",
         "date": local_start.strftime("%d.%m"),

@@ -12,10 +12,7 @@ The goal is not another redesign from scratch. The goal is to remove the remaini
 
 Use the current ZANI visual source of truth:
 
-- `docs/design-system.md`
-- `docs/WARM_PREMIUM_CRM_REDESIGN_BRIEF.md`
 - `actual_docs/APP_2_WORKBENCH_EXECUTION_ROADMAP.md`
-- `plan/ui_ux_design_system_reform.md`
 
 Visual direction:
 

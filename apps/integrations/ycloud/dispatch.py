@@ -9,6 +9,7 @@ from apps.bots.models import BotMessage
 from apps.integrations.channel_boundary import lock_channel_for_setup
 from apps.integrations.ycloud import client
 from apps.integrations.ycloud.models import YCloudConnection, YCloudDispatch
+from apps.notifications.realtime import notify_inbox_change
 
 
 RANK = {"submitting": 0, "unknown": 0, "accepted": 1, "sent": 2, "rejected": 2.5, "delivered": 3, "read": 4}
@@ -164,4 +165,7 @@ def apply_status(binding, data):
     attempt.save()
     # Old receipts remain historical evidence after a deliberate retry.
     if not YCloudDispatch.objects.filter(message=message, pk__gt=attempt.pk).exists():
+        previous = (message.status, message.delivered_at, message.read_at)
         _project(attempt, message, data)
+        if previous != (message.status, message.delivered_at, message.read_at):
+            notify_inbox_change(message.conversation.business_id, message.conversation_id)

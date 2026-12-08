@@ -3,11 +3,14 @@ import { managementApi, type ManagementCatalog, type ManagementService, type Ser
 import { Input } from "../../components/ui/Input";
 import { Textarea } from "../../components/ui/Textarea";
 import { useI18n } from "../../lib/i18n";
+import { useActiveBusiness } from "../../hooks/useBusiness";
 import type { Id } from "../../types";
+import { Form057CatalogCategory } from "../medical/documents/Form057CatalogCategory";
 import { EntityChoices, FormShell } from "./FormShell";
 
 export function ServiceEditor({ data, business, item, selectedBranch, onClose }: { data: ManagementCatalog; business: Id; item?: ManagementService; selectedBranch?: Id; onClose: () => void }) {
   const { t } = useI18n();
+  const { business: activeBusiness } = useActiveBusiness();
   const [active, setActive] = useState(item?.is_active ?? true);
   const [name, setName] = useState(item?.name || "");
   const [description, setDescription] = useState(item?.description || "");
@@ -33,9 +36,11 @@ export function ServiceEditor({ data, business, item, selectedBranch, onClose }:
     <EntityChoices label={t("branches.title")} options={branches} selected={locations.map(row => row.branch)} empty={t("management.noBranches")} onChange={ids => setLocations(ids.map(id => locations.find(row => row.branch === id) || { branch: id, specialist_ids: [], room_ids: [] }))} />
     {locations.map(location => <section key={location.branch} className="min-w-0 space-y-4 rounded-control border border-platforma-border p-4">
       <h3 className="text-sm font-semibold">{branches.find(branch => branch.id === location.branch)?.name}</h3>
-      <EntityChoices label={t("management.specialists")} options={data.resources.filter(resource => resource.resource_type === "staff" && !resource.retired_at && !resource.archived_at)} selected={location.specialist_ids} onChange={ids => update(location.branch, { specialist_ids: ids })} empty={t("management.noSpecialists")} />
+      <EntityChoices label={t("management.specialists")} options={data.resources.filter(resource => resource.resource_type === "staff" && !resource.retired_at && !resource.archived_at
+        && (data.can_create_resource || data.assignments.some(link => link.branch === location.branch && link.resource === resource.id && link.is_active)))} selected={location.specialist_ids} onChange={ids => update(location.branch, { specialist_ids: ids })} empty={t("management.noSpecialists")} />
       {requiresRoom && <EntityChoices label={t("management.suitableRooms")} options={data.resources.filter(resource => resource.resource_type !== "staff" && resource.branch === location.branch && resource.is_active && !resource.archived_at)} selected={location.room_ids} onChange={ids => update(location.branch, { room_ids: ids })} empty={t("management.noRooms")} />}
     </section>)}
     <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={active} onChange={event => setActive(event.target.checked)} />{t("management.active")}</label>
+    {item && activeBusiness?.business_type === "dentistry" && <Form057CatalogCategory key={item.id} businessId={business} serviceId={item.id} />}
   </FormShell>;
 }

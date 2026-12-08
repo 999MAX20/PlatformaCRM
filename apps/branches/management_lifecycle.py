@@ -5,6 +5,7 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.activities.services import write_activity_event
+from apps.businesses.access import Resources
 from apps.core.archive import can_hard_delete
 from apps.core.audit import write_audit_log
 from apps.core.domain_errors import FutureAppointmentsConflict, InvalidTransition
@@ -40,7 +41,7 @@ def change_state(*, business, request, kind, identifier, operation):
     model = {"services": Service, "staff": Resource, "rooms": Resource, "branches": Branch}[kind]
     filters = {"resource_type": "staff"} if kind == "staff" else {"resource_type__in": ROOM_TYPES} if kind == "rooms" else {}
     item = entity(model, business, identifier, **filters)
-    authorize_write(business, request.user, item)
+    authorize_write(business, request.user, item, resource=Resources.CLINIC_SERVICES if kind == "services" else Resources.SETTINGS)
     if kind == "services":
         assert_all_branch_access(request.user, business)
     elif kind == "staff":

@@ -39,6 +39,9 @@ class OpenAICompatibleProvider(BaseAIProvider):
                 headers["X-Title"] = self.app_name
         return headers
 
+    def _prepare_payload(self, prompt, payload):
+        return payload
+
     def generate_text(self, prompt, *, model, temperature, timeout_seconds):
         if not self.api_key:
             raise AIProviderError("AI provider is not configured.", code="not_configured", retryable=False)
@@ -53,8 +56,7 @@ class OpenAICompatibleProvider(BaseAIProvider):
         }
         if getattr(prompt, "response_format", None):
             payload["response_format"] = prompt.response_format
-        if self.provider == "openrouter" and getattr(prompt, "provider_options", None):
-            payload["provider"] = prompt.provider_options
+        payload = self._prepare_payload(prompt, payload)
         endpoint = self.base_url.rstrip("/") + "/chat/completions"
         api_request = request.Request(
             endpoint,
@@ -69,7 +71,8 @@ class OpenAICompatibleProvider(BaseAIProvider):
         except error.HTTPError as exc:
             # Provider bodies/URLs may contain customer data or credentials.
             retryable = exc.code in {408, 429} or exc.code >= 500
-            code = "rate_limited" if exc.code == 429 else "provider_unavailable" if retryable else "provider_rejected"
+            code = {402: "budget_limited", 429: "rate_limited"}.get(
+                exc.code, "provider_unavailable" if retryable else "provider_rejected")
             raise AIProviderError("AI provider could not complete the request.", code=code, retryable=retryable) from None
         except (OSError, UnicodeDecodeError, json.JSONDecodeError):
             raise AIProviderError("AI provider could not complete the request.") from None

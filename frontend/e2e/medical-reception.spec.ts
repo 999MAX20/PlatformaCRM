@@ -1,3 +1,4 @@
+import { withCrmConfirmation } from "./crm-confirm";
 import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { openClinicalWorkspace } from "./clinical-card-navigation";
@@ -215,8 +216,8 @@ for (const mode of ["book", "link", "recovery", "handover", "handover_kk", "hand
   const alternative = page.getByRole("option", { name: fixture.alternative_service, exact: true });
   const alternativeName = await alternative.textContent();
   await alternative.click();
-  page.once("dialog", dialog => dialog.dismiss());
-  await form.getByRole("button", { name: t["common.back"], exact: true }).click();
+
+  await withCrmConfirmation(page, "dismiss", () => form.getByRole("button", { name: t["common.back"], exact: true }).click());
   await expect(service).toContainText(alternativeName!);
   const recommended = new Date(appointment.start_at); recommended.setUTCDate(recommended.getUTCDate() + 7);
   await form.getByLabel(t["medical.reception.from"], { exact: true }).fill(recommended.toISOString().slice(0, 10));
@@ -232,7 +233,7 @@ for (const mode of ["book", "link", "recovery", "handover", "handover_kk", "hand
   await page.screenshot({ path: info.outputPath("follow-up-mobile.png") });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   const back = form.getByRole("button", { name: t["common.back"], exact: true });
-  page.once("dialog", dialog => dialog.dismiss()); await back.click();
+   await withCrmConfirmation(page, "dismiss", () => back.click());
   await expect(duration).toHaveValue("45");
   let fail = true;
   const keys: string[] = [];

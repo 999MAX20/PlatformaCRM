@@ -11,7 +11,8 @@ from apps.clients.models import Client
 from apps.scheduling.models import Appointment, AppointmentResource, Resource
 from apps.services.models import Service
 from .appointment_access import assert_appointment_medical_basis
-from .models import MedicalRoleAssignment, PatientProfile
+from .appointment_context import read_appointment_clinical_context
+from .models import DentalMedicalRecord, MedicalRoleAssignment, PatientProfile
 from . import tests_role_access as role_fixtures
 
 
@@ -43,6 +44,20 @@ class AppointmentMedicalBasisTests(TestCase):
                 Appointment.objects.filter(pk=self.appointment.pk).update(status=status,
                     start_at=timezone.now() - timedelta(minutes=10), end_at=timezone.now() + timedelta(minutes=20))
                 self.basis()
+
+    def test_booking_by_reason_keeps_medical_record_visible_with_the_same_access_basis(self):
+        Appointment.objects.filter(pk=self.appointment.pk).update(service=None, booking_reason="Synthetic complaint")
+        record = DentalMedicalRecord.objects.create(business=self.business, patient=self.patient, number="QA-RECORD",
+                                                    opened_by=self.owner)
+        self.basis()
+        context = read_appointment_clinical_context(actor=self.doctor, business_id=self.business.pk,
+                                                     appointment_id=self.appointment.pk)
+        self.assertEqual(context["active_record"]["id"], record.pk)
+        self.assertEqual(context["active_record"]["number"], "QA-RECORD")
+        self.assignment.branches.clear()
+        with self.assertRaises(PermissionDenied):
+            read_appointment_clinical_context(actor=self.doctor, business_id=self.business.pk,
+                                              appointment_id=self.appointment.pk)
 
     def test_terminal_or_archived_appointment_does_not_leave_access(self):
         for values in ({"status": "completed"}, {"status": "cancelled"}, {"status": "no_show"},

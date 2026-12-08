@@ -27,7 +27,7 @@ class PatientMatchesRequireReview(InvalidTransition):
 
 @transaction.atomic
 def register_new_patient(*, actor, business_id, branch_id, full_name, phone, email, demographics,
-                         iin, confirmed_separate_person, idempotency_key):
+                         iin, confirmed_separate_person, idempotency_key, source_detail="", notes=""):
     actor, business, branch = reception_context(actor=actor, business_id=business_id, branch_id=branch_id, action="create")
     Business.objects.select_for_update().get(pk=business.pk)
     actor, business, branch = reception_context(actor=actor, business_id=business_id, branch_id=branch_id, action="create")
@@ -37,14 +37,16 @@ def register_new_patient(*, actor, business_id, branch_id, full_name, phone, ema
         raise ValidationError({"confirmed_separate_person": "Confirm whether this is a separate person."})
     if not isinstance(idempotency_key, str) or not idempotency_key.strip() or len(idempotency_key) > 128:
         raise ValidationError({"idempotency_key": "Provide an idempotency key of at most 128 characters."})
-    serializer = ClientSerializer(data={"business": business.pk, "full_name": full_name, "phone": phone, "email": email},
+    details = {key: value for key, value in {"source_detail": source_detail, "notes": notes}.items() if value}
+    serializer = ClientSerializer(data={"business": business.pk, "full_name": full_name, "phone": phone, "email": email, **details},
                                   context={"actor": actor})
     serializer.is_valid(raise_exception=True)
     values = _demographics(demographics, business)
     identifier = normalize_iin(iin) if iin not in (None, "") else None
     digest = iin_digest(identifier, business_id=business.pk) if identifier else None
     client_fields = {key: serializer.validated_data.get(key, "") for key in ("full_name", "phone", "email")}
-    fingerprint = medical_request_digest({**client_fields, "demographics": values, "iin": identifier,
+    fingerprint = medical_request_digest({**client_fields, **{key: serializer.validated_data[key] for key in details if serializer.validated_data.get(key)},
+        "demographics": values, "iin": identifier,
         "confirmed_separate_person": confirmed_separate_person}, business_id=business.pk)
     command_key = medical_request_digest({"key": idempotency_key}, business_id=business.pk)
 

@@ -39,6 +39,8 @@ class Business(TimeStampedModel):
     city = models.CharField(max_length=128, blank=True)
     address = models.CharField(max_length=255, blank=True)
     phone = models.CharField(max_length=32, blank=True)
+    contact_email = models.EmailField(blank=True)
+    website = models.URLField(blank=True)
     whatsapp = models.CharField(max_length=64, blank=True)
     telegram = models.CharField(max_length=64, blank=True)
     instagram = models.CharField(max_length=64, blank=True)
@@ -146,6 +148,12 @@ class BusinessCapability(TimeStampedModel):
         return f"{self.business}: {self.module_key}={self.is_enabled}"
 
 
+class StaffPosition(models.TextChoices):
+    ADMINISTRATOR = "administrator", "Administrator"
+    DOCTOR = "doctor", "Doctor"
+    ASSISTANT = "assistant", "Assistant"
+
+
 class BusinessMember(TimeStampedModel):
     class Roles(models.TextChoices):
         OWNER = "owner", "Owner"
@@ -168,6 +176,9 @@ class BusinessMember(TimeStampedModel):
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="members")
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="business_memberships")
     role = models.CharField(max_length=32, choices=Roles.choices, default=Roles.SPECIALIST)
+    staff_position = models.CharField(max_length=16, choices=StaffPosition.choices, blank=True, default="")
+    colleague_access = models.JSONField(default=list, blank=True)
+    crm_access = models.JSONField(default=dict, blank=True)
     business_role = models.ForeignKey(
         "BusinessRole",
         on_delete=models.SET_NULL,
@@ -317,6 +328,7 @@ class RoutingPolicy(TimeStampedModel):
         default=UnavailableStrategies.KEEP_ASSIGNED,
     )
     eligible_roles = models.JSONField(default=list, blank=True)
+    eligible_member_ids = models.JSONField(default=None, null=True, blank=True)
     sla_minutes = models.PositiveIntegerField(default=30)
     last_assigned_member = models.ForeignKey(
         BusinessMember,
@@ -438,12 +450,16 @@ class BusinessInvitation(TimeStampedModel):
     phone = models.CharField(max_length=32, blank=True)
     telegram = models.CharField(max_length=64, blank=True)
     full_name = models.CharField(max_length=255, blank=True)
+    staff_position = models.CharField(max_length=16, choices=StaffPosition.choices, blank=True, default="")
+    colleague_access = models.JSONField(default=list, blank=True)
     role = models.CharField(
         max_length=32,
         choices=BusinessMember.Roles.choices,
         default=BusinessMember.Roles.SPECIALIST,
     )
+    crm_access = models.JSONField(default=dict, blank=True)
     business_role = models.ForeignKey(BusinessRole, on_delete=models.SET_NULL, null=True, blank=True, related_name="invitations")
+    branch_access = models.JSONField(null=True, blank=True, default=None)
     team = models.ForeignKey(Team, on_delete=models.SET_NULL, null=True, blank=True, related_name="invitations")
     invited_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="sent_business_invitations")
     delivery_channel = models.CharField(max_length=32, choices=DeliveryChannels.choices, default=DeliveryChannels.MANUAL)

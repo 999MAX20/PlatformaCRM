@@ -112,6 +112,17 @@ class AgentReadinessDiagnosticsTests(TestCase):
         self.api.force_authenticate(self.other_owner)
         self.assertEqual(self.api.get(f"/api/bots/{self.bot.pk}/").status_code, 404)
 
+    def test_editor_can_detect_legacy_channel_actions_without_channel_config(self):
+        BotChannel.objects.create(bot=self.bot, channel="telegram", status="draft", config_json={
+            "auto_crm_pipeline": {"mode": "lead_task", "enabled": True},
+            "private_marker": "channel-config-isnt-returned",
+        })
+        readiness = self.readiness()
+        self.assertIs(readiness["legacy_channel_actions"], True)
+        self.assertNotIn("channel-config-isnt-returned", str(readiness))
+        BotChannel.objects.filter(bot=self.bot, channel="telegram").update(config_json={})
+        self.assertIs(self.readiness()["legacy_channel_actions"], False)
+
     def test_agent_inbox_summary_counts_only_accessible_selected_agent(self):
         sibling = Bot.objects.create(business=self.business, name="Sibling")
         foreign = Bot.objects.create(business=self.other_business, name="Foreign")
@@ -121,6 +132,26 @@ class AgentReadinessDiagnosticsTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["total"], 1)
         self.assertEqual(response.data["handoff_required"], 1)
+        self.assertEqual(response.data["handoff_categories"], {"other": 1})
         response = self.api.get("/api/inbox/conversations/summary/", {"bot": foreign.pk})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["total"], 0)
+        self.assertEqual(response.data["handoff_categories"], {})
+
+    def test_handoff_category_filter_matches_counts_without_closed_or_sibling_dialogues(self):
+        sibling = Bot.objects.create(business=self.business, name="Sibling")
+        for bot in (self.bot, sibling):
+            for reason, safety, status in (
+                ("manual text", "human_request", "open"),
+                ("manual text", "configured_handoff", "open"),
+                ("missing data", "missing_public_fact", "open"),
+                ("AI unavailable; manager review required.", "", "open"),
+                ("AI unavailable; manager review required.", "", "closed"),
+            ):
+                BotConversation.objects.create(business=self.business, bot=bot, channel="website", status=status,
+                    handoff_required=True, handoff_reason=reason, ai_safety_state={"reason": safety})
+        filters = {"bot": self.bot.pk}
+        summary = self.api.get("/api/inbox/conversations/summary/", filters)
+        self.assertEqual(summary.data["handoff_categories"], {"customer": 1, "rule": 1, "missing_data": 1, "provider": 1})
+        rows = self.api.get("/api/inbox/conversations/", {**filters, "handoff_category": "provider"}).data["results"]
+        self.assertEqual([(row["status"], row["handoff_reason"]) for row in rows], [("open", "AI unavailable; manager review required.")])

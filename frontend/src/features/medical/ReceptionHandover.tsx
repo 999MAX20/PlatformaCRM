@@ -1,3 +1,4 @@
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
 import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { medicalReceptionApi as api, type FollowUpOption, type ReceptionRequest } from "../../api/medicalReception";
@@ -14,6 +15,7 @@ export function ReceptionHandover({ businessId, row, timeZone, onDirty, onPendin
   businessId: number; row: ReceptionRequest; timeZone: string; onDirty: (value: boolean) => void;
   onPending: (value: boolean) => void; onDenied: (cause: unknown) => void; onDone: () => void;
 }) {
+  const confirmCrm = useCrmConfirm();
   const { t } = useI18n();
   const [target, setTarget] = useState<FollowUpOption | "queue" | null>(null);
   const [reason, setReason] = useState("");
@@ -51,7 +53,8 @@ export function ReceptionHandover({ businessId, row, timeZone, onDirty, onPendin
   const options = selected && !choices.some(item => item.id === selected.id) ? [selected, ...choices] : choices;
   async function submit() {
     if (!target || !reason.trim() || inFlight.current || conflict) return;
-    if (!window.confirm(t("medical.reception.confirmTransfer"))) return;
+    if (!(await confirmCrm(t("medical.reception.confirmTransfer")))) return;
+    if (inFlight.current) return;
     const payload = { business_id: businessId, expected_revision: row.revision,
       assignee_id: target === "queue" ? null : target.id, reason: reason.trim() };
     const fingerprint = JSON.stringify(payload);
@@ -72,8 +75,8 @@ export function ReceptionHandover({ businessId, row, timeZone, onDirty, onPendin
     <h2 ref={title} tabIndex={-1} className="text-lg font-semibold">{t("medical.reception.handover")}</h2>
     <p className="break-words">{row.client_name} · {row.service_name}</p>
     {error ? <ErrorState message={conflict ? t("medical.clinical.conflict") : getApiErrorMessage(error)} /> : null}
-    {conflict ? <Button size="lg" variant="secondary" onClick={() => {
-      if (window.confirm(t("medical.clinical.discard"))) { onDirty(false); onDone(); }
+    {conflict ? <Button size="lg" variant="secondary" onClick={async () => {
+      if ((await confirmCrm(t("medical.clinical.discard")))) { onDirty(false); onDone(); }
     }}>{t("medical.clinical.reload")}</Button> : row.actions.transfer ? <form className="space-y-4" onSubmit={event => { event.preventDefault(); void submit(); }}>
       <Input label={t("medical.reception.searchRecipient")} value={search} maxLength={120} disabled={pending}
         onChange={event => { setSearch(event.target.value); setOffset(0); }} />

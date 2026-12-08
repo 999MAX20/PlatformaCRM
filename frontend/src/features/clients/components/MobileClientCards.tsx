@@ -15,7 +15,7 @@ export function MobileClientCards({ rows, onOpenClient, customColumns, t }: {
   const { language } = useI18n();
   const { business } = useActiveBusiness();
   return <ul className="divide-y divide-platforma-border md:hidden">{rows.map(row => <li key={row.client.id} className="p-4">
-    <button type="button" data-testid="client-card-action-open" onClick={() => onOpenClient(row.client.id)} className="platforma-focus-ring block w-full space-y-2 rounded text-left">
+    <button type="button" data-testid="client-card-action-open" data-client-id={row.client.id} onClick={() => onOpenClient(row.client.id)} className="platforma-focus-ring block w-full space-y-2 rounded text-left">
       <span className="flex items-start justify-between gap-3"><span className="min-w-0 break-words font-medium text-brand-700">{row.client.full_name}</span><ClientStatusBadge status={row.status} t={t} /></span>
       <span className="block break-all text-xs text-platforma-subtle">{row.client.phone || row.client.email || t("clients.noContacts")}</span>
       {row.lastContactAt && <span className="block text-xs text-platforma-subtle">{t("clients.lastActivity")}: {formatDateTime(row.lastContactAt, business?.timezone || "Asia/Qyzylorda", true, language)}</span>}

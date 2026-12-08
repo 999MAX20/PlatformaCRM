@@ -38,6 +38,42 @@ class AgentConfigurationTests(TestCase):
         self.assertEqual(self.profile.language, "kk")
         self.assertEqual(response.data["profile"]["id"], self.profile.id)
 
+    def test_localized_greeting_messages_are_saved_and_blank_entries_use_defaults(self):
+        payload = self.payload()
+        payload["bot"]["settings_json"]["greeting_messages"] = {
+            "ru": "  Здравствуйте! Я Sinmend 👋  ", "kk": "Сәлеметсіз бе!", "en": "  ",
+        }
+        response = self.api.put(self.url, payload, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.bot.refresh_from_db()
+        self.assertEqual(self.bot.settings_json["greeting_messages"], {
+            "ru": "Здравствуйте! Я Sinmend 👋", "kk": "Сәлеметсіз бе!",
+        })
+
+    def test_malformed_or_sensitive_greeting_cannot_be_saved(self):
+        invalid_greetings = [[], {"fr": "Bonjour"}, {"ru": 5}, {"en": "x" * 501}, {"kk": "\x00"},
+                             {"ru": "password: example-only"}]
+        for greetings in invalid_greetings:
+            with self.subTest(greetings=greetings):
+                payload = self.payload()
+                payload["bot"]["settings_json"]["greeting_messages"] = greetings
+                response = self.api.put(self.url, payload, format="json")
+                self.assertEqual(response.status_code, 400, response.data)
+                self.assert_unchanged()
+
+    def test_appointment_switches_require_configuration_and_are_independent(self):
+        data = self.payload()
+        settings = data["bot"]["settings_json"]
+        settings.update(auto_reschedule=True, auto_cancel=False, _appointment_change_actor_id=999999)
+        direct = self.api.patch(f"/api/bots/{self.bot.id}/", {"settings_json": settings}, format="json")
+        self.assertEqual(direct.status_code, 400)
+        response = self.api.put(self.url, data, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.bot.refresh_from_db()
+        self.assertTrue(self.bot.settings_json["auto_reschedule"])
+        self.assertFalse(self.bot.settings_json["auto_cancel"])
+        self.assertEqual(self.bot.settings_json["_appointment_change_actor_id"], self.user.pk)
+
     def test_invalid_either_half_preserves_both(self):
         for section, field, value in [("profile", "tone", "invalid"), ("bot", "settings_json", {"temperature": 8})]:
             with self.subTest(section=section):

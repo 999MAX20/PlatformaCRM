@@ -31,7 +31,16 @@ async function mockStream(page: Page, fail = false) {
   return { isClosed: () => closed };
 }
 
-test("live words precede stop, final remains editable and CRM requires fresh approval", async ({ page }, info) => {
+async function recordFromMascot(page: Page) {
+  const trigger = page.locator("[data-formy-launcher]");
+  await trigger.click();
+  const dock = page.locator(".formy-dock:not([data-learning])");
+  await dock.locator(".formy-pet").hover();
+  await dock.getByRole("button", { name: ru["voice.record"], exact: true }).click();
+  return { dock, panel: dock.getByRole("dialog", { name: ru["voice.formy"], exact: true }) };
+}
+
+test("live words precede stop, final is sent once and CRM requires fresh approval", async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const session = await crmSession(page, fixture.email);
   const before = await session.list("appointments");
@@ -39,31 +48,27 @@ test("live words precede stop, final remains editable and CRM requires fresh app
     { key: `voice-thread:v2:${fixture.user}:${fixture.business}`, thread: fixture.threads.live });
   await mockStream(page);
   await page.goto("/app/clients");
-  const trigger = page.getByRole("button", { name: ru["voice.title"], exact: true });
-  await trigger.click();
-  const panel = page.getByRole("dialog", { name: ru["voice.title"], exact: true });
-  await panel.getByRole("button", { name: ru["voice.record"], exact: true }).click();
+  const sent: string[] = [];
+  page.on("request", request => {
+    if (request.method() === "POST" && request.url().endsWith("/turns/")) sent.push(request.postDataJSON().message);
+  });
+  const { dock, panel } = await recordFromMascot(page);
   await expect(panel.getByTestId("voice-live-transcript")).toHaveText("Толық аты-жөні Әсел Сынақ");
   await expect(panel.getByRole("button", { name: ru["voice.stop"], exact: true })).toBeVisible();
   expect((await session.list("appointments")).length).toBe(before.length);
   await page.screenshot({ path: info.outputPath("live-words-390.png"), fullPage: true });
+  expect(sent).toEqual([]);
   await panel.getByRole("button", { name: ru["voice.stop"], exact: true }).click();
-  const input = panel.getByRole("textbox", { name: ru["voice.transcript"], exact: true });
-  await expect(input).toHaveValue("Толық аты-жөні Әсел Сынақ");
-  await expect(input).toBeFocused();
-  await input.fill("Толық аты-жөні Әсел Сынақ, пожалуйста");
-  expect((await session.list("appointments")).length).toBe(before.length);
-  await page.screenshot({ path: info.outputPath("live-edit-390.png"), fullPage: true });
-  await panel.getByRole("button", { name: ru["agentChat.send"], exact: true }).click();
   const confirm = panel.getByRole("button", { name: ru["agentChat.confirm"], exact: true });
   await expect(confirm).toBeEnabled();
+  expect(sent).toEqual(["Толық аты-жөні Әсел Сынақ"]);
   await expect(panel).toContainText("Әсел Сынақ");
   await expect(panel).toContainText("09:00");
   expect((await session.list("appointments")).length).toBe(before.length);
   await confirm.focus(); await page.keyboard.press("Enter");
   await expect.poll(async () => (await session.list("appointments")).length).toBe(before.length + 1);
   await page.keyboard.press("Escape");
-  await expect(trigger).toBeFocused();
+  await expect(dock.locator(".formy-pet")).toBeFocused();
 });
 
 test("interrupted stream retains partial for explicit editing, no automatic command", async ({ page }, info) => {
@@ -120,7 +125,7 @@ test("microphone denial closes the issued stream and keeps text input usable", a
   await expect(panel.getByRole("textbox", { name: ru["voice.transcript"], exact: true })).toBeEditable();
 });
 
-test("batch fallback also requires transcript review before sending", async ({ page }, info) => {
+test("batch fallback sends exactly one final transcript after stopping", async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await crmSession(page, fixture.email);
   await page.evaluate(() => localStorage.setItem("ai_smb_language", "ru"));
@@ -132,12 +137,10 @@ test("batch fallback also requires transcript review before sending", async ({ p
   });
   await page.route("**/api/ai/speech/", route => route.fulfill({ json: { text: "Создай задачу позвонить клиенту завтра" } }));
   await page.goto("/app/clients");
-  await page.getByRole("button", { name: ru["voice.title"], exact: true }).click();
-  const panel = page.getByRole("dialog", { name: ru["voice.title"], exact: true });
-  await expect(panel).toContainText(ru["voice.batchTranscription"]);
-  await panel.getByRole("button", { name: ru["voice.record"], exact: true }).click();
-  await panel.getByRole("button", { name: ru["voice.stop"], exact: true }).click();
-  await expect(panel.getByRole("textbox", { name: ru["voice.transcript"], exact: true })).toHaveValue("Создай задачу позвонить клиенту завтра");
+  const { panel } = await recordFromMascot(page);
   expect(commands).toBe(0);
-  await page.screenshot({ path: info.outputPath("batch-review-390.png") });
+  await panel.getByRole("button", { name: ru["voice.stop"], exact: true }).click();
+  await expect(panel.getByText("Создай задачу позвонить клиенту завтра", { exact: true })).toBeVisible();
+  await expect.poll(() => commands).toBe(1);
+  await page.screenshot({ path: info.outputPath("batch-sent-390.png") });
 });

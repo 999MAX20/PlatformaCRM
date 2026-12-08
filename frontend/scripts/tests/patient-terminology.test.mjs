@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readdir } from "node:fs/promises";
+import { dentalAppointmentCopy } from "../../src/features/medical/dentalAppointmentCopy.ts";
 import { patientRoute, patientTemplate } from "../../src/features/medical/patientTerminology.ts";
 import { recordReturnPath } from "../../src/features/calendar/recordFilters.ts";
+import { staffLabelKey } from "../../src/lib/staffPosition.ts";
 import { clients as ru } from "../../src/lib/i18n/ru/clients.ts";
 import { clients as kk } from "../../src/lib/i18n/kk/clients.ts";
 import { clients as en } from "../../src/lib/i18n/en/clients.ts";
@@ -43,6 +46,45 @@ test("technical and public terminology stays unchanged", () => {
   assert.equal(patientTemplate("integrations.oauthClient", "Client ID"), "Client ID");
   assert.equal(patientTemplate("signup.client", "Клиент"), "Клиент");
   assert.equal(patientTemplate("platform.client", "Client"), "Client");
+});
+
+test("dental staff titles use the clinic position and keep other meanings separate", () => {
+  assert.equal(patientTemplate("settings.role.owner", "Владелец", "ru"), "Директор");
+  assert.equal(patientTemplate("medical.roles.kind.reception", "Reception", "en"), "Administrator");
+  assert.equal(patientTemplate("medical.reception.send", "Передать на ресепшн", "ru"), "Передать администратору");
+  assert.equal(patientTemplate("management.specialists", "Мамандар", "kk"), "Дәрігерлер");
+  assert.equal(patientTemplate("calendar.dayByStaff", "По специалистам", "ru"), "По врачам");
+  assert.equal(patientTemplate("appointment.resource", "{специалист}: Специалист", "ru"), "{специалист}: Врач");
+  assert.equal(patientTemplate("conversations.owner", "Владелец", "ru"), "Владелец");
+  assert.equal(patientTemplate("medical.booking.phoneRole", "Нөмір иесі", "kk"), "Нөмір иесі");
+  assert.equal(staffLabelKey({ role: "owner", staff_position: "doctor" }, true), "settings.role.owner");
+  assert.equal(staffLabelKey({ role: "employee", suggested_staff_position: "doctor" }, true), "settings.table.position.doctor");
+  assert.equal(staffLabelKey({ role: "employee", staff_position: "assistant", suggested_staff_position: "doctor" }, true), "settings.table.position.assistant");
+  assert.equal(staffLabelKey({ role: "employee" }, true), "settings.table.unclassified");
+  assert.equal(staffLabelKey({ role: "employee", staff_position: "doctor" }, false), "settings.redesign.employee");
+});
+
+test("dental appointment labels distinguish visits from medical records and booking", () => {
+  assert.equal(patientTemplate("nav.appointments", "Записи", "ru"), "Приёмы");
+  assert.equal(patientTemplate("appointments.create", "Создать запись", "ru"), "Создать приём");
+  assert.equal(patientTemplate("nav.appointments", "Жазбалар", "kk"), "Қабылдаулар");
+  assert.equal(patientTemplate("nav.appointments", "Appointments", "en"), "Appointments");
+  assert.equal(patientTemplate("medical.clinical.note", "Запись приёма", "ru"), "Запись приёма");
+  assert.equal(patientTemplate("clients.pageBook", "Записать на приём", "ru"), "Записать на приём");
+  assert.equal(patientTemplate("voice.discardRecording", "Отменить запись", "ru"), "Отменить запись");
+});
+
+test("each dental override uses an existing locale key and preserves placeholders", async () => {
+  for (const [language, overrides] of Object.entries(dentalAppointmentCopy)) {
+    const directory = new URL(`../../src/lib/i18n/${language}/`, import.meta.url);
+    const dictionaries = await Promise.all((await readdir(directory)).filter(file => file.endsWith(".ts"))
+      .map(file => import(new URL(file, directory).href)));
+    const original = Object.assign({}, ...dictionaries.flatMap(dictionary => Object.values(dictionary)));
+    for (const [key, value] of Object.entries(overrides)) {
+      assert.equal(typeof original[key], "string", `${language}: ${key}`);
+      assert.deepEqual(value.match(/\{[^}]+\}/g)?.sort(), original[key].match(/\{[^}]+\}/g)?.sort(), key);
+    }
+  }
 });
 
 test("all client dictionary templates are adapted without mutating core dictionaries", () => {

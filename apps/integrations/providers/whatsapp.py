@@ -147,13 +147,6 @@ class WhatsAppDialog360PlaceholderAdapter(BaseWhatsAppAdapter):
         return {"ok": False, "mock": False, "provider": self.provider, "adapter": self.adapter, "reason": "360dialog provider is not enabled for this pilot."}
 
 
-class WhatsAppQrPilotPlaceholderAdapter(BaseWhatsAppAdapter):
-    adapter = "qr_pilot_placeholder"
-
-    def send_message(self, channel, recipient_id, text, payload=None):
-        return {"ok": True, "mock": True, "provider": self.provider, "adapter": self.adapter, "reason": "QR pilot is request-only and handled manually."}
-
-
 class WhatsAppProvider(BaseWhatsAppAdapter):
     adapter = "meta_cloud"
 

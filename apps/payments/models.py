@@ -1,6 +1,9 @@
 from django.conf import settings
 from django.db import models
 
+from .cash_models import CashRegister, CashShift, CashShiftPayment  # noqa: F401 — register cash models
+from .period_models import ClosedFinancialPeriodFact, FinancialPeriod, LateFinancialPosting  # noqa: F401
+
 
 class Payment(models.Model):
     class Kinds(models.TextChoices):
@@ -66,6 +69,104 @@ class PlanTerms(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["plan", "revision"], name="plan_terms_revision_unique"),
             models.CheckConstraint(condition=models.Q(total__gte=0), name="plan_terms_total_nonnegative"),
+        ]
+
+
+class VisitCalculation(models.Model):
+    appointment = models.OneToOneField("scheduling.Appointment", on_delete=models.PROTECT, related_name="visit_calculation")
+    source = models.ForeignKey("medical.MedicalEncounterRevision", on_delete=models.PROTECT)
+    currency = models.CharField(max_length=8)
+    total = models.DecimalField(max_digits=14, decimal_places=2)
+    lines = models.JSONField()
+    confirmed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    confirmed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(total__gte=0), name="visit_calculation_total_nonnegative")]
+
+
+class BookingPriceBasis(models.Model):
+    appointment = models.OneToOneField("scheduling.Appointment", on_delete=models.PROTECT)
+    service = models.ForeignKey("services.Service", on_delete=models.PROTECT)
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    currency = models.CharField(max_length=8)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(amount__gte=0), name="booking_price_basis_nonnegative")]
+
+
+class FinancialEvent(models.Model):
+    class Kinds(models.TextChoices):
+        RECEIPT = "receipt", "Manual receipt"
+        REFUND = "refund", "Manual refund"
+        CHARGE = "charge", "Recognized visit charge"
+        BOOKED_CHARGE = "booked_charge", "Recognized booked visit price"
+        PLAN_CHARGE = "plan_charge", "Recognized plan visit charge"
+        PLAN_CHARGE_REVERSED = "plan_charge_reversal", "Reversed plan visit charge"
+        ALLOCATION = "allocation", "Applied advance"
+        ALLOCATION_REVERSED = "allocation_reversal", "Reversed applied advance"
+
+    business = models.ForeignKey("businesses.Business", on_delete=models.PROTECT)
+    branch = models.ForeignKey("branches.Branch", null=True, on_delete=models.PROTECT)
+    payment = models.OneToOneField(Payment, null=True, on_delete=models.PROTECT)
+    calculation = models.OneToOneField(VisitCalculation, null=True, on_delete=models.PROTECT)
+    booking_basis = models.OneToOneField(BookingPriceBasis, null=True, on_delete=models.PROTECT)
+    allocation = models.OneToOneField("PlanAllocation", null=True, on_delete=models.PROTECT)
+    plan_step = models.OneToOneField("scheduling.VisitPlanStep", null=True, on_delete=models.PROTECT)
+    plan_terms = models.ForeignKey(PlanTerms, null=True, on_delete=models.PROTECT)
+    encounter_version = models.ForeignKey("medical.MedicalEncounterRevision", null=True, on_delete=models.PROTECT)
+    completion_correction = models.OneToOneField("PlanCompletionCorrection", null=True, on_delete=models.PROTECT)
+    reverses_charge = models.OneToOneField("self", null=True, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=24, choices=Kinds.choices)
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    currency = models.CharField(max_length=8)
+    business_timezone = models.CharField(max_length=64)
+    service_ended_at = models.DateTimeField(null=True)
+    occurred_at = models.DateTimeField()
+    effective_date = models.DateField()
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    correlation_id = models.CharField(max_length=64)
+    event_version = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        indexes = [models.Index(fields=["business", "effective_date", "branch"], name="finance_event_business_day")]
+        constraints = [
+            models.CheckConstraint(name="finance_event_source_matches_kind", condition=(
+                models.Q(kind__in=("receipt", "refund"), payment__isnull=False, calculation__isnull=True,
+                         allocation__isnull=True, plan_step__isnull=True, completion_correction__isnull=True,
+                         service_ended_at__isnull=True, amount__gt=0)
+                | models.Q(kind="charge", payment__isnull=True, calculation__isnull=False,
+                           allocation__isnull=True, plan_step__isnull=True, completion_correction__isnull=True,
+                           service_ended_at__isnull=False, amount__gte=0)
+                | models.Q(kind="booked_charge", payment__isnull=True, calculation__isnull=True,
+                           allocation__isnull=True, plan_step__isnull=True, completion_correction__isnull=True,
+                           service_ended_at__isnull=False, amount__gte=0)
+                | models.Q(kind__in=("allocation", "allocation_reversal"), payment__isnull=True,
+                           calculation__isnull=True, allocation__isnull=False, plan_step__isnull=True,
+                           completion_correction__isnull=True, service_ended_at__isnull=True, amount__gt=0)
+                | models.Q(kind="plan_charge", payment__isnull=True, calculation__isnull=True,
+                           allocation__isnull=True, plan_step__isnull=False, completion_correction__isnull=True,
+                           service_ended_at__isnull=False, amount__gte=0)
+                | models.Q(kind="plan_charge_reversal", payment__isnull=True, calculation__isnull=True,
+                           allocation__isnull=True, plan_step__isnull=True, completion_correction__isnull=False,
+                           service_ended_at__isnull=False, amount__gte=0)
+            )),
+            models.CheckConstraint(name="finance_plan_charge_details_match_kind", condition=(
+                models.Q(kind="plan_charge", plan_terms__isnull=False,
+                         encounter_version__isnull=False, reverses_charge__isnull=True)
+                | models.Q(kind="booked_charge", plan_terms__isnull=True,
+                           encounter_version__isnull=False, reverses_charge__isnull=True)
+                | models.Q(kind="plan_charge_reversal", plan_terms__isnull=True,
+                           encounter_version__isnull=True, reverses_charge__isnull=False)
+                | (~models.Q(kind__in=("plan_charge", "plan_charge_reversal", "booked_charge"))
+                   & models.Q(plan_terms__isnull=True, encounter_version__isnull=True, reverses_charge__isnull=True))
+            )),
+            models.CheckConstraint(name="finance_booking_basis_matches_kind", condition=(
+                models.Q(kind="booked_charge", booking_basis__isnull=False)
+                | (~models.Q(kind="booked_charge") & models.Q(booking_basis__isnull=True))
+            )),
         ]
 
 

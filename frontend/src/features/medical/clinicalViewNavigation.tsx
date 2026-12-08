@@ -22,9 +22,9 @@ function useNavigation<T>(scope: ClinicalReadScope, memory: Map<string, T> | und
   return [navigation, change] as const;
 }
 
-export function useToothNavigation(scope: ClinicalReadScope) {
+export function useToothNavigation(scope: ClinicalReadScope, initialAsOf?: string) {
   return useNavigation<ToothNavigation>(scope, useContext(ViewContext)?.teeth,
-    { date: "", mode: "permanent", quadrant: 1 });
+    { date: "", asOf: initialAsOf, mode: "permanent", quadrant: 1 });
 }
 
 export function usePlanNavigation(scope: ClinicalReadScope) {

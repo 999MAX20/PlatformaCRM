@@ -11,7 +11,7 @@ from rest_framework.test import APIClient
 
 from apps.accounts.mfa import issue_step_up_token
 from apps.accounts.models import MfaDevice, User
-from apps.businesses.models import Business, BusinessMember, BusinessInvitation, BusinessRole, EmployeeAccessRepair, RolePermission
+from apps.businesses.models import Business, BusinessMember, BusinessInvitation, BusinessRole, EmployeeAccessRepair
 from apps.core.models import AuditLog
 from apps.integrations.credential_encryption import encrypt_credential_value
 from apps.scheduling.models import Resource
@@ -32,8 +32,10 @@ class EmployeeAccessFixture:
         self.other = Business.objects.create(owner=self.owner, name="Other", slug="other")
         self.owner_member = BusinessMember.objects.create(business=self.business, user=self.owner, role="owner")
         self.role = BusinessRole.objects.create(business=self.business, name="Specialist", preset_key="specialist")
-        self.member = BusinessMember.objects.create(business=self.business, user=self.staff, role="specialist", business_role=self.role)
-        self.other_member = BusinessMember.objects.create(business=self.other, user=self.staff, role="manager")
+        self.member = BusinessMember.objects.create(business=self.business, user=self.staff, role="specialist",
+            business_role=self.role, crm_access={"clients": {"view": "business"}})
+        self.other_member = BusinessMember.objects.create(business=self.other, user=self.staff, role="manager",
+            crm_access={"clients": {"view": "business"}})
         self.resource = Resource.objects.create(business=self.business, linked_user=self.staff, name="Specialist")
         Resource.objects.create(business=self.other, linked_user=self.staff, name="PRIVATE other specialist")
         self.invitation = BusinessInvitation.objects.create(business=self.business, email="invite@example.com", business_role=self.role,
@@ -66,7 +68,6 @@ class EmployeeAccessFixture:
 
 class EmployeeAccessTests(EmployeeAccessFixture, TestCase):
     def test_existing_session_loses_only_selected_business_and_history_stays(self):
-        self.member.role = "manager"; self.member.business_role = None; self.member.save()
         customer = Client.objects.create(business=self.business, full_name="Retained client")
         other_customer = Client.objects.create(business=self.other, full_name="Other client")
         task = Task.objects.create(business=self.business, title="Retained work", assignee=self.staff)
@@ -142,15 +143,13 @@ class EmployeeAccessTests(EmployeeAccessFixture, TestCase):
         self.member.refresh_from_db(); self.assertTrue(self.member.is_active)
         self.assertEqual(self.member.business_role_id, self.role.pk)
 
-    def test_role_change_requires_owner_and_updates_both_role_fields(self):
+    def test_support_cannot_prepare_an_obsolete_role_change(self):
         role = BusinessRole.objects.create(business=self.business, name="Manager", preset_key="manager")
         response = self.prepare("role", target_role_id=role.pk)
-        self.assertEqual(response.status_code, 200, response.data)
-        id = response.data["id"]
-        self.assertEqual(self.confirm(id).status_code, 200)
-        self.assertEqual(self.execute(id).status_code, 200)
-        self.member.refresh_from_db(); self.assertEqual(self.member.role, "manager")
-        self.assertEqual(self.member.business_role_id, role.pk)
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertFalse(EmployeeAccessRepair.objects.filter(business=self.business).exists())
+        self.member.refresh_from_db()
+        self.assertEqual(self.member.crm_access, {"clients": {"view": "business"}})
 
     def test_reissue_rotates_old_token_only_after_consent_and_is_idempotent(self):
         old = self.invitation.token
@@ -189,10 +188,6 @@ class EmployeeAccessTests(EmployeeAccessFixture, TestCase):
         self.assertEqual(self.prepare(target=self.owner_member).status_code, 403)
         data = self.data(); data["target_id"] = self.other_member.pk
         self.assertEqual(self.api.post(self.root, data, format="json", HTTP_X_ZANI_MFA_STEP_UP=self.step).status_code, 404)
-        foreign = BusinessRole.objects.create(business=self.other, name="Foreign", preset_key="manager")
-        self.assertEqual(self.prepare("role", target_role_id=foreign.pk).status_code, 404)
-        owner_role = BusinessRole.objects.create(business=self.business, name="Owner", preset_key="owner")
-        self.assertEqual(self.prepare("role", target_role_id=owner_role.pk).status_code, 400)
         foreign_case = SupportCase.objects.create(business=self.other, created_by=self.operator, requester=self.owner, source="platform", subject="Other")
         self.assertEqual(self.prepare(support_case_id=foreign_case.pk).status_code, 404)
 
@@ -220,15 +215,18 @@ class EmployeeAccessTests(EmployeeAccessFixture, TestCase):
         self.assertEqual(self.execute(id).status_code, 409)
         self.assertEqual(self.api.get(self.root).data["requests"][0]["status"], "expired")
         second = self.prepare("restore").data["id"]
-        BusinessMember.objects.filter(pk=self.member.pk).update(role="manager")
+        BusinessMember.objects.filter(pk=self.member.pk).update(crm_access={})
         self.assertEqual(self.confirm(second).status_code, 409)
 
-    def test_role_permission_change_invalidates_consent(self):
-        role = BusinessRole.objects.create(business=self.business, name="Custom")
-        id = self.prepare("role", target_role_id=role.pk).data["id"]
+    def test_individual_permission_change_invalidates_restore_consent(self):
+        self.member.is_active = False
+        self.member.save(update_fields=["is_active"])
+        id = self.prepare("restore").data["id"]
         self.assertEqual(self.confirm(id).status_code, 200)
-        RolePermission.objects.create(business_role=role, resource="tasks", action="manage", scope="business")
+        BusinessMember.objects.filter(pk=self.member.pk).update(crm_access={"tasks": {"view": "business"}})
         self.assertEqual(self.execute(id).status_code, 409)
+        self.member.refresh_from_db()
+        self.assertFalse(self.member.is_active)
 
     def test_cancel_decline_and_closed_case(self):
         id = self.prepare().data["id"]

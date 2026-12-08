@@ -7,7 +7,7 @@ from apps.integrations.ycloud.models import YCloudEvent
 from apps.bots.models import BotMessage, BotConversation
 
 
-class CoexistenceConcurrencyTests(foundation.YCloudConcurrencyTests):
+class CoexistenceConcurrencyTests(foundation.YCloudConcurrencyFixtures):
     def test_history_and_app_echo_import_one_message(self):
         from apps.integrations.ycloud.events import process
         self.channel.status = "active"

@@ -11,7 +11,7 @@ from apps.scheduling.models import Resource
 from apps.tasks.models import Task
 
 
-@override_settings(AUTH_PRIVILEGED_MFA_REQUIRED=False)
+@override_settings(AUTH_PRIVILEGED_MFA_REQUIRED=False, DENTAL_MEDICAL_RELEASE_ENABLED=True)
 class TwoBusinessOnboardingTests(TestCase):
     password = "SyntheticPilotAccess123!"
 

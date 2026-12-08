@@ -18,7 +18,7 @@ export function RecordMetric({ data, label, value, previous, filters, percent = 
     {comparison?.available ? <span className="block text-xs font-normal leading-5 text-platforma-subtle">
       <span>{t("analyticsWorkspace.previous")}: </span>
       {previous === null ? "—" : <button type="button" className={linkClass} aria-label={t("analyticsWorkspace.openPreviousRecords", { name: label, value: number(previous) })} onClick={() => onRecords({ title: label, period: comparison.period, filters })}>{number(previous)}</button>}
-      {change ? <span className="block">{new Intl.NumberFormat(language, { signDisplay: "exceptZero", maximumFractionDigits: 1 }).format(change.absolute)}{percent ? ` ${t("analyticsWorkspace.pp")}` : change.percent === null ? "" : ` (${new Intl.NumberFormat(language, { signDisplay: "exceptZero", maximumFractionDigits: 1 }).format(change.percent)}%)`}</span> : null}
+      {change ? <span> · {new Intl.NumberFormat(language, { signDisplay: "exceptZero", maximumFractionDigits: 1 }).format(change.absolute)}{percent ? ` ${t("analyticsWorkspace.pp")}` : change.percent === null ? "" : ` (${new Intl.NumberFormat(language, { signDisplay: "exceptZero", maximumFractionDigits: 1 }).format(change.percent)}%)`}</span> : null}
     </span> : null}
   </span>;
 }

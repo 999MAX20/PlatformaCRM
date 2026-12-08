@@ -10,7 +10,7 @@ from apps.accounts.models import User
 from apps.activities.models import ActivityEvent, Note, Tag, TaggedObject
 from apps.bots.models import Bot, BotConversation
 from apps.businesses.models import (
-    Business, BusinessCapability, BusinessMember, BusinessRole, RolePermission, Team, TeamMember,
+    Business, BusinessCapability, BusinessMember, Team, TeamMember,
 )
 from apps.clients.models import Client
 from apps.core.models import CustomFieldDefinition, CustomFieldValue, FileAttachment
@@ -28,10 +28,20 @@ class CrmProjectionAccessTests(TestCase):
         cls.other_owner = User.objects.create_user(username='projection-foreign', email='projection-foreign@example.test', password='test-pass-027')
         cls.business = Business.objects.create(owner=cls.owner, name='Projection A', slug='projection-a')
         cls.foreign = Business.objects.create(owner=cls.other_owner, name='Projection B', slug='projection-b')
+        read_all = {resource: {'view': 'business'} for resource in ('clients', 'appointments', 'leads', 'deals', 'conversations')}
+        permissions = {
+            'manager': read_all | {resource: {'view': 'team'} for resource in ('leads', 'deals', 'tasks')}
+            | {'settings': {'view': 'business'}, 'analytics': {'view': 'business'}},
+            'operator': {resource: read_all[resource] for resource in ('clients', 'appointments', 'leads', 'conversations')} | {'tasks': {'view': 'own'}},
+            'specialist': {'clients': {'view': 'business'}, 'appointments': {'view': 'own'}, 'tasks': {'view': 'own'}},
+            'admin': read_all | {'tasks': {'view': 'business'}},
+            'support': read_all,
+        }
         for key in ('owner', 'manager', 'operator', 'specialist', 'admin', 'support'):
             user = cls.owner if key == 'owner' else User.objects.create_user(username=f'projection-{key}', email=f'projection-{key}@example.test', password='test-pass-027')
             setattr(cls, key, user)
-            member = BusinessMember.objects.create(business=cls.business, user=user, role=key)
+            member = BusinessMember.objects.create(business=cls.business, user=user, role=key,
+                crm_access=permissions.get(key, {}))
             setattr(cls, f'{key}_member', member)
         BusinessMember.objects.create(business=cls.foreign, user=cls.other_owner, role='owner')
         cls.team = Team.objects.create(business=cls.business, name='Projection team')
@@ -68,7 +78,8 @@ class CrmProjectionAccessTests(TestCase):
         cls.conversation = BotConversation.objects.create(business=cls.business, bot=cls.bot,
             client=cls.customer, external_user_id='projection-visitor', assigned_to=cls.owner)
         cls.restricted = CustomFieldDefinition.objects.create(business=cls.business, entity_type='client',
-            key='owner-only', label='owner-field-secret', permissions_json={'view_roles': ['owner'], 'edit_roles': ['owner']})
+            key='owner-only', label='owner-field-secret', permissions_json={'view_member_ids': [cls.owner_member.pk],
+                                                                          'edit_member_ids': [cls.owner_member.pk]})
         cls.public = CustomFieldDefinition.objects.create(business=cls.business, entity_type='client',
             key='shared', label='Shared field')
         for definition in (cls.restricted, cls.public):
@@ -210,7 +221,7 @@ class CrmProjectionAccessTests(TestCase):
         self.assertEqual(data['meta']['related_counts']['notes'], 1)
         self.assertIn('visible-activity-secret', json.dumps(data['timeline']))
 
-    def test_custom_field_view_roles_apply_to_nested_definitions_and_values(self):
+    def test_custom_field_member_access_applies_to_nested_definitions_and_values(self):
         self.api.force_authenticate(self.manager)
         self.assertEqual(self.api.get(f'/api/custom-fields/{self.restricted.id}/').status_code, 404)
         data = self.card(self.manager)
@@ -247,10 +258,9 @@ class CrmProjectionAccessTests(TestCase):
         self.assertTrue(all(d['amount'] is None for s in response.data['stages'] for d in s['deals']))
 
     def test_explicit_deny_and_membership_revocation_are_not_bypassed_by_parent(self):
-        role = BusinessRole.objects.create(business=self.business, name='Denied tasks')
-        RolePermission.objects.create(business_role=role, resource='tasks', action='view', is_allowed=False)
-        self.manager_member.business_role = role
-        self.manager_member.save(update_fields=['business_role'])
+        self.manager_member.crm_access = {resource: rules for resource, rules in self.manager_member.crm_access.items()
+                                          if resource != 'tasks'}
+        self.manager_member.save(update_fields=['crm_access'])
         data = self.card(self.manager)
         self.assertEqual(data['tasks'], [])
         self.assertNotIn('task-secret', json.dumps(data))
@@ -293,11 +303,8 @@ class CrmProjectionAccessTests(TestCase):
         self.assertIsNone(actors['selected_actor'])
 
     def test_custom_conversation_own_scope_and_disabled_analytics_remain_independent(self):
-        role = BusinessRole.objects.create(business=self.business, name='Own conversations')
-        RolePermission.objects.create(business_role=role, resource='conversations', action='view',
-                                      is_allowed=True, scope='own')
-        self.manager_member.business_role = role
-        self.manager_member.save(update_fields=['business_role'])
+        self.manager_member.crm_access = self.manager_member.crm_access | {'conversations': {'view': 'own'}}
+        self.manager_member.save(update_fields=['crm_access'])
         self.assertEqual(self.card(self.manager)['conversations'], [])
         BotConversation.objects.filter(pk=self.conversation.pk).update(assigned_to=self.manager)
         self.assertEqual(self.card(self.manager)['conversations'][0]['id'], self.conversation.pk)

@@ -2,17 +2,19 @@
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
-from apps.ai_core.agent_runtime import bind_thread
+from apps.ai_core.agent_runtime import bind_conversation, bind_thread
 from apps.ai_core.ai_client import AIClientError
 from apps.ai_core.audit import audit_ai_tool_execution, audit_approval_decision, audit_approval_request_created
 from apps.ai_core.conversation_copy import conversation_text
+from apps.ai_core.conversation_access import assert_conversation_confirmation
 from apps.ai_core.conversation_state import assert_current_turn, conversation_job, locked_conversation
 from apps.ai_core.crm_tools import request_context
 from apps.ai_core.models import AgentTurn, AIToolCallLog, ApprovalRequest
 from apps.ai_core.tool_registry import execute_tool_call_once, tool_call_fingerprint
 from apps.ai_core.workflows import assert_workflow_enabled
+from apps.ai_core.voice_confirm_callback import REVIEW_PAIR
 from apps.ai_core.voice_policy import validate_voice_plan, validate_voice_proposal
-from apps.businesses.access import Actions, Resources, assert_can
+from apps.ai_core.voice_reschedule import stale_reschedule
 from apps.core.domain_errors import IdempotencyConflict
 
 
@@ -72,8 +74,7 @@ def _confirm_turn(*, conversation_id, turn_id, user, actions, expected_revision,
         if _direct and not (thread.kind == "voice" and turn.context_json.get("origin") == "voice"
                             and turn.context_json.get("execution") == "direct"):
             raise PermissionDenied("Direct execution requires a private voice submission.")
-        assert_can(user, thread.business, Resources.AI_PIPELINE, Actions.APPROVE)
-        assert_can(user, thread.business, Resources.AI_PIPELINE, Actions.EXECUTE)
+        assert_conversation_confirmation(thread, user, direct=_direct)
         selected = []
         for action in actions:
             log = turn.tool_calls.filter(pk=action["id"], user=user, business=thread.business).first()
@@ -83,10 +84,16 @@ def _confirm_turn(*, conversation_id, turn_id, user, actions, expected_revision,
         if not selected or len({log.pk for log in selected}) != len(selected):
             raise ValidationError("Select each reviewed action once.")
         validate_voice_plan(turn.context_json, turn.plan_json, turn.message)
-        if turn.context_json.get("origin") == "voice" and len(selected) != 1:
+        review_pair = thread.kind == "voice" and turn.context_json.get(REVIEW_PAIR)
+        if review_pair:
+            if _direct or len(selected) != 2 or {log.pk for log in selected} != {
+                step.get("tool_call_id") for step in turn.plan_json["steps"]
+            }:
+                raise ValidationError("Review and confirm both actions together.")
+        elif turn.context_json.get("origin") == "voice" and len(selected) != 1:
             raise PermissionDenied("voice_one_operation")
         for log in selected:
-            validate_voice_proposal(turn.context_json, log.tool_name, log.input_json)
+            validate_voice_proposal(turn.context_json, log.tool_name, log.input_json, message=turn.message)
             if _direct:
                 from apps.ai_core.voice_policy import requires_voice_creation_review
                 if requires_voice_creation_review(log.tool_name, log.input_json):
@@ -94,6 +101,9 @@ def _confirm_turn(*, conversation_id, turn_id, user, actions, expected_revision,
         # A lost HTTP response can be recovered without another approval/write.
         if all(log.status == AIToolCallLog.Statuses.EXECUTED for log in selected):
             return turn, None
+        if thread.kind == "voice" and any(log.status == AIToolCallLog.Statuses.SUGGESTED
+                and stale_reschedule(log.tool_name, log.input_json, thread.business) for log in selected):
+            raise IdempotencyConflict("Reschedule time must be checked again. Send a new request.")
         assert_current_turn(thread, turn, statuses=(AgentTurn.Statuses.AWAITING_CONFIRMATION,))
         if turn.updated_at < timezone.now() - timezone.timedelta(minutes=30):
             raise IdempotencyConflict("This proposal expired. Prepare a fresh request.")
@@ -110,9 +120,12 @@ def _confirm_turn(*, conversation_id, turn_id, user, actions, expected_revision,
             if log.status == AIToolCallLog.Statuses.EXECUTED:
                 continue
             approval = _approve(log, user, request, authorization="voice_direct_submission" if _direct else "review")
-            outcome, duplicate = execute_tool_call_once(log.pk, user, approval_id=approval.pk)
+            with bind_conversation(thread.pk):
+                outcome, duplicate = execute_tool_call_once(log.pk, user, approval_id=approval.pk)
             audit_ai_tool_execution(request, outcome, extra_metadata={"approval_id": approval.pk, "duplicate_execution": duplicate})
             if outcome.status != AIToolCallLog.Statuses.EXECUTED:
+                if review_pair:
+                    raise AIClientError(code="action_failed", retryable=False)
                 failed = True
                 break
         logs = {log.pk: log for log in turn.tool_calls.all()}

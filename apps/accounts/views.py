@@ -29,7 +29,7 @@ from apps.accounts.models import User
 from apps.accounts.legal_documents import record_signup_acknowledgements
 from apps.accounts.session_security import update_password_and_revoke_sessions
 from apps.accounts.social_auth import get_or_create_social_user, verify_social_id_token
-from apps.businesses.access import ensure_default_roles, ensure_owner_memberships_for_user
+from apps.businesses.access import ensure_owner_memberships_for_user
 from apps.businesses.capabilities import apply_business_type_defaults
 from apps.businesses.models import Business, BusinessMember, BusinessRole
 from apps.core.models import AuditLog, LoginHistory
@@ -226,7 +226,7 @@ class OwnerSignupView(AuthCookieCsrfMixin, APIView):
         data = serializer.validated_data
         email = data["email"].strip().lower()
         if User.objects.filter(email__iexact=email).exists():
-            return Response({"email": ["User with this email already exists."]}, status=400)
+            raise ValidationError({"email": ["User with this email already exists."]})
 
         from apps.accounts.google_auth_signup import create_owner_account
         user, business = create_owner_account(data)

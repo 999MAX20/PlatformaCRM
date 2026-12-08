@@ -1,7 +1,9 @@
+import { useSectionQueriesFailure } from "../../components/ui/SectionReadFailure";
 import { CRMStaffAgentsPage } from "./CRMStaffAgentsPage";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
+import { BookOpen } from "lucide-react";
 
 import { agentProfilesApi, businessKnowledgeApi } from "../../api/ai";
 import { botChannelsApi, botsApi, ensureBotChannel, saveAgentConfiguration } from "../../api/bots";
@@ -17,10 +19,11 @@ import type { AgentProfile, Bot as BotType, BotChannel, BusinessKnowledgeItem } 
 import { AIAgentsWorkspace } from "./components/AIAgentsWorkspace";
 import { AgentNavigation } from "./components/AgentNavigation";
 import { AgentDeleteControl } from "./components/AgentDeleteControl";
-import { defaultAgentSection, jsonFromLines } from "./aiAgentsUtils";
+import { createDefaultProfile, defaultAgentSection, formFromProfile, jsonFromLines } from "./aiAgentsUtils";
 import { useAIAgentEditorDrafts } from "./useAIAgentEditorDrafts";
 import { useCanonicalAIAgentRoute } from "./useCanonicalAIAgentRoute";
 import { useMetaOAuthCallbackBridge } from "./useMetaOAuthCallbackBridge";
+import { customerActionsSettings } from "./customerActions";
 
 export function AIAgentsPage() {
   const { user } = useAuth();
@@ -31,7 +34,7 @@ export function AIAgentsPage() {
 
 function CustomerAgentsPage() {
   const navigate = useNavigate();
-  const { t } = useI18n();
+  const { language, t } = useI18n();
   const { setPageHeader } = usePageHeader();
   const { user } = useAuth();
   const { business, isLoading: isBusinessLoading } = useActiveBusiness();
@@ -46,8 +49,7 @@ function CustomerAgentsPage() {
   });
   const profiles = useQuery<AgentProfile[]>({ queryKey: ["ai-agent-profiles"], queryFn: () => agentProfilesApi.list() });
   const [createOpen, setCreateOpen] = useState(false);
-  const [newAgentScenario, setNewAgentScenario] = useState<"inbox" | "crm" | null>(null);
-  const [newAgentName, setNewAgentName] = useState(() => t("aiAgents.defaultNewAgentName"));
+  const [newAgentName, setNewAgentName] = useState("");
   useMetaOAuthCallbackBridge();
 
   const botList = useMemo(() => (bots.data || []).filter(bot => bot.business === business?.id), [bots.data, business?.id]);
@@ -100,38 +102,56 @@ function CustomerAgentsPage() {
   } = useAIAgentEditorDrafts({ selectedBot, selectedProfile, t, knowledgeDraftDirty });
 
   const createBot = useMutation({
-    mutationFn: () =>
-      botsApi.create({
+    mutationFn: () => {
+      const starter = createDefaultProfile(null, t);
+      return botsApi.create({
         business: Number(business?.id),
-        name: newAgentName.trim() || t("aiAgents.defaultNewAgentName"),
-        scenario: newAgentScenario || "inbox",
+        name: newAgentName.trim(),
+        scenario: "inbox",
         status: "draft",
-        default_language: "ru",
-        settings_json: {},
-      }),
+        default_language: language,
+        settings_json: customerActionsSettings({}, { enabled: true, auto_send_reply: true }),
+        starter_profile: {
+          role_description: starter.role_description,
+          system_prompt: starter.system_prompt,
+          rules: jsonFromLines(starter.rules_text).items,
+          handoff: jsonFromLines(starter.escalation_text).items,
+        },
+      });
+    },
     onSuccess: async (bot) => {
       await queryClient.invalidateQueries({ queryKey: ["bots"] });
       setCreateOpen(false);
-      setNewAgentScenario(null);
       await queryClient.invalidateQueries({ queryKey: ["ai-agent-profiles"] });
-      setNewAgentName(t("aiAgents.defaultNewAgentName"));
-      navigate(`/app/ai-agents/${bot.id}/profile`);
+      setNewAgentName("");
+      navigate(`/app/ai-agents/${bot.id}/overview`);
     },
   });
 
   const saveConfiguration = useMutation({
-    mutationFn: () => {
+    mutationFn: (agentId: BotType["id"]) => {
       if (!selectedBot) throw new Error("Agent is not selected.");
-      return saveAgentConfiguration(selectedBot.id, {
+      const original = selectedProfile && formFromProfile(selectedProfile);
+      const rules = {
+        ...selectedProfile?.rules_json,
+        ...(!original || original.rules_text !== profileForm.rules_text ? jsonFromLines(profileForm.rules_text) : {}),
+        ...(selectedBot.scenario === "crm" ? {
+          sources: profileForm.sources, analyst_enabled: profileForm.analyst_enabled,
+        } : {}),
+      };
+      return saveAgentConfiguration(agentId, {
         bot: { name: botDraft.name.trim(), default_language: botDraft.default_language, settings_json: botDraft.settings_json },
         profile: {
           ...(profileForm.id ? { id: profileForm.id } : {}),
           name: botDraft.name.trim(), role_description: profileForm.role_description,
           tone: profileForm.tone, is_active: true, system_prompt: profileForm.system_prompt,
-          rules_json: { ...selectedProfile?.rules_json, ...jsonFromLines(profileForm.rules_text),
-            ...(selectedBot.scenario === "crm" ? { sources: profileForm.sources, analyst_enabled: profileForm.analyst_enabled } : {}) },
-          allowed_tools_json: { tools: profileForm.allowed_tools },
-          escalation_rules_json: jsonFromLines(profileForm.escalation_text),
+          rules_json: rules,
+          ...(!original || JSON.stringify(original.allowed_tools) !== JSON.stringify(profileForm.allowed_tools) ? {
+            allowed_tools_json: { ...selectedProfile?.allowed_tools_json, tools: profileForm.allowed_tools },
+          } : {}),
+          ...(!original || original.escalation_text !== profileForm.escalation_text ? {
+            escalation_rules_json: { ...selectedProfile?.escalation_rules_json, ...jsonFromLines(profileForm.escalation_text) },
+          } : {}),
         },
       });
     },
@@ -167,7 +187,7 @@ function CustomerAgentsPage() {
     if (!selectedBot || !canManage || !botDraft.name.trim()) return false;
     setIsSavingEditor(true);
     try {
-      await saveConfiguration.mutateAsync();
+      await saveConfiguration.mutateAsync(selectedBot.id);
       setSaveState("saved");
       return true;
     } finally {
@@ -176,9 +196,12 @@ function CustomerAgentsPage() {
   }, [botDraft, canManage, profileForm.name, saveConfiguration, selectedBot, setSaveState]);
 
   useEffect(() => {
-    setPageHeader({ title: t("nav.aiAgents") });
+    setPageHeader({ title: t("nav.aiAgents"), secondaryActions: [{
+      label: t("aiAgents.templates.title"), title: t("aiAgents.templates.catalog.title"), icon: BookOpen, presentation: "label", showOnMobile: true,
+      onClick: () => navigate("/app/ai-agents/templates"),
+    }] });
     return () => setPageHeader(null);
-  }, [setPageHeader, t]);
+  }, [navigate, setPageHeader, t]);
 
   const navigation = (
     <AgentNavigation
@@ -193,6 +216,8 @@ function CustomerAgentsPage() {
     />
   );
 
+  const sectionFailure = useSectionQueriesFailure([bots, profiles]);
+  if (sectionFailure) return sectionFailure;
   if (isPageLoading) {
     return <>{navigation}<LoadingState scope="page" /></>;
   }
@@ -204,17 +229,17 @@ function CustomerAgentsPage() {
   }
 
   const pageError = bots.error || profiles.error;
-  const sectionError = ["channels", "overview"].includes(activeSection)
+  const sectionError = loadChannels
     ? botChannels.error
     : activeSection === "knowledge"
       ? knowledge.error
       : null;
-  const sectionLoading = ["channels", "overview"].includes(activeSection)
-    ? loadChannels && botChannels.isLoading
+  const sectionLoading = loadChannels
+    ? botChannels.isLoading
     : activeSection === "knowledge"
       ? knowledge.isLoading
       : false;
-  const mutationError = createBot.error || saveConfiguration.error || addChannel.error || toggleChannel.error;
+  const mutationError = addChannel.error || toggleChannel.error;
 
   const closeNavigationGuard = () => {
     if (navigationBlocker.state === "blocked") navigationBlocker.reset();
@@ -222,6 +247,7 @@ function CustomerAgentsPage() {
 
   const discardAndContinue = () => {
     if (navigationBlocker.state !== "blocked") return;
+    saveConfiguration.reset();
     resetEditorDrafts();
     navigationBlocker.proceed();
   };
@@ -268,19 +294,19 @@ function CustomerAgentsPage() {
         mutationError={mutationError}
         navigationBlocked={navigationBlocker.state === "blocked"}
         newAgentName={newAgentName}
-        newAgentScenario={newAgentScenario}
-        onSetNewAgentScenario={setNewAgentScenario}
-        hasCRMAgent={botList.some(bot => bot.scenario === "crm")}
         onCloseCreate={() => setCreateOpen(false)}
         onCloseNavigationGuard={closeNavigationGuard}
-        onCreateAgent={() => { if (newAgentScenario) createBot.mutate(); }}
+        onCreateAgent={() => createBot.mutate()}
         onDiscardAndContinue={discardAndContinue}
         onSaveAndContinue={() => {
           void saveAndContinue().catch(() => undefined);
         }}
         onNavigateSection={(section) => navigate(`/app/ai-agents/${selectedBot?.id}/${section}`)}
         onOpenCreate={() => setCreateOpen(true)}
-        onReset={resetEditorDrafts}
+        onReset={() => {
+          saveConfiguration.reset();
+          resetEditorDrafts();
+        }}
         onRetry={() => void Promise.all([
           bots.refetch(),
           profiles.refetch(),
@@ -293,6 +319,7 @@ function CustomerAgentsPage() {
         onSetNewAgentName={setNewAgentName}
         pageError={pageError}
         profileForm={profileForm}
+        saveError={saveConfiguration.variables === selectedBot?.id ? saveConfiguration.error : null}
         saveState={saveState}
         sectionError={sectionError}
         sectionLoading={sectionLoading}

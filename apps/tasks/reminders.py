@@ -34,7 +34,7 @@ def enqueue_due_task_reminders(*, limit=100, now=None):
             if not claimed:
                 continue
             enqueued += len(create_routed_task_notifications(
-                task=task, text=f"Напоминание: {task.title}", priority=task.priority,
+                task=task, text=f"Напоминание: {task.title}", priority=task.priority, event_code="task-reminder",
             ))
     # Waiting never changes the deadline or resumes work automatically. Its
     # optional return date only produces a durable reminder for the assignee.
@@ -50,5 +50,5 @@ def enqueue_due_task_reminders(*, limit=100, now=None):
                 continue
             _, claimed = TaskReminderDelivery.objects.get_or_create(task=task, reminder_at=task.waiting_until)
             if claimed:
-                enqueued += len(create_routed_task_notifications(task=task, text=f"Вернуться к задаче: {task.title}", priority=task.priority))
+                enqueued += len(create_routed_task_notifications(task=task, text=f"Вернуться к задаче: {task.title}", priority=task.priority, event_code="task-waiting-due"))
     return enqueued

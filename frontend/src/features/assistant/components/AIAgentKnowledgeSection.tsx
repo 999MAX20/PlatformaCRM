@@ -1,15 +1,91 @@
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
+import { Link } from "react-router";
 import { setAgentKnowledgeConnection } from "../../../api/ai";
+import { botAiApi, type AgentManagementGap } from "../../../api/bots";
 import { Button } from "../../../components/ui/Button";
 import { Modal } from "../../../components/ui/Modal";
-import { ErrorState } from "../../../components/ui/StateViews";
+import { ErrorState, LoadingState } from "../../../components/ui/StateViews";
+import { Switch } from "../../../components/ui/Switch";
 import { useI18n } from "../../../lib/i18n";
+import { hasPermission } from "../../../lib/permissions";
+import { useAuth } from "../../auth/AuthProvider";
+import { useDentalWorkspace } from "../../medical/PatientWorkspaceScope";
 import type { BusinessKnowledgeItem, Id } from "../../../types";
 import { SharedKnowledgePicker } from "./SharedKnowledgePicker";
 import { KnowledgeEditor, type KnowledgeDraftGuard, type KnowledgeTemplate } from "./KnowledgeEditor";
 import { KnowledgeMaterialDetails, KnowledgeStatus } from "./KnowledgeMaterialDetails";
+
+function gapHref(path: string, key: string, gap: AgentManagementGap) {
+  if (key === "services") {
+    const query = new URLSearchParams({ service: String(gap.id) });
+    if (gap.branch_id) query.set("branch", String(gap.branch_id));
+    return `${path}?${query}`;
+  }
+  return `${path}?branch=${gap.id}&${key === "locations" ? "edit=1" : "view=opening"}`;
+}
+
+export function AgentManagementData({ botId, businessId, enabled, canManage, onChange }: {
+  botId: Id; businessId: Id; enabled: boolean; canManage: boolean; onChange: (enabled: boolean) => void;
+}) {
+  const { t } = useI18n();
+  const { user } = useAuth();
+  const action = useDentalWorkspace() ? "update" : "view";
+  const sources = useQuery({
+    queryKey: ["agent-management-sources", businessId, botId],
+    queryFn: () => botAiApi.managementSources(botId),
+    enabled,
+  });
+  const data = sources.data;
+  const rows = data ? [
+    { key: "services", count: data.services, gap: data.services - data.prices, path: "/app/business/services", resource: "clinic_services" },
+    { key: "specialists", count: data.specialists, gap: 0, path: "/app/business/staff", resource: "settings" },
+    { key: "locations", count: data.locations, gap: data.locations - data.addresses, path: "/app/business/branches", resource: "settings" },
+    { key: "hours_today", count: data.scheduled_locations ?? data.hours_today,
+      gap: data.scheduled_locations === undefined ? 0 : data.locations - data.scheduled_locations,
+      path: "/app/business/working-hours", resource: "clinic_schedule" },
+  ] as const : [];
+  return <section className="mb-5 space-y-3 border-b border-platforma-border pb-5">
+    <h3 className="text-lg font-semibold">{t("aiAgents.managementSources.title")}</h3>
+    <p className="text-sm text-platforma-subtle" id="agent-management-source-hint">{t("customerSafety.managementSourceHint")}</p>
+    <div className="flex min-h-11 items-center gap-3">
+      <Switch label={t("customerSafety.managementSource")} aria-describedby="agent-management-source-hint" disabled={!canManage}
+        checked={enabled} onChange={onChange} /> <span className="text-sm font-semibold">{t("customerSafety.managementSource")}</span>
+    </div>
+    {enabled && (sources.isLoading ? <LoadingState /> : sources.isError ? <ErrorState error={sources.error}
+      onReadRetry={() => sources.refetch({ cancelRefetch: false })} retrying={sources.isFetching} /> : data &&
+      <>
+        {data.branch_scope === "unavailable" && <p className="text-sm text-platforma-subtle" role="status">{t("aiAgents.managementSources.scopeUnavailable")}</p>}
+        <dl className="divide-y divide-platforma-border border-y border-platforma-border text-sm" data-testid="agent-crm-sources">
+          {rows.map(row => {
+            const targets = row.key === "specialists" ? [] : data.gap_targets?.[row.key] ?? [];
+            const canOpen = hasPermission(user, businessId, row.resource, action);
+            return <div key={row.key} className="grid gap-1 px-1 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] sm:items-center lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+            <dt className="font-semibold">{t(`aiAgents.managementSources.${row.key}`)}</dt>
+            <dd className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-platforma-subtle">
+              <div className="min-w-0 break-words">
+                <span>{row.count ? t(`aiAgents.managementSources.${row.key}Count`, { count: row.count }) : t(`aiAgents.managementSources.${row.key}Empty`)}</span>
+                {row.gap > 0 && <span className="ml-2 font-medium text-platforma-warning">{t(`aiAgents.managementSources.${row.key}Gap`, { count: row.gap })}</span>}
+              </div>
+              {canOpen && targets.length < 2 && <Link className="platforma-focus-ring inline-flex min-h-11 items-center font-medium text-brand-800 underline" to={targets[0] ? gapHref(row.path, row.key, targets[0]) : row.path}>
+                {t(`aiAgents.managementSources.${row.key}Link`)}
+              </Link>}
+              {canOpen && targets.length > 1 && <details className="min-w-0 basis-full">
+                <summary className="platforma-focus-ring cursor-pointer py-2 font-medium text-brand-800 underline">{t("aiAgents.managementSources.showGaps", { count: targets.length })}</summary>
+                <ul>{targets.map(target => <li key={`${target.id}:${target.branch_id ?? ""}`}>
+                  <Link className="platforma-focus-ring inline-flex min-h-9 items-center break-words text-brand-800 underline" to={gapHref(row.path, row.key, target)}>
+                    {[target.label, target.branch_label].filter(Boolean).join(" · ")}
+                  </Link>
+                </li>)}</ul>
+              </details>}
+            </dd>
+          </div>})}
+        </dl>
+      </>)}
+    {!enabled && <p className="text-sm text-platforma-subtle">{t("aiAgents.managementSources.off")}</p>}
+  </section>;
+}
 
 export function KnowledgeSection({ agentId, businessId, items, canManage, customerAgent = false, sourceEnabled = true, ...guard }: KnowledgeDraftGuard & {
   agentId: Id; businessId: Id; items: BusinessKnowledgeItem[]; canManage: boolean; customerAgent?: boolean; sourceEnabled?: boolean;

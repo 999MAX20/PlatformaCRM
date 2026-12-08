@@ -6,6 +6,7 @@ import { getApiErrorMessage } from "../../../api/client";
 import { CrmWorkspacePage } from "../../../components/crm";
 import { Button } from "../../../components/ui/Button";
 import { ErrorState, LoadingState } from "../../../components/ui/StateViews";
+import { StatusNotice } from "../../../components/ui/StatusNotice";
 import { useI18n } from "../../../lib/i18n";
 import type {
   AgentProfile,
@@ -21,6 +22,7 @@ import { AgentPreviewPanel } from "./AgentPreviewPanel";
 import { InstructionsSection, ModelsSection } from "./AIAgentConfigSection";
 import { CustomerAgentOverview } from "./AIAgentRuntimeSection";
 import { CreateAgentModal, UnsavedAgentChangesModal } from "./AIAgentModals";
+import { AgentManagementData } from "./AIAgentKnowledgeSection";
 import {
   AgentActionsSection,
   ChannelManagerSection,
@@ -57,9 +59,6 @@ export function AIAgentsWorkspace({
   mutationError,
   navigationBlocked,
   newAgentName,
-  newAgentScenario,
-  onSetNewAgentScenario,
-  hasCRMAgent,
   onCloseCreate,
   onCloseNavigationGuard,
   onCreateAgent,
@@ -74,6 +73,7 @@ export function AIAgentsWorkspace({
   onSetNewAgentName,
   pageError,
   profileForm,
+  saveError,
   saveState,
   sectionError,
   sectionLoading,
@@ -107,9 +107,6 @@ export function AIAgentsWorkspace({
   mutationError: unknown;
   navigationBlocked: boolean;
   newAgentName: string;
-  newAgentScenario: "inbox" | "crm" | null;
-  onSetNewAgentScenario: (value: "inbox" | "crm") => void;
-  hasCRMAgent: boolean;
   onCloseCreate: () => void;
   onCloseNavigationGuard: () => void;
   onCreateAgent: () => void;
@@ -124,6 +121,7 @@ export function AIAgentsWorkspace({
   onSetNewAgentName: Dispatch<SetStateAction<string>>;
   pageError: unknown;
   profileForm: AgentFormState;
+  saveError: unknown;
   saveState: ComponentProps<typeof AIAgentEditorShell>["saveState"];
   sectionError: unknown;
   sectionLoading: boolean;
@@ -168,6 +166,9 @@ export function AIAgentsWorkspace({
     : [];
   const channelByName = (name: BotChannel["channel"]) => channels.find((channel) => channel.channel === name);
 
+  const showUnsavedDialog = navigationBlocked && !knowledgeDraftDirty;
+  const saveErrorNotice = saveError ? <StatusNotice data-testid="agent-save-error" tone="danger" title={getApiErrorMessage(saveError)} /> : null;
+
   return (
     <CrmWorkspacePage
       edgeToEdge
@@ -195,6 +196,7 @@ export function AIAgentsWorkspace({
             saveDisabled={!botDraft.name.trim()}
             isSaving={isSaving}
             saveState={saveState}
+            saveError={showUnsavedDialog ? undefined : saveErrorNotice}
             onSectionChange={onNavigateSection}
             onReset={onReset}
             onSave={onSave}
@@ -212,11 +214,14 @@ export function AIAgentsWorkspace({
                 action={<Button type="button" variant="secondary" onClick={onRetrySection}>{t("common.retry")}</Button>}
               />
             ) : activeSection === "overview" ? (
-              <CustomerAgentOverview bot={selectedBot} onboardingSteps={onboardingSteps} channels={channels} canViewChannels={canViewChannels} canManageChannels={canManageChannels} />
+              <CustomerAgentOverview key={selectedBot.id} bot={selectedBot} onboardingSteps={onboardingSteps} channels={channels}
+                canManage={canManage} canViewChannels={canViewChannels} canManageChannels={canManageChannels} dirty={dirty || isSaving}
+                onNavigateSection={onNavigateSection}
+                bookingAllowed={Array.isArray(selectedProfile?.allowed_tools_json?.tools) && selectedProfile.allowed_tools_json.tools.includes("create_appointment")} />
             ) : activeSection === "instructions" ? (
               <InstructionsSection key={selectedBot.id} botId={selectedBot.id} scenario={selectedBot.scenario} botDraft={botDraft} setBotDraft={setBotDraft} form={profileForm} setForm={setProfileForm} canManage={canManage} />
             ) : activeSection === "advanced" ? (
-              <ModelsSection draft={botDraft} setDraft={setBotDraft} canManage={canManage} readiness={selectedBot.readiness} scenario={selectedBot.scenario} />
+              <ModelsSection draft={botDraft} setDraft={setBotDraft} canManage={canManage} readiness={selectedBot.readiness} />
             ) : activeSection === "profile" ? (
               <ProfileManagerSection
                 scenario={selectedBot.scenario}
@@ -238,7 +243,11 @@ export function AIAgentsWorkspace({
                 toggleChannel={toggleChannel}
               />
             ) : activeSection === "knowledge" ? (
-              <>{selectedBot.scenario === "crm" && <CRMAgentSettings section="sources" form={profileForm} setForm={setProfileForm} canManage={canManage} />}<KnowledgeSection key={selectedBot.id} agentId={selectedBot.id} businessId={businessId} items={knowledgeItems} canManage={canManage} customerAgent={selectedBot.scenario === "inbox"}
+              <>{selectedBot.scenario === "crm" && <CRMAgentSettings section="sources" form={profileForm} setForm={setProfileForm} canManage={canManage} />}
+                {selectedBot.scenario === "inbox" && <AgentManagementData botId={selectedBot.id} businessId={businessId}
+                  canManage={canManage} enabled={botDraft.settings_json.use_management_data !== false}
+                  onChange={enabled => setBotDraft(current => ({ ...current, settings_json: { ...current.settings_json, use_management_data: enabled } }))} />}
+                <KnowledgeSection key={selectedBot.id} agentId={selectedBot.id} businessId={businessId} items={knowledgeItems} canManage={canManage} customerAgent={selectedBot.scenario === "inbox"}
                 sourceEnabled={selectedBot.scenario !== "crm" || !Array.isArray(selectedProfile?.rules_json?.sources) || selectedProfile.rules_json.sources.includes("knowledge")}
                 onDirtyChange={onKnowledgeDirtyChange} navigationBlocked={navigationBlocked && knowledgeDraftDirty}
                 onCancelNavigation={onCloseNavigationGuard} onDiscardNavigation={onDiscardKnowledgeNavigation} /></>
@@ -248,7 +257,7 @@ export function AIAgentsWorkspace({
               <CRMAgentSettings section="actions" form={profileForm} setForm={setProfileForm} canManage={canManage} />
             ) : activeSection === "actions" ? (
               <AgentActionsSection
-                channels={channels}
+                legacyChannelActions={selectedBot.readiness?.legacy_channel_actions ?? channels.some(channel => Boolean(channel.config_json?.auto_crm_pipeline))}
                 botDraft={botDraft}
                 setBotDraft={setBotDraft}
                 form={profileForm}
@@ -276,17 +285,15 @@ export function AIAgentsWorkspace({
         canManage={canManage}
         error={createError}
         name={newAgentName}
-        scenario={newAgentScenario}
-        onScenarioChange={onSetNewAgentScenario}
-        hasCRMAgent={hasCRMAgent}
         onNameChange={onSetNewAgentName}
         onClose={onCloseCreate}
         onSubmit={onCreateAgent}
         isCreating={createAgentPending}
       />
       <UnsavedAgentChangesModal
-        open={navigationBlocked && !knowledgeDraftDirty}
+        open={showUnsavedDialog}
         isSaving={isSaving}
+        saveError={showUnsavedDialog ? saveErrorNotice : undefined}
         onClose={onCloseNavigationGuard}
         onDiscard={onDiscardAndContinue}
         onSave={onSaveAndContinue}

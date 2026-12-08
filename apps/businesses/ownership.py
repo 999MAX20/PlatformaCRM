@@ -11,7 +11,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from apps.accounts.mfa import validate_step_up_token
 from apps.accounts.models import User
 from apps.accounts.session_security import revoke_user_refresh_sessions
-from apps.businesses.access import normalize_role, owner_business_role
+from apps.businesses.access import normalize_role
 from apps.businesses.models import Business, BusinessMember, BusinessOwnershipTransfer, BusinessRole
 from apps.core.audit import write_audit_log
 from apps.core.domain_errors import DomainAPIException
@@ -62,15 +62,9 @@ def role_key(role):
 
 def state_revision(business, new_owner_id, previous_role_id):
     members = list(BusinessMember.objects.filter(business=business, user_id__in=[business.owner_id, new_owner_id])
-                   .order_by("pk").values("id", "user_id", "role", "business_role_id", "is_active", "updated_at"))
-    role_ids = {row["business_role_id"] for row in members} | {previous_role_id}
-    roles = list(BusinessRole.objects.select_for_update().filter(pk__in=[pk for pk in role_ids if pk]).order_by("pk")
-                 .values("id", "business_id", "name", "preset_key", "is_active", "permissions_json", "updated_at"))
-    from apps.businesses.models import RolePermission
-    permissions = list(RolePermission.objects.select_for_update().filter(business_role_id__in=role_ids - {None}).order_by("pk")
-                       .values("business_role_id", "resource", "action", "scope", "is_allowed"))
-    return hashlib.sha256(json.dumps({"owner": business.owner_id, "members": members,
-        "roles": roles, "permissions": permissions}, sort_keys=True, default=str).encode()).hexdigest()
+                   .order_by("pk").values("id", "user_id", "crm_access", "is_active", "updated_at"))
+    return hashlib.sha256(json.dumps({"owner": business.owner_id, "members": members},
+        sort_keys=True, default=str).encode()).hexdigest()
 
 
 def audit(request, transfer, event):
@@ -107,7 +101,8 @@ def prepare_transfer(request, business_id, *, new_owner_id, expected_owner_id,
     if business.owner_id != expected_owner_id:
         raise OwnershipConflict()
     valid_participants(business, new_owner_id)
-    previous_role = employee_role(business, previous_owner_business_role_id)
+    if previous_owner_business_role_id is not None:
+        raise ValidationError({"previous_owner_business_role_id": "Role-based transfer terms have been retired."})
     case = get_object_or_404(SupportCase, pk=support_case_id, business=business)
     pending = BusinessOwnershipTransfer.objects.filter(business=business, status="pending").first()
     if pending:
@@ -120,7 +115,7 @@ def prepare_transfer(request, business_id, *, new_owner_id, expected_owner_id,
     transfer = BusinessOwnershipTransfer.objects.create(
         business=business, previous_owner_id=business.owner_id, new_owner_id=new_owner_id,
         created_by=actor, support_case=case, reason=reason,
-        previous_owner_role=role_key(previous_role), previous_owner_business_role=previous_role,
+        previous_owner_role="",
         expected_revision=state_revision(business, new_owner_id, previous_owner_business_role_id),
         expires_at=timezone.now() + timedelta(hours=24),
     )
@@ -146,7 +141,8 @@ def assert_current(business, transfer):
     if business.owner_id != transfer.previous_owner_id:
         raise OwnershipConflict()
     people, members = valid_participants(business, transfer.new_owner_id)
-    employee_role(business, transfer.previous_owner_business_role_id)
+    if transfer.previous_owner_business_role_id:
+        raise OwnershipConflict()
     if state_revision(business, transfer.new_owner_id, transfer.previous_owner_business_role_id) != transfer.expected_revision:
         raise OwnershipConflict()
     return people, members
@@ -210,13 +206,14 @@ def finish_transfer(request, business_id, transfer_id, *, action):
         if getattr(transfer, f"{prefix}_auth_epoch") != people[getattr(transfer, f"{prefix}_id")].auth_epoch:
             raise OwnershipConflict("A participant's authentication changed. Prepare a new transfer.")
     previous = members[transfer.previous_owner_id]
-    previous.role = transfer.previous_owner_role or BusinessMember.Roles.SPECIALIST
-    previous.business_role_id = transfer.previous_owner_business_role_id
-    previous.is_active = bool(transfer.previous_owner_role)
-    previous.save(update_fields=["role", "business_role", "is_active", "updated_at"])
+    previous.role = BusinessMember.Roles.SPECIALIST
+    previous.business_role_id = None
+    previous.crm_access = {}
+    previous.is_active = False
+    previous.save(update_fields=["role", "business_role", "crm_access", "is_active", "updated_at"])
     recipient = members[transfer.new_owner_id]
     recipient.role = BusinessMember.Roles.OWNER
-    recipient.business_role = owner_business_role(business)
+    recipient.business_role_id = None
     recipient.save(update_fields=["role", "business_role", "updated_at"])
     business.owner_id = transfer.new_owner_id
     business.save(update_fields=["owner", "updated_at"])

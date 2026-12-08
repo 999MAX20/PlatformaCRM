@@ -1,3 +1,4 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { BusinessBillingPanel } from "./BusinessBillingPanel";
 import { retainSupportData } from "../support/SupportUI";
 import { Tabs } from "../../components/ui/Tabs";
@@ -82,6 +83,8 @@ function PlatformMerchantContent({ id }: { id: string }) {
     },
   });
 
+  const sectionFailure = useSectionQueryFailure(merchant, "/platform");
+  if (sectionFailure) return sectionFailure;
   if (readDenied) return <PlatformLoadError error={readDenied} message={t("platform.merchantDetail.error")} onRetry={() => { void merchant.refetch().then(result => { if (!result.isError) setReadDenied(null); }); }} />;
   if (merchant.isLoading) return <LoadingState scope="page" />;
   if (!merchant.data || (merchant.isError && !retainSupportData(merchant.error))) return <PlatformLoadError error={merchant.error} message={t("platform.merchantDetail.error")} onRetry={() => merchant.refetch()} />;

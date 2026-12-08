@@ -82,10 +82,17 @@ for (const [locale, copy] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
     page.on("request", r => { if (r.method() === "POST" && r.url().endsWith(`/${ids.create}/create-client/`)) creates++; });
     const created = page.waitForResponse(r => r.url().endsWith(`/${ids.create}/create-client/`) && r.request().method() === "POST");
     await panel.getByRole("button", { name: copy["conversations.createClient"], exact: true }).click();
+    const createForm = page.getByRole("dialog", { name: copy["conversations.createClient"], exact: true });
+    const clientName = `Inbox customer ${locale}-${ids.create}`;
+    await createForm.getByLabel(copy["clients.name"], { exact: true }).fill(clientName);
+    await createForm.getByLabel(copy["clients.notes"], { exact: true }).fill("Keep this contact note");
+    await createForm.getByRole("button", { name: copy["conversations.createClient"], exact: true }).click();
     expect((await created).ok()).toBe(true);
     await expect(panel.getByTestId("inbox-unlinked-client")).toHaveCount(0);
     const result: InboxContext = await session.read(`inbox/conversations/${ids.create}/context`);
     expect(result.client.data?.id).toBeTruthy();
+    expect(result.client.data?.name).toBe(clientName);
+    expect(result.client.data?.notes).toBe("Keep this contact note");
     expect(result.task?.title).toBe(`Unlinked follow-up ${locale}`);
     expect(creates).toBe(1);
     await panel.getByRole("button", { name: copy["conversations.closeContext"], exact: true }).click();
@@ -121,11 +128,17 @@ test("unlinked inspector recovers from context/create errors and respects unavai
   const createUrl = `**/api/inbox/conversations/${ids.states}/create-client/`;
   await page.route(createUrl, route => route.fulfill({ status: 503, json: { detail: "Synthetic create outage" } }));
   await create.click();
-  await expect(panel.getByRole("alert")).toBeVisible();
-  await expect(create).toBeEnabled();
+  const createForm = page.getByRole("dialog", { name: ru["conversations.createClient"], exact: true });
+  await createForm.getByLabel(ru["clients.name"], { exact: true }).fill("Recoverable customer");
+  const submit = createForm.getByRole("button", { name: ru["conversations.createClient"], exact: true });
+  await submit.click();
+  const errorNotice = createForm.getByRole("alert");
+  await expect(errorNotice).toHaveCount(1);
+  await expect(errorNotice).toBeVisible();
+  await expect(submit).toBeEnabled();
   expect((await session.read(`inbox/conversations/${ids.states}/context`)).client.data).toBeNull();
   await page.unroute(createUrl);
-  await create.click();
+  await submit.click();
   await expect(panel.getByTestId("inbox-unlinked-client")).toHaveCount(0);
 
   const actual: InboxContext = await session.read(`inbox/conversations/${ids.link}/context`);
@@ -139,4 +152,20 @@ test("unlinked inspector recovers from context/create errors and respects unavai
   await expect(panel.getByRole("button", { name: ru["conversations.createClient"], exact: true })).toHaveCount(0);
   await expect(panel.getByRole("button", { name: ru["conversations.linkClientAction"], exact: true })).toHaveCount(0);
   await expect(panel.getByRole("button", { name: ru["conversations.createTask"], exact: true })).toHaveCount(0);
+});
+
+test("staff can reply in a legacy closed thread without toggling the bot", async ({ page }) => {
+  const ids = fixtures();
+  const session = await crmSession(page);
+  await session.action(`inbox/conversations/${ids.create}/close`);
+  await page.goto(`/app/conversations/${ids.create}`);
+  const editor = page.getByTestId("inbox-action-composer");
+  await expect(editor).toBeEnabled();
+  await expect(page.getByTestId("inbox-thread-header").getByRole("button", { name: "Открыть диалог", exact: true })).toHaveCount(0);
+  await editor.fill("Synthetic staff reply after closing");
+  const sent = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith(`/${ids.create}/messages/`));
+  await page.getByTestId("inbox-action-send").click();
+  expect((await sent).status()).toBe(201);
+  const state = await session.read(`inbox/conversations/${ids.create}`);
+  expect(state).toMatchObject({ status: "open", bot_enabled: false });
 });

@@ -2,7 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from unittest.mock import patch
 
-from django.db import close_old_connections
+from django.db import close_old_connections, connections
 from django.test import TestCase, TransactionTestCase, skipUnlessDBFeature
 from rest_framework.test import APIClient
 
@@ -124,7 +124,7 @@ class ImportIdentityConcurrencyTests(TransactionTestCase):
                 api.force_authenticate(self.actor)
                 return api.post(f"/api/import-jobs/{pk}/confirm/").status_code
             finally:
-                close_old_connections()
+                connections.close_all()
 
         with patch.object(Business.objects, "select_for_update", side_effect=synchronize):
             with ThreadPoolExecutor(max_workers=2) as pool:

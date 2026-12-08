@@ -1,6 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   ArrowRight,
+  X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -19,6 +20,7 @@ import { LanguageSelector } from "../../components/layout/LanguageSelector";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import { StatusNotice } from "../../components/ui/StatusNotice";
+import { RecoveryNotice } from "../../components/ui/RecoveryNotice";
 import { useI18n } from "../../lib/i18n";
 import { useAuth } from "./AuthProvider";
 import { GoogleSignInButton } from "./GoogleSignInButton";
@@ -219,19 +221,20 @@ export function LoginPage() {
         <section className="serenity-login__form-area" aria-label={t("auth.submit")}>
           <div className="serenity-login__card serenity-login__card--login">
             <h2>{t("auth.submit")}</h2>
-            <p className="serenity-login__card-copy">{t("auth.signInCopy")}</p>
 
             {sessionExpiredNotice && !error ? (
+              <RecoveryNotice>
               <StatusNotice
                 compact
-                className="mb-3"
                 data-testid="session-expired-notice"
                 tone="warning"
                 role="status"
                 ariaLive="polite"
                 title={t("fallback.session.title")}
                 description={t("actions.errorUnauthenticated")}
+                dismiss={<button type="button" className="platforma-notice-close" aria-label={t("common.close")} onClick={() => setSessionExpiredNotice(false)}><X aria-hidden="true" size={16} /></button>}
               />
+              </RecoveryNotice>
             ) : null}
 
             {error ? (

@@ -12,10 +12,11 @@ export type InputProps = InputHTMLAttributes<HTMLInputElement> & {
   rightIcon?: ReactNode;
   pageSearch?: boolean;
   passwordReveal?: boolean;
+  calendarPurpose?: "birth-date";
 };
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(
-  ({ label, error, leftIcon, rightIcon, pageSearch = false, passwordReveal = true, className, "aria-describedby": describedBy, ...props }, ref) => {
+  ({ label, error, leftIcon, rightIcon, pageSearch = false, passwordReveal = true, calendarPurpose, className, "aria-describedby": describedBy, ...props }, ref) => {
     const errorId = useId();
     const { t } = useI18n();
     const [passwordVisible, setPasswordVisible] = useState(false);
@@ -23,7 +24,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
     const resolvedDescribedBy = [describedBy, error ? errorId : null].filter(Boolean).join(" ") || undefined;
 
     if (props.type === "date" || props.type === "datetime-local") {
-      return <CalendarInput ref={ref} label={label} error={error} leftIcon={leftIcon} rightIcon={rightIcon} className={className} aria-describedby={describedBy} {...props} />;
+      return <CalendarInput ref={ref} label={label} error={error} leftIcon={leftIcon} rightIcon={rightIcon} calendarPurpose={calendarPurpose} className={className} aria-describedby={describedBy} {...props} />;
     }
 
     return (

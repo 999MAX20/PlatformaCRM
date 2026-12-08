@@ -1,3 +1,4 @@
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import axios from "axios";
 import { medicalClinicalApi, type ClinicalPlanAccess, type ClinicalVisitStep } from "../../api/medicalClinical";
@@ -18,6 +19,7 @@ export function ClinicalPlanVisitLink({ value, access, onChange, disabled, readO
   value?: ClinicalVisitStep; access?: ClinicalPlanAccess; onChange: (value?: ClinicalVisitStep) => void;
   disabled: boolean; readOnly: boolean;
 }) {
+  const confirmCrm = useCrmConfirm();
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [cursor, setCursor] = useState<number | undefined>();
@@ -53,8 +55,8 @@ export function ClinicalPlanVisitLink({ value, access, onChange, disabled, readO
         <Button ref={toggle} type="button" size="lg" variant="secondary" disabled={disabled} onClick={() => {
           setOpen(current => !current); setCursor(undefined); setSelected("");
         }}>{t(open ? "common.cancel" : value ? "medical.plan.changeVisit" : "medical.plan.linkVisit")}</Button>
-        {value ? <Button type="button" size="lg" variant="ghost" disabled={disabled} onClick={() => {
-          if (window.confirm(t("medical.plan.confirmUnlink"))) { onChange(undefined); setOpen(false); }
+        {value ? <Button type="button" size="lg" variant="ghost" disabled={disabled} onClick={async () => {
+          if ((await confirmCrm(t("medical.plan.confirmUnlink")))) { onChange(undefined); setOpen(false); }
         }}>{t("medical.plan.unlinkVisit")}</Button> : null}
       </div>
       {open ? <div className="space-y-3 border-l-2 border-platforma-border pl-3">

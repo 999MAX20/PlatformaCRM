@@ -1,3 +1,4 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router";
@@ -26,6 +27,8 @@ export function CRMStaffAgentsPage() {
   const section = params.section === "analytics" && canAnalyze ? "analytics" : canWork ? "work" : "analytics";
   useEffect(() => { setPageHeader({ title: t("nav.aiAgents") }); return () => setPageHeader(null); }, [setPageHeader, t]);
   useEffect(() => { if (selected && (params.id !== String(selected.id) || params.section !== section)) navigate(`/app/ai-agents/${selected.id}/${section}`, { replace: true }); }, [selected, params.id, params.section, section, navigate]);
+  const sectionFailure = useSectionQueryFailure(agents);
+  if (sectionFailure) return sectionFailure;
   if (isLoading || agents.isLoading) return <LoadingState scope="page" />;
   if (!business || (!canWork && !canAnalyze)) return <ErrorState message={t("aiScenario.noAccess")} />;
   if (agents.error) return <ErrorState error={agents.error} action={<Button onClick={() => agents.refetch()}>{t("common.retry")}</Button>} />;

@@ -1,13 +1,17 @@
 import { Link } from "react-router";
+import { useState } from "react";
 import { useAuth } from "../auth/AuthProvider";
 import { useActiveBusiness } from "../../hooks/useBusiness";
 import { hasPermission } from "../../lib/permissions";
 import { StatusNotice } from "../../components/ui/StatusNotice";
+import { Button } from "../../components/ui/Button";
 import { Surface } from "../../components/ui/Card";
+import { Dialog } from "../../components/ui/Overlay";
 import { formatDateTime, formatMoney } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import type { WorkspaceComparison } from "../../types/analyticsWorkspace";
 import type { FinancialReport } from "../../types";
+import { AccrualRegisterDetails } from "./AccrualRegisterDetails";
 
 const reasons = new Set([
   "no_source", "unsupported_source", "multiple_sources", "permission_denied",
@@ -39,6 +43,8 @@ export function FinancialSummary({ report, comparison }: { report: FinancialRepo
   const { t, language } = useI18n();
   const { user } = useAuth();
   const { business } = useActiveBusiness();
+  const [openedContext, setOpenedContext] = useState<string | null>(null);
+  const context = `${user?.id}:${business?.id}:${report.period.start}:${report.period.end}`;
   const canViewConnections = hasPermission(user, business?.id, "integrations");
   const connectionReason = Boolean(report.reason && reasons.has(report.reason) && report.reason !== "permission_denied" && report.source?.provider !== "manual");
   return (
@@ -64,6 +70,29 @@ export function FinancialSummary({ report, comparison }: { report: FinancialRepo
           ))}
         </dl>
       ) : null}
+      {report.source?.provider === "manual" && business?.cash_shifts_enabled && <Link to="/app/finance/shifts"
+        className="platforma-focus-ring mt-3 inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">
+        {t("cashShifts.title")}
+      </Link>}
+      {report.accrual_coverage && <dl className="mt-4 border-t border-platforma-border pt-4" data-testid="accrual-coverage">
+        <dt className="font-semibold text-platforma-ink">{t("finance.accrualCoverage.title")}</dt>
+        {report.accrual_coverage.posted_amount !== null && <dd className="mt-1 tabular-nums">
+          {formatMoney(report.accrual_coverage.posted_amount, report.currency, language)}
+        </dd>}
+        <dd className="mt-1 text-sm text-platforma-subtle">{t(`finance.accrualCoverage.${report.accrual_coverage.state}`)}</dd>
+        {business && user && report.accrual_coverage.state === "partial" && <dd className="mt-3">
+          <Button variant="secondary" onClick={() => setOpenedContext(context)}>{t("finance.accrualRegister.open")}</Button>
+          <Dialog title={t("finance.accrualRegister.open")} open={openedContext === context} onClose={() => setOpenedContext(null)} size="lg">
+            {openedContext === context && <AccrualRegisterDetails key={context} business={business.id} userId={user.id}
+              period={report.period} currency={report.currency} />}
+          </Dialog>
+        </dd>}
+        <dd><Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+          to="/app/finance/periods">{t("financePeriods.title")}</Link></dd>
+        {hasPermission(user, business?.id, "payments", "manage") && hasPermission(user, business?.id, "team") &&
+          <dd><Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+            to="/app/finance/kpi-preview">{t("kpiPreview.title")}</Link></dd>}
+      </dl>}
     </Surface>
   );
 }

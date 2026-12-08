@@ -102,7 +102,8 @@ function CommandPaletteController() {
 export function AppLayout() {
   const [pageHeader, setPageHeader] = useState<PageHeaderConfig | null>(null);
   const location = useLocation();
-  const isInboxWorkspace = /^\/app\/conversations(?:\/|$)/.test(location.pathname);
+  const isInboxWorkspace = /^\/app\/(?:conversations|inbox)(?:\/|$)/.test(location.pathname);
+  const isManagementWorkspace = /^\/app\/business(?:\/(?:services|staff|resources|branches|working-hours|shifts|stock))?\/?$/.test(location.pathname);
   const pageHeaderActions = useMemo(() => ({ setPageHeader }), []);
   const usesWideCrmWorkspace = /^\/app\/(leads|deals|ai-agents)(?:\/|$)/.test(
     location.pathname,
@@ -111,7 +112,8 @@ export function AppLayout() {
   const usesEdgeToEdgeCrm = /^\/app\/(leads|deals)\/?$/.test(location.pathname) || isAgentWorkspace;
   const aiAgentWorkspaceKey = location.pathname.match(/^\/app\/ai-agents(?:\/[^/]+)?/)?.[0];
   const inboxWorkspaceKey = /^\/(?:app\/)?(?:conversations|inbox)(?:\/|$)/.test(location.pathname) ? "inbox" : undefined;
-  const workspaceAnimationKey = inboxWorkspaceKey || aiAgentWorkspaceKey || location.pathname;
+  const documentsWorkspaceKey = location.pathname.match(/^\/app\/documents(?:\/|$)/) ? "/app/documents" : undefined;
+  const workspaceAnimationKey = inboxWorkspaceKey || aiAgentWorkspaceKey || documentsWorkspaceKey || (isManagementWorkspace ? "/app/business" : location.pathname);
 
   return (
     <div className="min-h-screen bg-surface text-ink [--app-header-height:57px] lg:[--app-header-height:49px] [--account-content-width:min(960px,calc(100vw_-_2rem))] [--global-search-width:calc(var(--account-content-width)*0.5)] sm:[--account-content-width:min(960px,calc(100vw_-_3rem))] lg:[--account-content-width:min(960px,calc(100vw_-_7rem))]">
@@ -122,8 +124,9 @@ export function AppLayout() {
             <WorkspaceNavigation pageHeader={pageHeader} />
             <main
               data-workspace-content
+              data-management-route={isManagementWorkspace ? "" : undefined}
               key={workspaceAnimationKey}
-              className={`animate-fade-in mx-auto w-full flex-1 ${isInboxWorkspace ? "[--inbox-mobile-nav:calc(4.375rem_+_max(0.25rem,env(safe-area-inset-bottom)))] lg:[--inbox-mobile-nav:0px] min-h-0 overflow-hidden pb-[var(--inbox-mobile-nav)] pt-[var(--app-header-height)] max-w-none" : `${usesEdgeToEdgeCrm ? "pt-[var(--app-header-height)]" : `px-4 pb-4 sm:px-6 sm:pb-6 lg:px-6 ${pageHeader?.activeFilters ? "pt-[calc(var(--app-header-height)+2.5rem)]" : "pt-[calc(var(--app-header-height)+0.5rem)]"}`} ${usesWideCrmWorkspace ? "max-w-none" : "max-w-[1440px]"}`}`}
+              className={`animate-fade-in mx-auto w-full flex-1 ${isInboxWorkspace ? "[--inbox-mobile-nav:calc(4.375rem_+_max(0.25rem,env(safe-area-inset-bottom)))] lg:[--inbox-mobile-nav:0px] min-h-0 overflow-hidden pb-[var(--inbox-mobile-nav)] pt-[var(--app-header-height)] max-w-none" : `${usesEdgeToEdgeCrm ? "pt-[var(--app-header-height)]" : `px-4 pb-4 sm:px-6 sm:pb-6 ${isManagementWorkspace ? "lg:px-5" : "lg:px-6"} ${pageHeader?.activeFilters ? "pt-[calc(var(--app-header-height)+2.5rem)]" : "pt-[calc(var(--app-header-height)+0.5rem)]"}`} ${usesWideCrmWorkspace || isManagementWorkspace ? "max-w-none" : "max-w-[1440px]"}`}`}
             >
               <MeasuredWorkspaceOutlet />
             </main>

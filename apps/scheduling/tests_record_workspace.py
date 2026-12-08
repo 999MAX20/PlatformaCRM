@@ -3,7 +3,7 @@ from datetime import timedelta
 from django.test import TestCase
 
 from apps.businesses.models import RolePermission
-from apps.scheduling.models import Appointment
+from apps.scheduling.models import Appointment, Resource
 from apps.scheduling.tests_record_commands import RecordCommandTests
 
 
@@ -22,6 +22,20 @@ class RecordWorkspaceTests(TestCase):
 
     def workspace(self, **params):
         return self.api.get("/api/appointments/workspace/", {"business": self.business.pk, **params})
+
+    def test_my_practice_uses_linked_clinician_before_sorting_and_pagination(self):
+        previous = self.record(status="completed")
+        latest = self.record(status="completed", responsible_user=self.staff)
+        other = self.record(status="completed", responsible_user=self.owner)
+        other_resource = Resource.objects.create(business=self.business, name="Other", linked_user=self.staff)
+        Appointment.objects.filter(pk=other.pk).update(resource=other_resource)
+        self.record(status="confirmed")
+        result = self.workspace(my_practice="true", workflow="completed", ordering="-start_at", page_size=1)
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(result.data["count"], 2)
+        self.assertEqual([row["id"] for row in result.data["results"]], [latest.pk])
+        self.assertEqual(self.workspace(my_practice="true", workflow="completed", ordering="-start_at",
+            page_size=1, page=2).data["results"][0]["id"], previous.pk)
 
     def test_card_does_not_invent_legacy_links_or_mix_other_client_tasks(self):
         from apps.tasks.models import Task
@@ -42,6 +56,34 @@ class RecordWorkspaceTests(TestCase):
         self.assertEqual([task["id"] for task in response.data["tasks"]], [own.pk])
         self.assertEqual(response.data["meta"]["related_counts"]["tasks"], 1)
         self.assertNotIn("Other record", [event["text"] for event in response.data["timeline"]])
+
+    def test_dental_appointment_history_projects_only_local_appointment_actor_names(self):
+        from apps.accounts.models import User
+        from apps.activities.models import ActivityEvent
+        from apps.tasks.models import Task
+
+        self.business.business_type = "dentistry"
+        self.business.save(update_fields=["business_type"])
+        record = self.record()
+        other = User.objects.create_user(username="outside-actor", full_name="Outside actor")
+        task = Task.objects.create(business=self.business, client=self.client_record, appointment=record, title="Follow-up")
+        recorded = ActivityEvent.objects.create(business=self.business, client=self.client_record, entity_type="Appointment",
+            entity_id=str(record.pk), event_type="appointment_no_show", actor=self.owner, metadata={"reason": "Synthetic reason"})
+        foreign_actor = ActivityEvent.objects.create(business=self.business, client=self.client_record, entity_type="Appointment",
+            entity_id=str(record.pk), event_type="appointment_confirmed", actor=other)
+        task_history = ActivityEvent.objects.create(business=self.business, client=self.client_record, entity_type="Task",
+            entity_id=str(task.pk), event_type="task_created", actor=self.owner)
+        url = f"/api/appointments/{record.pk}/crm-card/"
+
+        response = self.api.get(url)
+        self.assertEqual(response.status_code, 200, response.data)
+        timeline = {event["id"]: event for event in response.data["timeline"]}
+        self.assertEqual(timeline[recorded.pk]["actor_name"], self.owner.full_name)
+        self.assertEqual(timeline[recorded.pk]["metadata"]["reason"], "Synthetic reason")
+        self.assertEqual(timeline[foreign_actor.pk]["actor_name"], "")
+        self.assertEqual(timeline[task_history.pk]["actor_name"], "")
+        self.api.force_authenticate(other)
+        self.assertEqual(self.api.get(url).status_code, 404)
 
     def test_pagination_and_pipeline_counts_are_not_page_totals(self):
         for _ in range(29):

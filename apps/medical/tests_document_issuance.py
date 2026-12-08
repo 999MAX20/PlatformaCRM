@@ -1,14 +1,20 @@
 from datetime import timedelta
+from io import BytesIO
+import json
 from unittest.mock import patch
 
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, Throttled
+from pypdf import PdfReader
 
 from apps.businesses.models import Business, RolePermission
 from apps.core.domain_errors import InvalidTransition
+from apps.core.file_scanning import FileQuarantined
+from apps.core.models import FileAttachment
 from . import tests_document_finalization as fixtures
 from .audit import MedicalAuditUnavailable
+from .identity_crypto import decrypt_medical_value, encrypt_medical_value
 from .issuance_services import create_document_grant, transition_document_grant
 from .issuance_portal import login_portal, portal_documents, portal_pdf
 from .models import MedicalDocumentGrant, MedicalDocumentGrantEvent
@@ -72,6 +78,59 @@ class DocumentIssuanceTests(TestCase):
         with patch("django.utils.timezone.now", return_value=activated.expires_at):
             with self.assertRaises(PermissionDenied): self.login(code)
         self.assertTrue(self.version.finalization.artifact.attachment.file.storage.exists(self.version.finalization.artifact.attachment.file.name))
+
+    def test_existing_graphic_signature_is_visible_in_the_exact_issued_pdf(self):
+        self.rules(kind_id=self.rule_version.kind_id, expected_revision=1, idempotency_key="graphic-rule",
+            content={"name": "Synthetic graphic consent", "services": [], "default": default_rule(
+                issuable=True, reviewers=["primary_clinician", "medical_head"], signers=["primary_clinician"])})
+        self.version = self.save(idempotency_key="graphic-document")
+        self.change(idempotency_key="graphic-submit")
+        self.confirm(idempotency_key="graphic-head")
+        self.change(target="reviewed", expected_state_revision=2, idempotency_key="graphic-primary")
+        self.artifact, _ = self.render()
+        FileAttachment.objects.filter(pk=self.artifact.attachment_id).update(scan_status="clean", scan_sha256=self.artifact.sha256)
+        session, _ = fixtures.DocumentFinalizationTests.start(self)
+        stroke = [[[20, 700], [300, 130], [520, 650], [950, 360]]]
+        with self.assertRaises(PermissionDenied):
+            fixtures.DocumentFinalizationTests.advance(self, session, actor=self.head, appointment_id=None,
+                head_branch_id=self.first.pk)
+        completed, replayed = fixtures.DocumentFinalizationTests.advance(self, session)
+        self.assertFalse(replayed)
+        self.assertEqual(completed.state, "completed")
+        self.assertTrue(fixtures.DocumentFinalizationTests.advance(self, session)[1])
+        # Recreate an encrypted event saved before the drawing command was retired.
+        event = completed.events.get(action="signed")
+        context = {"business_id": self.business.pk, "subject_id": event.pk, "purpose": "signing_event"}
+        proof = json.loads(decrypt_medical_value(event.proof_encrypted, **context))
+        proof["signature_strokes"] = stroke
+        event.proof_encrypted = encrypt_medical_value(json.dumps(proof, sort_keys=True), **context)
+        event.save(update_fields=["proof_encrypted"])
+        with self.artifact.attachment.file.open("rb") as file:
+            before = file.read()
+        finalized, _ = self.finalize()
+        self.assertEqual(finalized.artifact.rendition, "signed")
+        self.assertEqual(self.finalize()[0].pk, finalized.pk)
+        with self.artifact.attachment.file.open("rb") as file:
+            self.assertEqual(file.read(), before)
+        grant, code, _ = self.create()
+        with self.assertRaises(FileQuarantined):
+            self.activate(grant)
+        FileAttachment.objects.filter(pk=finalized.artifact.attachment_id).update(
+            scan_status="clean", scan_sha256=finalized.artifact.sha256)
+        self.activate(grant)
+        token, _ = self.login(code)
+        scope = {"business_slug": self.business.slug, "token": token}
+        public_id = portal_documents(**scope)["documents"][0]["id"]
+        received = portal_pdf(**scope, public_id=public_id)
+        with finalized.artifact.attachment.file.open("rb") as file:
+            self.assertEqual(received, file.read())
+        original = PdfReader(BytesIO(before))
+        result = PdfReader(BytesIO(received))
+        self.assertEqual(len(result.pages), len(original.pages) + 1)
+        self.assertEqual([page.extract_text() for page in result.pages[:-1]],
+            [page.extract_text() for page in original.pages])
+        self.assertIn("Графические подписи", result.pages[-1].extract_text())
+        self.assertTrue(any(operator == b"l" for _, operator in result.pages[-1].get_contents().operations))
 
     def test_reissue_and_revocation_close_existing_sessions(self):
         self.finalize(); grant, code, _ = self.create(); self.activate(grant)

@@ -41,6 +41,8 @@ export type OutreachCampaign = {
   recipients_sent?: number;
   recipients_failed?: number;
   recipients_skipped?: number;
+  draft_client_ids?: number[] | null;
+  selected_count?: number | null;
   created_at: string;
   updated_at: string;
 };

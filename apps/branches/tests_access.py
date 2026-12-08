@@ -15,7 +15,15 @@ class BranchAccessTests(TestCase):
         self.owner = User.objects.create_user(username="branch-owner", email="branch-owner@example.test")
         self.business = Business.objects.create(owner=self.owner, name="Clinic", slug="branch-clinic")
         self.admin = User.objects.create_user(username="branch-admin", email="branch-admin@example.test")
-        self.member = BusinessMember.objects.create(business=self.business, user=self.admin, role="admin")
+        self.member = BusinessMember.objects.create(business=self.business, user=self.admin, crm_access={
+            "appointments": {"view": "business", "create": "business", "update": "business"},
+            "settings": {"view": "business", "update": "business"},
+            "clinic_services": {"view": "business", "update": "business"},
+            "clinic_schedule": {"view": "business", "update": "business"},
+            "team": {"view": "business", "manage": "business"},
+            "ai_assistant": {"view": "business", "manage": "business"},
+            "ai_automation": {"view": "business", "manage": "business"},
+        })
         self.api = APIClient()
         self.api.force_authenticate(self.owner)
 
@@ -94,8 +102,8 @@ class BranchAccessTests(TestCase):
         self.api.force_authenticate(outsider)
         self.assertEqual(self.create("Foreign write").status_code, 403)
         self.assertEqual(self.api.get(f"/api/branches/{first}/").status_code, 404)
-        self.member.role = "specialist"
-        self.member.save()
+        self.member.crm_access = {"appointments": {"view": "own"}}
+        self.member.save(update_fields=["crm_access"])
         self.api.force_authenticate(self.admin)
         self.assertEqual(self.api.get(f"/api/branches/{first}/").status_code, 200)
         # Settings is not readable by this role; the tenant viewset conceals the
@@ -166,8 +174,8 @@ class BranchAccessTests(TestCase):
         foreign = BusinessMember.objects.create(business=other, user=self.owner, role="owner")
         self.api.force_authenticate(self.admin)
         self.assertEqual(self.capabilities(foreign).status_code, 404)
-        self.member.role = "operator"
-        self.member.save()
+        self.member.crm_access.pop("team")
+        self.member.save(update_fields=["crm_access"])
         self.assertEqual(self.capabilities().status_code, 403)
         self.assertEqual(self.api.get("/api/branches/member-access/").status_code, 400)
         self.assertEqual(self.api.get("/api/branches/member-access/", {"member": "9" * 30}).status_code, 400)

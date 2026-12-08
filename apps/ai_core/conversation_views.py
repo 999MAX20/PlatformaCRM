@@ -1,6 +1,9 @@
 """Owner-scoped employee conversations; source-aware history and exact actions."""
+from datetime import date
+
 from django.utils import timezone
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
@@ -14,6 +17,7 @@ from apps.ai_core.conversation_state import OPEN, cancel_turn, dispatch_conversa
 from apps.ai_core.serializers import AIToolCallLogSerializer
 from apps.ai_core.tool_registry import tool_call_fingerprint
 from apps.businesses.models import Business
+from apps.core.domain_errors import ModuleDisabled
 
 
 class ConversationScopeSerializer(serializers.Serializer):
@@ -43,8 +47,13 @@ class PeriodSerializer(serializers.Serializer):
 
 
 class VoiceReferenceSerializer(serializers.Serializer):
-    entity = serializers.ChoiceField(choices=["clients", "tasks", "appointments"])
+    entity = serializers.ChoiceField(choices=["clients", "tasks", "appointments", "leads"])
     id = serializers.IntegerField(min_value=1)
+
+
+class ClarificationChoiceSerializer(serializers.Serializer):
+    turn = serializers.IntegerField(min_value=1)
+    option = serializers.IntegerField(min_value=0, max_value=4)
 
 
 class TurnSerializer(serializers.Serializer):
@@ -56,6 +65,7 @@ class TurnSerializer(serializers.Serializer):
     current_entity = VoiceReferenceSerializer(required=False)
     current_branch = serializers.IntegerField(min_value=1, required=False)
     execution = serializers.ChoiceField(choices=["review", "direct"], default="review")
+    clarification_choice = ClarificationChoiceSerializer(required=False)
 
 
 class HistoryPageSerializer(serializers.Serializer):
@@ -82,10 +92,66 @@ class RetryTurnSerializer(serializers.Serializer):
 
 
 def turn_payload(turn, user, *, fingerprint=None):
+    from apps.ai_core.formy_tts import speech_language
+    from apps.ai_core.providers.speechkit_tts import configured_for
+
     thread = turn.conversation
     fingerprint = fingerprint or memory_access_fingerprint(business=thread.business, agent=thread.agent, user=user)
     visible = turn.access_fingerprint == fingerprint and references_visible(thread=thread, user=user, references=turn.references_json)
+    from apps.ai_core.voice_visit_report import can_read_report
+    report = turn.context_json.get("visit_report") if visible else None
+    if report is not None:
+        with bind_thread(thread):
+            visible = can_read_report(turn, user, report)
+    clinic_fact = turn.context_json.get("clinic_fact") if visible else None
+    if clinic_fact is not None:
+        from apps.ai_core.voice_clinic_facts import can_read_clinic_fact
+        with bind_thread(thread):
+            visible = can_read_clinic_fact(turn, user, clinic_fact)
+    response, sources = turn.response, turn.sources_json
+    scheduled_day = turn.context_json.get("scheduled_inbox") if thread.kind == AgentConversation.Kinds.VOICE else None
+    if scheduled_day:
+        from apps.ai_core.formy_inbox_schedule import assert_inbox_schedule_access
+        from apps.ai_core.voice_inbox_attention import prepare_inbox_morning
+        try:
+            assert_inbox_schedule_access(thread.business, user)
+            with bind_thread(thread):
+                brief = prepare_inbox_morning(thread.business, user, getattr(getattr(user, "preferences", None), "language", "ru"),
+                                              date.fromisoformat(scheduled_day))
+            response, sources = brief["response"], brief["sources"]
+            visible = True
+        except (ValueError, PermissionDenied, ModuleDisabled):
+            visible = False
+    inbox_attention = turn.context_json.get("inbox_attention") if visible else None
+    if inbox_attention:
+        from apps.ai_core.voice_inbox_attention import inbox_attention_visible, localize_saved_inbox_copy
+        with bind_thread(thread):
+            visible = inbox_attention_visible(thread, user, inbox_attention)
+        if visible:
+            response, sources = localize_saved_inbox_copy(response, sources)
+    handoff_proof = turn.context_json.get("shift_handoff") if visible else None
+    handoff = None
+    if handoff_proof:
+        from apps.ai_core.voice_shift_handoff import visible_shift_handoff
+        with bind_thread(thread):
+            handoff = visible_shift_handoff(thread, user, handoff_proof)
+        visible = handoff is not None
+    callback_proof = turn.context_json.get("callback_workflow") if visible else None
+    callback = None
+    if callback_proof:
+        from apps.ai_core.voice_callback import visible_callback
+        with bind_thread(thread):
+            callback = visible_callback(thread, user, callback_proof)
+        visible = callback is not None
     current_ids = {step.get("tool_call_id") for step in turn.plan_json.get("steps", [])}
+    clarification = None
+    if visible and thread.kind == AgentConversation.Kinds.VOICE:
+        from apps.ai_core.formy_action_draft import public_clarification
+        with bind_thread(thread):
+            clarification = public_clarification(thread, user, turn.context_json.get("formy_clarification"),
+                actionable=turn.status == "clarifying")
+        if clarification:
+            response = clarification["question"]
     actions = []
     if visible:
         logs = [log for log in turn.tool_calls.all().order_by("pk") if log.pk in current_ids or log.status == "executed"]
@@ -94,12 +160,19 @@ def turn_payload(turn, user, *, fingerprint=None):
         for log in logs:
             actions.append({**AIToolCallLogSerializer(log).data, "fingerprint": tool_call_fingerprint(log), "review": reviews[log.pk]})
     return {"id": turn.pk, "sequence": turn.sequence, "status": turn.status, "mode": turn.mode,
-            "message": turn.message if visible else "", "response": turn.response if visible else "",
-            "redacted": not visible, "sources": turn.sources_json if visible else [], "actions": actions,
+            "message": turn.message if visible else "", "response": response if visible else "",
+            "presentation": "visit_report" if visible and report is not None else None,
+            "visit_report": report if visible else None,
+            "shift_handoff": handoff,
+            "callback_workflow": callback,
+            "clarification": clarification,
+            "speech_language": speech_language(turn) if visible and configured_for(thread.business_id) else None,
+            "redacted": not visible, "sources": sources if visible else [], "actions": actions,
             "error_code": turn.error_code, "provider_state": turn.context_json.get("provider_state", ""),
             "completed_steps": sum(bool(step.get("completed")) for step in turn.plan_json.get("steps", [])) if visible else 0,
             "total_steps": len(turn.plan_json.get("steps", [])) if visible else 0,
-            "created_at": turn.created_at, "updated_at": turn.updated_at}
+            "created_at": turn.created_at, "updated_at": turn.updated_at,
+            "completed_at": turn.completed_at if visible else None}
 
 
 def thread_payload(thread, user, *, fingerprint=None):
@@ -107,8 +180,12 @@ def thread_payload(thread, user, *, fingerprint=None):
     title_turn = thread.turns.order_by("sequence").first()
     fingerprint = fingerprint or memory_access_fingerprint(business=thread.business, agent=thread.agent, user=user)
     visible = title_turn is None or (title_turn.access_fingerprint == fingerprint and references_visible(thread=thread, user=user, references=title_turn.references_json))
+    title = thread.title if visible else ""
+    if visible and title_turn and title_turn.context_json.get("scheduled_inbox"):
+        from apps.ai_core.voice_inbox_attention import localize_saved_inbox_copy
+        title, _ = localize_saved_inbox_copy(title, [])
     return {"id": str(thread.pk), "business": thread.business_id, "agent": thread.agent_id, "kind": thread.kind,
-            "title": thread.title if visible else "", "is_archived": thread.is_archived,
+            "title": title, "is_archived": thread.is_archived,
             "revision": thread.revision, "memory_enabled": thread.agent.settings_json.get("memory_enabled", True) if thread.agent else True,
             "memory_epoch": thread.memory_epoch, "status": last.status if last else "empty", "updated_at": thread.updated_at}
 
@@ -187,6 +264,9 @@ class AgentConversationTurnsView(APIView):
         origin = values.pop("origin")
         reference = values.pop("current_entity", None)
         branch_id = values.pop("current_branch", None)
+        choice = values.pop("clarification_choice", None)
+        if choice:
+            context["clarification_choice"] = choice
         if origin == "voice":
             context["origin"] = "voice"
             if reference:

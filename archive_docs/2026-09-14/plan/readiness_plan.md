@@ -79,7 +79,7 @@ Implemented:
   - blue for CRM selection and primary workflow accents;
   - violet for AI-only actions;
   - midnight for critical CTAs.
-- `docs/frontend/design-system.md` now documents the baseline UI rules so future pages do not drift back into inconsistent styling.
+- Baseline UI rules were documented for that phase.
 
 ### What Is Still Weak
 

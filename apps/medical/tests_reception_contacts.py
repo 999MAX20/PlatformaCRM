@@ -32,6 +32,9 @@ class ReceptionContactTests(TestCase):
             reason="Synthetic phone attempt", idempotency_key=f"contact-{self.item.revision}") | changes))
 
     def test_two_working_days_expiry_and_reopen_preserve_attempts(self):
+        # The role must already exist when this fixed historical contact cycle starts.
+        self.reception_assignment.granted_at = self.friday - timedelta(days=1)
+        self.reception_assignment.save(update_fields=["granted_at"])
         with patch("django.utils.timezone.now", return_value=self.friday):
             self.item, _ = self.contact()
         self.assertEqual(self.item.contact_due_at, datetime(2026, 11, 30, 18, tzinfo=timezone.utc))

@@ -114,7 +114,7 @@ export function TimelineEventTable({
           header: t("timeline.object"),
           cell: (event) => (
             <span
-              className="block max-w-[200px] truncate"
+              className="block max-w-[360px] whitespace-normal break-words"
               title={timelineObjectLabel(event, t)}
             >
               {timelineObjectLabel(event, t)}
@@ -127,7 +127,7 @@ export function TimelineEventTable({
           className: "min-w-[160px]",
           cell: (event) => (
             <span
-              className="block max-w-[160px] truncate"
+              className="block max-w-[220px] whitespace-normal break-words"
               title={event.actor_name}
             >
               {event.actor_name ||

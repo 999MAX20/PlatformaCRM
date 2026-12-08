@@ -8,7 +8,7 @@ from apps.core.domain_errors import InvalidTransition
 from apps.core.models import AuditLog
 from apps.notifications.models import Notification, NotificationRecipient
 from apps.notifications.personal_selectors import personal_states
-from apps.notifications.realtime import notify_announcement_change
+from apps.notifications.realtime import notify_announcement_change, notify_personal_change
 
 
 @transaction.atomic
@@ -41,6 +41,7 @@ def change_personal_state(*, actor, business, notification_id, action):
         fields.append("read_at")
     if fields:
         state.save(update_fields=fields)
+        notify_personal_change(business.pk, actor.pk)
     if "acknowledged_at" in fields:
         write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=state, business=business,
                               metadata={"kind": "notification_acknowledged", "notification_id": notification.pk})
@@ -64,4 +65,6 @@ def read_personal_feed(*, actor, business):
         updated += visible.filter(pk__in=ids[offset:offset + 500]).update(read_at=started_at)
     if updated and any(kind == Notification.Kinds.ANNOUNCEMENT for _pk, kind in candidates):
         notify_announcement_change(business.pk)
+    if updated:
+        notify_personal_change(business.pk, actor.pk)
     return updated

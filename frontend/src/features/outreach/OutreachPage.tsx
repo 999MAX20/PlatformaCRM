@@ -1,3 +1,4 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import {
   AlertTriangle,
   BarChart3,
@@ -286,6 +287,8 @@ export function OutreachPage() {
     },
   });
 
+  const sectionFailure = useSectionQueryFailure(campaigns);
+  if (sectionFailure) return sectionFailure;
   if (businessLoading || campaigns.isLoading) return <LoadingState scope="page" />;
   if (!business) return <ErrorState message={t("outreach.noBusiness")} />;
 

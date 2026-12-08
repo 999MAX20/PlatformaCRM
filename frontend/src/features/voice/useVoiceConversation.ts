@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { aiConversationsApi, type AgentTurn } from "../../api/aiConversations";
+import { aiConversationsApi, type AgentTurn, type FormyChoice, type VoiceCardReference } from "../../api/aiConversations";
 import type { Id } from "../../types";
 
 export function useVoiceConversation(userId: Id, businessId: Id, initialConversation?: string) {
@@ -28,27 +28,36 @@ export function useVoiceConversation(userId: Id, businessId: Id, initialConversa
     const key = `${selected}:${latest.id}:${latest.updated_at}`;
     if (refreshedTurn.current === key) return;
     refreshedTurn.current = key;
-    void Promise.all(["clients", "tasks", "appointments", "calendar", "records", "visit-plans", "voice-history", "activity-events", "notifications"].map(name => client.invalidateQueries({ queryKey: [name] })));
-  }, [latest, selected, client]);
+    const executed = latest.actions.filter(action => action.status === "executed");
+    const appointments = executed.filter(action => action.output_json.entity === "appointments");
+    const tasks = executed.filter(action => action.output_json.entity === "tasks");
+    void Promise.all([
+      ...["clients", "tasks", "appointments", "calendar", "records", "visit-plans", "voice-history", "activity-events", "notifications"].map(name => client.invalidateQueries({ queryKey: [name] })),
+      ...appointments.map(action => client.invalidateQueries({ queryKey: ["crm-card", "appointment", action.output_json.entity_id, businessId, userId] })),
+      ...tasks.flatMap(action => ["task", "task-activity"].map(name =>
+        client.invalidateQueries({ queryKey: [name, businessId, action.output_json.entity_id] }))),
+    ]);
+  }, [latest, selected, client, businessId, userId]);
   const request = useRef<{ message: string; context: string; key: string } | null>(null);
   const retryKeys = useRef(new Map<Id, string>());
-  const refresh = () => client.invalidateQueries({ queryKey: ["voice-conversation", userId, businessId] });
+  const refresh = () => Promise.all(["voice-conversation", "voice-history"].map(name => client.invalidateQueries({ queryKey: [name, userId, businessId] })));
   function select(id: string) {
     selectedRef.current = id;
     try { if (id) sessionStorage.setItem(storageKey, id); else sessionStorage.removeItem(storageKey); } catch { /* Private history remains available on the server. */ }
     if (alive.current) setSelected(id);
   }
-  const send = useMutation({ mutationFn: async ({ message, currentEntity, currentBranch }: { message: string; currentBranch?: number; currentEntity?: { entity: "clients" | "tasks" | "appointments"; id: number } }) => {
+  const send = useMutation({ mutationFn: async ({ message, currentEntity, currentBranch, choice }: { message: string; currentBranch?: number; currentEntity?: VoiceCardReference; choice?: FormyChoice }) => {
     let id = selectedRef.current;
     if (!id) {
       id = (await aiConversationsApi.create({ business: businessId, kind: "voice", mode: "work" })).id;
       select(id);
       if (!alive.current) return;
     }
-    const context = JSON.stringify({ currentEntity, currentBranch });
+    const context = JSON.stringify({ currentEntity, currentBranch, choice });
     if (request.current?.message !== message || request.current?.context !== context) request.current = { message, context, key: crypto.randomUUID() };
-    await aiConversationsApi.send(id, { message, idempotency_key: request.current.key, mode: "work", origin: "voice", execution: "direct", current_entity: currentEntity, current_branch: currentBranch });
+    const turn = await aiConversationsApi.send(id, { message, idempotency_key: request.current.key, mode: "work", origin: "voice", execution: "direct", current_entity: currentEntity, current_branch: currentBranch, clarification_choice: choice });
     request.current = null;
+    return { id, turnId: turn.id, presentation: turn.presentation };
   }, onSettled: refresh });
   const action = useMutation({ mutationFn: async ({ kind, turn }: { kind: "confirm" | "cancel" | "retry"; turn: AgentTurn }) => {
     if (kind === "cancel") return aiConversationsApi.cancel(selected, turn.id);

@@ -82,7 +82,7 @@ test("field error summary avoids exposing technical field names without approved
   assert.match(importReview, /<ImportErrors/);
   assert.doesNotMatch(importErrors, />\s*\{item\.(?:field|message)\}\s*</);
   assert.match(importErrors, /integrations\.import\.rowError/);
-  assert.match(importErrors, /field: t\(`integrations\.import\.fields\.\$\{item\.field\}`\)/);
+  assert.match(importErrors, /field: item\.field === "identity" \? t\("googleSheets\.identityField"\) : t\(`integrations\.import\.fields\.\$\{item\.field\}`\)/);
   assert.match(importErrors, /message: errorMessage\(item\.message, t\)/);
 });
 

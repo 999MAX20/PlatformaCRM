@@ -2,7 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from threading import Barrier
 
-from django.db import close_old_connections
+from django.db import close_old_connections, connections
 from django.test import TransactionTestCase, skipUnlessDBFeature
 
 from apps.core.domain_errors import InvalidTransition, ScheduleConflict
@@ -29,7 +29,7 @@ class ResourceBookingConcurrencyTests(TransactionTestCase):
             except (ScheduleConflict, InvalidTransition):
                 return "blocked"
             finally:
-                close_old_connections()
+                connections.close_all()
 
         with ThreadPoolExecutor(max_workers=len(actions)) as pool:
             pending = [pool.submit(run, action) for action in actions]

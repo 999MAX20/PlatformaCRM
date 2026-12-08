@@ -43,7 +43,8 @@ class PersonalFeedFilterTests(PersonalNotificationFixtures, TestCase):
         self.change(waiting, "open", actor=self.peer)
         self.change(waiting, "acknowledge", actor=self.peer)
         self.assertEqual(set(self.ids({"awaiting_ack": "true"})), {waiting.pk, read_waiting.pk})
-        self.assertEqual(self.ids({"awaiting_ack": "true", "unread": "true", "category": "system"}), [waiting.pk])
+        self.assertEqual(self.ids({"awaiting_ack": "true", "unread": "true", "category": "announcements"}), [waiting.pk])
+        self.assertEqual(self.ids({"awaiting_ack": "true", "category": "system"}), [])
         self.assertEqual(self.ids({"awaiting_ack": "true", "category": "tasks"}), [])
 
     def test_bell_unread_priority_is_personal_and_applied_before_pagination(self):

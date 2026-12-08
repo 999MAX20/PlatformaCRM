@@ -5,6 +5,7 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
+from rest_framework import serializers
 
 from apps.businesses.access import Actions, Resources, assert_can
 from apps.businesses.capabilities import assert_resource_enabled
@@ -15,13 +16,22 @@ from apps.core.permissions import accessible_businesses
 from apps.core.sanitization import sanitize_error_text
 from apps.core.viewsets import TenantModelViewSet
 from apps.outreach.imports import read_consent_upload
+from apps.outreach import workspace
+from apps.outreach.contact_import import preview_contact_import
+from apps.outreach.whatsapp_contacts import list_whatsapp_contacts
 from apps.outreach.models import OutreachCampaign, OutreachConsent, OutreachRecipient, OutreachTemplate
-from apps.outreach.serializers import OutreachCampaignSerializer, OutreachConsentSerializer, OutreachRecipientSerializer, OutreachTemplateSerializer
+from apps.outreach.serializers import (
+    OutreachCampaignSerializer, OutreachConsentSerializer, OutreachRecipientSerializer,
+    OutreachTemplateSerializer, ServiceCampaignSerializer,
+)
 from apps.outreach.services import appointment_automation_status, campaign_launch_checklist, campaign_stats, cancel_campaign, launch_campaign, prepare_campaign_recipients, preview_campaign_audience, refresh_campaign_status, retry_failed_recipients
 
 
-OUTREACH_MANAGE_ROLES = {BusinessMember.Roles.OWNER, BusinessMember.Roles.ADMIN, BusinessMember.Roles.MARKETER}
-OUTREACH_LAUNCH_ROLES = {BusinessMember.Roles.OWNER, BusinessMember.Roles.ADMIN, BusinessMember.Roles.MARKETER}
+
+
+class WhatsAppContactsQuery(serializers.Serializer):
+    q = serializers.CharField(max_length=150, allow_blank=True, default="")
+    page = serializers.IntegerField(min_value=1, max_value=100000, default=1)
 
 
 class OutreachTemplateViewSet(TenantModelViewSet):
@@ -31,12 +41,12 @@ class OutreachTemplateViewSet(TenantModelViewSet):
 
     def perform_create(self, serializer):
         serializer.validated_data["created_by"] = self.request.user
-        _assert_outreach_role(self.request.user, serializer.validated_data.get("business"), OUTREACH_MANAGE_ROLES,
+        _assert_outreach_access(self.request.user, serializer.validated_data.get("business"),
                               action=self.get_access_action(), obj=self._scope_candidate_from_serializer(serializer))
         serializer.save()
 
     def perform_update(self, serializer):
-        _assert_outreach_role(self.request.user, serializer.validated_data.get("business") or serializer.instance.business, OUTREACH_MANAGE_ROLES,
+        _assert_outreach_access(self.request.user, serializer.validated_data.get("business") or serializer.instance.business,
                               action=self.get_access_action(), obj=self._scope_candidate_from_serializer(serializer))
         serializer.save()
 
@@ -64,16 +74,124 @@ class OutreachCampaignViewSet(TenantModelViewSet):
         "cancel": Actions.MANAGE,
     }
 
+    def get_serializer_class(self):
+        if self.action in {"list", "retrieve"} and self.request.query_params.get("workspace") == "service":
+            return ServiceCampaignSerializer
+        return super().get_serializer_class()
+
     def perform_create(self, serializer):
         serializer.validated_data["created_by"] = self.request.user
-        _assert_outreach_role(self.request.user, serializer.validated_data.get("business"), OUTREACH_MANAGE_ROLES,
+        _assert_outreach_access(self.request.user, serializer.validated_data.get("business"),
                               action=self.get_access_action(), obj=self._scope_candidate_from_serializer(serializer))
         serializer.save()
 
     def perform_update(self, serializer):
-        _assert_outreach_role(self.request.user, serializer.validated_data.get("business") or serializer.instance.business, OUTREACH_MANAGE_ROLES,
+        _assert_outreach_access(self.request.user, serializer.validated_data.get("business") or serializer.instance.business,
                               action=self.get_access_action(), obj=self._scope_candidate_from_serializer(serializer))
+        self._legacy_only(serializer.instance)
         serializer.save()
+
+    def perform_destroy(self, instance):
+        self._legacy_only(instance)
+        super().perform_destroy(instance)
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        limited = workspace.limited_branch_businesses(accessible_businesses(self.request.user), self.request.user)
+        queryset = queryset.exclude(Q(business_id__in=limited, workspace__isnull=False) & ~Q(created_by=self.request.user))
+        if self.request.query_params.get("workspace") == "service":
+            business = _resolve_accessible_business(self.request)
+            _assert_outreach_access(self.request.user, business, obj=None, action=Actions.VIEW)
+            queryset = queryset.filter(business=business, channel=workspace.WORKSPACE_CHANNEL,
+                campaign_type=OutreachCampaign.CampaignTypes.SERVICE)
+            if search := self.request.query_params.get("q", "").strip():
+                queryset = queryset.filter(name__icontains=search[:150])
+            if status_filter := self.request.query_params.get("status"):
+                queryset = queryset.filter(status=status_filter)
+        return queryset
+
+    @staticmethod
+    def _legacy_only(campaign):
+        if campaign.workspace is not None:
+            raise ValidationError({"campaign": "Use the service campaign workspace for this campaign."})
+
+    @action(detail=False, methods=["get"], url_path="workspace-choices")
+    def workspace_choices(self, request):
+        business = _resolve_accessible_business(request)
+        _assert_outreach_access(request.user, business, obj=None, action=Actions.VIEW)
+        return Response(workspace.choices(business, request.user))
+
+    @action(detail=False, methods=["post"], url_path="workspace-audience")
+    def workspace_audience(self, request):
+        business = _resolve_accessible_business(request)
+        _assert_outreach_access(request.user, business, obj=None, action=Actions.VIEW)
+        serializer = workspace.AudienceInput(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response(workspace.audience(business, request.user, serializer.validated_data))
+
+    @action(detail=False, methods=["post"], url_path="workspace-whatsapp-contacts")
+    def workspace_whatsapp_contacts(self, request):
+        business = _resolve_accessible_business(request)
+        _assert_outreach_access(request.user, business, obj=None, action=Actions.VIEW)
+        query = WhatsAppContactsQuery(data=request.data)
+        query.is_valid(raise_exception=True)
+        result = list_whatsapp_contacts(business, request.user, term=query.validated_data["q"],
+                                        page=query.validated_data["page"])
+        return Response(result, headers={"Cache-Control": "private, no-store"})
+
+    @action(detail=False, methods=["post"], url_path="workspace-contact-import-preview",
+            parser_classes=[MultiPartParser])
+    def workspace_contact_import_preview(self, request):
+        business = _resolve_accessible_business(request)
+        _assert_outreach_access(request.user, business, obj=None, action=Actions.VIEW)
+        assert_resource_enabled(business, Resources.CLIENTS)
+        assert_can(request.user, business, Resources.CLIENTS, Actions.VIEW)
+        assert_can(request.user, business, Resources.CLIENTS, Actions.CREATE)
+        upload = request.FILES.get("file")
+        if upload is None:
+            raise ValidationError({"file": "Select a CSV or XLSX file."})
+        return Response(preview_contact_import(business, request.user, upload),
+                        headers={"Cache-Control": "private, no-store"})
+
+    @action(detail=False, methods=["post"], url_path="workspace-message-preview")
+    def workspace_message_preview(self, request):
+        business = _resolve_accessible_business(request)
+        _assert_outreach_access(request.user, business, obj=None, action=Actions.VIEW)
+        serializer = workspace.MessagePreviewInput(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response(workspace.message_preview(business, request.user, serializer.validated_data),
+            headers={"Cache-Control": "private, no-store"})
+
+    @action(detail=False, methods=["post"], url_path="workspace-draft")
+    def create_workspace_draft(self, request):
+        business = _resolve_accessible_business(request)
+        _assert_outreach_access(request.user, business, obj=None)
+        return self._save_workspace_draft(request, business)
+
+    @action(detail=True, methods=["patch"], url_path="workspace-draft")
+    def update_workspace_draft(self, request, pk=None):
+        campaign = self.get_object()
+        _assert_outreach_access(request.user, campaign.business, obj=campaign)
+        return self._save_workspace_draft(request, campaign.business, campaign)
+
+    def _save_workspace_draft(self, request, business, campaign=None):
+        serializer = workspace.DraftInput(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        saved = workspace.save_draft(business, request.user, serializer.validated_data, campaign=campaign)
+        return Response(ServiceCampaignSerializer(saved, context=self.get_serializer_context()).data,
+                        status=200 if campaign else 201)
+
+    @action(detail=True, methods=["post"], url_path="workspace-launch")
+    def workspace_launch(self, request, pk=None):
+        campaign = self.get_object()
+        _assert_outreach_access(request.user, campaign.business, obj=campaign)
+        serializer = workspace.LaunchInput(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            result = workspace.launch_draft(campaign, request.user, serializer.validated_data)
+        except ValueError as exc:
+            raise ValidationError({"campaign": sanitize_error_text(exc)}) from exc
+        return Response(result)
 
     @action(detail=True, methods=["get"], url_path="preview-audience")
     def preview_audience(self, request, pk=None):
@@ -83,7 +201,8 @@ class OutreachCampaignViewSet(TenantModelViewSet):
     @action(detail=True, methods=["post"])
     def prepare(self, request, pk=None):
         campaign = self.get_object()
-        _assert_outreach_role(request.user, campaign.business, OUTREACH_MANAGE_ROLES, obj=campaign)
+        _assert_outreach_access(request.user, campaign.business, obj=campaign)
+        self._legacy_only(campaign)
         try:
             result = prepare_campaign_recipients(campaign, client_ids=request.data.get("client_ids"))
         except ValueError as exc:
@@ -93,7 +212,8 @@ class OutreachCampaignViewSet(TenantModelViewSet):
     @action(detail=True, methods=["post"])
     def launch(self, request, pk=None):
         campaign = self.get_object()
-        _assert_outreach_role(request.user, campaign.business, OUTREACH_LAUNCH_ROLES, obj=campaign)
+        _assert_outreach_access(request.user, campaign.business, obj=campaign)
+        self._legacy_only(campaign)
         try:
             result = launch_campaign(campaign)
         except ValueError as exc:
@@ -126,7 +246,8 @@ class OutreachCampaignViewSet(TenantModelViewSet):
     @action(detail=True, methods=["post"], url_path="retry-failed")
     def retry_failed(self, request, pk=None):
         campaign = self.get_object()
-        _assert_outreach_role(request.user, campaign.business, OUTREACH_LAUNCH_ROLES, obj=campaign)
+        _assert_outreach_access(request.user, campaign.business, obj=campaign)
+        self._legacy_only(campaign)
         try:
             result = retry_failed_recipients(
                 campaign,
@@ -140,7 +261,7 @@ class OutreachCampaignViewSet(TenantModelViewSet):
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
         campaign = self.get_object()
-        _assert_outreach_role(request.user, campaign.business, OUTREACH_LAUNCH_ROLES, obj=campaign)
+        _assert_outreach_access(request.user, campaign.business, obj=campaign)
         try:
             result = cancel_campaign(campaign, request=request, reason=str(request.data.get("reason") or ""))
         except ValueError as exc:
@@ -153,8 +274,14 @@ class OutreachRecipientViewSet(TenantModelViewSet):
     serializer_class = OutreachRecipientSerializer
     access_resource = "notifications"
 
+    def perform_destroy(self, instance):
+        OutreachCampaignViewSet._legacy_only(instance.campaign)
+        super().perform_destroy(instance)
+
     def get_queryset(self):
         queryset = super().get_queryset()
+        limited = workspace.limited_branch_businesses(accessible_businesses(self.request.user), self.request.user)
+        queryset = queryset.exclude(Q(business_id__in=limited, campaign__workspace__isnull=False) & ~Q(campaign__created_by=self.request.user))
         campaign_id = self.request.query_params.get("campaign")
         status_filter = self.request.query_params.get("status")
         if campaign_id:
@@ -193,12 +320,12 @@ class OutreachConsentViewSet(TenantModelViewSet):
         return [JSONParser]
 
     def perform_create(self, serializer):
-        _assert_outreach_role(self.request.user, serializer.validated_data.get("business"), OUTREACH_MANAGE_ROLES,
+        _assert_outreach_access(self.request.user, serializer.validated_data.get("business"),
                               action=self.get_access_action(), obj=self._scope_candidate_from_serializer(serializer))
         serializer.save()
 
     def perform_update(self, serializer):
-        _assert_outreach_role(self.request.user, serializer.validated_data.get("business") or serializer.instance.business, OUTREACH_MANAGE_ROLES,
+        _assert_outreach_access(self.request.user, serializer.validated_data.get("business") or serializer.instance.business,
                               action=self.get_access_action(), obj=self._scope_candidate_from_serializer(serializer))
         serializer.save()
 
@@ -213,7 +340,7 @@ class OutreachConsentViewSet(TenantModelViewSet):
             raise ValidationError({"rows": "Rows must be a list."})
 
         business = self._resolve_business_for_import(business_id)
-        _assert_outreach_role(request.user, business, OUTREACH_MANAGE_ROLES, obj=OutreachConsent(business=business))
+        _assert_outreach_access(request.user, business, obj=OutreachConsent(business=business))
         result = self._import_rows(business=business, rows=rows, default_channel=channel, default_status=status_value, default_source=source)
         return Response(result)
 
@@ -233,7 +360,7 @@ class OutreachConsentViewSet(TenantModelViewSet):
             ],
         )
         business = self._resolve_business_for_import(request.data.get("business"))
-        _assert_outreach_role(request.user, business, OUTREACH_MANAGE_ROLES, obj=OutreachConsent(business=business))
+        _assert_outreach_access(request.user, business, obj=OutreachConsent(business=business))
         rows = read_consent_upload(upload)
         result = self._import_rows(
             business=business,
@@ -317,17 +444,16 @@ class OutreachConsentViewSet(TenantModelViewSet):
         return None
 
 
-def _assert_outreach_role(user, business, allowed_roles, *, obj, action=Actions.MANAGE):
+def _assert_outreach_access(user, business, *, obj, action=Actions.MANAGE):
     if business is None:
         raise ValidationError({"business": "Business is required."})
     assert_resource_enabled(business, Resources.NOTIFICATIONS)
     assert_can(user, business, Resources.NOTIFICATIONS, action, obj=obj)
-    if business.owner_id == getattr(user, "id", None) and BusinessMember.Roles.OWNER in allowed_roles:
+    if business.owner_id == getattr(user, "id", None):
         return
-    membership = BusinessMember.objects.filter(business=business, user=user, is_active=True).first()
-    if membership and membership.role in allowed_roles:
-        return
-    raise PermissionDenied("Only owner, admin or marketer can manage outreach campaigns.")
+    if not BusinessMember.objects.filter(business=business, user=user, is_active=True,
+                                         crm_access__notifications__outreach="business").exists():
+        raise PermissionDenied("Campaign access is required.")
 
 
 def _resolve_accessible_business(request):

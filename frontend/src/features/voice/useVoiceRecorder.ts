@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import workletUrl from "./pcm-worklet.js?url&no-inline";
-import { encodeWave } from "./audio";
+import { encodeWave, prepareVoiceAudio, type VoiceAudio } from "./audio";
 
 type Capture = {
   stream: MediaStream; context: AudioContext; source: MediaStreamAudioSourceNode; sink: GainNode;
@@ -16,9 +16,12 @@ export function useVoiceRecorder() {
   const [level, setLevel] = useState(0);
   const [waveform, setWaveform] = useState<number[]>([]);
   const capture = useRef<Capture | null>(null);
+  const cancelStartup = useRef<(() => void) | null>(null);
   const generation = useRef(0);
   const limitCallback = useRef<() => void>(() => {});
   const release = useCallback(() => {
+    cancelStartup.current?.();
+    cancelStartup.current = null;
     const current = capture.current; capture.current = null;
     if (current) {
       current.finish?.(false);
@@ -35,24 +38,40 @@ export function useVoiceRecorder() {
     generation.current++; release(); setState("idle"); setSeconds(0); setLevel(0); setWaveform([]); setError("");
   }, [release]);
   useEffect(() => () => { generation.current++; release(); }, [release]);
-  const start = async (deviceId: string, meterOnly = false, onChunk?: (samples: Float32Array) => void) => {
+  const start = async (deviceId: string, meterOnly = false, onChunk?: (samples: Float32Array) => void, prepared?: VoiceAudio) => {
     cancel(); setError(""); setState("requesting");
     const version = generation.current;
+    const input = prepared ?? prepareVoiceAudio(onChunk ? 16000 : undefined);
     let pendingStream: MediaStream | null = null;
-    let pendingContext: AudioContext | null = null;
+    let timeout: number | undefined;
+    let released = false;
+    const abandon = () => {
+      if (released) return;
+      released = true;
+      pendingStream?.getTracks().forEach(track => track.stop());
+      input?.close();
+    };
     try {
-      if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext) throw new Error("unsupported");
-      const context = new AudioContext(onChunk ? { sampleRate: 16000 } : undefined);
-      pendingContext = context;
+      if (!navigator.mediaDevices?.getUserMedia || !input) throw new Error("unsupported");
+      const { context, ready } = input;
       if (onChunk && context.sampleRate !== 16000) throw new Error("unsupported_sample_rate");
-      await context.resume();
-      await context.audioWorklet.addModule(workletUrl);
-      if (generation.current !== version) { void context.close().catch(() => {}); return; }
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1,
+      const microphone = navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1,
         echoCancellation: false, noiseSuppression: false, autoGainControl: false,
-        ...(deviceId ? { deviceId: { exact: deviceId } } : {}) } });
-      pendingStream = stream;
-      if (generation.current !== version) { stream.getTracks().forEach(track => track.stop()); void context.close().catch(() => {}); return; }
+        ...(deviceId ? { deviceId: { exact: deviceId } } : {}) } }).then(stream => {
+        if (released) stream.getTracks().forEach(track => track.stop());
+        else pendingStream = stream;
+        return stream;
+      });
+      const timeoutOrCancel = new Promise<never>((_, reject) => {
+        timeout = window.setTimeout(() => reject(new Error("startup_timeout")), 12000);
+        cancelStartup.current = () => { abandon(); reject(new Error("cancelled")); };
+      });
+      const [stream] = await Promise.race([
+        Promise.all([microphone, ready, context.audioWorklet?.addModule(workletUrl)]),
+        timeoutOrCancel,
+      ]);
+      if (generation.current !== version) return;
+      cancelStartup.current = null;
       const node = new AudioWorkletNode(context, "voice-pcm");
       const source = context.createMediaStreamSource(stream);
       const sink = context.createGain(); sink.gain.value = 0;
@@ -87,21 +106,19 @@ export function useVoiceRecorder() {
       };
       node.onprocessorerror = interrupt;
       stream.getAudioTracks().forEach(track => { track.onended = interrupt; track.onmute = interrupt; });
-      await context.resume();
-      if (generation.current !== version) return;
       context.onstatechange = () => { if (context.state !== "running") interrupt(); };
       current.watchdog = window.setInterval(() => {
         if (!current.finish && performance.now() - lastChunk > (current.frames ? 2000 : 5000)) interrupt();
       }, 500);
       return true;
     } catch (cause) {
-      pendingStream?.getTracks().forEach(track => track.stop());
-      if (pendingContext && pendingContext !== capture.current?.context) void pendingContext.close().catch(() => {});
       if (generation.current !== version) return;
-      release(); setState("idle");
+      cancelStartup.current = null;
+      if (capture.current) release(); else abandon();
+      setState("idle");
       setError(cause instanceof DOMException && cause.name === "NotAllowedError" ? "permission" : "device");
       return false;
-    }
+    } finally { window.clearTimeout(timeout); }
   };
   const stop = async () => {
     const current = capture.current;

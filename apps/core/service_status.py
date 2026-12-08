@@ -26,7 +26,7 @@ OBSERVATION_MAX_AGE_SECONDS = 180
 def _notify_transition(business, row, transition):
     # Owner identity is authoritative even without an owner membership row.
     users = {member.user_id: member.user for member in BusinessMember.objects.select_related("user").filter(
-        business=business, role=BusinessMember.Roles.ADMIN, is_active=True, user__is_active=True,
+        business=business, crm_access__notifications__receive_management="business", is_active=True, user__is_active=True,
     )}
     if business.owner.is_active:
         users[business.owner_id] = business.owner

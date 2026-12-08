@@ -27,6 +27,7 @@ export function useCalendarUrlState({ business }: Args) {
       }
       next.delete("search");
       if ("date" in patch && !("day" in patch)) next.delete("day");
+      if ("date" in patch || "view" in patch) { next.delete("from_time"); next.delete("to_time"); }
       return next;
     });
   }, [setSearchParams]);

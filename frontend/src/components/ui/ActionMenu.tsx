@@ -35,6 +35,7 @@ export function ActionMenu({
   focusReturnId,
   triggerContent,
   triggerClassName,
+  initialAnchor,
 }: {
   label: string;
   items: ActionMenuItem[];
@@ -43,24 +44,26 @@ export function ActionMenu({
   focusReturnId?: string;
   triggerContent?: ReactNode;
   triggerClassName?: string;
+  initialAnchor?: HTMLElement;
 }) {
   const menuId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(Boolean(initialAnchor));
+  const positioningAnchor = useRef(initialAnchor);
   const [position, setPosition] = useState({ left: 8, top: 8 });
 
   useLayoutEffect(() => {
     if (!open) return undefined;
 
     const placeMenu = () => {
-      const trigger = triggerRef.current;
+      const trigger = positioningAnchor.current ?? triggerRef.current;
       if (!trigger) return;
       const rect = trigger.getBoundingClientRect();
       const width = 224;
       const height = menuRef.current?.offsetHeight || items.length * 40 + 16;
       const left = Math.min(
-        Math.max(8, rect.right - width),
+        Math.max(8, positioningAnchor.current ? rect.left : rect.right - width),
         Math.max(8, window.innerWidth - width - 8),
       );
       const preferredTop = rect.bottom + 6;
@@ -102,7 +105,8 @@ export function ActionMenu({
 
   function closeAndRestoreFocus() {
     setOpen(false);
-    triggerRef.current?.focus({ preventScroll: true });
+    (positioningAnchor.current ?? triggerRef.current)?.focus({ preventScroll: true });
+    positioningAnchor.current = undefined;
   }
 
   function handleMenuKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
@@ -145,6 +149,7 @@ export function ActionMenu({
         disabled={disabled}
         onClick={(event) => {
           event.stopPropagation();
+          positioningAnchor.current = undefined;
           setOpen((current) => !current);
         }}
       >

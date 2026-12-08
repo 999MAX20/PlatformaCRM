@@ -34,6 +34,13 @@ def current_review_submission(version):
 def read_document_head_review(*, actor, business_id, patient_id, version_id, **basis):
     context = document_artifact_access(actor=actor, business_id=business_id, patient_id=patient_id,
         version_id=version_id, **basis)
+    result, _ = document_head_review_state(context, actor, basis.get("head_branch_id"))
+    write_patient_audit(actor=actor, business=context.business, patient=context.patient,
+        action="read", document_version=context.version, correction_access=context.correction)
+    return result
+
+
+def document_head_review_state(context, actor, head_branch_id):
     rules = read_document_revision(context.version).get("document_rules")
     required = rules is not None and "medical_head" in rules["rule"]["reviewers"]
     submission = current_review_submission(context.version)
@@ -41,10 +48,11 @@ def read_document_head_review(*, actor, business_id, patient_id, version_id, **b
     finalization = MedicalDocumentFinalization.objects.filter(version=context.version).select_related("submission").first()
     if finalization:
         submission = finalization.submission
+    confirmation_submission = submission or document_review_submission(context.version)
     confirmation = (MedicalDocumentHeadConfirmation.objects.select_related("actor").filter(
-        submission=submission).first() if submission else None)
+        submission=confirmation_submission).first() if confirmation_submission else None)
     can_confirm = False
-    if required and submission and confirmation is None and not finalization and basis.get("head_branch_id") is not None:
+    if required and submission and confirmation is None and not finalization and head_branch_id is not None:
         try:
             assert_medical_branch_permission(actor, context.business, "medical_documents", "approve",
                 branch=context.version.document.encounter.branch)
@@ -52,12 +60,10 @@ def read_document_head_review(*, actor, business_id, patient_id, version_id, **b
             can_confirm = True
         except (PermissionDenied, InvalidTransition):
             pass
-    write_patient_audit(actor=actor, business=context.business, patient=context.patient,
-        action="read", document_version=context.version, correction_access=context.correction)
     return {"required": required, "can_confirm": can_confirm,
         "state_revision": context.version.document.state_revision,
         "confirmation": {"id": confirmation.pk, "actor": {"id": confirmation.actor_id,
-            "name": confirmation.actor.full_name}, "created_at": confirmation.created_at} if confirmation else None}
+            "name": confirmation.actor.full_name}, "created_at": confirmation.created_at} if confirmation else None}, submission
 
 
 @transaction.atomic

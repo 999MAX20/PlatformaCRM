@@ -60,11 +60,11 @@ class SettingsCertificationTests(TestCase):
         bot = create_bot(validated_data={"business": self.business, "name": "Inbox"})
         profile = AgentProfile.objects.create(business=self.business, bot=bot, name=bot.name)
         BotChannel.objects.create(bot=bot, channel="website", status="active")
-        BusinessKnowledgeItem.objects.create(customer_visible=True, business=self.business, bot=bot, title="Knowledge", content="ONLY_THIS_AGENT_KNOWLEDGE")
-        BusinessKnowledgeItem.objects.create(business=self.business, title="Shared", content="UNCONNECTED_BUSINESS_KNOWLEDGE")
+        BusinessKnowledgeItem.objects.create(customer_visible=True, business=self.business, bot=bot, title="Business opening hours", content="ONLY_THIS_AGENT_KNOWLEDGE")
+        BusinessKnowledgeItem.objects.create(business=self.business, title="Shared opening hours", content="UNCONNECTED_BUSINESS_KNOWLEDGE")
         activate_bot(bot=bot)
         conversation = BotConversation.objects.create(business=self.business, bot=bot, channel="website", external_user_id="synthetic-audit")
-        BotMessage.objects.create(conversation=conversation, direction="inbound", text="What does this business offer?")
+        BotMessage.objects.create(conversation=conversation, direction="inbound", text="What are your opening hours?")
         for version in (1, 2):
             with self.subTest(version=version):
                 expected = self.save_configuration(bot, profile, version)
@@ -77,14 +77,14 @@ class SettingsCertificationTests(TestCase):
     def test_saved_crm_settings_change_actual_chat_provider_input(self):
         bot = create_bot(validated_data={"business": self.business, "name": "CRM", "scenario": "crm"})
         profile = AgentProfile.objects.get(bot=bot)
-        BusinessKnowledgeItem.objects.create(customer_visible=True, business=self.business, bot=bot, title="Knowledge", content="ONLY_THIS_AGENT_KNOWLEDGE")
-        BusinessKnowledgeItem.objects.create(business=self.business, title="Shared", content="UNCONNECTED_BUSINESS_KNOWLEDGE")
+        BusinessKnowledgeItem.objects.create(customer_visible=True, business=self.business, bot=bot, title="Business opening hours", content="ONLY_THIS_AGENT_KNOWLEDGE")
+        BusinessKnowledgeItem.objects.create(business=self.business, title="Shared opening hours", content="UNCONNECTED_BUSINESS_KNOWLEDGE")
         activate_bot(bot=bot)
         for version in (1, 2):
             with self.subTest(version=version):
                 expected = self.save_configuration(bot, profile, version)
                 with patch("apps.ai_core.services.generate_text", return_value=AIClientResult("Synthetic grounded reply", expected[2], provider="mock", is_mock=True)) as generate:
-                    response = self.api.post("/api/ai/assistant/chat/", {"business": self.business.pk, "agent": bot.pk, "message": "What needs attention?"}, format="json")
+                    response = self.api.post("/api/ai/assistant/chat/", {"business": self.business.pk, "agent": bot.pk, "message": "What are the opening hours?"}, format="json")
                 self.assertIn(response.status_code, (200, 202), response.data)
                 self.assert_provider_settings(generate, version, expected, inbox=False)
 

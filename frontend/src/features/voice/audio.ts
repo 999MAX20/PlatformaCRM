@@ -1,3 +1,17 @@
+export function prepareVoiceAudio(sampleRate?: number) {
+  if (!window.AudioContext) return undefined;
+  try {
+    const context = new AudioContext(sampleRate ? { sampleRate } : undefined);
+    const ready = context.resume();
+    void ready.catch(() => {});
+    return { context, ready, close: () => { void context.close().catch(() => {}); } };
+  } catch {
+    return undefined;
+  }
+}
+
+export type VoiceAudio = NonNullable<ReturnType<typeof prepareVoiceAudio>>;
+
 export function encodeWave(chunks: Float32Array[], sampleRate: number): Blob {
   const total = Math.min(chunks.reduce((sum, chunk) => sum + chunk.length, 0), sampleRate * 60);
   const samples = new Float32Array(total);

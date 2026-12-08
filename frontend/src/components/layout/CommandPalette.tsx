@@ -12,8 +12,8 @@ import { useActiveBusiness } from "../../hooks/useBusiness";
 import { useEntityData } from "../../hooks/useEntityData";
 import { cn } from "../../lib/cn";
 import { useI18n } from "../../lib/i18n";
-import { usePatientRoute } from "../../features/medical/PatientWorkspaceScope";
-import { hasPermission } from "../../lib/permissions";
+import { useDentalWorkspace, usePatientRoute } from "../../features/medical/PatientWorkspaceScope";
+import { canOpenAIAgents, hasPermission } from "../../lib/permissions";
 
 type CommandDefinition = {
   id: string;
@@ -49,13 +49,15 @@ function commandScore(source: string, query: string) {
 export function CommandPalette({ onClose }: { onClose: () => void }) {
   const { t, language } = useI18n();
   const patientPath = usePatientRoute();
+  const dental = useDentalWorkspace();
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const { user } = useAuth();
   const { business } = useActiveBusiness();
   const businessId = business?.id;
   const canViewClients = hasPermission(user, businessId, "clients");
-  const canViewServices = hasPermission(user, businessId, "settings");
+  const canViewServices = dental ? hasPermission(user, businessId, "clinic_services", "update") : hasPermission(user, businessId, "settings");
+  const canViewRecords = hasPermission(user, businessId, "appointments");
   const { services } = useEntityData({
     clients: false,
     leads: false,
@@ -83,9 +85,9 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       { id: "open-messages", label: t("command.openMessages"), hint: t("nav.conversations"), to: "/app/conversations", icon: Search, priority: 10, resource: "conversations" },
       { id: "open-settings", label: t("command.openSettings"), hint: t("nav.settings"), to: "/app/settings", icon: Settings, priority: 10, resource: "settings", action: "update" },
       { id: "open-ai-agents", label: t("command.openAiAgents"), hint: t("nav.aiAgents"), to: "/app/ai-agents", icon: Search, priority: 10, resource: "ai_automation" },
-    ].filter((command) => command.id === "open-ai-agents"
-      ? ["ai_automation", "ai_assistant", "ai_analyst"].some(resource => hasPermission(user, businessId, resource, "view"))
-      : !command.resource || hasPermission(user, businessId, command.resource, command.action));
+    ].filter((command) => (!dental || command.id !== "create-record" || canViewRecords) && (command.id === "open-ai-agents"
+      ? canOpenAIAgents(user, businessId, dental)
+      : !command.resource || hasPermission(user, businessId, command.resource, command.action)));
     const recordCommands = recordSearch.records.map(record => ({
       id: `record-${record.id}`,
       label: record.client_name || t("records.fallback", { id: record.id }),
@@ -111,7 +113,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       priority: 2,
     }));
     return [...staticCommands, ...recordCommands, ...clientCommands, ...serviceCommands];
-  }, [businessId, canViewClients, canViewServices, clients.data, recordSearch.records, business?.timezone, language, services.data, t, user]);
+  }, [businessId, canViewClients, canViewRecords, canViewServices, dental, clients.data, recordSearch.records, business?.timezone, language, services.data, t, user]);
   const ranked = commands
     .map((command) => ({ command, score: ((command.id.startsWith("client-") || command.id.startsWith("record-")) ? (query.trim() ? 800 : 1) : commandScore(`${command.label} ${command.hint}`, query)) + command.priority }))
     .filter((item) => !query.trim() || item.score > item.command.priority)
@@ -121,7 +123,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const filtered = ranked.filter(item => item.id.startsWith("client-") || item.id.startsWith("record-") || otherCommands.has(item));
 
   return (
-    <div className="fixed inset-0 z-[80] bg-platforma-ink/[0.35] p-4 backdrop-blur-xs" onClick={onClose}>
+    <div className="platforma-overlay-backdrop fixed inset-0 z-[80] p-4" onClick={onClose}>
       <div className="mx-auto mt-20 max-w-xl overflow-hidden rounded-card border border-platforma-border bg-surface-card shadow-premium" onClick={(event) => event.stopPropagation()}>
         <div className="flex items-center gap-3 border-b border-platforma-border px-4 py-3">
           <Search size={18} className="text-platforma-faint" />
@@ -165,10 +167,10 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
             <p className="px-3 py-8 text-center text-sm font-semibold text-platforma-faint">{t("command.empty")}</p>
           ) : null}
           {recordSearch.loading ? <p role="status">{t("common.loading")}</p> : null}
-          {recordSearch.error ? <ErrorState error={recordSearch.error} action={<Button onClick={() => void recordSearch.refetch()}>{t("common.retry")}</Button>} /> : null}
+          {recordSearch.error ? <ErrorState error={recordSearch.error} onReadRetry={() => recordSearch.refetch({ cancelRefetch: false })} retrying={recordSearch.isFetching} /> : null}
           {recordSearch.hasNextPage && !recordSearch.error ? <Button disabled={recordSearch.loading || recordSearch.isFetchingNextPage} onClick={() => void recordSearch.fetchNextPage()}>{t("appointments.title")} · {t("common.showMore")}</Button> : null}
           {clientSearch.loading ? <p role="status">{t("common.loading")}</p> : null}
-          {clientSearch.error ? <ErrorState error={clientSearch.error} action={<Button onClick={() => void clientSearch.refetch()}>{t("common.retry")}</Button>} /> : null}
+          {clientSearch.error ? <ErrorState error={clientSearch.error} onReadRetry={() => clientSearch.refetch({ cancelRefetch: false })} retrying={clientSearch.isFetching} /> : null}
           {clientSearch.hasNextPage && !clientSearch.error ? <Button disabled={clientSearch.loading || clientSearch.isFetchingNextPage} onClick={() => void clientSearch.fetchNextPage()}>{t("common.showMore")}</Button> : null}
         </div>
       </div>

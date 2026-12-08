@@ -3,18 +3,44 @@ import math
 from django.conf import settings
 from rest_framework.exceptions import ValidationError
 
+from apps.bots.safety_content import COPY, MAX_GREETING_LENGTH, contains_secret
+
+
+INBOUND_WAIT_SECONDS = (0, 1, 2, 3, 5, 10)
+
 
 def validate_ai_settings(value):
     if not isinstance(value, dict):
         raise ValidationError("Agent settings must be an object.")
     value = dict(value)
+    if "business_notes" in value:
+        notes = value["business_notes"]
+        if not isinstance(notes, str) or len(notes) > 2000:
+            raise ValidationError({"business_notes": "Enter up to 2000 characters."})
+        value["business_notes"] = notes.strip()
+    if "greeting_messages" in value:
+        greetings = value["greeting_messages"]
+        if not isinstance(greetings, dict) or set(greetings) - COPY.keys():
+            raise ValidationError({"greeting_messages": "Use Russian, Kazakh or English greeting texts."})
+        normalized_greetings = {}
+        for language, text in greetings.items():
+            if not isinstance(text, str) or len(text.strip()) > MAX_GREETING_LENGTH or "\x00" in text:
+                raise ValidationError({"greeting_messages": f"Enter up to {MAX_GREETING_LENGTH} characters per greeting."})
+            if contains_secret(text):
+                raise ValidationError({"greeting_messages": "A public greeting must not contain credentials."})
+            if text.strip():
+                normalized_greetings[language] = text.strip()
+        value["greeting_messages"] = normalized_greetings
+    for key in ("auto_reschedule", "auto_cancel", "supports_audio_messages", "supports_files", "use_management_data"):
+        if key in value and type(value[key]) is not bool:
+            raise ValidationError({key: "Use a boolean value."})
     if "booking_contact_fields" in value:
         from apps.conversations.booking_contact import validate_booking_contact_fields
         value["booking_contact_fields"] = validate_booking_contact_fields(value["booking_contact_fields"])
     if "inbound_wait_seconds" in value:
         seconds = value["inbound_wait_seconds"]
-        if type(seconds) is not int or seconds not in (0, 2, 3, 5):
-            raise ValidationError({"inbound_wait_seconds": "Select 0, 2, 3 or 5 seconds."})
+        if type(seconds) is not int or seconds not in INBOUND_WAIT_SECONDS:
+            raise ValidationError({"inbound_wait_seconds": "Select 0, 1, 2, 3, 5 or 10 seconds."})
     if value.get("branch_ids") is not None and (not isinstance(value["branch_ids"], list)
             or any(type(item) is not int or item <= 0 for item in value["branch_ids"])):
         raise ValidationError({"branch_ids": "Select branch identifiers."})

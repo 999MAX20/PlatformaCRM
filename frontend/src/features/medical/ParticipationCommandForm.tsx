@@ -1,3 +1,4 @@
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
 import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { medicalParticipationApi as api, type Participation, type ParticipationSource } from "../../api/medicalParticipation";
@@ -15,6 +16,7 @@ export function ParticipationCommandForm({ scope, item, onSaved, onDenied, guard
   guard: { current: { dirty: boolean; pending: boolean } };
   onStateChange?: (state: { dirty: boolean; pending: boolean }) => void;
 }) {
+  const confirmCrm = useCrmConfirm();
   const { t } = useI18n();
   const [options, setOptions] = useState<Array<{ member_id: number; name: string }>>([]);
   const [cursor, setCursor] = useState<number | null>(null);
@@ -91,7 +93,7 @@ export function ParticipationCommandForm({ scope, item, onSaved, onDenied, guard
       required={!!item} disabled={pending} readOnly={conflict} onChange={event => setReason(event.target.value)} />
     {conflict || error ? <ErrorState message={conflict ? t("medical.clinical.conflict") : getApiErrorMessage(error)} /> : null}
     <div className="flex flex-wrap gap-2">
-      {conflict ? <Button type="button" size="lg" variant="secondary" onClick={() => { if (window.confirm(t("medical.clinical.discard"))) onSaved(); }}>{t("medical.clinical.reload")}</Button> : null}
+      {conflict ? <Button type="button" size="lg" variant="secondary" onClick={async () => { if ((await confirmCrm(t("medical.clinical.discard")))) onSaved(); }}>{t("medical.clinical.reload")}</Button> : null}
       <Button type="submit" size="lg" isLoading={pending} disabled={loading || !!readError || conflict || !selected || (Boolean(item) && !reason.trim()) || (!item && (!workDirection.trim() || !plannedWorkDate))}>{t(item ? "medical.participation.end" : "medical.participation.invite")}</Button>
     </div>
   </form>;

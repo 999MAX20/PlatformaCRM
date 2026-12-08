@@ -1,4 +1,4 @@
-import type { CurrentUser, Id } from "../types";
+import type { Business, CurrentUser, Id } from "../types";
 
 const platformRoles = new Set(["platform_admin", "platform_manager"]);
 
@@ -72,6 +72,45 @@ export function hasPermission(
   if (membership.role === "owner") return true;
   const permissions = user.effective_permissions?.[String(businessId)] || [];
   return permissions.some((permission) => permission.resource === resource && permission.action === action);
+}
+
+export function canViewVisitPlans(user: CurrentUser | null, businessId: Id | undefined) {
+  return user?.capabilities?.[String(businessId)]?.modules?.visit_plans === true
+    && hasPermission(user, businessId, "clients")
+    && hasPermission(user, businessId, "appointments");
+}
+
+export function canOpenFormy(user: CurrentUser | null, business: Business | undefined | null) {
+  if (!business || !user) return false;
+  if (business.business_type !== "dentistry") return hasPermission(user, business.id, "ai_assistant", "suggest");
+  return !platformRoles.has(user.role || "") && isBusinessResourceEnabled(user, business.id, "ai_assistant")
+    && (String(user.id) === String(business.owner) || Boolean(getActiveMembership(user, business.id)));
+}
+
+export function canOpenSettings(user: CurrentUser | null, businessId: Id | undefined, medicalSettings = false) {
+  return medicalSettings || hasPermission(user, businessId, "settings", "update")
+    || hasPermission(user, businessId, "integrations");
+}
+
+export function canOpenAIAgents(user: CurrentUser | null, businessId: Id | undefined, dental: boolean) {
+  return hasPermission(user, businessId, "ai_automation")
+    || (!dental && ["ai_assistant", "ai_analyst"].some(resource => hasPermission(user, businessId, resource)));
+}
+
+export function canViewOutreachCampaigns(user: CurrentUser | null, businessId: Id | undefined) {
+  return hasPermission(user, businessId, "notifications", "outreach")
+    && hasPermission(user, businessId, "notifications") && hasPermission(user, businessId, "clients");
+}
+
+export function canOpenOutreach(user: CurrentUser | null, businessId: Id | undefined) {
+  return hasPermission(user, businessId, "clinic_messages", "view") || canViewOutreachCampaigns(user, businessId);
+}
+
+export function stockSources(user: CurrentUser | null, businessId: Id | undefined) {
+  return {
+    internal: getPermissionScope(user, businessId, "clinic_services") === "business",
+    external: getPermissionScope(user, businessId, "integrations") === "business",
+  };
 }
 
 export function getPermissionScope(

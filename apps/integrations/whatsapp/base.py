@@ -44,15 +44,6 @@ def build_whatsapp_provider_decision(preferred_method, monthly_messages, has_met
             reason="Мерчант выбрал 360dialog как предпочитаемый канал.",
         )
 
-    if method == "qr_pilot" or volume < 500:
-        return WhatsAppProviderDecision(
-            provider_key="qr_pilot_placeholder",
-            label="QR pilot",
-            status="pending_request",
-            next_step="Запустить support-assisted пилот без массовой рассылки и без обещания production API.",
-            reason="Для пилота безопаснее начать с ручного подключения и ограниченного объёма.",
-        )
-
     return WhatsAppProviderDecision(
         provider_key="provider_placeholder",
         label="Provider review",

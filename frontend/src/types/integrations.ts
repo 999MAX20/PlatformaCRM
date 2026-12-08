@@ -15,6 +15,7 @@ export type Bot = {
     knowledge_ready: boolean;
     missing: Array<"profile" | "channel" | "knowledge">;
     configured_ready?: boolean;
+    legacy_channel_actions?: boolean;
     analytics_enabled?: boolean;
     provider?: {
       state: "disabled" | "not_configured" | "model_missing" | "mock" | "configured";

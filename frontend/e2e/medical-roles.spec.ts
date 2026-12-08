@@ -1,3 +1,4 @@
+import { withCrmConfirmation } from "./crm-confirm";
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { execFileSync } from "node:child_process";
@@ -64,8 +65,8 @@ test("roles: self restriction, read recovery, stale revision and denial clear pr
   await expect(form.getByRole("textbox", { name: t["medical.roles.reason"], exact: true })).toBeDisabled();
   await expect(form.getByRole("textbox", { name: t["medical.roles.reason"], exact: true })).toHaveValue("Synthetic stale form");
   await page.screenshot({ path: info.outputPath("stale-role.png") });
-  page.once("dialog", dialog => dialog.accept());
-  await form.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).click();
+
+  await withCrmConfirmation(page, "accept", () => form.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).click());
   await expect(panel.getByTestId("medical-role-current")).toContainText(t["medical.roles.assigned"]);
   await panel.getByRole("button", { name: t["medical.roles.revoke"], exact: true }).click();
   await form.getByRole("textbox", { name: t["medical.roles.reason"], exact: true }).fill("Synthetic private revocation basis");
@@ -91,8 +92,8 @@ for (const language of ["ru", "kk", "en"] as const) for (const mobile of [false,
     await form.getByRole("textbox", { name: t["medical.roles.name"], exact: true }).fill(name);
     await form.getByRole("group", { name: t["medical.roles.resource.medical_records"], exact: true })
       .getByRole("checkbox", { name: t["medical.roles.action.view"], exact: true }).check();
-    page.once("dialog", dialog => dialog.dismiss());
-    await page.keyboard.press("Escape");
+
+    await withCrmConfirmation(page, "dismiss", () => page.keyboard.press("Escape"));
     await expect(form.getByRole("textbox", { name: t["medical.roles.name"], exact: true })).toHaveValue(name);
     const keys: string[] = [];
     await page.route("**/api/medical/role-management/roles/", async route => {

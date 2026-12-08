@@ -1,3 +1,4 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Copy, ExternalLink, MessageSquareText, Plus, Radio, Send, Sparkles } from "lucide-react";
 import { useState } from "react";
@@ -73,6 +74,8 @@ export function BotDetailPage() {
     onSuccess: (data) => setSuggestedReply(data),
   });
 
+  const sectionFailure = useSectionQueryFailure(bot);
+  if (sectionFailure) return sectionFailure;
   if (bot.isLoading || botChannels.isLoading || botConversations.isLoading || botMessages.isLoading) return <LoadingState scope="page" />;
   if (bot.error) return <ErrorState error={bot.error} message={getApiErrorMessage(bot.error)} />;
   if (!bot.data) return <ErrorState message={t("botDetail.notFound")} />;

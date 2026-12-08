@@ -21,6 +21,7 @@ export function ConnectivityStatus({ monitor = false }: { monitor?: boolean }) {
   const { setUnavailable } = useConnectionNoticeState();
   useLayoutEffect(() => {
     setUnavailable(stableState === "offline" || stableState === "unavailable");
+    return () => setUnavailable(false);
   }, [stableState, setUnavailable]);
   const [dismissed, setDismissed] = useState<ConnectionState | null>(null);
   const card = useRef<HTMLDivElement>(null);

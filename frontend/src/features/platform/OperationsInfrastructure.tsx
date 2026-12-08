@@ -1,3 +1,4 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { useQuery } from "@tanstack/react-query";
 import { platformApi } from "../../api/platform";
 import { Button } from "../../components/ui/Button";
@@ -21,6 +22,8 @@ function GateList({ title, items }: { title: string; items: PlatformHealthGate[]
 export function OperationsInfrastructure() {
   const { t, language } = useI18n();
   const health = useQuery({ queryKey: ["platform-operations-health"], queryFn: platformApi.operationsHealth, refetchInterval: 30_000 });
+  const sectionFailure = useSectionQueryFailure(health, "/platform");
+  if (sectionFailure) return sectionFailure;
   if (health.isPending) return <LoadingState scope="page" />;
   if (health.isError || !health.data) return <PlatformLoadError error={health.error} message={t("platform.operations.error")} onRetry={() => health.refetch()} />;
   const data = health.data, queue = data.runtime.queue;

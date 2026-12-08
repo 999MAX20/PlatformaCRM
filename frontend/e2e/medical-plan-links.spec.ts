@@ -1,3 +1,4 @@
+import { withCrmConfirmation } from "./crm-confirm";
 import { test, expect } from "@playwright/test";
 import { openClinicalWorkspace } from "./clinical-card-navigation";
 import AxeBuilder from "@axe-core/playwright";
@@ -111,11 +112,11 @@ for (const language of ["ru", "kk", "en"] as const) for (const mobile of [false,
     await page.keyboard.press("Escape");
     await expect(toothButton).toBeFocused();
     await workspace.getByRole("tab", { name: t["medical.clinical.note"], exact: true }).click();
-    page.once("dialog", dialog => dialog.dismiss());
-    await link.getByRole("button", { name: t["medical.plan.unlinkVisit"], exact: true }).click();
+
+    await withCrmConfirmation(page, "dismiss", () => link.getByRole("button", { name: t["medical.plan.unlinkVisit"], exact: true }).click());
     await expect(link).toContainText(chosen);
-    page.once("dialog", dialog => dialog.accept());
-    await link.getByRole("button", { name: t["medical.plan.unlinkVisit"], exact: true }).click();
+
+    await withCrmConfirmation(page, "accept", () => link.getByRole("button", { name: t["medical.plan.unlinkVisit"], exact: true }).click());
     await expect(link).not.toContainText(chosen);
     await save.click();
     await expect(workspace.getByText(t["common.saved"], { exact: true })).toBeVisible();

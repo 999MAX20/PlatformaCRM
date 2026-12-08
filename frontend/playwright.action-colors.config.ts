@@ -5,6 +5,7 @@ const baseURL = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
   testDir: "./e2e",
+  testMatch: ["action-color-roles.spec.ts", "focus-modality.spec.ts"],
   timeout: 30_000,
   workers: 1,
   reporter: "list",

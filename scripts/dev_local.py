@@ -76,6 +76,7 @@ def probe(mode):
     import django
     django.setup()
     from django.conf import settings
+    validate_event_config(settings)
     if mode == 'config':
         from urllib.parse import urlsplit
         from django.db import connections
@@ -102,11 +103,22 @@ def probe(mode):
         from config.celery import app
         from apps.core.antivirus import scanner_health
         assert redis.Redis.from_url(settings.CELERY_BROKER_URL, socket_timeout=3).ping()
+        assert redis.Redis.from_url(settings.NOTIFICATION_EVENTS_REDIS_URL, socket_timeout=3).ping()
         scanner = scanner_health()
         workers = app.control.inspect(timeout=3).active_queues() or {}
         assert any(name.startswith('import-local@') and any(q['name'] == 'reports_exports' for q in queues)
                    for name, queues in workers.items()), 'Import worker is not responding on reports_exports'
-        print(json.dumps({'scanner': scanner, 'redis': True, 'worker': True}))
+        print(json.dumps({'scanner': scanner, 'redis': True, 'worker': True, 'personal_events': True}))
+
+
+def validate_event_config(settings):
+    from urllib.parse import urlsplit
+    if not settings.NOTIFICATION_EVENTS_ENABLED:
+        raise RuntimeError('Set NOTIFICATION_EVENTS_ENABLED=True in .env for immediate personal notifications.')
+    broker = urlsplit(settings.NOTIFICATION_EVENTS_REDIS_URL)
+    if (broker.scheme != 'redis' or broker.hostname not in {'localhost', '127.0.0.1', '::1'}
+            or (broker.port or 6379) != 6379 or broker.username or broker.password):
+        raise RuntimeError('Development events require the local Redis6379. Configuration was not changed.')
 
 
 def run_probe(mode):
@@ -139,6 +151,9 @@ def specs():
                    '--queues=reports_exports', '--hostname=import-local@%h', '--without-gossip', '--without-mingle', '--loglevel=INFO']),
         dict(name='backend', port=8000, marker='runserver', cwd=ROOT,
              args=[str(PYTHON), str(ROOT / 'manage.py'), 'runserver', '127.0.0.1:8000']),
+        dict(name='events', port=8001, marker='config.notification_asgi:application', cwd=ROOT,
+             args=[str(PYTHON), '-m', 'uvicorn', 'config.notification_asgi:application',
+                   '--app-dir', str(ROOT), '--host', '127.0.0.1', '--port', '8001', '--no-access-log']),
         dict(name='frontend', port=5173, marker='vite/bin/vite.js', cwd=ROOT / 'frontend',
              args=[node, str(ROOT / 'frontend/node_modules/vite/bin/vite.js'), '--host', '127.0.0.1', '--port', '5173', '--strictPort']),
     ]
@@ -187,6 +202,10 @@ def start():
     with launch_lock():
         plan = specs()
         config = run_probe('config')
+        if config['pending_migrations']:
+            print('Unapplied migrations: ' + ', '.join(config['pending_migrations']))
+            print('CRM startup paused. No migration was applied and running CRM processes were left untouched.')
+            return 2
         receipt_path = STATE / 'processes.json'
         receipt = json.loads(receipt_path.read_text()) if receipt_path.exists() else {}
         snapshot = inventory()
@@ -212,16 +231,15 @@ def start():
                    and http_status('http://127.0.0.1:5173/') == 200
                    and http_status('http://127.0.0.1:5173/api/auth/me/') == 401,
                    60, 'Frontend/backend/API proxy is not ready.')
+        wait_until(lambda: http_status('http://127.0.0.1:8001/api/notifications/events/?business=1&stream=personal') == 401
+                   and http_status('http://127.0.0.1:5173/api/notifications/events/?business=1&stream=personal') == 401,
+                   60, 'Personal SSE endpoint/proxy is not ready.')
         wait_until(lambda: bool(run_probe('health')), 90, f'Scanner/Redis/worker not ready. Logs: {STATE}')
         snapshot = inventory()
         for spec in plan:
             if not existing(spec, snapshot, receipt):
                 raise RuntimeError(f"{spec['name']} exited during startup. Logs: {STATE}")
         print('Dev: http://127.0.0.1:5173/\nLogs: ' + str(STATE))
-        if config['pending_migrations']:
-            print('WARNING: unapplied migrations: ' + ', '.join(config['pending_migrations']))
-            print('Services are running, but DB-dependent features may fail. No migration was applied.')
-            return 2
         return 0
 
 

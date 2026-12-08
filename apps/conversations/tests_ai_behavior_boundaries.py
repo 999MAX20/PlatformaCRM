@@ -1,7 +1,7 @@
 """Decision boundaries complement real-provider samples without paying for randomness."""
 from django.test import SimpleTestCase
 
-from apps.conversations.ai_qualification import ConversationQualification
+from apps.conversations.ai_qualification import ConversationQualification, _fallback_qualification
 from apps.conversations.auto_pipeline import AutoPipelineConfig, allows_automatic_reply, decide_qualified_pipeline
 
 
@@ -32,6 +32,16 @@ class AIBehaviorBoundaryTests(SimpleTestCase):
                                      reason="Fallback qualification used because AI output was not valid JSON. Provider=mock.")
             self.assertEqual(decision.status, expected)
             self.assertEqual(allows_automatic_reply(config=config, decision=decision), not review)
+
+    def test_mock_heuristic_keeps_support_and_uncertainty_for_review(self):
+        for text, needs_review in (
+            ("Хочу записаться на консультацию", False),
+            ("Хочу записаться, но у меня проблема с оплатой", True),
+            ("Мне нужно кое-что уточнить", True),
+        ):
+            with self.subTest(text=text):
+                qualification = _fallback_qualification(messages=[{"text": text}], services=[])
+                self.assertEqual(qualification.requires_human_review, needs_review)
 
     def test_model_reason_and_payload_cannot_claim_internal_fallback(self):
         from apps.conversations.ai_qualification import qualification_from_payload

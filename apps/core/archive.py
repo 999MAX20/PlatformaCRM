@@ -4,7 +4,6 @@ from django.utils import timezone
 from apps.activities.services import write_activity_event
 from apps.activities.taxonomy import canonical_event_type
 from apps.businesses.access import Actions, Resources, can
-from apps.businesses.models import BusinessMember
 from apps.core.audit import write_audit_log
 from apps.core.models import AuditLog
 
@@ -14,10 +13,8 @@ def is_business_admin(user, business):
         return False
     if user.is_superuser or getattr(user, "role", "") == "platform_admin":
         return True
-    return business.members.filter(
-        user=user,
-        is_active=True,
-        role__in=[BusinessMember.Roles.OWNER, BusinessMember.Roles.ADMIN],
+    return business.owner_id == user.pk or business.members.filter(
+        user=user, is_active=True, crm_access__operations__restore_archive="business",
     ).exists()
 
 

@@ -31,7 +31,8 @@ def preview_document_template(*, actor, business_id, patient_id, encounter_id, t
     context = document_source_context(business=encounter.business, encounter=encounter, source=source)
     write_patient_audit(actor=actor, business=encounter.business, patient=encounter.patient,
         action="read", encounter_version=source)
-    return {**render_document_text(approved["template"]["text"], context, started_at=encounter.started_at),
+    return {**render_document_text(approved["template"]["text"], context, started_at=encounter.started_at,
+                                  legacy_clinical_fields=True),
         "template": approved, "patient_revision": access["patient_revision"], "encounter_revision": access["encounter_revision"],
         "source_digest": document_source_digest(context=context, business_id=business_id, encounter_id=encounter_id,
             template_version_id=template_version_id, actor_id=actor.pk), "available_fields": DOCUMENT_FIELDS}

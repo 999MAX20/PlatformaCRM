@@ -1,5 +1,5 @@
 import {apiClient} from "./client";
-export type AssistanceScope={business_id:number;patient_id:number;encounter_id:number;expected_revision:number;field:string;appointment_id?:number;participation_id?:number;expected_patient_revision?:number;order_id?:number;expected_order_revision?:number};
+export type AssistanceScope={business_id:number;patient_id:number;encounter_id:number;expected_revision:number;field:string;appointment_id?:number;participation_id?:number;expected_patient_revision?:number;order_id?:number;expected_order_revision?:number;tooth?:number};
 export type AssistanceSuggestion={text:string;receipt:string;field:string;revision:number};
 export const medicalAssistanceApi={
  dictate:async(scope:AssistanceScope,text:string,audio:Blob,language:string,signal?:AbortSignal)=>{

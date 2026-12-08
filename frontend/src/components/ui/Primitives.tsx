@@ -254,7 +254,7 @@ export function BottomSheet({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end bg-platforma-ink/[0.46] backdrop-blur-xs xl:hidden">
+    <div className="platforma-overlay-backdrop fixed inset-0 z-50 flex items-end xl:hidden">
       <button className="absolute inset-0 cursor-default" type="button" aria-label={t("common.close")} onClick={onClose} />
       <section className="relative max-h-[86dvh] w-full overflow-hidden rounded-t-[1.25rem] border border-platforma-border bg-surface-card shadow-panel">
         <div className="mx-auto mt-3 h-1.5 w-12 rounded-full bg-surface-muted" />

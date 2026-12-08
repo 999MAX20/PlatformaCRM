@@ -7,3 +7,11 @@ ONE_C_EVENT_TYPES = {
 }
 
 ONE_C_SUPPORTED_ENTITIES = ("clients", "sales", "products", "stock", "counterparties")
+
+
+class OneCReadError(Exception):
+    def __init__(self, code, *, status=None, retryable=False):
+        super().__init__(code)
+        self.code = code
+        self.status = status
+        self.retryable = retryable

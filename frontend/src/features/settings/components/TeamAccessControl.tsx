@@ -9,7 +9,7 @@ import { useI18n } from "../../../lib/i18n";
 import type { TeamMember } from "../../../types";
 import { TeamBranchAccess } from "./TeamBranchAccess";
 
-export function TeamAccessControl({ member, canManage }: { member: TeamMember; canManage: boolean }) {
+export function TeamAccessControl({ member, canManage, showBranchSummary }: { member: TeamMember; canManage: boolean; showBranchSummary?: boolean }) {
   const { t } = useI18n();
   const confirm = useActionConfirm();
   const cache = useQueryClient();
@@ -40,6 +40,6 @@ export function TeamAccessControl({ member, canManage }: { member: TeamMember; c
       isLoading={mutation.isPending} onClick={() => void changeAccess()}>{label}</Button>
     {mutation.error && <ErrorState error={mutation.error} message={getApiErrorMessage(mutation.error)} />}
     {mutation.isSuccess && <p role="status" className="text-sm text-platforma-success">{t("common.saved")}</p>}
-    <TeamBranchAccess key={`${member.id}:${JSON.stringify(member.branch_access)}`} member={member} />
+    <TeamBranchAccess key={`${member.id}:${JSON.stringify(member.branch_access)}`} member={member} showSummary={showBranchSummary} />
   </div>;
 }

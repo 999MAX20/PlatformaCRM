@@ -15,6 +15,7 @@ from .models import MedicalEncounter, MedicalOrder, MedicalOrderRevision, Medica
 from .order_content import encrypt_order_revision, read_order_revision, validate_order_content
 from .participation_access import assert_treatment_medical_basis
 from .role_access import assert_medical_branch_permission, assert_medical_role_permission
+from .owner_reads import can_read_medical_as_owner, owner_medical_appointment
 
 
 def order_access_context(*, actor, business_id, patient_id, appointment_id=None, participation_id=None):
@@ -27,12 +28,16 @@ def order_access_context(*, actor, business_id, patient_id, appointment_id=None,
     business = Business.objects.select_for_update().filter(pk=business_id).first()
     if business is None:
         raise NotFound()
-    assert_medical_role_permission(actor, business, "medical_prescriptions", "view")
+    owner_read = appointment_id is not None and can_read_medical_as_owner(actor, business)
+    if not owner_read:
+        assert_medical_role_permission(actor, business, "medical_prescriptions", "view")
     patient = PatientProfile.objects.select_for_update().filter(pk=patient_id,
         business=business, client__business_id=business_id).first()
     if patient is None:
         raise NotFound()
-    if appointment_id is not None:
+    if owner_read:
+        owner_medical_appointment(business, appointment_id, patient=patient)
+    elif appointment_id is not None:
         assert_appointment_medical_basis(actor=actor, business=business, patient_id=patient_id,
             appointment_id=appointment_id, resource="medical_prescriptions")
     else:

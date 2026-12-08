@@ -3,8 +3,9 @@ import { CrmFilterControls } from "../../../components/crm/CrmFilterControls";
 import { CrmWorkspacePopover } from "../../../components/crm/CrmWorkspacePopover";
 import type { useCustomColumns } from "../../../components/crm/CustomFieldColumns";
 import type { ClientTableColumn, Translate } from "../types";
+import type { useCrmFilters } from "../../../components/crm/useCrmFilters";
 
-export function ClientsFilters({ tagOptions, sourceOptions, counts, visibleColumns, onToggleColumn, customTable, t }: {
+export function ClientsFilters({ tagOptions, sourceOptions, counts, visibleColumns, onToggleColumn, customTable, t, filters }: {
   tagOptions: Array<{ value: string | number; label: string }>;
   sourceOptions: Array<{ value: string | number; label: string }>;
   counts?: Record<string, number | undefined>;
@@ -12,8 +13,9 @@ export function ClientsFilters({ tagOptions, sourceOptions, counts, visibleColum
   onToggleColumn: (column: ClientTableColumn) => void;
   customTable: ReturnType<typeof useCustomColumns>;
   t: Translate;
+  filters: ReturnType<typeof useCrmFilters>;
 }) {
-  return <CrmFilterControls kind="clients" compact searchLabel={t("clients.search")} counts={counts}
+  return <CrmFilterControls kind="clients" compact searchLabel={t("clients.search")} counts={counts} filters={filters}
     options={{ source: sourceOptions, tag: tagOptions }} customDefinitions={customTable.definitions}
     actions={<>
       <CrmWorkspacePopover label={t("clients.columns")} icon={<Columns3 size={16} />}>

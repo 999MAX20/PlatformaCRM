@@ -6,17 +6,14 @@ export type AccessTarget = { kind: "member"; row: AccessMember } | { kind: "invi
 
 export function EmployeeAccessDiagnostics({ target }: { target: AccessTarget }) {
   const { t } = useI18n();
-  const roleName = target.kind === "member" && target.row.business_role ? target.row.business_role.name : t(`settings.role.${target.row.role}`);
   return <div className="space-y-3 text-sm" data-testid="access-diagnostics">
     <h3 className="font-semibold">{target.row.name}</h3>
     <p className="break-all">{target.row.email}</p>
-    <p>{t("employeeAccess.role")}: {roleName}</p>
     {target.row.protected && <p role="status">{t("employeeAccess.protected")}</p>}
     {target.kind === "member" ? <>
       <dl className="grid gap-2 sm:grid-cols-2">
         <div><dt className="text-platforma-subtle">{t("employeeAccess.account")}</dt><dd>{t(target.row.account_active ? "employeeAccess.active" : "employeeAccess.inactive")}</dd></div>
         <div><dt className="text-platforma-subtle">{t("employeeAccess.membership")}</dt><dd>{t(target.row.membership_active ? "employeeAccess.active" : "employeeAccess.inactive")}</dd></div>
-        {target.row.business_role && <div><dt className="text-platforma-subtle">{t("employeeAccess.role")}</dt><dd>{t(target.row.business_role.active ? "employeeAccess.roleActive" : "employeeAccess.roleInactive")}</dd></div>}
         {Object.entries(target.row.dependencies).map(([kind, count]) => <div key={kind}><dt className="text-platforma-subtle">{t(`clinicCrm.kind.${kind}`)}</dt><dd>{count}</dd></div>)}
       </dl>
       {!target.row.account_active && <p role="status">{t("employeeAccess.globalDisabled")}</p>}

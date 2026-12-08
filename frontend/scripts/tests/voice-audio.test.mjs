@@ -3,8 +3,7 @@ import fs from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import vm from "node:vm";
 import test from "node:test";
-const source=fs.readFileSync(new URL("../../src/features/voice/audio.ts",import.meta.url),"utf8");
-const encodeWave=vm.runInNewContext(stripTypeScriptTypes(source).replace("export ","")+"\nencodeWave",{Blob});
+import { encodeWave } from "../../src/features/voice/audio.ts";
 
 function worklet() {
   let Processor; const messages=[];
@@ -72,4 +71,14 @@ test("voice context selects the actual card, never a client filter on appointmen
   assert.equal(JSON.stringify(voiceCardContext('/app/appointments','?client=42&appointment=9')),JSON.stringify({entity:'appointments',id:9}));
   assert.equal(JSON.stringify(voiceCardContext('/app/clients/42','')),JSON.stringify({entity:'clients',id:42}));
   assert.equal(voiceCardContext('/app/clients','?client=-1'),undefined);
+  assert.equal(JSON.stringify(voiceCardContext('/app/patients/42','')),JSON.stringify({entity:'clients',id:42}));
+  assert.equal(JSON.stringify(voiceCardContext('/app/patients/42/patient-data','?client=99')),JSON.stringify({entity:'clients',id:42}));
+  assert.equal(voiceCardContext('/app/patients','?client=42'),undefined);
+});
+
+const navigationSource=fs.readFileSync(new URL("../../src/features/voice/navigationCommand.ts",import.meta.url),"utf8");
+const isOpenCalendarCommand=vm.runInNewContext(stripTypeScriptTypes(navigationSource).replaceAll("export ","")+"\nisOpenCalendarCommand");
+test("Formy opens the calendar for explicit navigation commands only",()=>{
+  for(const phrase of [' Открой  календарь CRM! ', 'Open the calendar.', 'Күнтізбені ашыңыз']) assert.equal(isOpenCalendarCommand(phrase),true,phrase);
+  for(const phrase of ['Покажи расписание на сегодня', 'Не открывай календарь', 'Открой календарь на завтра', 'Открой календарь и создай приём']) assert.equal(isOpenCalendarCommand(phrase),false,phrase);
 });

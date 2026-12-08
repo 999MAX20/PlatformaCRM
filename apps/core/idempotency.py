@@ -250,6 +250,9 @@ def prune_expired_crm_commands(*, limit=1000, now=None):
 class IdempotentCRMCreateMixin:
     idempotency_action = ""
 
+    def idempotent_create_response(self, serializer):
+        return serializer.data
+
     def create(self, request, *args, **kwargs):
         if not str(request.headers.get("Idempotency-Key", "")).strip():
             return super().create(request, *args, **kwargs)
@@ -271,7 +274,7 @@ class IdempotentCRMCreateMixin:
             self._enforce_business_access(serializer)
             self.perform_create(serializer)
             return CRMCommandResult(
-                data=serializer.data,
+                data=self.idempotent_create_response(serializer),
                 status_code=201,
                 resource=serializer.instance,
             )

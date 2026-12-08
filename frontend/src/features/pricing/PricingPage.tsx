@@ -1,3 +1,4 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { PricingHistory } from "./PricingHistory";
 import { PricingRules } from "./PricingRules";
 import { PricingRuleForm } from "./PricingRuleForm";
@@ -98,6 +99,8 @@ export function PricingPage() {
     changeLogs,
   } = usePricingChangeLogs(business);
 
+  const sectionFailure = useSectionQueryFailure(rulesQuery);
+  if (sectionFailure) return sectionFailure;
   const error =
     rulesQuery.error ||
     recommendationsQuery.error ||

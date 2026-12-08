@@ -44,7 +44,7 @@ test("programmatic focus follows dialog, search and widget input modality", asyn
   await expect(trigger).toBeFocused();
   const searchTrigger = page.getByRole("button", { name: /Search choice/ });
   await searchTrigger.click();
-  const search = page.getByRole("listbox").getByRole("textbox");
+  const search = page.getByRole("combobox", { name: "Поиск", exact: true });
   await expect(search).toBeFocused();
   await expect.poll(() => outline(search)).toBe("none");
   await page.keyboard.press("Escape");
@@ -59,6 +59,16 @@ test("programmatic focus follows dialog, search and widget input modality", asyn
   await page.keyboard.press("Shift+Tab");
   await expect(language).toBeFocused();
   await expect(page.locator(".platforma-language-selector")).toHaveCSS("box-shadow", /4px/);
+
+  // The widget runs on a host page and injects its own stylesheet.
+  await page.route("**/widget-focus-host", route => route.fulfill({
+    contentType: "text/html",
+    body: `<!doctype html><html lang="ru"><body><script type="module">
+      import "/widget/src/index.ts";
+      window.PlatformaCRMWidget.init({ publicToken: "focus-fixture", apiUrl: "/api/widget-test" });
+    </script></body></html>`,
+  }));
+  await page.goto("/widget-focus-host");
   await page.locator(".platforma-bubble").click();
   const message = page.locator(".platforma-input").last();
   await expect(message).toBeFocused();

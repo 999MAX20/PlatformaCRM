@@ -57,6 +57,21 @@ class AgentScenarioTests(TestCase):
         self.assertEqual(self.create("unknown").status_code, 400)
         self.assertEqual(self.create("crm", settings_json={"scenario": "inbox"}).status_code, 400)
 
+    def test_customer_starter_profile_is_saved_without_activating_agent_or_mutation_tools(self):
+        starter = {"role_description": "Help clients", "system_prompt": "Use business facts",
+                   "rules": ["Ask if unsure"], "handoff": ["Send complaints to staff"]}
+        result = self.create("inbox", starter_profile=starter)
+        self.assertEqual(result.status_code, 201, result.data)
+        self.assertEqual(result.data["status"], "draft")
+        self.assertFalse(result.data["readiness"]["is_ready"])
+        profile = AgentProfile.objects.get(bot_id=result.data["id"], business=self.business)
+        self.assertEqual(profile.system_prompt, starter["system_prompt"])
+        self.assertEqual(profile.rules_json, {"items": starter["rules"]})
+        self.assertEqual(profile.escalation_rules_json, {"items": starter["handoff"]})
+        self.assertEqual(profile.allowed_tools_json, {"tools": ["handoff_to_manager"]})
+        self.assertEqual(self.create("crm", starter_profile=starter).status_code, 400)
+        self.assertEqual(self.api.patch(f'/api/bots/{result.data["id"]}/', {"starter_profile": starter}, format="json").status_code, 400)
+
     def test_invalid_crm_configuration_does_not_partially_save_bot(self):
         created = self.create()
         bot = Bot.objects.get(pk=created.data["id"])

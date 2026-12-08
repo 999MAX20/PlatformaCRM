@@ -1,3 +1,4 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { DraftGuard } from "../../components/actions/DraftGuard";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -52,6 +53,8 @@ export function BranchesPage() {
   useEffect(() => { setPageHeader({ title: t("nav.business") }); return () => setPageHeader(null); }, [setPageHeader, t]);
   const save = useMutation({ mutationFn: (payload: Partial<Branch>) => branchesApi.create({ ...payload, business: business!.id }),
     onSuccess: async () => { await Promise.all(["branches", "branch-catalog", "branch-configuration", "available-slots"].map(key => client.invalidateQueries({ queryKey: [key] }))); } });
+  const sectionFailure = useSectionQueryFailure(query);
+  if (sectionFailure) return sectionFailure;
   return <div className="space-y-5"><BusinessWorkspaceNav />
     {query.isLoading ? <LoadingState /> : query.error ? <ErrorState error={query.error} action={<Button onClick={() => query.refetch()}>{t("common.retry")}</Button>} /> : <>
       <div className="flex flex-wrap items-center justify-between gap-3">

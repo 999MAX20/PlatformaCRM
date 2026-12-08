@@ -2,8 +2,10 @@
 import json
 import re
 from dataclasses import replace
+from decimal import Decimal
 
-from apps.bots.customer_intent import public_topics
+from apps.ai_core.context_service import is_knowledge_excerpt
+from apps.bots.customer_intent import PRICE_QUESTION, REFERENTIAL_PRICE, public_topics
 from apps.bots.safety_content import safety_text
 from apps.bots.scheduling_context import _name_matches
 
@@ -15,12 +17,39 @@ FACT_SELECTION = (
     " customer claims, or general knowledge as evidence. If there is no direct answer, return"
     ' {"knowledge_id":null,"quote":""}. Do not output any other customer text.'
 )
-CATALOG_PRICE = {
-    "ru": "{name} — от {price} {currency}.",
-    "kk": "{name} — {price} {currency} бастап.",
-    "en": "{name} — from {price} {currency}.",
-}
-PRICE_QUESTION = re.compile(r"сколько стоит|стоимост|\bцен[аыуе]\b|\b(?:price|how much|cost)\b|бағас|қанша", re.I)
+TENGE_IN_TEXT = re.compile(r"(?<![\w.,])(\d{1,3}(?:[., \u00a0\u202f]\d{3})+|\d+)([.,]\d{1,2})?\s+KZT\b", re.I)
+CATALOG_LIST = {"ru": "Услуги", "kk": "Қызметтер", "en": "Services"}
+DURATION_UNIT = {"ru": "мин.", "kk": "минут", "en": "min."}
+CATALOG_TOPICS = {"service_catalog", "service_duration"}
+
+
+def customer_price_label(value, currency, language):
+    if currency != "KZT":
+        return f"{value} {currency}"
+    integral, _, fractional = f"{Decimal(value):,.2f}".partition(".")
+    amount = integral.replace(",", " ")
+    if fractional != "00":
+        amount += ("." if language == "en" else ",") + fractional.rstrip("0")
+    unit = {"ru": "тенге", "kk": "теңге", "en": "tenge"}[language]
+    return f"{amount} {unit}"
+
+
+def minimum_price_label(value, currency, language):
+    amount = customer_price_label(value, currency, language)
+    if language == "kk":
+        suffix = "ден бастап" if currency == "KZT" else " сомасынан бастап"
+        return f"{amount}{suffix}"
+    prefix = "от" if language == "ru" else "from"
+    return f"{prefix} {amount}"
+
+
+def format_tenge_mentions(text, language):
+    def format_match(match):
+        integral = re.sub(r"\D", "", match[1])
+        fractional = (match[2] or "").replace(",", ".")
+        return customer_price_label(integral + fractional, "KZT", language)
+
+    return TENGE_IN_TEXT.sub(format_match, text)
 
 
 def needs_public_evidence(qualification, text):
@@ -29,15 +58,21 @@ def needs_public_evidence(qualification, text):
     ))
 
 
-def _known_price(text, context, language):
-    if not PRICE_QUESTION.search(text) or public_topics(text):
+def priced_service(text, context, *, previous_text=""):
+    reference = REFERENTIAL_PRICE.fullmatch(text.strip())
+    if not (reference or PRICE_QUESTION.search(text)) or public_topics(text):
+        return None
+    subject = previous_text if reference else text
+    services = [service for service in context.get("services", []) if _name_matches(service["name"], subject)]
+    return services[0] if len(services) == 1 and services[0].get("price_from") and context.get("currency") else None
+
+
+def catalog_price_reply(text, context, language, *, previous_text=""):
+    service = priced_service(text, context, previous_text=previous_text)
+    if not service:
         return ""
-    services = [service for service in context.get("services", []) if _name_matches(service["name"], text)]
-    if len(services) != 1 or not services[0].get("price_from") or not context.get("currency"):
-        return ""
-    service = services[0]
-    return CATALOG_PRICE[language].format(name=service["name"], price=service["price_from"],
-                                         currency=context["currency"])
+    amount = minimum_price_label(service["price_from"], context["currency"], language)
+    return f"{service['name']} — {amount}."
 
 
 def _published_excerpt(output, knowledge, question, max_chars):
@@ -54,20 +89,78 @@ def _published_excerpt(output, knowledge, question, max_chars):
     if required_topics and not required_topics.issubset(public_topics(quote)):
         return ""
     for item in knowledge:
-        if item["id"] != selection["knowledge_id"]:
-            continue
-        # Whole lines or sentences only. A substring could drop a negation.
-        for line in item["content"].splitlines():
-            sentences = re.split(r"(?<=[.!?。])\s+", line.strip())
-            if quote == line.strip() or quote in sentences:
-                return quote
+        if item["id"] == selection["knowledge_id"] and is_knowledge_excerpt(quote, item["content"]):
+            return quote
     return ""
 
 
-def render_public_reply(result, conversation, *, question, context, knowledge, language, max_chars):
-    answer = _known_price(question, context, language)
-    if not answer or len(answer) > max_chars:
-        answer = _published_excerpt(result.output_text, knowledge, question, max_chars)
+def _catalog_fact(context, question, topics, language, max_chars):
+    services = context.get("services", [])
+    if topics == {"service_catalog"} and services:
+        names = sorted({service["name"] for service in services}, key=str.casefold)
+        prefix = f"{CATALOG_LIST[language]} — "
+        included = []
+        for name in names:
+            candidate = ", ".join([*included, name])
+            if len(prefix) + len(candidate) + 1 > max_chars:
+                break
+            included.append(name)
+        end = "." if len(included) == len(names) else "…"
+        return f"{prefix}{', '.join(included)}{end}" if included else ""
+    if topics == {"service_duration"}:
+        matches = {(service["id"], service["name"], service["duration_minutes"])
+                   for service in services if _name_matches(service["name"], question)}
+        if len(matches) == 1:
+            _, name, duration = matches.pop()
+            if duration > 0:
+                return f"{name} — {duration} {DURATION_UNIT[language]}"
+    return ""
+
+
+def _management_fact(conversation, context, question, topics, language):
+    if topics == {"specialists"}:
+        names = list(dict.fromkeys(item["name"] for item in context.get("resources", []) if item.get("name")))
+        if names:
+            label = {"ru": "Специалисты", "kk": "Мамандар", "en": "Specialists"}[language]
+            return f"{label} — {', '.join(names)}."
+    if topics not in ({"address"}, {"hours"}):
+        return ""
+    branches = context.get("branches", [])
+    selected = next((item for item in branches if item["id"] == context.get("branch_selection")), None)
+    if not selected:
+        return ""
+    if topics == {"address"}:
+        return f"{selected['name']} — {selected['address']}." if selected["address"] else ""
+
+    from datetime import date, timedelta
+    from apps.branches.bot_context import public_branches
+    from apps.branches.schedule import branch_opening_hours
+
+    branch = public_branches(conversation).filter(pk=selected["id"]).first()
+    if branch is None:
+        return ""
+    if re.search(r"\b(?:в (?:понедельник|вторник|среду|четверг|пятницу|субботу|воскресенье)|по (?:будням|выходным))\b|\d{1,2}[./]\d{1,2}", question.casefold()):
+        return ""
+    day = date.fromisoformat(context["local_date"])
+    if re.search(r"\b(?:завтра|tomorrow|ертең)\b", question.casefold()):
+        day += timedelta(days=1)
+    intervals = branch_opening_hours(branch, day)
+    hours = ", ".join(f"{row['start']}–{row['end']}" for row in intervals)
+    return f"{selected['name']}, {day:%d.%m.%Y} — {hours}." if hours else ""
+
+
+def render_public_reply(result, conversation, *, question, previous_text, context, knowledge, language, max_chars):
+    topics = public_topics(question)
+    if topics & CATALOG_TOPICS:
+        answer = _catalog_fact(context, question, topics, language, max_chars)
+    else:
+        answer = catalog_price_reply(question, context, language, previous_text=previous_text)
+        if not REFERENTIAL_PRICE.fullmatch(question.strip()):
+            answer = answer or _management_fact(conversation, context, question, topics, language)
+            if not answer or len(answer) > max_chars:
+                answer = _published_excerpt(result.output_text, knowledge, question, max_chars)
+    if len(answer) > max_chars:
+        answer = ""
     return replace(result, output_text=answer or safety_text(conversation, "missing_public_fact", language=language))
 
 
@@ -98,13 +191,13 @@ BOOKING_COPY = {
 
 def render_booking_reply(result, *, context, language, show_slots):
     """Booking prose reports availability only from the server's schedule."""
-    if context.get("branches") and not context.get("branch_selection"):
+    if context.get("branches") and context.get("branch_selection") in {None, "", "choose"}:
         step = "branch"
     elif not context.get("matched_service"):
         step = "service"
     elif show_slots and context.get("next_available_slots"):
         step = "options"
-    elif context.get("searched_dates") and not context.get("next_available_slots"):
+    elif "searched_dates" in context and not context.get("next_available_slots"):
         step = "no_slots"
     else:
         step = "time"

@@ -150,27 +150,11 @@ async function login(page: Page, email: string, target: RegExp) {
   expect((await tokenResponse).ok()).toBeTruthy();
   await expect(page).toHaveURL(target);
   if (!target.source.includes("platform")) {
-    await ensureAuthenticatedAppShell(page, email);
-    await page.waitForTimeout(3_000);
-    await ensureAuthenticatedAppShell(page, email);
+    const appNavLink = page.locator('nav a[href="/app/dashboard"]:visible').first();
+    await expect(appNavLink).toBeVisible({ timeout: 15_000 });
+    await expect(page).toHaveURL(target);
+    await expect(emailInput).toBeHidden();
   }
-}
-
-async function ensureAuthenticatedAppShell(page: Page, email: string) {
-  const appNavLink = page.locator('nav a[href="/app/dashboard"]:visible').first();
-  if (await appNavLink.isVisible({ timeout: 5_000 }).catch(() => false)) {
-    return;
-  }
-
-  const emailInput = page.locator('form input[type="email"]').first();
-  if (await emailInput.isVisible({ timeout: 5_000 }).catch(() => false)) {
-    await emailInput.fill(email);
-    await page.locator('form input[type="password"]').first().fill(password);
-    await page.locator('form button[type="submit"]').click();
-    await expect(page).toHaveURL(/\/app/);
-  }
-
-  await expect(appNavLink).toBeVisible({ timeout: 15_000 });
 }
 
 async function navigateInsideApp(page: Page, path: string) {
@@ -1739,6 +1723,7 @@ test("mobile owner smoke: dashboard, bottom nav and more drawer are reachable", 
   const drawerRoutes = [
     "/app/tasks",
     "/app/appointments",
+    "/app/calendar",
     "/app/ai-agents",
     "/app/business",
     "/app/analytics",
@@ -1767,7 +1752,7 @@ test("mobile owner smoke: dashboard, bottom nav and more drawer are reachable", 
   }
   await page.getByTestId("bottom-mobile-menu-trigger").click();
   const drawer = page.getByTestId("mobile-navigation-drawer");
-  for (const route of ["/app/leads", "/app/deals", "/app/calendar", "/app/integrations"]) {
+  for (const route of ["/app/leads", "/app/deals", "/app/integrations"]) {
     await expect(drawer.locator(`a[href="${route}"]`)).toHaveCount(0);
   }
   await page.keyboard.press("Escape");

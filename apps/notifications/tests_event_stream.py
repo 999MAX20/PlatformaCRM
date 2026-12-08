@@ -10,12 +10,19 @@ from rest_framework_simplejwt.exceptions import InvalidToken
 from rest_framework_simplejwt.tokens import AccessToken
 
 from apps.accounts.models import AccountSession
-from apps.businesses.models import BusinessMember, BusinessRole, RolePermission
-from apps.notifications.event_stream import AnnouncementEvents, authorize_connection
+from apps.bots.models import Bot, BotConversation
+from apps.businesses.models import BusinessMember
+from apps.notifications.event_stream import AnnouncementEvents, authorize_connection, authorize_inbox_connection
 from apps.notifications.tests_personal_services import PersonalNotificationFixtures
 
 
 class StreamAuthorizationTests(PersonalNotificationFixtures, TransactionTestCase):
+    def setUp(self):
+        super().setUp()
+        BusinessMember.objects.filter(business=self.business, user=self.admin).update(
+            crm_access={"notifications": {"manage": "business", "announcements": "business"}},
+        )
+
     def token(self, actor):
         token = AccessToken.for_user(actor)
         token["auth_epoch"] = actor.auth_epoch
@@ -53,12 +60,11 @@ class StreamAuthorizationTests(PersonalNotificationFixtures, TransactionTestCase
             authorize_connection(raw, self.business.pk)
 
     def test_current_manage_override_is_enforced(self):
-        role = BusinessRole.objects.create(business=self.business, name="Denied management")
-        RolePermission.objects.create(business_role=role, resource="notifications", action="manage",
-                                      is_allowed=False, scope="none")
         raw = self.token(self.admin)
         authorize_connection(raw, self.business.pk)
-        BusinessMember.objects.filter(business=self.business, user=self.admin).update(business_role=role)
+        BusinessMember.objects.filter(business=self.business, user=self.admin).update(
+            crm_access={"notifications": {"manage": "none", "announcements": "business"}},
+        )
         with self.assertRaises(PermissionDenied):
             authorize_connection(raw, self.business.pk)
 
@@ -74,6 +80,24 @@ class StreamAuthorizationTests(PersonalNotificationFixtures, TransactionTestCase
         session.save(update_fields=["revoked_at"])
         with self.assertRaises(AuthenticationFailed):
             authorize_connection(raw, self.business.pk)
+
+    def test_inbox_checks_tenant_and_row_scope(self):
+        bot = Bot.objects.create(business=self.business, name="Inbox agent")
+        assigned = BotConversation.objects.create(business=self.business, bot=bot, channel="whatsapp",
+            external_user_id="synthetic-1", assigned_to=self.staff)
+        restricted = BotConversation.objects.create(business=self.business, bot=bot, channel="whatsapp",
+            external_user_id="synthetic-2", assigned_to=self.admin)
+        BusinessMember.objects.filter(business=self.business, user=self.staff).update(
+            crm_access={"conversations": {"view": "own"}},
+        )
+        raw = self.token(self.staff)
+        self.assertEqual(authorize_inbox_connection(raw, self.business.pk, assigned.pk), (self.staff.pk, True))
+        self.assertEqual(authorize_inbox_connection(raw, self.business.pk, restricted.pk), (self.staff.pk, False))
+        with self.assertRaises(PermissionDenied):
+            authorize_inbox_connection(raw, self.foreign.pk)
+        BusinessMember.objects.filter(business=self.business, user=self.staff).update(is_active=False)
+        with self.assertRaises(PermissionDenied):
+            authorize_inbox_connection(raw, self.business.pk)
 
 
 class FakeSubscription:
@@ -226,10 +250,45 @@ class StreamTransportTests(SimpleTestCase):
 
     async def test_actor_connection_cap_rejects_excess_without_subscribing(self):
         app = AnnouncementEvents(actor_limit=1)
-        app.connections[2] = 1
+        app.connections[(2, "announcements")] = 1
         with patch("apps.notifications.event_stream.authorize_connection", return_value=(2, 4)), \
              patch("apps.notifications.event_stream.Redis.from_url") as broker:
             task, _incoming, outgoing = await self.start(app)
             await task
             self.assertEqual((await self.message(outgoing))["status"], 429)
             broker.assert_not_called()
+
+    async def test_personal_stream_is_not_starved_by_another_stream_kind(self):
+        app = AnnouncementEvents(actor_limit=1)
+        connections = []
+        with patch("apps.notifications.event_stream.authorize_connection", return_value=(2, 4)), \
+             patch("apps.notifications.event_stream.authorize_personal_connection", return_value=(2, True)), \
+             patch("apps.notifications.event_stream.next_personal_delivery", return_value=None), \
+             patch("apps.notifications.event_stream.Redis.from_url", side_effect=lambda *_a, **_k: FakeRedis()):
+            try:
+                for query in (b"business=4", b"business=4&stream=personal"):
+                    task, incoming, outgoing = await self.start(app, self.scope(query_string=query))
+                    connections.append((task, incoming))
+                    await self.ready(outgoing)
+            finally:
+                for task, incoming in connections:
+                    await incoming.put({"type": "http.disconnect"})
+                    await asyncio.wait_for(task, 2)
+        self.assertFalse(app.connections)
+
+    @override_settings(INBOX_EVENTS_ENABLED=True, NOTIFICATION_EVENTS_ENABLED=False)
+    async def test_inbox_only_forwards_visible_conversation_changes_without_identifiers(self):
+        redis = FakeRedis()
+        scope = self.scope(query_string=b"business=4&stream=inbox")
+        with patch("apps.notifications.event_stream.authorize_inbox_connection",
+                   side_effect=[(2, True), (2, False), (2, True)]) as auth, \
+             patch("apps.notifications.event_stream.Redis.from_url", return_value=redis):
+            task, incoming, outgoing = await self.start(AnnouncementEvents(), scope)
+            await self.ready(outgoing)
+            self.assertEqual(redis.subscription.channel, "stream-test:inbox:4")
+            await redis.subscription.queue.put({"type": "message", "data": b"41"})
+            await redis.subscription.queue.put({"type": "message", "data": b"42"})
+            self.assertEqual((await self.message(outgoing))["body"], b"event: changed\ndata: {}\n\n")
+            self.assertEqual(auth.call_args_list[-1].args, (b"synthetic", 4, 42))
+            await incoming.put({"type": "http.disconnect"})
+            await asyncio.wait_for(task, 2)

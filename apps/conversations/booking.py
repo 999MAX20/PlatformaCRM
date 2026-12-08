@@ -10,6 +10,7 @@ from django.db import transaction
 
 from apps.activities.services import create_activity_event
 from apps.activities.taxonomy import ActivityEvents
+from apps.bots.customer_facts import minimum_price_label
 from apps.bots.models import BotConversation, BotMessage
 from apps.businesses.access import Resources
 from apps.businesses.models import Business
@@ -53,6 +54,14 @@ def store_offered_slots(*, conversation: BotConversation, scheduling_context: di
     conversation.save(update_fields=["metadata_json", "updated_at"])
 
 
+def intake_cancellation_text(conversation):
+    from apps.bots.customer_language import customer_reply_language
+
+    return {"ru": "Запись не создана. Если захотите записаться, напишите снова.",
+            "kk": "Жазылу жасалмады. Жазылғыңыз келсе, қайта жазыңыз.",
+            "en": "No appointment was made. Message us again whenever you are ready to book."}[customer_reply_language(conversation)]
+
+
 def maybe_create_appointment_from_reply(*, conversation: BotConversation, message: BotMessage) -> BookingResult:
     assert_resource_enabled(conversation.business, Resources.APPOINTMENTS)
     from apps.branches.models import Branch
@@ -62,14 +71,10 @@ def maybe_create_appointment_from_reply(*, conversation: BotConversation, messag
     meta = (conversation.metadata_json or {}).get(BOOKING_META_KEY) or {}
     collecting = bool(intake_fields(conversation) and meta.get("status") == "needs_intake")
     if collecting and message.text.strip().casefold() in {"отмена", "отменить", "cancel", "бас тарту"}:
-        from apps.bots.customer_language import customer_reply_language
         from apps.bots.inbox_service import send_outbound_message
         store_offered_slots(conversation=conversation, scheduling_context={})
         _save_booking_meta(conversation, status="intake_cancelled")
-        notice = {"ru": "Запись не создана. Если захотите записаться, напишите снова.",
-                  "kk": "Жазылу жасалмады. Жазылғыңыз келсе, қайта жазыңыз.",
-                  "en": "No appointment was made. Message us again whenever you are ready to book."}
-        reply = send_outbound_message(conversation, notice[customer_reply_language(conversation)], user=None,
+        reply = send_outbound_message(conversation, intake_cancellation_text(conversation), user=None,
             sender_type=BotMessage.SenderTypes.SYSTEM, idempotency_key=f"booking-intake-cancel:{message.pk}")
         return BookingResult(status="intake_cancelled", confirmation_message=reply)
     slot = meta.get("selected_slot") if collecting else _select_offered_slot(conversation=conversation, text=message.text)
@@ -79,6 +84,19 @@ def maybe_create_appointment_from_reply(*, conversation: BotConversation, messag
     config = resolve_auto_pipeline_config(conversation=conversation)
     if config.appointment_creation_policy == "automatic":
         return _commit_selected_slot(conversation=conversation, message=message, slot=slot, collecting=collecting)
+    if config.mode == "customer_actions":
+        from apps.bots.inbox_service import send_outbound_message
+        from apps.bots.runtime_configuration import agent_runtime_fingerprint
+        from apps.bots.safety_content import safety_text
+
+        offer = conversation.messages.filter(pk=meta.get("offer_message_id"), direction="outbound",
+                                             status__in=(BotMessage.Statuses.SENT, BotMessage.Statuses.ACCEPTED)).first()
+        fingerprint = agent_runtime_fingerprint(conversation)
+        if not offer or offer.created_at + timedelta(hours=1) <= timezone.now() or meta.get("runtime_fingerprint") != fingerprint:
+            store_offered_slots(conversation=conversation, scheduling_context={})
+            reply = send_outbound_message(conversation, safety_text(conversation, "booking_expired"),
+                user=None, sender_type=BotMessage.SenderTypes.SYSTEM, idempotency_key=f"booking-expired:{message.pk}")
+            return BookingResult(status="selection_expired", confirmation_message=reply)
     # A client reply selects a preference; only staff may commit a booking.
     _save_booking_meta(conversation, status="requires_staff", slot=slot,
                        reason="An authorized staff member must create the appointment.")
@@ -200,14 +218,13 @@ def format_booking_offer(conversation, slots):
     language = customer_reply_language(conversation)
     title = {"ru": "Для записи выберите номер варианта:", "kk": "Жазылу үшін нұсқа нөмірін таңдаңыз:", "en": "To book, choose an option number:"}.get(language, "To book, choose an option number:")
     lines = [title]
-    from_label = {"ru": "от", "kk": "бастап", "en": "from"}[language]
     for index, slot in enumerate(slots, 1):
         local = datetime.fromisoformat(slot["start_at"]).astimezone(zone)
         location = f" · {slot['branch_name']} · {slot['branch_address']}" if slot.get("branch_id") else ""
         terms = ""
         if slot.get("price_from") not in (None, ""):
-            price = f"{slot['price_from']} {conversation.business.currency}"
-            terms = f" · {price} {from_label}" if language == "kk" else f" · {from_label} {price}"
+            price = minimum_price_label(slot["price_from"], conversation.business.currency, language)
+            terms = f" · {price}"
         lines.append(f"{index}. {slot['service_name']} · {slot['resource_name']} · {local:%d.%m.%Y %H:%M}{location}{terms}")
     return "\n".join(lines)
 
@@ -316,7 +333,7 @@ def _select_offered_slot(*, conversation: BotConversation, text: str) -> dict[st
         return None
     normalized = (text or "").strip().lower()
     own = (conversation.bot.settings_json or {}).get("auto_crm_pipeline") or {}
-    if own.get("creation_policy") == "automatic":
+    if own.get("creation_policy") == "automatic" or own.get("mode") == "customer_actions":
         # A number in a price/date/question/negation is not consent to book.
         match = re.fullmatch(r"(?:вариант|выбираю|запишите|option|choose|book|нұсқа)?\s*([1-8])(?:\s*(?:вариант|нұсқа))?(?:\s*(?:подходит|пожалуйста|please))?[.!]?", normalized)
         if match and int(match.group(1)) <= len(slots):

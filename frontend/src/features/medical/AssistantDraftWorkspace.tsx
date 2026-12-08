@@ -1,3 +1,4 @@
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { medicalAssistantsApi as api, type AssistantWorkspace, type AssistantDraftRow, type AssistantTemplateRow } from "../../api/medicalAssistants";
 import type { DocumentPreview, DocumentVersion } from "../../api/medicalDocuments";
@@ -15,6 +16,7 @@ export function AssistantDraftWorkspace({ businessId, invitationId, guard, onDra
   businessId: number; invitationId: number; guard: { current: RoleDraftState };
   onDraft: (value: RoleDraftState) => void; onDenied: (cause: unknown) => void;
 }) {
+  const confirmCrm = useCrmConfirm();
   const { t, language } = useI18n();
   const [workspace, setWorkspace] = useState<AssistantWorkspace | null>(null);
   const [rows, setRows] = useState<AssistantDraftRow[]>([]);
@@ -43,9 +45,18 @@ export function AssistantDraftWorkspace({ businessId, invitationId, guard, onDra
     } catch (cause) { if (!controller.signal.aborted) { if (medicalRoleDenied(cause)) denied(cause); else setError(cause); } }
     finally { if (!controller.signal.aborted) setLoading(false); }
   }, [businessId, invitationId, denied]);
-  useEffect(() => { void load(); heading.current?.focus(); return () => request.current?.abort(); }, [load]);
-  function leaveEditor() {
-    if (guard.current.pending || (guard.current.dirty && !window.confirm(t("medical.clinical.discard")))) return;
+  useEffect(() => {
+    let mounted = true;
+    heading.current?.focus();
+    // Let a discarded mount finish before starting the audited patient read.
+    queueMicrotask(() => { if (mounted) void load(); });
+    return () => {
+      mounted = false;
+      request.current?.abort();
+    };
+  }, [load]);
+  async function leaveEditor() {
+    if (guard.current.pending || (guard.current.dirty && !(await confirmCrm(t("medical.clinical.discard"))))) return;
     request.current?.abort(); setLoading(false); setError(null); setEditor(null); setChoosing(false);
     onDraft({ dirty: false, pending: false });
     requestAnimationFrame(() => { if (origin.current) document.getElementById(origin.current)?.focus(); });

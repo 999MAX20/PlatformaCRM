@@ -98,7 +98,7 @@ export function PlanCorrectionDialog({ plan, kind, step, onClose }: {
       {uncertain && <p role="alert">{t("payments.uncertain")}</p>}
       {stale && <Button type="button" variant="secondary" onClick={() => void refresh()}>{t("planMoney.refresh")}</Button>}
       <fieldset disabled={pending || uncertain || stale} className="min-w-0 space-y-4">
-        {attach && (options.isPending ? <LoadingState /> : options.error ? <ErrorState error={options.error} action={<Button type="button" onClick={() => void options.refetch()}>{t("common.retry")}</Button>} /> : <>
+        {attach && (options.isPending ? <LoadingState /> : options.error ? <ErrorState error={options.error} onReadRetry={() => options.refetch({ cancelRefetch: false })} retrying={options.isFetching} /> : <>
           <Select label={t("planMoney.source")} required value={receipt} onChange={e => select(e.target.value)} options={[{ value: "", label: t("planMoney.selectSource") }, ...(options.data?.results || []).map(item => ({ value: item.id, label: `#${item.id} · ${new Date(item.occurred_at).toLocaleDateString(language)} · ${item.available} ${item.currency} · ${t(`payments.method.${item.method}`)}` }))]} />
           {!options.data?.results.length && <p role="status">{t("planCorrection.noLegacy")}</p>}
           {(options.data?.previous || options.data?.next) && <div className="flex justify-between gap-2"><Button type="button" variant="secondary" disabled={!options.data.previous} onClick={() => { setPage(p => p - 1); select(""); }}>{t("pagination.previous")}</Button><Button type="button" variant="secondary" disabled={!options.data.next} onClick={() => { setPage(p => p + 1); select(""); }}>{t("pagination.next")}</Button></div>}

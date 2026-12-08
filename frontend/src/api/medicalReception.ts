@@ -3,6 +3,10 @@ import { apiClient } from "./client";
 export type ReceptionState = "new" | "pending" | "booked" | "declined" | "expired" | "cancelled";
 export type ReceptionPageScope = { business_id: number; offset?: number; limit?: number };
 export type FollowUpScope = ReceptionPageScope & { patient_id: number; encounter_id: number; participation_id?: number };
+export function receptionPrimaryQueryKey(scope: FollowUpScope) {
+  return ["medical-reception-primary", scope.business_id, scope.patient_id, scope.encounter_id, scope.participation_id] as const;
+}
+export type FollowUpPlanStep = { id: string; label: string };
 export type ReceptionRequest = {
   id: number; patient_id: number; client_id: number; client_name: string; branch_id: number;
   source_appointment_id: number; service_id: number; service_name: string;
@@ -12,6 +16,7 @@ export type ReceptionRequest = {
   patient_in_clinic: boolean; acceptance_due_at: string | null; overdue: boolean;
   contact_cycle: number; contact_due_at: string | null; contact_attempts: number; closure_reason: string;
   state: ReceptionState; revision: number; booked_appointment_id: number | null;
+  source_plan_step_id?: string; source_version_id?: number;
   appointment_status: string | null; appointment_start_at: string | null;
   actions: { claim: boolean; book: boolean; link: boolean; transfer: boolean; contact: boolean; expire: boolean; reopen: boolean };
 };
@@ -27,6 +32,7 @@ export type ReceptionResult = { id: number; state: ReceptionState; revision: num
 export type FollowUpDraft = Omit<FollowUpScope, "offset" | "limit"> & {
   expected_revision: number; service_id: number; preferred_resource_id: number;
   recommended_from: string; recommended_until: string; patient_in_clinic: boolean; duration_minutes?: number | null;
+  source_plan_step_id?: string;
 };
 export type ReceptionBooking = ReceptionCommand & {
   resource_id: number; start_at: string; expected_price: string | null;
@@ -45,6 +51,10 @@ async function command(path: string, payload: object, key: string, signal?: Abor
 }
 
 export const medicalReceptionApi = {
+  completedScope: async (params: { business_id: number; appointment_id: number }, signal?: AbortSignal) =>
+    (await apiClient.get<{ patient_id: number; encounter_id: number; revision: number; participation_id: number;
+      plan_version_id?: number; plan_steps?: FollowUpPlanStep[] }>(
+      root + "completed-scope/", { params, signal })).data,
   contact: (id: number, payload: ReceptionCommand & { action: string; reason: string }, key: string, signal?: AbortSignal) =>
     command(`${id}/contact/`, payload, key, signal),
   recipients: async (id: number, scope: ReceptionPageScope & { search?: string }, signal?: AbortSignal) =>

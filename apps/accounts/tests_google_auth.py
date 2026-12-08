@@ -24,7 +24,7 @@ from apps.core.models import AuditLog
 from apps.integrations.credential_encryption import encrypt_credential_value
 
 
-@override_settings(GOOGLE_OAUTH_CLIENT_IDS=["synthetic-client"], AUTH_PRIVILEGED_MFA_REQUIRED=False)
+@override_settings(GOOGLE_OAUTH_CLIENT_IDS=["synthetic-client"], AUTH_PRIVILEGED_MFA_REQUIRED=False, DENTAL_MEDICAL_RELEASE_ENABLED=True)
 class GoogleAuthTests(TestCase):
     @classmethod
     def setUpClass(cls):
@@ -65,7 +65,7 @@ class GoogleAuthTests(TestCase):
         return self.post("verify", {"id_token": self.token(self.start(), **claims)})
 
     def signup_data(self):
-        return {"business_name": "Synthetic workspace", "business_type": "beauty", "city": "Almaty",
+        return {"business_name": "Synthetic workspace", "business_type": "dentistry", "city": "Almaty",
                 "accepted_documents": ["terms", "privacy", "personal-data", "company-data"]}
 
     def user(self, email="google@example.test", **kwargs):
@@ -156,6 +156,9 @@ class GoogleAuthTests(TestCase):
         self.assertFalse(user.has_usable_password())
         self.assertTrue(BusinessMember.objects.filter(user=user, role="owner", is_active=True).exists())
         self.assertTrue(Business.objects.get(owner=user).pipelines.exists())
+        business = Business.objects.get(owner=user)
+        self.assertEqual((business.profile_key, business.profile_version), ("dentistry", 2))
+        self.assertTrue(business.capabilities.get(module_key="medical_records").is_enabled)
         self.assertIn("access", response.data)
         self.assertNotIn("refresh", response.data)
         self.assertIn(settings.AUTH_REFRESH_COOKIE_NAME, response.cookies)
@@ -316,7 +319,7 @@ class GoogleAuthTests(TestCase):
 
 
 @skipUnless(connection.vendor == "postgresql", "Requires independent PostgreSQL transactions")
-@override_settings(GOOGLE_OAUTH_CLIENT_IDS=["synthetic-client"], AUTH_PRIVILEGED_MFA_REQUIRED=False)
+@override_settings(GOOGLE_OAUTH_CLIENT_IDS=["synthetic-client"], AUTH_PRIVILEGED_MFA_REQUIRED=False, DENTAL_MEDICAL_RELEASE_ENABLED=True)
 class GoogleAuthConcurrencyTests(TransactionTestCase):
     def setUp(self):
         cache.clear()

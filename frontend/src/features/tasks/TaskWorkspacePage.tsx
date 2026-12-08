@@ -18,5 +18,7 @@ export function TaskWorkspacePage() {
   if (!id || !/^\d+$/.test(id)) return <ErrorState message={t("actions.errorUnavailable")} />;
   const requestedReturn = location.state?.returnTo;
   const returnTo = typeof requestedReturn === "string" && /^\/app\/tasks(?:\?|$)/.test(requestedReturn) ? requestedReturn : "/app/tasks";
-  return <div className="p-4 sm:p-6"><TaskInspector key={`${business.id}:${id}`} id={Number(id)} business={business.id} zone={business.timezone || "UTC"} expanded onClose={() => navigate(returnTo)} /></div>;
+  const form = new URLSearchParams(location.search).get("form");
+  const intent = form === "edit" || form === "complete" || form === "cancel" ? { action: form, key: location.key } as const : undefined;
+  return <div className="p-4 sm:p-6"><TaskInspector key={`${business.id}:${id}`} id={Number(id)} business={business.id} zone={business.timezone || "UTC"} expanded intent={intent} onClose={() => navigate(returnTo)} /></div>;
 }

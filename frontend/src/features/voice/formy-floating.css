@@ -1,0 +1,362 @@
+.formy-dock {
+  --formy-dock-width: 152px;
+  --formy-pet-height: 119px;
+  --formy-top-edge: var(--formy-safe-top, 64px);
+  --formy-bottom-edge: var(--formy-safe-bottom, 24px);
+  --formy-left-edge: min(var(--formy-safe-left, 8px), 30vw);
+  --formy-anchor-y: clamp(var(--formy-top-edge), var(--formy-y), max(var(--formy-top-edge), calc(100dvh - var(--formy-bottom-edge) - var(--formy-pet-height))));
+  --formy-anchor-x: clamp(var(--formy-left-edge), var(--formy-x), max(var(--formy-left-edge), calc(100vw - var(--formy-dock-width) - 8px)));
+  --formy-anchor-top: calc(var(--formy-anchor-y) + var(--formy-pet-height) + 4px);
+  position: fixed;
+  z-index: var(--platforma-z-drawer, 50);
+  top: var(--formy-anchor-y);
+  left: var(--formy-anchor-x);
+  display: grid;
+  width: var(--formy-dock-width);
+  justify-items: center;
+  gap: 3px;
+  pointer-events: none;
+}
+.formy-dock .formy-dock-close {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 0;
+  inset-inline-end: 6px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+.formy-dock:has(.formy-pet:is(:hover, :focus-visible)) .formy-dock-close,
+.formy-dock .formy-dock-close:is(:hover, :focus-visible) {
+  opacity: 1;
+  pointer-events: auto;
+}
+.formy-pet {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 134px;
+  height: var(--formy-pet-height);
+  padding: 0;
+  border: 0;
+  border-radius: 20px;
+  background: transparent;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+}
+.formy-dock:not([data-mode]) .formy-pet::after {content: ""; position: absolute; inset: 100% 0 auto; height: 12px}
+.formy-dock[data-above="true"]:not([data-mode]) .formy-pet::after {inset: auto 0 100%}
+.formy-pet:active {cursor: grabbing}
+.formy-dock-art {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  margin: -59.5px 0 0 -67px;
+  display: block;
+  width: 134px;
+  height: 119px;
+  background: url("./assets/formy-head-front.png") center / contain no-repeat;
+}
+.formy-dock-art[data-head="-2"] {background-image:url("./assets/formy-head-left.png");--left-eye:58px;--right-eye:77px}
+.formy-dock-art[data-head="-1"] {background-image:url("./assets/formy-head-left-mid.png");--left-eye:61px;--right-eye:80px}
+.formy-dock-art[data-head="0"] {--left-eye:65px;--right-eye:85px}
+.formy-dock-art[data-head="1"] {background-image:url("./assets/formy-head-right-mid.png");--left-eye:68px;--right-eye:88px}
+.formy-dock-art[data-head="2"] {background-image:url("./assets/formy-head-right.png");--left-eye:72px;--right-eye:92px}
+.formy-dock-art[data-pose="listening"] { background-image: url("./assets/formy-dock-listen.png"); }
+.formy-dock-art[data-pose="thinking"] { background-image: url("./assets/formy-dock-think.png"); }
+.formy-dock-art[data-pose="ready"] { background-image: url("./assets/formy-dock-ready.png"); }
+.formy-dock-art[data-pose] .formy-dock-eyes { visibility: hidden; }
+.formy-dock-eyes::before,.formy-dock-eyes::after {
+  content: "";
+  position: absolute;
+  top: 54px;
+  width: 7px;
+  height: 14px;
+  border-radius: 6px;
+  background: #fff5dc;
+  transform: translate(var(--eye-x, 0), var(--eye-y, 0));
+  transition: transform .12s ease-out;
+  animation: formy-dock-blink 6.3s infinite;
+}
+.formy-dock-eyes::before {left: var(--left-eye, 65px)}
+.formy-dock-eyes::after {left: var(--right-eye, 85px)}
+@keyframes formy-dock-blink {0%,94%,98%,100% {scale:1 1}96% {scale:1 .12}}
+.formy-dock-quick {
+  position: absolute;
+  inset: 100% 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.formy-dock:has(.formy-pet:is(:hover,:focus-visible), .formy-dock-quick:is(:hover,:focus-within)) .formy-dock-quick { pointer-events: auto; }
+.formy-dock[data-above="true"] .formy-dock-quick { inset: auto 0 100%; flex-direction: column-reverse; }
+.formy-dock-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  width: max-content;
+  max-width: 100%;
+  padding: 5px 10px;
+  color: var(--color-platforma-text);
+  background: var(--color-surface-card);
+  border: 1px solid var(--color-platforma-border);
+  border-radius: 16px;
+  box-shadow: 0 4px 12px #16382b24;
+  font-size: .75rem;
+  font-weight: 600;
+  line-height: 1.25;
+  pointer-events: auto;
+}
+.formy-dock-status:hover { background: var(--color-surface-hover); }
+.formy-dock-status > span {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #298364;
+}
+.formy-dock:is([data-activity="review"], [data-activity="clarify"]) .formy-dock-status > span { background: #a77a20; }
+.formy-dock[data-activity="failed"] .formy-dock-status > span { background: #b84636; }
+.formy-dock[data-activity="working"] .formy-dock-status > span { background: #527c95; }
+@media (prefers-reduced-motion: no-preference) {
+  .formy-dock[data-activity="ready"] .formy-dock-status { animation: formy-status-arrive 220ms ease-out; }
+  .formy-dock-art[data-pose="ready"] { animation: formy-pet-ready 360ms ease-out; }
+  @keyframes formy-status-arrive { from { opacity: .65; translate: 0 3px; } }
+  @keyframes formy-pet-ready { 40% { translate: 0 -5px; } }
+}
+.formy-dock-toolbar {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 24px;
+  color: white;
+  background: #4e655d;
+  box-shadow: 0 0 10px 2px #4e655d55;
+  opacity: 0;
+  transform: translateY(-15px) scale(.4,.15);
+  transition: opacity .14s ease, transform .26s ease, background-color .26s ease, box-shadow .26s ease;
+}
+.formy-dock-toolbar :is(button, a) {
+  width: 44px;
+  height: 44px;
+  color: inherit;
+  border-radius: 999px;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .14s ease, visibility 0s linear .14s;
+}
+.formy-dock-toolbar :is(button, a):hover {background: #42665a;color: white}
+.formy-dock-toolbar :is(button, a):focus-visible {box-shadow: none; outline: 2px solid currentColor; outline-offset: -3px}
+.formy-dock:has(.formy-pet:is(:hover,:focus-visible), .formy-dock-quick:is(:hover,:focus-within)) .formy-dock-toolbar {
+  opacity: 1;
+  transform: none;
+  background: #20493d;
+  box-shadow: 0 6px 15px #16382b32;
+  pointer-events: auto;
+}
+.formy-dock:has(.formy-pet:is(:hover,:focus-visible), .formy-dock-quick:is(:hover,:focus-within)) .formy-dock-toolbar :is(button, a) {opacity: 1; visibility: visible; transition-delay: .09s, 0s}
+@media (hover: none) {
+  .formy-dock .formy-dock-toolbar { opacity: 1; transform: none; pointer-events: auto; }
+  .formy-dock .formy-dock-toolbar :is(button, a) { opacity: 1; visibility: visible; }
+}
+.formy-dock-panel {
+  --formy-panel-width: min(320px, calc(100vw - var(--formy-left-edge) - 12px));
+  --formy-panel-limit: clamp(52px, calc(100dvh - var(--formy-bottom-edge) - var(--formy-anchor-top)), 360px);
+  position: fixed;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  top: var(--formy-anchor-top);
+  left: clamp(var(--formy-left-edge), calc(var(--formy-anchor-x) + var(--formy-dock-width) / 2 - var(--formy-panel-width) / 2), calc(100vw - 12px - var(--formy-panel-width)));
+  width: var(--formy-panel-width);
+  max-height: var(--formy-panel-limit);
+  overflow: hidden;
+  border: 1px solid var(--color-platforma-border, #c5d7cd);
+  border-radius: 14px;
+  background: var(--color-surface-card, white);
+  pointer-events: auto;
+}
+.formy-dock-panel[hidden] {display: none}
+.formy-dock[data-placement="anchor"][data-above="true"] .formy-dock-panel {
+  --formy-panel-limit: clamp(52px, calc(var(--formy-anchor-y) - var(--formy-top-edge) - 4px), 360px);
+  top: auto;
+  bottom: calc(100dvh - var(--formy-anchor-y) + 4px);
+}
+.formy-dock-content:not([hidden]) { display: contents; }
+.formy-dock[data-placement="drawer"] {
+  --formy-drawer-width: min(400px, 100vw);
+  --formy-drawer-top: var(--formy-drawer-safe-top, 56px);
+  --formy-drawer-height: max(0px, calc(100dvh - var(--formy-drawer-top) - var(--formy-drawer-safe-bottom, 0px)));
+}
+.formy-dock[data-placement="drawer"] .formy-pet { display: none; }
+.formy-dock[data-placement="drawer"] .formy-dock-panel {
+  --formy-panel-width: var(--formy-drawer-width);
+  --formy-panel-limit: var(--formy-drawer-height);
+  top: var(--formy-drawer-top);
+  left: auto;
+  right: 0;
+  height: var(--formy-panel-limit);
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .formy-dock[data-placement="drawer"] .formy-dock-panel {
+    transition: top 240ms ease-out, width 240ms ease-out, height 240ms ease-out;
+  }
+}
+.formy-live-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.formy-dock[data-placement="drawer"] .formy-live-panel { flex: 1; }
+.formy-dock[data-placement="drawer"] .formy-chat-scroll { flex: 1; }
+@media (min-width: 1024px) {
+  .platforma-overlay-backdrop.formy-booking-review-backdrop { padding-inline-end: calc(400px + 1.25rem); }
+}
+.formy-chat-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 4px 12px;
+  border-bottom: 1px solid var(--color-platforma-border, #c5d7cd);
+}
+.formy-dock[data-placement="anchor"] .formy-chat-header { border-bottom: 0; padding-block: 0; }
+.formy-chat-actions { display: flex; flex: none; margin-inline-start: auto; }
+.formy-chat-actions > :is(button, a) { min-width: 40px; min-height: 40px; }
+.formy-chat-scroll {
+  min-height: 0;
+  height: var(--formy-replies-height, auto);
+  overflow: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .formy-chat-scroll { transition: height 180ms ease-out; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .formy-chat-scroll { transition: none; }
+}
+.formy-live-controls {
+  flex: none;
+  padding: 4px 8px;
+  border-top: 1px solid var(--color-platforma-border, #c5d7cd);
+}
+.formy-dock[data-placement="anchor"] .formy-live-panel:not(:has(.formy-chat-header, .formy-live-result:not(:empty), .formy-voice-notice)) .formy-live-controls {
+  padding: 0;
+  border: 0;
+}
+.formy-dock[data-mode][data-placement="anchor"] .formy-dock-panel:has(.formy-live-panel):not(:has(.formy-chat-header, .formy-live-result:not(:empty), .formy-voice-notice)) {
+  --formy-panel-width: min(264px, calc(100vw - 24px));
+  border-color: transparent;
+  background: transparent;
+  border-radius: 24px;
+}
+.formy-dock[data-placement="drawer"] .formy-live-controls .formy-live-composer {
+  border: 0;
+  border-radius: 0;
+  padding-bottom: 0;
+}
+.formy-dock[data-placement="drawer"] .formy-live-controls {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.formy-live-result:not(:empty) {
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.formy-chat-turn {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.formy-chat-question {
+  justify-self: end;
+  max-width: 92%;
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+}
+.formy-chat-question > p {
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--color-surface-muted, #eef4f1);
+  font-size: .875rem;
+  line-height: 1.5;
+}
+.formy-chat-question > .formy-message-time { margin-inline-end: 4px; }
+.formy-question-meta {
+  display: flex;
+  align-items: center;
+  justify-content: end;
+  gap: 4px;
+  margin-inline-end: 4px;
+}
+.formy-question-meta .formy-edit-question { min-width: 24px; min-height: 24px; width: 24px; height: 24px; }
+@media (pointer: coarse) {
+  .formy-question-meta .formy-edit-question { min-width: 44px; min-height: 44px; }
+}
+.formy-voice-notice {
+  max-block-size: 7rem;
+  overflow: auto;
+  padding: 2px 4px 6px;
+  overflow-wrap: anywhere;
+}
+.formy-chat-scroll .formy-report-counts { display: block; }
+.formy-chat-scroll .formy-report-counts > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  border-width: 1px 0 0;
+  border-radius: 0;
+  padding: 6px 0;
+}
+.formy-live-composer {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+  padding: 1px 4px 1px 10px;
+  background: var(--color-surface-card, white);
+  border: 1px solid var(--color-platforma-border, #c5d7cd);
+  border-radius: 22px;
+}
+.formy-live-composer textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 28px;
+  max-height: 96px;
+  field-sizing: content;
+  resize: none;
+  scrollbar-width: thin;
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: 0;
+  outline: none;
+}
+.formy-dock[data-keyboard="true"] .formy-live-composer textarea:focus-visible {outline: 2px solid #26815e; outline-offset: -2px}
+.formy-live-composer button {flex: none; width: 36px; height: 36px; min-height: 36px; border-radius: 50%}
+.formy-dock[data-placement="anchor"] .formy-send:disabled { background: transparent; border: 0; box-shadow: none; }
+.formy-dock[data-placement="drawer"] .formy-live-composer button { width: 44px; height: 44px; }
+@media (pointer: coarse) {
+  .formy-live-composer button { width: 44px; height: 44px; }
+}
+.formy-live-wave {display: flex;align-items: center;gap: 5px;min-width: 0;flex: 1}
+.formy-live-wave svg {flex: 1;min-width: 0;height: 24px}
+.formy-live-wave output {font-size: .75rem;font-variant-numeric: tabular-nums}
+@media (prefers-reduced-motion: reduce) {
+  .formy-dock-toolbar,.formy-dock-toolbar :is(button, a),.formy-dock-eyes::before,.formy-dock-eyes::after {animation: none; transition: none}
+}

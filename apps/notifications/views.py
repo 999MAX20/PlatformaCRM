@@ -10,6 +10,7 @@ from apps.businesses.access import Actions, assert_can
 from apps.core.viewsets import TenantModelViewSet
 from apps.notifications.delivery import retry_notification
 from apps.notifications.feed_filters import filter_personal_feed
+from apps.notifications.categories import category_expression, available_categories
 from apps.notifications.models import Notification, NotificationPreference, NotificationRecipient
 from apps.notifications.module_sources import source_relations
 from apps.businesses.models import Business
@@ -66,6 +67,7 @@ class NotificationViewSet(AnnouncementActions, TenantModelViewSet):
             Q(pk__in=external.values("pk")) | Q(pk__in=states.values("notification_id")))
         state = NotificationRecipient.objects.filter(notification_id=OuterRef("pk"), user=self.request.user)
         queryset = queryset.annotate(
+            display_category=category_expression(),
             personal_read_at=Subquery(state.values("read_at")[:1]),
             personal_opened_at=Subquery(state.values("opened_at")[:1]),
             personal_acknowledged_at=Subquery(state.values("acknowledged_at")[:1]),
@@ -83,7 +85,7 @@ class NotificationViewSet(AnnouncementActions, TenantModelViewSet):
         if channel_filter:
             queryset = queryset.filter(channel=channel_filter)
         if category_filter:
-            queryset = queryset.filter(category=category_filter)
+            queryset = queryset.filter(display_category=category_filter)
         if priority_filter:
             queryset = queryset.filter(priority=priority_filter)
         if unread_filter in {"1", "true", "yes"}:
@@ -174,14 +176,25 @@ class NotificationViewSet(AnnouncementActions, TenantModelViewSet):
                 "failed": queryset.filter(status=Notification.Statuses.FAILED).count(),
                 "due": queryset.filter(status=Notification.Statuses.PENDING, send_at__lte=now).count(),
                 "unread": unread.count(),
+                "available_categories": available_categories(request.user, self.selected_personal_business()),
                 "can_manage_announcements": can_manage_announcements(actor=request.user, business=self.selected_personal_business()),
                 "urgent": unread.filter(priority=Notification.Priorities.URGENT).count(),
                 "by_category": {
-                    category: unread.filter(category=category).count()
-                    for category in Notification.Categories.values
+                    category: unread.filter(display_category=category).count()
+                    for category in [*Notification.Categories.values, "announcements"]
                 },
             }
         )
+
+    @action(detail=False, methods=["get", "patch"], url_path="personal-preferences")
+    def personal_preferences(self, request):
+        from .preferences import PersonalPreferenceInput, personal_preferences, change_personal_preference
+        business = self.selected_personal_business()
+        if request.method == "PATCH":
+            data = PersonalPreferenceInput(data=request.data)
+            data.is_valid(raise_exception=True)
+            change_personal_preference(request.user, business, **data.validated_data)
+        return Response(personal_preferences(request.user, business))
 
     def destroy(self, request, *args, **kwargs):
         if self.get_object().channel == Notification.Channels.SYSTEM:

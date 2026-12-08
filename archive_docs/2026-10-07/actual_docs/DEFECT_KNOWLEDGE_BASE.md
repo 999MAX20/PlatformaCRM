@@ -588,8 +588,7 @@ failed setup probes, snapshot digest and skipped deployment/live checks.
   regressions. `check`, `makemigrations --check --dry-run`, Python `compileall -q`
   for the 13 affected Python files and `git -c core.safecrlf=false diff --check`
   passed. The exact safe in-memory, network-blocked runner and broader probe
-  results are recorded in the Phase 7 security follow-up of
-  `docs/frontend/ui-ux-implementation-standard.md`.
+  results are recorded in the Phase 7 security follow-up.
 - Baseline failure: the broader 279-test probe also exposed 13 existing
   website-chat/readiness failures; two representative 403-versus-201 cases
   reproduce independently. The previous readiness requirement and website

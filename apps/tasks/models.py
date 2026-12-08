@@ -92,6 +92,17 @@ class TaskReminderDelivery(models.Model):
         ]
 
 
+class TaskEscalationReceipt(models.Model):
+    task = models.ForeignKey(Task, on_delete=models.CASCADE)
+    due_at = models.DateTimeField()
+    level = models.CharField(max_length=8)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["task", "due_at", "level"], name="unique_task_due_escalation"),
+        ]
+
+
 class TaskComment(models.Model):
     task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name="comments")
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="task_comments")

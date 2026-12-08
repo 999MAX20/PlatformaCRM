@@ -33,13 +33,10 @@ Project direction and rules:
 - `docs/AI_ASSISTANT_RULES.md`
 - `docs/automation-runtime.md`
 - `docs/entitlements.md`
-- `docs/design-system.md`
-- `plan/ui_ux_design_system_reform.md`
 
 Current execution plans:
 
 - `actual_docs/CRM_TECHNICAL_MAP_AND_VERTICAL_MODES.md`
-- `actual_docs/APP_UI_UX_REDESIGN_TASK.md`
 
 Frontend map:
 

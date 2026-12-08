@@ -76,6 +76,131 @@ export const outreachTemplatesApi = {
   ...createCrudApi<OutreachTemplate>("/api/outreach/templates/"),
 };
 
+export type WorkspaceContact = {
+  id: number;
+  name: string;
+  branch: string | null;
+  whatsapp_tail: string;
+  source?: string;
+  reason: "" | "opted_out" | "missing_number" | "duplicate";
+};
+
+export type ContactImportStatus = "new" | "existing" | "multiple_matches" | "duplicate_file" | "invalid_number";
+export type ContactImportPreview = {
+  total: number;
+  counts: Partial<Record<ContactImportStatus, number>>;
+  rows: Array<{ sheet: string; row: number; name: string; phone_tail: string; status: ContactImportStatus; matches: number }>;
+};
+
+type WorkspaceChoice = { id: number; name: string };
+export type WorkspaceChoices = {
+  branches: WorkspaceChoice[];
+  tags: WorkspaceChoice[];
+  segments: WorkspaceChoice[];
+  templates: Array<WorkspaceChoice & { body: string; language_code: string }>;
+};
+export type WorkspaceAudience = {
+  clients: WorkspaceContact[];
+  selected: WorkspaceContact[];
+  unavailable_ids: number[];
+  audience_revision: string;
+  has_more: boolean;
+  limit: number;
+  channel_ready: boolean;
+  template_ready: boolean;
+};
+export type WorkspaceDraft = {
+  name: string;
+  message_text: string;
+  client_ids: number[];
+  template: number | null;
+};
+
+export type ServiceCampaign = Omit<OutreachCampaign, "require_opt_in">;
+
+type MessagePreviewInput = Pick<WorkspaceDraft, "client_ids" | "template" | "message_text"> & { recipient: number | null };
+
+type WhatsAppBookContact = {
+  id: number;
+  name: string;
+  whatsapp_tail: string;
+  match_count: number;
+  client_id: number | null;
+  client_name: string;
+};
+
+export type WorkspaceMessagePreview = {
+  sender: { number: string } | null;
+  template: { name: string; code: string; language: string; approved: boolean } | null;
+  recipient: WorkspaceContact | null;
+  message: string | null;
+  blockers: Array<"no_sender" | "no_sender_number" | "no_template" | "template_changed" | "unapproved_template"
+    | "invalid_message" | "missing_name" | "no_recipients" | "unavailable_contacts">;
+  audience_revision: string;
+  message_revision: string | null;
+};
+
+const campaignEndpoint = "/api/outreach/campaigns/";
+
+export const outreachWorkspaceApi = {
+  async list(business: Id, filters: { q: string; status: string; page: number }) {
+    const { data } = await apiClient.get<ServiceCampaign[] | PaginatedResponse<ServiceCampaign>>(campaignEndpoint, {
+      params: { business, workspace: "service", ...filters },
+    });
+    return { campaigns: unwrapList(data), count: Array.isArray(data) ? data.length : data.count,
+      hasMore: !Array.isArray(data) && Boolean(data.next) };
+  },
+  async campaign(business: Id, id: Id) {
+    return (await apiClient.get<ServiceCampaign>(`${campaignEndpoint}${id}/`, { params: { business, workspace: "service" } })).data;
+  },
+  async choices(business: Id) {
+    return (await apiClient.get<WorkspaceChoices>(`${campaignEndpoint}workspace-choices/`, { params: { business } })).data;
+  },
+  async audience(business: Id, data: WorkspaceDraftFilters, signal?: AbortSignal) {
+    return (await apiClient.post<WorkspaceAudience>(`${campaignEndpoint}workspace-audience/`, data, { params: { business }, signal })).data;
+  },
+  async whatsappContacts(business: Id, q: string, page: number, signal?: AbortSignal) {
+    return (await apiClient.post<{ contacts: WhatsAppBookContact[]; has_more: boolean }>(
+      `${campaignEndpoint}workspace-whatsapp-contacts/`, { q, page }, { params: { business }, signal },
+    )).data;
+  },
+  async previewContactImport(business: Id, file: File) {
+    const body = new FormData();
+    body.append("file", file);
+    return (await apiClient.post<ContactImportPreview>(`${campaignEndpoint}workspace-contact-import-preview/`, body, {
+      params: { business }, headers: { "Content-Type": "multipart/form-data" },
+    })).data;
+  },
+  async messagePreview(business: Id, data: MessagePreviewInput, signal?: AbortSignal) {
+    return (await apiClient.post<WorkspaceMessagePreview>(`${campaignEndpoint}workspace-message-preview/`, data, { params: { business }, signal })).data;
+  },
+  async save(business: Id, draft: WorkspaceDraft, campaign?: ServiceCampaign) {
+    if (campaign) {
+      return (await apiClient.patch<ServiceCampaign>(`${campaignEndpoint}${campaign.id}/workspace-draft/`, {
+        ...draft, revision: campaign.updated_at,
+      })).data;
+    }
+    return (await apiClient.post<ServiceCampaign>(`${campaignEndpoint}workspace-draft/`, draft, { params: { business } })).data;
+  },
+  async launch(campaign: ServiceCampaign, reviewed: { ids: number[]; revision: string; messageRevision: string }) {
+    return (await apiClient.post<{ notifications: number; replayed: boolean }>(`${campaignEndpoint}${campaign.id}/workspace-launch/`, {
+      revision: campaign.updated_at, eligible_ids: reviewed.ids, audience_revision: reviewed.revision, message_revision: reviewed.messageRevision,
+    })).data;
+  },
+};
+
+type WorkspaceDraftFilters = {
+  q: string;
+  page: number;
+  client?: number;
+  branch?: number;
+  tag?: number;
+  segment?: number;
+  source?: string;
+  client_ids: number[];
+  template: number | null;
+};
+
 export const outreachCampaignsApi = {
   ...createCrudApi<OutreachCampaign>("/api/outreach/campaigns/"),
   previewAudience: async (id: Id) => {

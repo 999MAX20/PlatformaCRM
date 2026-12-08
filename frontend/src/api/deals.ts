@@ -83,8 +83,8 @@ export const pipelineStagesApi = createCrudApi<PipelineStage>("/api/pipeline-sta
 
 export const dealsApi = {
   ...createCrudApi<Deal, DealCreatePayload, DealUpdatePayload>("/api/deals/"),
-  listPaginated: async (params?: DealListParams) => {
-    const { data } = await apiClient.get<PaginatedResponse<Deal>>("/api/deals/", { params });
+  listPaginated: async (params?: DealListParams, signal?: AbortSignal) => {
+    const { data } = await apiClient.get<PaginatedResponse<Deal>>("/api/deals/", { params, signal });
     return data;
   },
   summary: async (params?: DealListParams) => {

@@ -6,6 +6,7 @@ from django.utils.dateparse import parse_datetime
 
 from .clinical_identity import assert_verified_clinical_identity
 from .identity_crypto import MedicalDataUnavailable, decrypt_medical_value, iin_digest
+from .patient_demographic_fields import PATIENT_DEMOGRAPHIC_LIMITS
 from .models import PatientProfile
 
 
@@ -38,7 +39,7 @@ def validate_document_identity(value, *, patient_id):
                                    or not identifier.isascii() or not identifier.isdecimal()):
         raise ValueError
     fields = value["demographics"]
-    limits = {"date_of_birth": 10, "sex": 32, "address": 2000}
+    limits = PATIENT_DEMOGRAPHIC_LIMITS
     if not isinstance(fields, dict) or set(fields) - set(limits):
         raise ValueError
     for key, field in fields.items():

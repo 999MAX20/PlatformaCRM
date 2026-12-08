@@ -61,6 +61,7 @@ export const providerCatalog: Array<{
     provider: "moysklad",
     fallbackLabelKey: "integrations.provider.moysklad",
     group: "data",
+    logo: "/integrations_logos/moysklad.svg",
     primaryUseKey: "integrations.provider.moyskladUse",
     requestName: "MoySklad",
   },

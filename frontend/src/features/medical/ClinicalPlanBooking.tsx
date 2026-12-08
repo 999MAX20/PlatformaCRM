@@ -1,3 +1,4 @@
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
@@ -37,6 +38,7 @@ export function ClinicalPlanBooking({ step, access, disabled }: { step: Step; ac
 }
 
 function BookingDialog({ step, access, onClose }: { step: Step; access: ClinicalPlanBookingAccess; onClose: () => void }) {
+  const confirmCrm = useCrmConfirm();
   const { t } = useI18n();
   const { user } = useAuth();
   const { business } = useActiveBusiness();
@@ -70,8 +72,8 @@ function BookingDialog({ step, access, onClose }: { step: Step; access: Clinical
   const linked = loaded?.plan?.steps.find(item => item.id === step.visit_step?.id);
   const unavailable = Boolean(step.visit_step && loaded && (!linked || linked.removed_at || linked.appointment || loaded.plan?.is_archived || loaded.plan?.terminated_at));
   const catalogError = catalog.services.error || catalog.resources.error;
-  function close() {
-    if (pending.current || (dirty && !result && !window.confirm(t("medical.clinical.discard")))) return;
+  async function close() {
+    if (pending.current || (dirty && !result && !(await confirmCrm(t("medical.clinical.discard"))))) return;
     onClose();
     if (result) access.onReload();
   }
@@ -82,7 +84,8 @@ function BookingDialog({ step, access, onClose }: { step: Step; access: Clinical
         !payload.start_at || !payload.expected_duration_minutes || payload.expected_price === undefined) {
       throw new Error(t("medical.plan.reviewBooking"));
     }
-    if (!window.confirm(t("medical.plan.confirmBooking"))) return;
+    if (!(await confirmCrm(t("medical.plan.confirmBooking")))) return;
+    if (pending.current) return;
     const command: ClinicalBookingRequest = { business_id: context.business_id, patient_id: context.patient.id,
       expected_revision: access.revision, step_id: step.id, service_id: payload.service, resource_id: payload.resource,
       branch_id: payload.branch, responsible_user_id: payload.responsible_user ?? undefined,
@@ -123,8 +126,8 @@ function BookingDialog({ step, access, onClose }: { step: Step; access: Clinical
             currency={business.currency} timeZone={business.timezone} onDirtyChange={setDirty} onSubmit={book}
             prefill={{ client: context.patient.client_id, branch: linked?.branch || context.appointment.branch_id,
               service: linked?.service, resource: linked?.resource, responsible_user: linked?.responsible_user || loaded.plan?.responsible_user || user?.id }} />
-          {conflict ? <Button size="lg" variant="secondary" onClick={() => {
-            if (!dirty || window.confirm(t("medical.clinical.discard"))) { onClose(); access.onReload(); }
+          {conflict ? <Button size="lg" variant="secondary" onClick={async () => {
+            if (!dirty || (await confirmCrm(t("medical.clinical.discard")))) { onClose(); access.onReload(); }
           }}>{t("medical.clinical.reload")}</Button> : null}
         </>}
     </div>

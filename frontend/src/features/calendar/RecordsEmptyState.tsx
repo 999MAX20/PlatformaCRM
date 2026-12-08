@@ -15,7 +15,7 @@ export function RecordsEmptyState({ businessId, userId, filtered, singleDay, can
     queryFn: () => appointmentsApi.workspace({ business: businessId, page_size: 1 }),
     enabled: !filtered,
   });
-  if (!filtered && availability.isError) return <RecordsLoadError error={availability.error} retry={() => void availability.refetch()} />;
+  if (!filtered && availability.isError) return <RecordsLoadError error={availability.error} retry={() => availability.refetch({ cancelRefetch: false })} retrying={availability.isFetching} />;
   if (!filtered && availability.isPending) return <LoadingState />;
   const first = !filtered && availability.data?.count === 0;
   const title = filtered ? "records.emptySearch" : first ? canCreate ? "records.emptyFirst" : "records.emptyNone" : singleDay ? "records.emptyDay" : "records.emptyPeriod";

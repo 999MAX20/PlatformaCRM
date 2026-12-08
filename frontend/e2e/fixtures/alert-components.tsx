@@ -30,6 +30,7 @@ function Controls() {
   const notify = useNotification();
   const { notifyError } = useActionFeedback();
   const [errorCategory, setErrorCategory] = useState(failure.category);
+  const [showErrorCategory, setShowErrorCategory] = useState(false);
   const rawError = errorCategory === "offline" ? { isAxiosError: true } : {
     isAxiosError: true, response: { status: 400, data: { code: appErrorCodeRegistry.find(policy => policy.category === errorCategory)!.code } },
   };
@@ -65,7 +66,7 @@ function Controls() {
         <Button data-testid="delayed-queue" onClick={() => window.setTimeout(() => {
           for (let n = 0; n < 5; n++) notify({ title: `Burst ${n}`, durationMs: 60_000 });
         }, 500)}>{t("common.open")}</Button>
-        <select data-testid="error-category" aria-label="Fixture error category" value={errorCategory} onChange={event => setErrorCategory(event.target.value as typeof errorCategory)}>
+        <select data-testid="error-category" aria-label="Fixture error category" value={errorCategory} onChange={event => { setShowErrorCategory(true); setErrorCategory(event.target.value as typeof errorCategory); }}>
           {appErrorCategories.map(category => <option key={category}>{category}</option>)}
         </select>
         <Button data-testid="error-direct" onClick={() => notify({ appError: currentError })}>{t("common.open")}</Button>
@@ -81,8 +82,7 @@ function Controls() {
         <Button data-testid="modal" onClick={() => setDialog(true)}>{t("common.open")}</Button>
         <Button data-testid="drawer" onClick={() => setDrawer(true)}>{t("common.open")}</Button>
       </div>
-      <InlineFallback error={failure} onRetry={async () => { count(0); throw failure; }} />
-      <div data-testid="error-inline"><InlineFallback error={currentError} /></div>
+      {showErrorCategory ? <InlineFallback error={currentError} testId="error-inline" /> : null}
       <FieldErrorSummary error={validation} fieldLabels={{ name: t("common.name") }} onFieldSelect={() => document.querySelector<HTMLInputElement>('[data-testid="draft"]')?.focus()} />
       <PermissionFallback error={denied} />
       <StatusNotice tone="info" title={t("integrations.card.readOnly")} />

@@ -1,3 +1,4 @@
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
 import { ClinicalViewNavigationProvider } from "./clinicalViewNavigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
@@ -41,6 +42,7 @@ export function PatientParticipationEntry({ businessId, clientId, branchId }: { 
 }
 
 export function ParticipationEntry({ businessId, patientId, branchId, onClosed }: { businessId: number; patientId?: number; branchId?: number; onClosed?: () => void }) {
+  const confirmCrm = useCrmConfirm();
   const { t } = useI18n();
   const [access, setAccess] = useState<ParticipationWorkspaceAccess | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -72,7 +74,7 @@ export function ParticipationEntry({ businessId, patientId, branchId, onClosed }
     {admitted ? <Button id={focusId} size="lg" variant="secondary" onClick={() => setOpen(true)}>{t("medical.participation.title")}</Button> : null}
     {error && !forbidden && !open ? <ErrorState message={getApiErrorMessage(error)} action={<Button variant="secondary" onClick={() => setAttempt(x => x + 1)}>{t("common.retry")}</Button>} /> : null}
     <ClinicalViewNavigationProvider><Modal title={t("medical.participation.title")} open={open} size="xl" closeOnBackdrop={false} focusReturnId={focusId}
-      onClose={() => { if (!guard.current.pending && (!guard.current.dirty || window.confirm(t("medical.clinical.discard")))) { guard.current.dirty = false; setOpen(false); onClosed?.(); } }}>
+      onClose={async () => { if (!guard.current.pending && (!guard.current.dirty || (await confirmCrm(t("medical.clinical.discard"))))) { guard.current.dirty = false; setOpen(false); onClosed?.(); } }}>
       {error ? <ErrorState message={forbidden ? t("medical.denied") : getApiErrorMessage(error)} action={<Button variant="secondary" onClick={() => setAttempt(x => x + 1)}>{t("common.retry")}</Button>} /> : access ?
         <ParticipationWorkspace historyMemory={historyMemory} key={`${businessId}:${patientId ?? "mine"}:${branchId ?? "all"}`} access={access} patientId={patientId} branchId={branchId} guard={guard} onDenied={denied} /> : <LoadingState />}
     </Modal></ClinicalViewNavigationProvider>
@@ -84,6 +86,7 @@ function ParticipationWorkspace({ access, patientId, branchId, guard, onDenied, 
   access: ParticipationWorkspaceAccess; patientId?: number; branchId?: number;
   guard: { current: { dirty: boolean; pending: boolean } }; onDenied: (cause: unknown) => void;
 }) {
+  const confirmCrm = useCrmConfirm();
   const { t } = useI18n();
   const [mode, setMode] = useState<"mine" | "managed">(patientId && access.kind === "head" ? "managed" : "mine");
   const [branch, setBranch] = useState(String(branchId ?? access.branches[0]?.id ?? ""));
@@ -160,8 +163,8 @@ function ParticipationWorkspace({ access, patientId, branchId, guard, onDenied, 
     <Button size="lg" variant="secondary" onClick={() => { if (!guard.current.pending) refresh(); }}>{t("common.back")}</Button>
   </div>;
   if (files) return <div className="space-y-4">
-    <Button autoFocus size="lg" variant="secondary" onClick={() => {
-      if (guard.current.pending || (guard.current.dirty && !window.confirm(t("medical.clinical.discard")))) return;
+    <Button autoFocus size="lg" variant="secondary" onClick={async () => {
+      if (guard.current.pending || (guard.current.dirty && !(await confirmCrm(t("medical.clinical.discard"))))) return;
       focusAfterRefresh.current = files.returnId; setFiles(null);
     }}>{t("common.back")}</Button>
     <p className="break-words font-semibold">{[files.patientName, files.branchName].filter(Boolean).join(" · ")}</p>
@@ -183,7 +186,7 @@ function ParticipationWorkspace({ access, patientId, branchId, guard, onDenied, 
     {form !== "invite" ? <p className="break-words text-sm">{form.patient_name} · {form.member_name} · {form.branch_name}</p> : null}
     {form !== "invite" ? <ParticipationClosurePanel businessId={access.business_id} item={form} own={false} guard={guard} onSaved={refresh} onDenied={onDenied} /> : null}
     <ParticipationCommandForm scope={scope} item={form === "invite" ? undefined : form} guard={guard} onSaved={refresh} onDenied={onDenied} />
-    <Button variant="secondary" onClick={() => { if (!guard.current.pending && (!guard.current.dirty || window.confirm(t("medical.clinical.discard")))) refresh(); }}>{t("common.cancel")}</Button>
+    <Button variant="secondary" onClick={async () => { if (!guard.current.pending && (!guard.current.dirty || (await confirmCrm(t("medical.clinical.discard"))))) refresh(); }}>{t("common.cancel")}</Button>
   </div>;
   return <section ref={workspaceRef} className="space-y-4" data-testid="participation-workspace">
     {access.kind === "head" ? <Select label={t("medical.participation.list")} value={mode} disabled={pending !== null} onChange={event => { setCursor(undefined); setMode(event.target.value as "mine" | "managed"); }}

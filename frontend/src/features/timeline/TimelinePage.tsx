@@ -1,3 +1,4 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useState } from "react";
 
@@ -5,6 +6,7 @@ import { activityEventsApi } from "../../api/activities";
 import { normalizeAppError } from "../../api/appError";
 import { getApiErrorMessage } from "../../api/client";
 import { CrmWorkspacePage } from "../../components/crm";
+import { CrmPagination } from "../../components/crm/CrmPagination";
 import { OperationalWorkspace } from "../../components/crm/OperationalWorkspace";
 import { Button } from "../../components/ui/Button";
 import { Surface } from "../../components/ui/Card";
@@ -17,7 +19,6 @@ import type { TimelineFilters } from "../../types/timeline";
 import { useAuth } from "../auth/AuthProvider";
 import { TimelineDetails } from "./TimelineDetails";
 import { TimelineEventTable } from "./TimelineEventTable";
-import { TimelinePagination } from "./TimelinePagination";
 import { TimelineToolbar } from "./TimelineToolbar";
 import { readTimelineFilters } from "./timelinePresentation";
 import { useTimelineSearchParams } from "./useTimelineSearchParams";
@@ -114,6 +115,8 @@ export function TimelinePage() {
     );
   };
   const reset = () => setParams({});
+  const sectionFailure = useSectionQueryFailure(query);
+  if (sectionFailure) return sectionFailure;
   if (!business) return <ErrorState message={t("timeline.noBusiness")} />;
   if (
     !canView ||
@@ -137,31 +140,13 @@ export function TimelinePage() {
         focusInspectorRequestKey={focusRequest}
         onInspectorClose={close}
         main={
-          <Surface
-            padding="none"
-            className="flex h-full min-h-0 flex-col overflow-hidden"
-          >
+          <div className="flex h-full min-h-0 flex-col gap-4">
             <TimelineToolbar
               businessId={business.id}
               filters={filters}
               onChange={changeFilter}
               onReset={reset}
               timeZone={timeZone}
-              pagination={
-                <TimelinePagination
-                  total={total}
-                  page={filters.page}
-                  pageSize={filters.page_size}
-                  disabled={busy || query.isError}
-                  onPageChange={page => changeFilter("page", page)}
-                  onPageSizeChange={size => setParams(current => {
-                    const next = new URLSearchParams(current);
-                    next.set("page_size", String(size));
-                    next.set("page", String(Math.floor((filters.page - 1) * filters.page_size / size) + 1));
-                    return next;
-                  })}
-                />
-              }
               onDateChange={({ from, to }) => setParams(current => {
                 const next = new URLSearchParams(current);
                 if (from) next.set("date_from", from); else next.delete("date_from");
@@ -170,6 +155,7 @@ export function TimelinePage() {
                 return next;
               })}
             />
+            <Surface padding="none" className="flex min-h-0 flex-1 flex-col overflow-hidden">
             {query.isError ? (
               <div className="p-4">
                 <ErrorState
@@ -220,7 +206,13 @@ export function TimelinePage() {
 
               </>
             )}
-          </Surface>
+            </Surface>
+            {!query.isError && total > 0 ? <fieldset disabled={busy} className="min-w-0 shrink-0" data-testid="timeline-pagination">
+              <CrmPagination compact shown={rows.length} total={total} page={filters.page} pageSize={filters.page_size}
+                onPageChange={page => changeFilter("page", page)} onPageSizeChange={size => changeFilter("page_size", size)}
+                previousLabel={t("pagination.previous")} nextLabel={t("pagination.next")} />
+            </fieldset> : null}
+          </div>
         }
         inspector={({ onClose }) =>
           selected ? (

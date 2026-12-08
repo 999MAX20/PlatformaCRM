@@ -434,9 +434,28 @@ if len(sys.argv) > 1 and sys.argv[1] == "final-correction-prepare":
     entry = finalize_fixture(prepare())
     print(json.dumps(timed_fixture(entry) if len(sys.argv) > 2 and sys.argv[2] == "timed" else entry))
     sys.exit(0)
-if len(sys.argv) > 2 and sys.argv[1] in {"head-review-prepare", "signing-prepare", "signing-doctor-prepare"}:
+if len(sys.argv) == 4 and sys.argv[1] == "signing-doctor-review":
+    from apps.medical.models import MedicalDocumentRevision
+    from apps.medical.document_head_review import confirm_document_by_head
+    from apps.medical.document_review_services import transition_document_review
+
+    version = MedicalDocumentRevision.objects.select_related("document__encounter__primary_clinician__user").get(
+        pk=int(sys.argv[3]), document__encounter__appointment_id=int(sys.argv[2]), document__business__slug="medical-role")
+    encounter = version.document.encounter
+    scope = dict(business_id=encounter.business_id, patient_id=encounter.patient_id, version_id=version.pk)
+    clinician = dict(**scope, actor=encounter.primary_clinician.user, appointment_id=encounter.appointment_id)
+    reviewer = get_user_model().objects.get(email="medical-participation-head@example.test")
+    transition_document_review(**clinician, expected_state_revision=1, target="ready_for_review",
+        reason="", idempotency_key=f"e2e-submit-{version.pk}")
+    confirm_document_by_head(**scope, actor=reviewer, head_branch_id=encounter.branch_id, expected_state_revision=2,
+        idempotency_key=f"e2e-head-review-{version.pk}")
+    transition_document_review(**clinician, expected_state_revision=2, target="reviewed",
+        reason="", idempotency_key=f"e2e-review-{version.pk}")
+    sys.exit(0)
+if len(sys.argv) > 2 and sys.argv[1] in {"head-review-prepare", "signing-prepare", "signing-doctor-prepare", "signing-doctor-template"}:
     signing = sys.argv[1] != "head-review-prepare"
-    signing_doctor = sys.argv[1] == "signing-doctor-prepare"
+    template_only = sys.argv[1] == "signing-doctor-template"
+    signing_doctor = template_only or sys.argv[1] == "signing-doctor-prepare"
     from apps.medical.models import MedicalEncounter, MedicalRoleAssignment
     from apps.medical.common_template_services import save_common_template_draft, submit_common_template
     from apps.medical.template_reviews import decide_template_review
@@ -457,7 +476,16 @@ if len(sys.argv) > 2 and sys.argv[1] in {"head-review-prepare", "signing-prepare
     save_document_rules(actor=reviewer, business_id=patient.business_id, template_ids=[template.template_id],
         reason="Synthetic review rules", idempotency_key=f"head-rules-{patient.pk}", content={
             "name": title, "services": [], "default": {"required_at": "optional", "required_fields": [] if signing else ["patient.full_name", "clinic.license"],
-            "reviewers": ["primary_clinician", "medical_head"], "signers": ["primary_clinician", "patient_or_representative"] if signing_doctor else ["medical_head"] if signing else [], "issuable": False}})
+            "reviewers": ["primary_clinician", "medical_head"], "signers": ["primary_clinician", "patient_or_representative"] if signing_doctor else ["medical_head"] if signing else [], "issuable": template_only}})
+    if template_only:
+        clinician = MedicalRoleAssignment.objects.get(member=encounter.primary_clinician)
+        head = MedicalRoleAssignment.objects.get(member__user__email="medical-participation-head@example.test")
+        for assignment, action, scope in ((clinician, "sign", "business"), (clinician, "export", "own"),
+                                          (clinician, "issue", "own"), (head, "approve", "business")):
+            RolePermission.objects.update_or_create(business_role=assignment.business_role,
+                resource="medical_documents", action=action, defaults={"scope": scope, "is_allowed": True})
+        print(json.dumps({"title": title}))
+        sys.exit(0)
     version, _ = save_primary_document_draft(actor=actor, business_id=patient.business_id, patient_id=patient.pk,
         encounter_id=encounter.pk, expected_encounter_revision=encounter.revision,
         expected_patient_revision=patient.revision, template_version_id=template.pk,
@@ -474,9 +502,13 @@ if len(sys.argv) > 2 and sys.argv[1] in {"head-review-prepare", "signing-prepare
         from apps.medical.document_artifact_services import prepare_document_signing_pdf
         from apps.medical.signing_services import start_synthetic_signing
         from apps.core.models import FileAttachment
-        for signing_assignment in (assignment, MedicalRoleAssignment.objects.get(member=encounter.primary_clinician)):
+        clinician_assignment = MedicalRoleAssignment.objects.get(member=encounter.primary_clinician)
+        for signing_assignment in (assignment, clinician_assignment):
             RolePermission.objects.update_or_create(business_role=signing_assignment.business_role, resource="medical_documents",
                 action="sign", defaults={"scope": "business", "is_allowed": True})
+        if signing_doctor:
+            RolePermission.objects.update_or_create(business_role=clinician_assignment.business_role,
+                resource="medical_documents", action="export", defaults={"scope": "own", "is_allowed": True})
         confirm_document_by_head(actor=assignment.member.user, business_id=patient.business_id, patient_id=patient.pk,
             version_id=version.pk, head_branch_id=encounter.branch_id, expected_state_revision=2,
             idempotency_key=f"signing-head-{patient.pk}")
@@ -524,7 +556,7 @@ if len(sys.argv) > 2 and sys.argv[1] == "historical-documents-populate":
     MedicalEncounter.objects.filter(pk=encounter.pk).update(state="finalized", ended_at=now, finalized_at=now, finalized_by=actor)
     Appointment.objects.filter(pk=encounter.appointment_id).update(status="completed")
     sys.exit(0)
-if len(sys.argv) > 2 and sys.argv[1] in ("historical-orders-context", "historical-orders-populate", "historical-orders-end"):
+if len(sys.argv) > 2 and sys.argv[1] in ("historical-orders-context", "historical-orders-populate", "historical-orders-end", "form-057-ready", "form-058-ready"):
     from apps.medical.record_services import open_dental_record
     from apps.medical.encounter_services import open_primary_encounter
     from apps.medical.order_services import save_order_draft
@@ -533,18 +565,47 @@ if len(sys.argv) > 2 and sys.argv[1] in ("historical-orders-context", "historica
         pk=int(sys.argv[2]), business__slug="medical-role")
     patient = PatientProfile.objects.get(business=appointment.business, client=appointment.client)
     actor = appointment.resource.linked_user
-    if sys.argv[1] == "historical-orders-context":
+    if sys.argv[1] in ("historical-orders-context", "form-057-ready", "form-058-ready"):
+        source = {}
+        if sys.argv[1] in ("form-057-ready", "form-058-ready"):
+            from apps.medical.encounter_content import CLINICAL_FIELDS
+            source["content"] = dict.fromkeys(CLINICAL_FIELDS, "Synthetic form 058 clinical entry")
         record, _ = open_dental_record(actor=actor, business_id=patient.business_id, patient_id=patient.pk,
             appointment_id=appointment.pk, expected_patient_revision=patient.revision,
             number=f"HISTORY-{patient.pk}", idempotency_key=f"history-record-{patient.pk}")
         version, _ = open_primary_encounter(actor=actor, business_id=patient.business_id, patient_id=patient.pk,
             record_id=record.pk, appointment_id=appointment.pk, expected_patient_revision=patient.revision,
-            expected_appointment_updated_at=appointment.updated_at, idempotency_key=f"history-encounter-{patient.pk}")
+            expected_appointment_updated_at=appointment.updated_at, idempotency_key=f"history-encounter-{patient.pk}",
+            **source)
         encounter = version.encounter
         now = timezone.now()
         TreatmentParticipation.objects.get_or_create(patient=patient, member=encounter.primary_clinician,
             branch=encounter.branch, defaults={"state": "active", "proposed_by": appointment.business.owner,
                 "proposed_at": now, "accepted_at": now})
+        if sys.argv[1] in ("form-057-ready", "form-058-ready"):
+            from zoneinfo import ZoneInfo
+            from apps.businesses.models import RolePermission
+            from apps.medical.identity_crypto import encrypt_medical_value, iin_digest
+            identity = dict(business_id=patient.business_id, subject_id=patient.client_id)
+            iin = f"8501014{patient.pk:05d}"
+            patient.demographics_encrypted = encrypt_medical_value(
+                json.dumps({"date_of_birth": "1985-01-01", "sex": "female", "address": "Synthetic address"}),
+                purpose="demographics", **identity)
+            patient.iin_encrypted = encrypt_medical_value(iin, purpose="iin", **identity)
+            patient.iin_digest = iin_digest(iin, business_id=patient.business_id)
+            patient.save(update_fields=["demographics_encrypted", "iin_encrypted", "iin_digest"])
+            started_at = (now - timedelta(days=appointment.pk)).replace(hour=8) if sys.argv[1] == "form-057-ready" else encounter.started_at
+            MedicalEncounter.objects.filter(pk=encounter.pk).update(
+                state="finalized", started_at=started_at, ended_at=now, finalized_at=now, finalized_by=actor)
+            Appointment.objects.filter(pk=appointment.pk).update(status="completed")
+            role = encounter.primary_clinician.medical_role_assignment.business_role
+            for resource, action in (("medical_documents", "view"), ("medical_documents", "create"),
+                                     ("medical_patients", "view"), ("medical_records", "view")):
+                RolePermission.objects.get_or_create(business_role=role, resource=resource, action=action,
+                    defaults={"scope": "own", "is_allowed": True})
+            print(json.dumps({"client_id": patient.client_id, "appointment_id": appointment.pk,
+                              "record_number": record.number,
+                              "report_date": started_at.astimezone(ZoneInfo(patient.business.timezone)).date().isoformat()}))
     elif sys.argv[1] == "historical-orders-end":
         TreatmentParticipation.objects.filter(patient=patient, state="active").update(
             state="ended", closed_at=timezone.now(), closed_by=appointment.business.owner)
@@ -727,6 +788,39 @@ if len(sys.argv) > 1 and sys.argv[1] == "files-new-appointment":
             start_at=source.start_at + timedelta(days=index), end_at=source.end_at + timedelta(days=index))
     print(json.dumps({"appointment_id": appointment.pk, "client_id": client.pk}))
     sys.exit(0)
+if files_fixture and len(sys.argv) == 3 and sys.argv[1] == "form-058-diary":
+    from django.db import transaction
+    from apps.businesses.models import RolePermission
+    from apps.medical.encounter_content import append_encounter_revision
+    from apps.medical.models import MedicalEncounter
+
+    selected = MedicalEncounter.objects.select_related("appointment", "primary_clinician__user").get(
+        appointment_id=int(sys.argv[2]), business__slug="medical-role", state="finalized")
+    actor = selected.primary_clinician.user
+    appointment = selected.appointment
+    with transaction.atomic():
+        RolePermission.objects.update_or_create(
+            business_role=selected.primary_clinician.medical_role_assignment.business_role,
+            resource="medical_documents", action="export", defaults={"scope": "own", "is_allowed": True})
+        for days, description, closed in (
+            (1, "Учебный повторный осмотр", True),
+            (3, "Учебный первичный осмотр", True),
+            (2, "Учебный незавершённый осмотр", False),
+        ):
+            started = selected.started_at - timedelta(days=days)
+            visit = Appointment.objects.create(business_id=selected.business_id, client_id=appointment.client_id,
+                resource_id=appointment.resource_id, service_id=appointment.service_id, branch_id=selected.branch_id,
+                start_at=started, end_at=started + timedelta(minutes=30), status="completed" if closed else "created")
+            exam = MedicalEncounter.objects.create(business_id=selected.business_id, patient_id=selected.patient_id,
+                record_id=selected.record_id, branch_id=selected.branch_id, primary_clinician=selected.primary_clinician,
+                appointment=visit, started_at=started)
+            version = append_encounter_revision(encounter=exam, author=actor,
+                content={"examination": description, "diagnosis": f"{description}: учебное заключение"})
+            if closed:
+                MedicalEncounter.objects.filter(pk=exam.pk).update(state="finalized", ended_at=version.created_at,
+                    finalized_at=version.created_at, finalized_by=actor)
+        MedicalEncounter.objects.filter(pk=selected.pk).update(finalized_at=timezone.now())
+    sys.exit(0)
 if files_fixture and len(sys.argv) > 1 and sys.argv[1] in ("head-documents-revoke", "head-documents-restore"):
     from apps.medical.models import MedicalRoleAssignment
     assignment = MedicalRoleAssignment.objects.get(member__business__slug="medical-role",
@@ -796,7 +890,8 @@ if files_fixture and len(sys.argv) > 1 and sys.argv[1] == "files-end-participati
     TreatmentParticipation.objects.filter(pk=int(sys.argv[2]), patient__business__slug="medical-role").update(
         state="ended", closed_at=timezone.now(), closed_by=head)
     sys.exit(0)
-if files_fixture and len(sys.argv) > 1 and sys.argv[1] in ("files-scan", "document-artifacts-scan"):
+if len(sys.argv) > 1 and (files_fixture and sys.argv[1] in ("files-scan", "document-artifacts-scan")
+        or signing_fixture and sys.argv[1] == "document-artifacts-scan"):
     from unittest.mock import patch
     from apps.core.file_scanning import scan_attachment
     from apps.core.models import FileAttachment

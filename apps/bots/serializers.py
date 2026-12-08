@@ -20,11 +20,21 @@ from apps.integrations.crm_mapping import record_message_received_event
 from apps.leads.models import Lead
 
 
+class StarterProfileSerializer(serializers.Serializer):
+    role_description = serializers.CharField(max_length=6000)
+    system_prompt = serializers.CharField(max_length=6000)
+    rules = serializers.ListField(child=serializers.CharField(max_length=6000), allow_empty=False, max_length=30)
+    handoff = serializers.ListField(child=serializers.CharField(max_length=6000), allow_empty=False, max_length=30)
+
+
 class BotSerializer(serializers.ModelSerializer):
     readiness = serializers.SerializerMethodField()
     scenario = serializers.ChoiceField(choices=Bot.Scenarios.choices, required=False)
+    starter_profile = StarterProfileSerializer(required=False, write_only=True)
 
     def validate(self, attrs):
+        if "starter_profile" in attrs and (self.instance is not None or attrs.get("scenario") != Bot.Scenarios.INBOX):
+            raise serializers.ValidationError({"starter_profile": "Only new inbox agents accept a starter profile."})
         request = self.context.get("request")
         if request and ("settings_json" in attrs or self.instance is None):
             from apps.branches.bot_context import validate_agent_branches
@@ -38,6 +48,10 @@ class BotSerializer(serializers.ModelSerializer):
         value = validate_ai_settings(value)
         if self.context.get("request"):
             current = self.instance.settings_json if self.instance else {}
+            if value.get("_appointment_change_actor_id") != current.get("_appointment_change_actor_id") or any(
+                value.get(key) and not current.get(key) for key in ("auto_reschedule", "auto_cancel")
+            ):
+                raise serializers.ValidationError("Use agent configuration to authorize automatic appointment changes.")
             if value.get("_automatic_actor_id") != current.get("_automatic_actor_id"):
                 raise serializers.ValidationError("Automatic consent must be saved through agent configuration.")
             if (value.get("auto_crm_pipeline") or {}).get("creation_policy") == "automatic" and (current.get("auto_crm_pipeline") or {}).get("creation_policy") != "automatic":
@@ -59,6 +73,7 @@ class BotSerializer(serializers.ModelSerializer):
             "status",
             "default_language",
             "settings_json",
+            "starter_profile",
             "readiness",
             "created_at",
             "updated_at",
@@ -79,12 +94,19 @@ class AgentPreviewMessageSerializer(serializers.Serializer):
 
 
 class AgentPreviewSerializer(serializers.Serializer):
-    messages = AgentPreviewMessageSerializer(many=True, allow_empty=False, max_length=16)
+    messages = AgentPreviewMessageSerializer(many=True, allow_empty=False, max_length=48)
+    booking_offer_token = serializers.CharField(required=False, max_length=12000)
+    session_token = serializers.CharField(required=False, max_length=6000)
 
     def validate_messages(self, messages):
         if messages[-1]["direction"] != "inbound":
             raise serializers.ValidationError("The last message must be from the test customer.")
         return messages
+
+    def validate(self, attrs):
+        if not attrs.get("session_token") and len(attrs["messages"]) > 16:
+            raise serializers.ValidationError({"messages": "Start a new test dialogue with at most 16 messages."})
+        return attrs
 
 
 class BotChannelSerializer(serializers.ModelSerializer):
@@ -263,6 +285,7 @@ class BotConversationSerializer(serializers.ModelSerializer):
     def to_representation(self, instance):
         data = super().to_representation(instance)
         data["metadata_json"] = sanitize_config(data.get("metadata_json") or {})
+        data["metadata_json"].pop("customer_appointment_change", None)
         return data
 
     def create(self, validated_data):

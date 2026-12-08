@@ -6,6 +6,7 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.integrations.models import WhatsAppCoexistenceEvent, WhatsAppCoexistenceSync
+from apps.integrations.whatsapp.contact_book import apply_changes, normalize_changes
 from apps.integrations.whatsapp.coexistence_messages import import_message, phone_digits, prepare_message
 
 
@@ -29,6 +30,10 @@ def prepare_event(channel, portion, auth_context):
 def enqueue_event(sync, field, value):
     from apps.integrations.tasks import process_whatsapp_coexistence_event
 
+    if field == "smb_app_state_sync":
+        if not sync.contacts_confirmed:
+            return None
+        value = {"changes": normalize_changes(value.get("state_sync"))}
     digest = hashlib.sha256(json.dumps([field, value], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     event, _ = WhatsAppCoexistenceEvent.objects.get_or_create(sync=sync, digest=digest, defaults={"field": field, "payload": value})
     if event.status != "processed":
@@ -54,7 +59,8 @@ def process_event(event_id):
         return
     sync = WhatsAppCoexistenceSync.objects.select_for_update().get(pk=event.sync_id)
     config = channel.config_json or {}
-    if config.get("setup_revision") != sync.setup_revision or config.get("onboarding_mode") != "coexistence" or channel.status != "active":
+    statuses = {"active", "paused"} if event.field == "smb_app_state_sync" else {"active"}
+    if config.get("setup_revision") != sync.setup_revision or config.get("onboarding_mode") != "coexistence" or channel.status not in statuses:
         event.status, event.error_code = "obsolete", "connection_changed"
         event.save(update_fields=["status", "error_code"])
         return
@@ -96,25 +102,9 @@ def process_event(event_id):
             for pending_id in sync.events.filter(status="awaiting_history").values_list("pk", flat=True):
                 transaction.on_commit(lambda pk=pending_id: process_whatsapp_coexistence_event.delay(pk))
     elif event.field == "smb_app_state_sync":
-        from apps.bots.models import BotConversation
-        for item in _list(value, "state_sync"):
-            contact = item.get("contact")
-            if item.get("type") != "contact" or not isinstance(contact, dict):
-                raise ValidationError("Invalid Business App contact.")
-            recipient = phone_digits(contact.get("phone_number"))
-            if not recipient:
-                raise ValidationError("Business App contact has no supported phone identity.")
-            # Address book names only; never delete CRM clients or create sales leads.
-            conversation, _ = BotConversation.objects.get_or_create(business_id=channel.bot.business_id,
-                bot_id=channel.bot_id, channel="whatsapp", external_user_id=recipient, defaults={"bot_enabled": False})
-            metadata = dict(conversation.metadata_json or {})
-            if item.get("action") == "remove":
-                metadata.pop("whatsapp_contact_name", None)
-            elif item.get("action") == "add" and isinstance(contact.get("full_name", ""), str):
-                metadata["whatsapp_contact_name"] = contact.get("full_name", "")[:255]
-            else:
-                raise ValidationError("Invalid Business App contact action.")
-            conversation.metadata_json = metadata
-            conversation.save(update_fields=["metadata_json"])
+        if sync.contacts_confirmed:
+            apply_changes(channel, sync.setup_revision, value["changes"])
+        event.payload = {}
+        event.save(update_fields=["payload"])
     event.status, event.error_code, event.processed_at = ("awaiting_history", "", None) if waiting_for_history else ("processed", "", timezone.now())
     event.save(update_fields=["status", "error_code", "processed_at"])

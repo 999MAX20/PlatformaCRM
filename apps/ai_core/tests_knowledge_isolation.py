@@ -102,12 +102,16 @@ class AgentKnowledgeIsolationTests(TestCase):
             self.assertEqual(workflow_settings(self.business, "employee")["instructions"], "")
 
     def test_actual_ai_context_excludes_other_agent_and_unconnected_shared_material(self):
+        question = "Which private and legacy materials are available?"
         _, log = run_ai_request(business=self.business, user=self.owner, source="bot", prompt_type="bot_suggest_reply",
-            user_input="Hello", input_json={"bot_id": self.other.pk})
+            user_input=question, input_json={"bot_id": self.other.pk})
         self.assertEqual(log.input_json["context"], [])
+        _, log = run_ai_request(business=self.business, user=self.owner, source="bot", prompt_type="bot_suggest_reply",
+            user_input=question, input_json={"bot_id": self.agent.pk})
+        self.assertEqual({item["id"] for item in log.input_json["context"]}, {self.own.pk})
         self.assertEqual(self.connect().status_code, 200)
         _, log = run_ai_request(business=self.business, user=self.owner, source="bot", prompt_type="bot_suggest_reply",
-            user_input="Hello", input_json={"bot_id": self.agent.pk})
+            user_input=question, input_json={"bot_id": self.agent.pk})
         self.assertEqual({item["id"] for item in log.input_json["context"]}, {self.own.pk, self.shared.pk})
 
     def test_connection_is_idempotent_and_audit_failure_rolls_it_back(self):
@@ -129,4 +133,4 @@ class AgentKnowledgeIsolationTests(TestCase):
         with patch("apps.ai_core.services.generate_text", side_effect=answer):
             with self.assertRaises(PermissionDenied):
                 run_ai_request(business=self.business, user=self.owner, source="bot", prompt_type="bot_suggest_reply",
-                    user_input="Hello", input_json={"bot_id": self.agent.pk})
+                    user_input="Show the legacy material", input_json={"bot_id": self.agent.pk})

@@ -1,5 +1,7 @@
 from apps.ai_core.agent_runtime import agent_request
 from django.conf import settings
+from django.db import transaction
+from django.utils import timezone
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
@@ -29,6 +31,7 @@ from apps.ai_core.serializers import (
 from apps.ai_core.services import create_ai_job, run_ai_request
 from apps.ai_core.tool_registry import assert_tool_execution_allowed, execute_tool_call_once, registered_tools, suggest_tool_calls, tool_call_fingerprint, tool_requires_approval
 from apps.businesses.access import Actions, Resources, assert_can, can
+from apps.businesses.models import Business
 from apps.core.permissions import accessible_businesses, user_can_access_business
 from apps.core.sanitization import sanitize_error_text
 from apps.core.viewsets import TenantModelViewSet
@@ -45,7 +48,7 @@ def _resource_for_approval_action(action_type):
 class AIRequestLogViewSet(TenantModelViewSet):
     # Private thread content is exposed only by its owner-scoped, source-aware
     # conversation API. The business-wide operational log is not an alternate reader.
-    queryset = AIRequestLog.objects.exclude(input_json__has_key="_conversation").select_related("business", "user")
+    queryset = AIRequestLog.objects.exclude(input_json__has_key="_conversation").defer("input_json", "output_text")
     serializer_class = AIRequestLogSerializer
     access_resource = Resources.AI_ANALYST
     http_method_names = ["get", "head", "options"]
@@ -162,34 +165,27 @@ class ApprovalRequestViewSet(TenantModelViewSet):
 
     @action(detail=True, methods=["post"])
     def approve(self, request, pk=None):
-        from django.utils import timezone
-
-        approval = self.get_object()
-        assert_can(request.user, approval.business, _resource_for_approval_action(approval.action_type), Actions.APPROVE, obj=approval)
-        if approval.status != ApprovalRequest.Statuses.PENDING:
-            return Response(ApprovalRequestSerializer(approval).data, status=400)
-        approval.status = ApprovalRequest.Statuses.APPROVED
-        approval.approved_by = request.user
-        approval.approved_at = timezone.now()
-        approval.reason = request.data.get("reason", approval.reason)
-        approval.save(update_fields=["status", "approved_by", "approved_at", "reason", "updated_at"])
-        audit_approval_decision(request, approval, decision="approved")
-        return Response(ApprovalRequestSerializer(approval).data)
+        return self._decide(request, decision=ApprovalRequest.Statuses.APPROVED)
 
     @action(detail=True, methods=["post"])
     def reject(self, request, pk=None):
-        from django.utils import timezone
+        return self._decide(request, decision=ApprovalRequest.Statuses.REJECTED)
 
+    @transaction.atomic
+    def _decide(self, request, *, decision):
         approval = self.get_object()
+        Business.objects.select_for_update().get(pk=approval.business_id)
+        approval = ApprovalRequest.objects.select_for_update().get(pk=approval.pk, business_id=approval.business_id)
         assert_can(request.user, approval.business, _resource_for_approval_action(approval.action_type), Actions.APPROVE, obj=approval)
-        if approval.status != ApprovalRequest.Statuses.PENDING:
+        now = timezone.now()
+        if approval.status != ApprovalRequest.Statuses.PENDING or (approval.expires_at and approval.expires_at <= now):
             return Response(ApprovalRequestSerializer(approval).data, status=400)
-        approval.status = ApprovalRequest.Statuses.REJECTED
-        approval.rejected_by = request.user
-        approval.rejected_at = timezone.now()
+        approval.status = decision
+        setattr(approval, f"{decision}_by", request.user)
+        setattr(approval, f"{decision}_at", now)
         approval.reason = request.data.get("reason", approval.reason)
-        approval.save(update_fields=["status", "rejected_by", "rejected_at", "reason", "updated_at"])
-        audit_approval_decision(request, approval, decision="rejected")
+        approval.save(update_fields=["status", f"{decision}_by", f"{decision}_at", "reason", "updated_at"])
+        audit_approval_decision(request, approval, decision=decision)
         return Response(ApprovalRequestSerializer(approval).data)
 
 
@@ -216,12 +212,11 @@ class AIAssistantChatView(APIView):
                 source=AIRequestLog.Sources.CRM,
                 prompt_type=serializer.validated_data.get("prompt_type") or "crm_assistant",
                 user_input=serializer.validated_data["message"],
-                input_json={"crm_context": crm_context},
                 idempotency_key=serializer.validated_data.get("idempotency_key"),
             )
             return Response(
                 {
-                    "job": AIJobSerializer(job).data,
+                    "job": AIJobSerializer(job, context={"request": request}).data,
                     "created": created,
                     "context": crm_context["summary"],
                 },
@@ -397,6 +392,7 @@ class AIToolExecuteView(APIView):
 
         try:
             assert_tool_execution_allowed(log, request.user)
+            log, duplicate = execute_tool_call_once(log.id, request.user, approval_id=approval.id if approval else None)
         except PermissionDenied as exc:
             audit_ai_tool_execution(
                 request,
@@ -417,10 +413,6 @@ class AIToolExecuteView(APIView):
                 },
                 status=403,
             )
-        log, duplicate = execute_tool_call_once(log.id, request.user, approval_id=approval.id if approval else None)
-        if approval and log.status == AIToolCallLog.Statuses.EXECUTED:
-            approval.status = ApprovalRequest.Statuses.EXECUTED
-            approval.save(update_fields=["status", "updated_at"])
         audit_ai_tool_execution(
             request,
             log,
@@ -434,8 +426,6 @@ class AIToolExecuteView(APIView):
         return Response(AIToolCallLogSerializer(log).data, status=status_code)
 
     def _resolve_required_approval(self, request, log):
-        from django.utils import timezone
-
         approval_id = request.data.get("approval_id") or request.data.get("approval")
         if not approval_id:
             return None, self._approval_error(request, log, "Approval is required for this AI tool.", "approval_required")
@@ -457,8 +447,6 @@ class AIToolExecuteView(APIView):
         if approval.action_type != ApprovalRequest.ActionTypes.AI_PIPELINE:
             return None, self._approval_error(request, log, "Approval action type is invalid.", "approval_invalid", approval=approval)
         if approval.expires_at and approval.expires_at <= timezone.now():
-            approval.status = ApprovalRequest.Statuses.EXPIRED
-            approval.save(update_fields=["status", "updated_at"])
             return None, self._approval_error(request, log, "Approval request has expired.", "approval_expired", approval=approval)
         if approval.requested_by_id and approval.requested_by_id != request.user.id:
             return None, self._approval_error(request, log, "Approval belongs to another requester.", "approval_user_mismatch", approval=approval)

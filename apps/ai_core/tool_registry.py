@@ -140,15 +140,14 @@ def execute_tool_call_once(log_id, user, *, approval_id=None):
             log = AIToolCallLog.objects.select_for_update(of=("self",)).select_related("business", "conversation").get(id=log_id)
             with command_agent(log):
                 locked_approval = None
-                if log.tool_name.startswith("crm_"):
+                if tool_requires_approval(log.tool_name):
                     from apps.ai_core.crm_approval import validate_locked_approval
                     locked_approval = validate_locked_approval(log, user, approval_id)
-                    assert_tool_execution_allowed(log, user)
+                assert_tool_execution_allowed(log, user)
                 if log.status == AIToolCallLog.Statuses.EXECUTED:
                     return log, True
                 if log.status != AIToolCallLog.Statuses.SUGGESTED:
                     return log, False
-                assert_tool_execution_allowed(log, user)
                 log.status = AIToolCallLog.Statuses.EXECUTING
                 log.locked_at = timezone.now()
                 log.attempts += 1
@@ -167,7 +166,7 @@ def execute_tool_call_once(log_id, user, *, approval_id=None):
                 return log, False
     except Exception as exc:
         log = AIToolCallLog.objects.get(id=log_id)
-        if log.tool_name.startswith("crm_") and isinstance(exc, PermissionDenied):
+        if isinstance(exc, PermissionDenied) and (log.tool_name.startswith("crm_") or tool_requires_approval(log.tool_name)):
             raise
         if log.status == AIToolCallLog.Statuses.EXECUTED:
             return log, True

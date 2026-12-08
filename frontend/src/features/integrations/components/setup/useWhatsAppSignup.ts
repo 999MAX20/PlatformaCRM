@@ -14,6 +14,7 @@ export function useWhatsAppSignup(businessId: Id, channelId: Id | undefined, not
   const [pin, setPin] = useState("");
   const [mode, setMode] = useState<"cloud" | "coexistence">("cloud");
   const [phone, setPhone] = useState("");
+  const [contactsConfirmed, setContactsConfirmed] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const generation = useRef(0);
   const active = useRef(false);
@@ -42,6 +43,7 @@ export function useWhatsAppSignup(businessId: Id, channelId: Id | undefined, not
     setPin("");
     setPhone("");
     setMode("cloud");
+    setContactsConfirmed(false);
     const receive = (event: MessageEvent) => {
       if (!active.current || !event.source || retiredSources.current.has(event.source)) return;
       const payload = parseWhatsAppEmbeddedSignupMessage(event);
@@ -75,7 +77,8 @@ export function useWhatsAppSignup(businessId: Id, channelId: Id | undefined, not
       const attempt = generation.current;
       const redirect = `${window.location.origin}/app/ai-agents?zani_provider=whatsapp`;
       const data = await businessConnectorsApi.startWhatsAppEmbeddedSignup({ business: businessId, botChannel: channelId, redirectUri: redirect,
-        onboardingMode: mode, expectedPhone: mode === "coexistence" ? phone : undefined });
+        onboardingMode: mode, expectedPhone: mode === "coexistence" ? phone : undefined,
+        contactsConfirmed: mode === "coexistence" ? contactsConfirmed : undefined });
       if (attempt !== generation.current) return;
       if (!data.app_configured || !data.config_id_configured) {
         notifyRef.current("integrations.whatsapp.metaOpenFailed");
@@ -145,6 +148,7 @@ export function useWhatsAppSignup(businessId: Id, channelId: Id | undefined, not
 
   return {
     start, complete, pin, setPin, mode, setMode, phone, setPhone, waiting, cancel: reset,
+    contactsConfirmed, setContactsConfirmed,
     hasResult: Boolean(result.code || result.phone),
     canStart: mode === "coexistence" ? /^\+[1-9][0-9]{7,14}$/.test(phone) : /^[0-9]{6}$/.test(pin),
   };

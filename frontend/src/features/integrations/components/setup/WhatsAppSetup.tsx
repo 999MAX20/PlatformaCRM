@@ -12,6 +12,7 @@ import { merchantSafeIntegrationError } from "../../utils";
 import { AccountSelectionHint, MessengerSetupShell, SetupInstructions } from "./IntegrationSetupUi";
 import { useWhatsAppSignup } from "./useWhatsAppSignup";
 import { YCloudSetup } from "./YCloudSetup";
+import { WhatsAppContactConfirmation } from "./WhatsAppContactConfirmation";
 import { ycloudApi } from "../../../../api/ycloud";
 import { CredentialInput } from "./CredentialInput";
 import { channelConnectionState } from "../../channelConnectionState";
@@ -23,7 +24,6 @@ export function WhatsAppInlineSetup({ businessId, canManage, channel }: {
   const showNotification = useNotification();
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
-  const [ycloudChannelId, setYcloudChannelId] = useState<Id | null>(null);
   const ycloud = useQuery({
     queryKey: ["ycloud-status", channel?.id],
     queryFn: () => ycloudApi.status(channel!.id),
@@ -52,13 +52,16 @@ export function WhatsAppInlineSetup({ businessId, canManage, channel }: {
     },
   });
   if (!channel) return <ErrorState message={t("aiAgents.channelSetupUnavailable")} />;
-  if (channel.config_json?.provider_mode === "ycloud" || ycloudChannelId === channel.id) {
-    return <YCloudSetup channel={channel} canManage={canManage} onBack={() => setYcloudChannelId(null)} />;
+  const configured = Boolean(status.data?.phone_number_id_configured && status.data?.access_token_configured);
+  const usePartnerSetup = canManage && !editing && !configured && !status.isPending && !status.isError
+    && !channel.external_id && !channel.config_json?.connection_verified
+    && !["active", "paused"].includes(channel.status) && ycloud.data?.available;
+  if (channel.config_json?.provider_mode === "ycloud" || usePartnerSetup) {
+    return <YCloudSetup channel={channel} canManage={canManage} />;
   }
   const connection = channelConnectionState(channel);
   const error = signup.start.error || signup.complete.error || toggleChannel.error || status.error;
   const busy = toggleChannel.isPending || signup.start.isPending || signup.waiting || signup.complete.isPending;
-  const configured = Boolean(status.data?.phone_number_id_configured && status.data?.access_token_configured);
   const showSetup = !status.isError && (!configured || editing);
   const sync = status.data?.coexistence_sync;
   return <MessengerSetupShell logo="/integrations_logos/whatsapp.png" title="WhatsApp" description={t("integrations.setup.whatsappDescription")}
@@ -72,10 +75,6 @@ export function WhatsAppInlineSetup({ businessId, canManage, channel }: {
       steps={[t("integrations.setup.externalStep1"), t("integrations.setup.whatsappStep2"), t("integrations.setup.whatsappStep3")]}
       note={t(signup.mode === "coexistence" ? "integrations.whatsapp.coexistenceNote" : "integrations.setup.whatsappPinNote")} /> : null}
     actions={showSetup ? <>
-      {!configured && !editing && !channel.external_id && !channel.config_json?.connection_verified
-        && !["active", "paused"].includes(channel.status) && ycloud.data?.available ?
-        <Button type="button" variant="secondary" disabled={!canManage || busy}
-          onClick={() => { signup.cancel(); setYcloudChannelId(channel.id); }}>{t("integrations.ycloud.connect")}</Button> : null}
       {editing && !busy ? <Button type="button" variant="secondary" onClick={() => { signup.cancel(); setEditing(false); }}>{t("common.cancel")}</Button> : null}
       {signup.waiting ? <Button type="button" variant="secondary" onClick={signup.cancel}>{t("common.cancel")}</Button> : null}
       <Button type="button" variant="primary" disabled={!canManage || busy || !signup.canStart} isLoading={signup.start.isPending || signup.complete.isPending}
@@ -88,13 +87,18 @@ export function WhatsAppInlineSetup({ businessId, canManage, channel }: {
     {showSetup ? <div className="space-y-4">
       <Select label={t("integrations.ycloud.mode")} value={signup.mode} disabled={!canManage || busy}
         options={[{ value: "cloud", label: t("integrations.ycloud.apiMode") }, { value: "coexistence", label: t("integrations.ycloud.appMode") }]}
-        onChange={event => signup.setMode(event.target.value === "coexistence" ? "coexistence" : "cloud")} />
+        onChange={event => {
+          signup.setMode(event.target.value === "coexistence" ? "coexistence" : "cloud");
+          signup.setContactsConfirmed(false);
+        }} />
       {signup.mode === "cloud" ? <AccountSelectionHint kind="phone" label={t("integrations.setup.whatsappNumber")} hint={t("integrations.setup.whatsappLoginHint")} /> : null}
       {signup.mode === "coexistence" ? <Input type="tel" autoComplete="tel" label={t("integrations.whatsapp.businessAppNumber")}
         placeholder="+7…" value={signup.phone} disabled={!canManage || busy}
         onChange={event => signup.setPhone(event.target.value.replace(/[ ()-]/g, ""))} /> : <CredentialInput label={t("integrations.whatsapp.registrationPin")} inputMode="numeric" maxLength={6}
           value={signup.pin} onChange={event => signup.setPin(event.target.value.replace(/[^0-9]/g, ""))}
           disabled={!canManage || busy} />}
+      {signup.mode === "coexistence" ? <WhatsAppContactConfirmation checked={signup.contactsConfirmed}
+        onChange={signup.setContactsConfirmed} disabled={!canManage || busy} /> : null}
       {signup.complete.isPending ? <p role="status" className="text-sm text-platforma-subtle">{t("integrations.whatsapp.metaDataReturned")}</p> : null}
     </div> : null}
   </MessengerSetupShell>;

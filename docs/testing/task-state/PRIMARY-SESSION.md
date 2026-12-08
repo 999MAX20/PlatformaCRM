@@ -1,9 +1,226 @@
+## SEARCH-NOTIFICATIONS-20261204
+
+По запросу владельца53 утверждённых карточки внедрены: серверный event_code, безопасные тексты RU/KK/EN, белый компонент и действия по источнику. Роль/Business/филиал/source access и SSE сохранены. Локальные25 focused/229 dependent/61 Inbox backend PASS; frontend/build,106 геометрий карточек,14 Axe checks,6 role/viewport сценариев на главной и приёме, таймер/фокус/receipt503 и EN/KK mobile PASS. Реальный Redis/ASGI:14 доставок за83–152 мс, восстановление без дублей. По отдельному разрешению владельца локальные0008/0009 применены к PostgreSQL127.0.0.1:55432/platformacrm;128 уведомлений без изменений. Публикация блокирована смешанным WIP и28 чужими исходящими коммитами, CI/deploy не запускались. [Scope и доказательства](../../../output/search-notifications-fix-20261204/CHECKPOINT.md), [результат и снимки](../../../output/search-notifications-fix-20261204/implementation/REPORT.md).
+
+Референсы завершены после явного разрешения loopback preview:53 HTML-варианта, матрица35 расширений/уточнений,7 готовых листов категорий,106 отдельных desktop/mobile PNG и автономный архив. Проверены106 геометрий,159 размещений на реальных фонах CRM,7 фильтров и106 демонстрационных действий; ноль JS-ошибок. На этапе референсов приложение и SSE не менялись; последующее внедрение описано выше. [Артефакты и границы](../../../output/search-notifications-fix-20261204/references/README.md).
+
+## RELEASE-TEST-INVENTORY
+
+Цель владельца 02.12 — актуальный каталог, единая квитанция релиза, усиление
+целевых сценариев и сопоставимые замеры. Работа идёт в каноническом checkout
+на `codex/ui-testing-toolkit` с параллельными изменениями в дереве и индексе.
+Исходные результаты двух кандидатов сохранены раздельно от повторов.
+Текущий ход, команды, версии, доказательства и пределы приёмки —
+[RELEASE-TEST-INVENTORY.md](RELEASE-TEST-INVENTORY.md).
+
 ## DENTAL-MCS-20261122
+
+Возобновление 22.11: шесть правил и матрица M01–M30 обновлены. Head invite →
+own accept/history → head end локально проверен на desktop/mobile RU/KK/EN,
+включая loading/empty/recovery/stale409/role revoke403 и просмотренные снимки.
+Backend/check/drift, types/build/i18n и scoped browser PASS. Transport committed
+05ed9ebb; server/UI/docs WIP, push блокирует чужой EOF (точечное разрешение ожидается).
+Далее review/commits своих зависимостей и врачебные исходящие передачи. Полная цель
+ACTIVE, working DB не менялась, runners terminal; детали в основном checkpoint.
+
+Срез62: proposal candidate selector/shared command authorization verified59 tests/
+check/drift PASS (7667 terminal0). Next responsible/actions/outgoing visibility then
+UI. Full goal ACTIVE/local unpublished/working DB untouched. Main checkpoint has
+exact evidence and full remaining scope; all runners terminal.
+
+
+Срез48: encrypted tooth append/read helpers;30 focused/dependent tests/check/drift
+PASS (99778 terminal0). Corrected synthetic author membership and persisted-time
+normalization; metadata tamper/swap/rollback/no plaintext SQL tested. Next tooth
+history audit link/action then authorized commands/API/UI. Working DB untouched,
+local unpublished; full goal ACTIVE. Main checkpoint has commands/evidence/limits.
+
+
+Срез47: M09 odontogram schema state/history +migration0012;29 tests/check/drift PASS
+(9694 terminal0). Storage only, no API/UI/auth commands yet; medical surface vocabulary
+not approved. Next encrypted append/read helpers and authorized audit/commands.
+Working DB untouched/local unpublished; full goal active. Main checkpoint has evidence.
+
+
+Срез46: three-action unsaved close implemented; rapid input/Escape race fixed.
+Final8 browser PASS/3.5m (48190), held-save pending/retry1 PASS/1.3m (89123),
+types/i18n7740/app/widget PASS (7906). Six localized dialogs +failed-save mobile
+captures viewed. All runners terminal, working DB untouched/local unpublished.
+Main checkpoint records exact logs, failure/fix and limits. Next M09 odontogram
+storage/history; full clinical lifecycle and other matrix items remain open.
+
+
+Срез45: focused real-API history empty/21-revision pagination/version503 retry and
+retained draft/role denial browser PASS (42947,1.4m); two new captures viewed.
+Product code unchanged; next gap spec§4.3 three-action unsaved close. Details in main
+DENTAL-MCS checkpoint. Goal active, local/unpublished, working DB unchanged.
+
+Срез44: history/revision reader with current branch/author labels; retained draft across
+tabs, readonly exact version, denial clears editor/history.31 affected backend tests,
+10 transport/terminology, types/i18n7735/build PASS. Unified8 browser tests session17737
+exit0/3.0m; recovery captures and six localized history captures visually inspected.
+No live runner/working DB change; local WIP, publication boundary unchanged. Remaining:
+history pagination/empty/read-error UI acceptance and full clinical lifecycle/design.
+Details/evidence: DENTAL-MCS-20261122.md. Goal ACTIVE.
+
+
+Срез43: reachable calendar→chart/open/draft UI.6 desktop/mobile RU/KK/EN happy flows
+PASS (68298), mobile503/same-key retry/real409/role revoke403 PASS (17363), final
+build/types/i18n7725 PASS (68556). All handles terminal; screenshots viewed. Serial
+SQLite UI evidence, not PostgreSQL/native mobile/full design acceptance. History and
+revision picker next. Working DB unchanged/local WIP/unpublished.
+
+Срез42: typed appointmentContext frontend method;5 transport tests PASS, types/i18n7703
+and app/widget build PASS (session50993 exit0). No clinical screen yet. CalendarPage
+entry and approved editor/history layout inspected; next implement reachable workspace.
+No live process/working DB change; local WIP unpublished.
+
+Срез41: appointment-context GET resolves patient/record/encounter metadata and action
+flags after current assigned-doctor/branch checks, audited/no-store.44 affected tests
+PASS (session45010 exit0), check/drift PASS. Initial one fixture constraint error fixed;
+production constraints unchanged. No frontend/schema/provider/working DB changes.
+No live process; next typed context +approved clinical screen. Local WIP unpublished.
+
+Срез40: typed medicalClinical frontend API;4 transport tests PASS, types/i18n7703
+app/widget build PASS (session44103 exit0), chunk-size warning retained. No UI change,
+no browser acceptance claimed. Entry resolution/clinical screens next. No live process;
+working DB unchanged/local WIP.
+
+Срез39: encounter revision-history API;30 affected PASS/check/drift
+(session39759 exit0). Pagination/old version selection/current ACL, real other-patient
+encounter denial and partial-audit rollback checked. Clinical frontend/team/completion
+remain. No live process; working DB unchanged/local WIP.
+
+Срез38: clinical workspace metadata API +shared read context;24 affected
+PASS/check/drift (session73367 exit0). Empty/pagination/isolation/revocation/audit/no
+decrypt checked. Clinical UI/version history/team/completion remain. No live process;
+working DB unchanged/local WIP.
+
+Срез37: chart creation service/API +audit0011; initial15 focused/330 medical PASS,
+then B03 review found missing verified-identity prerequisite. Fixed chart/open/save;
+final333 medical PASS/check/drift (session98752 exit0). Matrix/CRM/access/capability
+docs updated. Workspace discovery/team/UI/completion remain. No live process;
+working DB unchanged/local WIP.
+
+Срез36: clinical open/draft/version-read HTTP API;8 focused +319 medical
+PASS/check/drift (session47071 exit0). No-store errors, strict fields, current ACL,
+replay/conflicts and audit failure verified. Chart creation/team/UI/completion remain.
+No live process; working DB unchanged/local WIP.
+
+Срез35: treating-clinician exact-version reader;51 affected PASS/check/drift
+(session94138 exit0). READ audit before decrypt; current basis, crossbranch/author
+history, revocation and corruption tested. Full ACL/failure audit/API/UI remain.
+No live process; working DB unchanged/local WIP.
+
+Срез34: primary encounter opening against existing appointment/chart;66 affected
+PASS/check/drift (session49778 exit0). Initial incorrect appointment revision field
+fixed to existing updated_at contract; failure retained in checkpoint. Exact initial
+version replay/audit/rollback verified. Read/chart creation/contributions/API/UI next.
+No live process; working DB unchanged/local WIP.
+
+Срез33: primary clinician draft-save command;10 initial focused then55 affected
+PASS (session2826 exit0), check/drift PASS. Wrong suite selector failure recorded and
+corrected. Fresh access/replay/history/rollback verified. Opening/read/contributions/
+API/UI remain. No live process; working DB unchanged/local WIP.
+
+Срез32: encounter-version audit +migration0010;19 focused/278 medical PASS,
+check/drift PASS (session52502 exit0). Protected exact revision, historical READ,
+current draft writes, patient isolation and atomic rollback verified. Next authorized
+draft commands/read/API/UI. No live process; working DB unchanged/local WIP.
+
+Срез31: encounter encrypted append/read helpers;10 initial +33 affected PASS/check/drift
+(session57235 exit0). No new schema. Next encounter audit FK/actions and authorized
+draft/open/save/read services; no API/UI yet. No live process, working DB unchanged.
+
+Срез30: record/encounter/revision storage +migration0009;9 focused/medical259
+PASS/check/drift (session11478 exit0). CRM contract now distinguishes schema from
+commands. Next encrypted draft/audit/services/read ACL; completion/obligations pending.
+No live process; working DB unchanged, local WIP.
+
+Срез29: pending withdraw command;8 focused +34 affected PASS/check/drift
+(session37602 exit0), no migration. Accepted care untouched, audit/replay/role checks.
+Next actual encounter/document obligations before ordinary end; no empty stub checker.
+No live process; working DB unchanged/local WIP; clinical API/UI still unfinished.
+
+Срез28: audit0008 +atomic propose/accept/decline;13 audit/storage focused,10 initial
+command focused, finalmedical242 PASS/check/drift (session93749 exit0). New3 command
+negatives included in242. No API/UI/notifications yet. Next withdraw/end obligations.
+No live process; working DB unchanged, local WIP.
+
+Срез27: TreatmentParticipation +migration0007/active prerequisite;9 focused and
+medical225 PASS/check/drift (session27019 exit0). Working DB unchanged. Next existing
+audit extension +idempotent propose/accept/decline/withdraw, then end obligations/ACL/UI.
+No live process; schema alone is not service authorization or finished scenario.
+
+Срез26: appointment_medical_basis prerequisite added,14 focused PASS,medical216
+PASS/check/drift (session44802 exit0). No public clinical access yet. Next continuing
+participation state/audit/services then composed ACL. No live process; local WIP.
+
+Срез25: representative mobile protocol503 retry/self-selection/real date400/role403
+clearing PASS (session2515 exit0);3 screenshots inspected,axe PASS. Test-only delta,
+prior build applicable. Next M06/M07 participation domain/clinical ACL. No live process.
+
+Срез24: keyboard/axe/retained draft503+same key, real stale revoke409 PASS;
+affected patient6+recovery+boundaries, всего9/9 PASS (session43529 exit0).
+Снимки retry/conflict и RU profile просмотрены. Product code не менялся.
+Следующее: representative-specific protocol/403/mobile recovery; затем clinical ACL.
+
+Срез23: representative labels encrypted/history34 PASS; S14 UI +typed API RU/KK/EN,
+build PASS; browser6/6 desktop/mobile verify/list/revoke PASS, screenshots inspected.
+Следующее: errors/keyboard/axe и регрессия прежнего patient UI; full scope не закрыт.
+
+Срез22: representatives list/form/verify/revoke HTTP API, no-store/error headers,
+strict payloads, audited authorized projection; medical200 SQLite PASS/check/drift.
+Следующее: S14 UI, понятные подписи полномочий, browser acceptance и issuance gate.
+
+Срез21: verify/revoke представителей, отдельный протокол/обучение, ciphertext
+конкретной связи, HMAC idempotency/атомарный audit и prerequisite срока/полномочия.
+Medical186 + focused21 SQLite PASS, check/drift PASS;0006 только isolated DB.
+Следующее: representative API/UI и интеграция с выдачей; полный scope открыт.
+
+Срез20: PatientRepresentative schema/constraints + Client merge/identity guards,
+focused34 и affected258 SQLite PASS, check/drift PASS.0005 только в isolated DB.
+Следующий gap: service проверки/отзыва полномочий, аудит, API/UI и recipient gate;
+представительство пока не законченный пользовательский сценарий.
+
+Срез19: branch/stale-response/protocol503-retry/long-value boundary1 PASS,
+scoped axe WCAG2A/AA без violations; tablet/mobile screenshots просмотрены.
+Тестовый503 исправлен на устойчивый до Retry; production-код не менялся.
+Следующий незакрытый M03: представители пациента; подробности в том же checkpoint.
 
 22.11: владелец поручил полную реализацию внешнего ТЗ v1.2 и дизайн-спецификации.
 [Единый checkpoint](DENTAL-MCS-20261122.md): текущий шаг, scope, исходный Git/WIP,
 координация CRM-D04 и обязательные проверки. Матрица готова; добавлен строгий
-medical capability gate, 6 isolated tests + check/drift PASS. Рабочая БД не изменена.
+medical gate и schema/registry профиля. Оптимизация запросов PASS30; guards/onboarding PASS40, API/access PASS68.
+HTTP повторной активации PASS1; initializer PASS8, create paths48 PASS/2 PostgreSQL skips.
+Plan gates и completion rollback/recovery: affected63 PASS/9 PostgreSQL skips,
+B301/B5/check/drift PASS; полный остаток в checkpoint. Рабочая БД не изменена.
+PatientProfile storage/crypto и merge protection:97 affected PASS, check/drift PASS;
+новая medical migration проверена в изоляции, без автоматического создания пациентов.
+MedicalRoleAssignment и role/branch prerequisite: affected100 PASS, writer32 PASS,
+fresh branch22 PASS; check/drift PASS. Далее grant/revoke с аудитом, patient ACL и
+сервис идентичности; medical API/UI ещё не предоставлены.
+Owner define/assign/revoke role commands с audit/revision/shared idempotency:
+96 PASS/1 PostgreSQL skip, check/drift PASS. Pending owner-clinician confirmer;
+остальные сценарии продолжаются, реальных назначений не выполняли.
+Authorized unverified PatientProfile create/шифрование/HMAC command/audit:
+96 PASS/1 PostgreSQL skip, check/drift PASS; migration0003 изолированно.
+Unverified update + encrypted revision/reason history:111 PASS/1 PostgreSQL skip,
+check/drift PASS; migration0004 изолированно. Далее verify/verified correction
+и patient ACL; API/UI ещё не предоставлены. Client writer guards для verified имени
+и tenant:199 affected PASS, check/drift PASS; contacts/unverified identity сохранены.
+Initial identity verify:215 affected PASS +20 boundary PASS, check/drift PASS.
+Training/protocol per-Business отсутствуют в реальной конфигурации: verify503.
+Controlled administrative correction:31 focused +161 affected PASS, check/drift PASS.
+Reception administrative API connected:173 affected PASS, check/drift PASS.
+Current reception actions projection + typed frontend API:14 HTTP/154 medical PASS,
+check/drift/types PASS; экран ещё не подключён, runtime UI acceptance не пройдена.
+Localized verification-form API без private config:158 medical/check/drift/types PASS.
+Реальный протокол не настроен. Administrative UI подключён (create/preliminary/
+verify/correct):6 real API Chromium lifecycle RU/KK/EN desktop/mobile +1 recovery
+PASS, screenshots inspected, final types/i18n/app/widget build PASS. Scope и
+непроверенные native mobile/расширенные сценарии сохранены в checkpoint.
+Далее frontend/browser flows, ИИН/перепривязка/head approval, representatives/clinical ACL/read fallback; external approval pending.
 
 ## AUTH-ENTRY-FEEDBACK-20261121
 
@@ -275,6 +492,7 @@ Checks: static-build.log npm run build PASS (i18n/types/app/widget); static-bund
 
 Rollout: rebuilt prior server frontend source plus current shared Google component/types, restored source afterward; same-origin API and existing production Google ID retained explicitly. New component raw SHA256b901c1cb091f74c91e96ae354c4eaa5026b9f34bcf8691282aa0170007b6d8bc. Active index SHA256d15217eb43e77e7cf6e412569ac63ed575d8d28d83f73fb4b4c849468899aed0. Caddy validated then four CRM static roots switched; health/ready/login/signup200, old hashed assets/widget retained. Rollback /opt/platforma/shared/google-static-20261121/Caddyfile returns to ready-v2; backend MFA untouched. Product acceptance complete. Code84e7abc31b15e35a76051588060f39e35d9a6d41 normal-pushed to origin/main; remote SHA matches, branch codex/ui-testing-toolkit retained. CI44918694524 observed in_progress, not green. No remaining in-scope code or live presentation checks; actual OAuth submission remains intentionally untested.
 
+
 ## TEST-ACCOUNT-PURGE-20261121 — operation
 
 Explicit owner request: delete all test CRM accounts and their records from local and server databases, including platform users. Canonical root C:/Users/user/Desktop/PlatformaCRM, branch codex/ui-testing-toolkit, starting HEAD b755c9e1; existing dirty changes are foreign and preserved. Target local PostgreSQL127.0.0.1:55432/platformacrm and actual crm-web database on94.131.87.21, verified from runtime. PlatformaMarket/other DBs, schema/migrations and global reference definitions are outside scope. No product code change.
@@ -298,7 +516,6 @@ Owner explicitly requests deploying MFA to server and verification without new a
 Deployment completed on21Nov2026,14:26UTC: target mfa.py exactly SHA2565342e7700cf868527d598d6bcf1f0dfe78b840af096e092ced75cea6c1008cb3, atomic file replacement, original ownership/mode preserved. Private rollback /opt/platforma/shared/mfa-deploy-20261121/mfa-before.py. All four CRM services web/worker/events/beat restarted and active; PlatformaMarket/static frontend unchanged. `manage.py check` completed with W006(Sentry) and W019(legacy decrypt) warnings, no errors. `migrate --plan`: no planned operations, none applied.
 Target verification PASS under SQL READ ONLY: unsaved owner/manager/operator/staff require no factor before confirmation, confirmed factor remains mandatory, platform roles remain required with production AUTH_PRIVILEGED_MFA_REQUIRED=True. Actual OwnerSignupView.post branch returns201+access and never calls start_auth_challenge; account persistence, serializer, audit/session issuance and cookie writing mocked, not a full signup integration test. First harness attempt reached normal cookie setter and rejected synthetic non-JWT; corrected harness mocks cookie writing too, final PASS. No application defect/change caused by that harness failure. Server frontend signup source routes non-MFA success to /app; no fresh browser signup or credentials created. Database users/businesses remained0/0. Public health/ready/signup HTTP200 after all restarts. Evidence: ignored output/mfa-deploy-20261121/{deploy,verify-readonly-final,runtime-final}.log and source hashes. Target scope complete; full real registration intentionally not exercised per user constraint.
 Google analysis: Caddy serves frontend/dist from /opt/platforma/releases/20261119-fixed-slot-11c15d12, distinct from backend tree. That renderer has h-11 fixed slot and medium GIS but no checkRendered/hidden-mount readiness logic. Local dirty GoogleSignInButton.tsx adds visibility gating until dimensions fit, ResizeObserver/MutationObserver,15s timeout/retry, and owner-approved large. Prior local28+50 PASS superseded only for ordinary-profile loading complaint; that acceptance remains open. Recommend reproduce/close that loading path then a separate exact frontend rollout, testing real Google first-load/reload on login/signup desktop/mobile and preserving focus/timeout/retry. No current browser reproduction claimed and no Google files deployed in this task.
-
 
 
 Owner-approved requirement change: business signup/invitation/password login must issue a session without enrollment; confirmed MFA remains mandatory. Self-enrollment is available to all active authenticated users. Platform staff compulsory MFA and sensitive-operation step-up stay intact. Prior forced business-role policy → explicit owner decision → narrow shared MFA policy change.
@@ -13884,6 +14101,20 @@ Detailed scripts/logs/screenshots: output/playwright/voice-history-20261112/CHEC
 
 ## NOTIFICATION-QUEUE-20261113
 
+Follow-up ALERT-RECOVERY-20261126: user26Nov requested alert behavior inventory and
+fixes; allowed compact contextual access denial. Current chat owns only alert delta,
+basec15454b on retained branch. Source inventory/shared placement/recovery fixes and
+browser evidence in output/alert-recovery-20261126/CHECKPOINT.md and
+docs/testing/evidence/notification-queue-20261113.md#alert-recovery-20261126.
+Prior13Nov/26Nov results remain historical. Owner29Nov authorized replacement of
+all native confirms with existing CRM dialogs; Continue editing preserves drafts.
+Current39 alert +19 recovery/confirmation browser PASS in separate runs; Node25,
+build/types/i18n/bundle PASS. No window.confirm remains in frontend/src.
+Two live procurement completion scenarios failed before the confirmation flow
+at clinical workspace navigation; full product E2E acceptance is not claimed.
+No ownership of concurrent dental/auth/provider WIP or outgoing commits;
+no commit/push/CI/deploy. Detailed attempts and remaining evidence in checkpoint.
+
 Owner requested active notification protection and consistent error colors, preserving
 card design and completing browser acceptance. Base1421a111, current canonical branch.
 Existing eviction reproduced in Chromium. FIFO pending admission and shared semantic
@@ -14089,6 +14320,29 @@ AntiSlop affected-area gate: geometry/localization320-1440 and200% text PASS; ke
 Full codex_verify --mode full --base-ref b659f90b PASS17Nov10:35UTC:3485 backend cases in3549.970s,3404passed/81 platform skips; system/drift, deterministic npm install, i18n/types/app/widget/bundle,2mobile owner/manager smoke, hashed Python lock installability and pip/npm audits PASS (no known vulnerabilities). Backend source/tests/config/dependencies stayed byte-equivalent to candidate0494936 throughout; final frontend fixes were present before full-gate frontend and browser stages. No backend tests reference these frontend files. Production build input blobs pin the same final application source; final committed-range static check binds the closeout commit. No whole-backend rerun for docs/test-only closeout.
 Reviewed release range and final correction diff; local Markdown link targets and diff hygiene PASS. Source publication retains both local integration and corrective commits without rewriting existing history. Publication/deployment receipt is output/release-20261117/delivery.json; check that receipt plus Git/actual server rather than treating this pre-publication evidence snapshot as a deployed claim. The receipt must include actual CI URL, server release, backup, schema/runtime/public browser checks. Account_update subscription, exact Meta redirect allowlist, App Review and client-number/live delivery acceptance remain separate from this authorized Git/server release. No customer messages or provider submission authorized here.
 
+
+### META-V4-20261117 App Review continuation after deployment
+Owner authorizes exact redirect URI closure, account_update subscription, template-creation verification and App Review preparation. Candidate4cc19068 deployed/CI PASS; reuse release evidence. Prior local handler/config complete -> server activation and real Meta UI now available -> minimal external settings/evidence delta. No final review submission or customer messages implied. Mode operation/audit/preparation; inspect actual deployed route, preserve OAuth protections and messages subscription, verify account_update subscription and signed Meta sample receipt. Check existing template API/UI before implementation; prepare accurate permission explanations, reviewer steps/video scripts and legal gaps without fictitious evidence. Credential values stay outside logs/repo. Current browser3 with freshly opened Meta and CRM tabs; saved stand password located in protected recovery archive. Required checks: visible saved settings/screenshots, server event metadata only, existing templates and reviewer-path evidence; docs consistency/diff gates for resulting records. Broader product changes require a proven gap and scoped acceptance before editing.
+
+17Nov continuation results: account_update v27.0 enabled in actual Meta Dashboard, messages preserved; reopened page confirms subscribed. Meta Test sent VERIFIED_ACCOUNT; production IntegrationEventLog25 processed17Nov11:25:35UTC, business-null/WABA0, no customer message. Exact deployed pilot page observed /app/ai-agents/15/channels; base URI plus ?zani_provider=whatsapp prepared in OAuth form but NOT saved pending browser-required action-time confirmation. StrictHTTPS/SDK settings preserved. Owner asked agent to enter stand password; existing password used privately from protected recovery archive, temporary file removed, CRM owner session already active.
+Template verification: CRM code has approved-template sending but no Meta creation editor. Fresh Tech Provider instructions explicitly allow separate creation video in WhatsApp Manager; therefore no new CRM editor required for this evidence. Created utility/en platformacrm_appointment_confirmation_review ID3676082975899460 on Test Messaging Account39726358643675305 with synthetic date/time examples; actual Meta status Pending, zero sends. Real Chrome Page.screencastFrame capture encoded45.28seconds MP4,24frames/original timestamps, visually inspected key frames and final created row. Evidence output/meta-review-20261117. This is a template-creation segment, not OAuth or end-to-end messaging proof.
+App Review still Not submitted; draft16permissions, two WhatsApp plus14 unrelated. Asked owner whether to scope request to WhatsApp without deleting products, and to identify/authorize test recipient for real messaging video. Management form says API-test requirement Completed (observed existing state, not new test); form explicitly also requests OAuth recording. Company text and accurate management rationale prepared in live unsaved dialog, legal consent left unchecked. No UseThis AI suggestion/terms accepted. Current privacy/deletion URLs remain pilot-only, terms URL empty, icon/category present. Dedicated reviewer account not created; no owner credentials shared. App-review-package.json plus company/management/messaging texts and real template video prepared with reviewer instructions, access specification, data facts and unresolved legal/recording/access requirements. Not submission-ready.
+Concurrent foreign voice/Scribe edits appeared during task in source/config/docs (including operations, roadmap, STATUS); preserved. Only this task's appended checkpoint is owned; do not publish foreign work under the already-completed release authorization. Pending browser handoffs: OAuth1634125228 and AppReview1634125234 in browser3; CRM1634125225, template1634125231. Re-observe current inventory on restoration; never assume these IDs if session gone. Do not close/reload unsaved forms. Required next: owner URI approval -> save and validator; two-permission decision -> scope draft; authorized test dialog + OAuth recording, reviewer access and legal confirmations -> finish package. No final AppReview submission.
+
+17Nov owner-confirmed continuation: prior unsaved URI/draft scope -> explicit owner approval -> saved both exact agent15 redirect URIs; each Meta validator returned valid. Removed14 unrelated requests individually from the review draft, preserving app products; actual draft now exactly whatsapp_business_messaging and whatsapp_business_management, Not submitted. Screenshots captured and visually inspected in output/meta-review-20261117 (oauth-redirect-saved.png, app-review-two-permissions.png). Company description entered for both permissions. Management rationale entered; video upload chooser timed out before selection, no verified upload/save and no legal consent. Preserve local rationale/video. Owner selected the test recipient for the agreed single reply; existing CRM conversation last inbound14Nov, so awaiting fresh inbound message to reopen24h service window. No new outbound sent. OAuth video, dedicated reviewer access, legal facts/attestations and final submission remain outstanding. Updated package records verified scope and current blockers; no application source change or new release/CI claimed.
+
+17Nov messaging continuation: explicit owner send instruction; CRM conversation8 shows new inbound App review test at16:52 Asia/Qyzylorda. Sent exactly one PlatformaCRM App Review test reply via normal Inbox UI at16:54; observed accepted-by-channel status and cleared composer. No handset receipt/delivered claim. Actual12-frame Chrome screencast encoded messaging-crm-send.mp4 preserving timestamps; screenshot messaging-reply-sent.png captured and visually inspected. These local artifacts include the authorized test contact; not uploaded or committed. Owner confirms responsible organization Platforma Digital LLP and newly opened/no incidents; processor list and government-request procedures remain unconfirmed. Do not duplicate outgoing reply.
+
+17Nov App Review preparation: recipient explicitly confirms WhatsApp receipt in chat; no handset footage claimed. Owner authorizes separate reviewer workspace and clarifies intended AI processing of customer/staff WhatsApp conversations. Package/messaging rationale updated to distinguish intended AI scope from AI-off test. Actual AI providers/model routing and commercial data disclosures remain unresolved; pilot-only privacy cannot be presented as full commercial scope. Platforma Digital LLP and Kazakhstan entered in Meta data-handling form with autosave observed. Reviewer workspace not yet created: authenticated /signup redirects to current account, separate email pending and user must establish credentials in normal registration. CRM tab acquisition timed out twice; new tab can read actual app. Management video upload remains unverified from prior chooser timeout; no repeat with unchanged conditions. No final submission or additional outbound messages.
+
+17Nov reviewer registration handoff: owner selected office@platformadigital.kz and confirmed OpenRouter plus model providers. Current owner login was business_owner@example.com; logged out normally to reach /signup. Prepared Meta Reviewer, owner-provided email, PlatformaCRM - Meta App Review; phone/password/terms untouched, account not created. Chrome signup tab1634125305 marked handoff. Browser policy requires user entry/confirmation/submission of new credentials. Read-only deployed settings verify AI_ENABLED=False, provider openrouter and base/fast/smart models openrouter/auto; no secret output or model call. OpenRouter privacy documentation confirms automatic routing may select the receiving model provider; exact account routing/upstream processors remain unresolved. Updated package/rationale, screenshot reviewed, no AI activation, extra message or final Meta submission.
+
+17Nov reviewer setup and runtime fix: owner confirms business18 is dedicated test workspace despite registration differing from office-email plan; one member/zero clients. Created draft agent17 Meta App Review - WhatsApp, saved profile and draft channel. Owner authorized both additional redirect URIs; saved/individually validated, pilot15 pair preserved. User chose separate number in chat and entered PIN personally. Launch reproduced metaOpenFailed: META_APP_SECRET absent, WHATSAPP_APP_SECRET present, correct app/config IDs and unconsumed signup attempt. Initial automatic review denied repair-script preparation and checkpoint write (no mutation), detailed reason unavailable. Owner explicitly reauthorized agent repair. First execution stopped before mutation because process env lacks secret loaded by Django .env. Corrected config read, protected backup /root/platforma-meta-secret-20261117; populated only META_APP_SECRET privately, restarted crm-web, ready200, fresh Django app/config/AI-off and other process-env preservation PASS. No secret/PIN logged, no source/migration/token rotation. Original browser launch retest pending user Connect; recording started, no completed signup claim. Meta processor Yes selected, OpenRouter/category drafted but country scope unresolved. Local HEAD7cb9bb59 is foreign advancement, deployed4cc19068; preserve voice WIP.
+
+17Nov actual recovery verified: after env repair, original agent17 Connect opened Meta Embedded Signup with expected app/config and fallback agent17 route. User continued to phone step, Kazakhstan selected. Meta rejects selected number with3441070: already used in WhatsApp/WhatsApp Business, current Cloud API-only partner flow requires unused number. No connection/OAuth completion; never delete WhatsApp account implicitly. Asked owner free test number vs coexistence investigation. Captured diagnostic screencast frames (3 CRM,3 Meta) and screenshot oauth-number-already-used.png; not a complete success video. Server repair now verified in original UI, not only readiness. Remaining blockers: usable number, final reviewer credential disclosure/gate access, actual AI downstream providers/countries/legal answers, videos/upload and App Review submission.
+
+Immediate UI steering: while evidence was being saved, owner replaced rejected number in Meta and advanced to SMS verification. Visually inspected screenshot actually shows that verification screen, so renamed it oauth-phone-verification.png and corrected package. Prior3441070 remains attempt history, not current blocker. Recording stopped before OTP; owner completing verification directly. Do not expose or record code.
+
 ## AI-AGENTS-EMPTY-20261117
 
 Owner correction: empty Agents now shows only a CTA centered horizontally and
@@ -14101,7 +14355,85 @@ output/ai-agents-empty-20261117/CHECKPOINT.md; registered evidence:
 docs/testing/evidence/ai-agents-redesign-20261113.md#empty-state-correction17nov.
 Deployment not performed; unfinished alerts work is not closed by this UI change.
 
+17Nov Meta connection completion: prior SMS/occupied-number blocker -> user completed signup, live agent17 CRM DOM and visually inspected screenshot show WhatsApp Connected and channel enabled -> evidence/package updated only. Screenshot output/meta-review-20261117/reviewer-whatsapp-connected.png. No channel disconnect, further send, AI activation or App Review submission. Full OAuth success video, new-channel message test, reviewer access and processor/legal facts remain incomplete.
+
+META-V4 next verification: connected agent17 -> service WhatsApp inbound visible, client exchange untested -> verify one owner test inbound/reply, prepare reviewer instructions and evidence map. Evidence/operation scope only, no UI/backend rewrite. Canonical HEAD37b1025b, foreign voice WIP preserved. Acceptance: actual new-channel exchange with delivery evidence; accurate local materials/remaining blockers; JSON/hash/diff checks. No final submission.
+
+META-V4 new-channel test FAIL outbound,17Nov: agent17/channel2 active, signup succeeded13:44:38Z phoneID1374557599083171. Business18 inbound service event33 processed. User then sent Привет from approved test contact; conversation10/message44 received13:51:13Z. Exactly one manual reply message45 at13:52:33Z failed Business Account locked, attempts1, next_retryNULL. No retry. Actual Meta Manager WABA1093557260384485/portfolio1736551894463416 says ЦКТ disabled, requires business verification; separate no-valid-payment banner observed. Owner legal-company question pending; no verification/payment/ownership mutation. Prepared reviewer-instructions.txt, recording-plan.txt, submission-readiness.txt and JSON/hash evidence in output/meta-review-20261117. Actual diagnostic frames and two screenshots preserved, not success footage. Remaining full OAuth/receipt/upload/access and processor/legal facts still open. No final submission or code changes.
+
+META-V4 owner clarification17Nov: ЦКТ is fictional/unaffiliated; never verify it as a real company. Owner selects Platforma Digital LLP for real test business; this does not establish ownership of existing WABA or authorize automatic transfer. Owner explicitly confirms no government disclosures and request procedures not developed. AI recommendation requested: proposed gpt-5.4-mini default and gpt-5.4 complex via restricted OpenRouter/OpenAI routing, not configured/activated; endpoint privacy/location and synthetic multilingual acceptance still needed. Package updated; no external form submission.
+
 ### META-COEXISTENCE-20261117: existing Business App numbers
+
+19Nov recipient correction attempt: previous 131030 mismatch -> KZ/RU +7
+both reproduce added trunk 8 -> no CRM code delta justified. RU +7 with
+7004887770 displays +7 8 (700) 488 7770 and already-verified error2655018,
+diagnostic WBxP-1261203829-3601715216. US +1/full international rejected
+validation. No new recipient, deletion, retry or successful delivery.
+Official WhatsApp Business Tools MCP documentation lists onboarding but no
+test-recipient allowlist editor; no new MCP permission was requested.
+Meta Report a bug opened for Platforma Digital > API WhatsApp Business >
+Getting Started, but Next remains disabled (DOM and screenshot verified).
+No report submitted or case ID obtained. Console has tracking fetch errors,
+not evidence of the disabled-button root cause. Prepared local bug report
+recipient-allowlist-bug-20261119.txt; video/delivery/App Review remain blocked.
+
+19Nov local authenticated reply: owner logged into correct pilot workspace;
+Chrome conversation11 shows inbound46. Sent one new agreed response via CRM UI,
+message48. Provider rejected HTTP400/131030; attempts1, no next retry, no external
+ID or delivery timestamp. CRM visibly shows Not delivered. This supersedes the
+missing pilot-session blocker, NOT the Meta recipient allowlist mismatch.
+Inbound initiation does not remove the test-recipient restriction. Video of
+successful exchange remains blocked. Evidence authenticated-reply-20261119.json.
+
+18Nov Chrome recovery verified: account page reachable, signed-in Nikita in
+fictional business18. Target inbound46/conversation11 is business17 Platforma
+WhatsApp / agent15, owner business_owner@example.com (read-only server verified).
+No authorized pilot browser session available. Asked owner to log into previous
+pilot account or report unavailable access; preserved account tab. No new send,
+retry, ownership/membership change or channel transfer. Videos remain incomplete.
+
+18Nov18:12Z owner inbound PASS: App Review test from77004887770 stored as
+message46/conversation11/agent15; event42 processed. Browser create-tab timed out
+and Chrome then absent from CUA inventory. Authorized test reply attempted through
+standard queue with user=None/idempotency meta-review-20261118-reply-inbound46,
+max_attempts1: message47 FAILED before provider send, missing authorized sender.
+This is the diagnostic invocation context, not Meta failure or revoked owner access.
+No external ID/retry. Do not bypass sender permission or repeat with guessed actor.
+Owner asked to reconnect Chrome for actual authenticated CRM send/video.
+Evidence: output/meta-review-20261117/inbound-reply-check-20261118.json.
+
+18Nov delivery diagnosis: recipient OTP confirmed but Meta allowed-list row is
+787004887770, not77004887770. Server read-only phone GET200 and token debug200
+confirm correct test sender, app1021255197062056, valid WhatsApp scopes. One
+explicit test template POST to correct77004887770 rejected HTTP400/code131030
+(recipient not in allowed list), no message ID. This proves API rejection cause,
+not the uncaptured original browser request. No status webhook since17:00Z;
+latest event41 account_update processed17:26:03Z. User asked to send inbound to
++15551789130 for separate reply test. No retry, config change, deploy or live
+Coexistence connection. Evidence: test-recipient-diagnosis-20261118.json in package.
+
+18Nov manual OAuth continuation: owner clicked Continue; temporary token now
+present in API Setup, no CRM OAuth video completion implied. Added recipient
+attempt for ending7770 reaches WhatsApp OTP screen, but Meta KZ form displays
++7 8 (700) 488 7770 after both national and explicit international input. Existing
+recipient rows also contain extra8. Owner asked to confirm code arrival in page;
+no OTP read, no recipient confirmation and no test-message send performed.
+Do not claim number normalization or delivery passed; preserve pending popup.
+
+18Nov test-number review continuation: prior Coexistence prerequisite -> owner
+explicitly requests App Review using Meta test sender -> prepare test-number
+messaging/receipt, OAuth and processor facts without moving pilot agent15 or
+claiming successful Business App onboarding. Docs/evidence change only; risk is
+misstated acceptance or recipient disclosure. Completion checks: actual media,
+verified uploads/saved descriptions, fresh reviewer access, factual processor
+countries and owner legal confirmation. Do not submit final application yet.
+API Setup confirms sender +15551789130 / phone1427881413740280 /
+WABA39726358643675305; WhatsApp Web is logged in to owner number ending7770.
+Temporary-token OAuth remains at Continue as existing user; two input attempts
+time out, token remains empty. User asked to click manually; no message sent.
+Yandex Billing read-only: actual active business account has an offer contract;
+public Kazakhstan offer includes the DPA. Processor countries still need proof.
 
 18Nov evening continuation (owner authorized Meta support send and review preparation):
 prior deployed58a6427e/config evidence retained; new official errors reference maps
@@ -15204,6 +15536,63 @@ Auth refresh returned401 at15:19:53 UTC+5; exact rejection reason is not logged.
 JWT/device-session policy and crm.env unchanged, auth/session rows preserved
 before reopening; expiration is not established as the cause.
 
+### PASSWORD-POLICY-20261119
+
+Owner requests signup/reset parity: minimum8 Unicode characters, a letter and a
+decimal digit, no whitespace. Prior AUTH-FORMS pass -> owner requirement change
+and serializer trimming bypass -> shared frontend policy + backend validation,
+preserving Django weak/similar-password checks, tokens, CSRF and session revocation.
+Mode implementation; canonical codex/ui-testing-toolkit, base b53da6e4. Foreign
+STATUS, PRIMARY and google-sheets evidence edits preserved. No DB migration or
+production account change. Reuse signup i18n/Input and enforce_password_policy;
+inspect shared callers, prevent password trimming before validation.
+Skills antislop during (owner preference), human/copywriting: preserve approved
+layout and eye behavior; localized field errors with focus and retained input;
+same rule text on both forms. No assets, layout redesign or dependency changes.
+Checks: isolated API invalid/valid signup/reset and security/dependent tests,
+frontend parity cases, focused form scenarios desktop/mobile/locales, build/types.
+Browser availability must be reported honestly; no bypass of disabled user Chrome.
+
+Implemented: newPasswordSchema shared by signup/reset with existing RU/KK/EN
+error keys; length counts Unicode code points, letters/decimal digits supported.
+Server enforce_password_policy retains Django checks and rejects whitespace,
+including BOM. All serializers calling this helper preserve the raw new password
+instead of trimming edge whitespace. Existing login credentials are unchanged.
+No new static password hints/chips; approved auth layout and eye toggles preserved.
+
+Verification: backend85 PASS (139.402s), including new invalid/valid endpoint
+matrix, signup rollback, reset hash preservation, login and used-token rejection,
+baseline auth/session, CSRF, throttle, team-access and landing activation.
+Log output/password-policy-backend.log; system check and drift passed at run start.
+Initial focused run had4 fixture failures: last_login stale after successful login;
+refresh_from_db before issuing each token fixed the test, no token checks weakened.
+Frontend42 PASS (19 policy cases plus existing auth/error checks), log
+output/password-policy-frontend.log. Old source-shape assertions were updated to
+the shared-schema call; behavioral policy coverage added. npm run build PASS,
+including tsc/i18n7632 keys/app/widget, output/password-policy-build.log.
+React review: no new hooks/effects/network/dependencies; reuse existing resolver
+and field error/focus behavior. Diff hygiene PASS for task-owned edits.
+
+PENDING: browser scenarios added to auth-forms.spec.ts (RU/KK/EN, both forms,
+desktop/mobile, error/focus/input retention/correction; real API reset test now
+uses a common letter+digit password to still exercise server rejection).
+Not run: Work local-browser access was disabled; user asked to enable it. No
+browser alternative used to bypass that setting. Visual Delivery Gate unverified.
+No commit/push/deploy until required browser checks; source remains local WIP.
+Foreign concurrent Google-auth changes appeared in accounts/models.py/views.py
+and new service while tests ran; they are excluded from this task and not certified
+by the earlier system/drift checks. Reconcile current shared inputs before completion.
+
+Resume after owner browser-ready message: actual CUA inventory still returned
+"Local browser use is disabled in Work settings", no browser binding available.
+Asked owner to check Work access for this chat; did not switch to another channel.
+Current HEAD ac9a8d71 contains committed Google sign-in. Reconciled signup/reset
+and serializer delta, preserved Google changes. Rechecked current shared inputs:
+backend85 PASS137.022s + system/drift PASS (password-policy-backend-final.log),
+frontend42 PASS (password-policy-frontend-final.log), build/types/i18n/app/widget
+PASS (password-policy-build-final.log), all under output/. Test DB cleaned up.
+Browser scenarios/screenshots still unverified; no commit/push/deploy claimed.
+
 ### AUTH-FORMS-AUDIT-20261119
 
 Owner manual audit: remove lost-access link/page, eye visibility for password
@@ -15274,7 +15663,6 @@ Verification (canonical dirty task snapshot before commit):
 No migration/env/permission/BusinessEvent/AI/provider/number change. Publication
 is source-only; server remains at previously deployed3e605431 until a new rollout
 is explicitly authorized. Foreign Google/Meta WIP remains unstaged and preserved.
-
 ## GOOGLE-AUTH-20261119 — verified implementation
 
 User authorized Google existing-user login, new owner onboarding with business/legal documents, and explicit safe linking without duplicates. Canonical checkout/branch: Desktop/PlatformaCRM, codex/ui-testing-toolkit; base b53da6e48fd3b81f535e1ce9dd56c6a48d0965aa. Prior auth forms closure → new Google requirement → reuse approved forms/session/MFA/legal receipt components; replace only Google prompt and silent email linking. Foreign password-policy and evidence WIP retained; no production deployment or Cloud mutation.
@@ -15286,6 +15674,28 @@ Risk: authentication, replay, duplicate identity/business, cross-account linking
 Skills: Anti Slop during (UI/human/layout/copy) and Design Taste/app-screens. Applied requirements: preserve approved login background/components/tokens; explicit labels and keyboard focus; retain form input on errors and support retry/expiry; inspect desktop/mobile RU/KK/EN screenshots and changed actions. Delivery: verified scoped source commit + normal publication per AGENTS §6, with CI status and Google Cloud setup instructions.
 
 Google result: backend affected65 + final18 PostgreSQL PASS, system/drift PASS; browser22/22 desktop/mobile RU/KK/EN PASS, focused frontend23 PASS, final build/types/i18n PASS. Fixed callback reinitialization race; isolated browser batch rates raised only for fixtures. Actual Google client/popup and deployment remain unverified/unperformed. Evidence: [google-auth-20261119](../evidence/google-auth-20261119.md); setup: [Google sign-in](../../current/google-sign-in.md). Foreign password/evidence WIP retained; only task-owned hunks publish.
+
+### GOOGLE-AUTH-20261119 — authorized Cloud setup and server rollout
+
+Owner now explicitly authorizes Google Cloud configuration, deploying Google OAuth and real server login verification; do not start/wait for full CI. Prior scoped18 backend/22 browser/build evidence retained; gap is environment/live proof. Exact source ac9a8d712e2b990e39ca702a2908ae46d5e80ade includes approved auth forms b53da6e4. Foreign password-policy and docs WIP preserved, excluded from artifacts.
+
+Fresh read-only server: release3e605431,3468 manifest source files match; five services active/0restarts; accounts0001–0011 applied. Delegate pilot_acceptance prepares exact Git archive/stage, config+DB backup and rollback; no live switch/env/migration until matching Cloud client ID ready. Additive0012 only; preserve stand gate, other Caddy sites, AI/channel flags and restricted beat. Prefer code/config rollback leaving additive table and all new data; no stale snapshot rollback after writers resume.
+
+Cloud project from existing evidence: platformacrm-integrations-dev /844826644933. Current Chrome profiles lack project access; asked owner to open Platforma Digital. Do not create an unrelated Cloud project or expand IAM as a workaround. Configure a dedicated sign-in web client with platformacrm.kz origin; keep existing Sheets/Picker credentials/scopes unchanged. Live acceptance must observe Google result, CRM identity, existing-account proof/MFA or new-business/documents flow and repeat login without duplicate identity/business; any human password/MFA/terms handoff is explicit.
+
+Cloud owner recovered from connector handoff chat 01a1f269-15f9-7302-b450-b0c85242cb32: platforma.digitalkz@gmail.com (Platforma Digital), same project844826644933. User asked autonomous lookup; account found without creating another project. Current extension inventory exposes only Settings Chrome; Add account for the known owner reaches Google password challenge, no authenticated owner session. Sign-in tab retained for user completion; no password requested in chat, no Cloud mutation. Exact ac9 source staged3480/3480; backup list verified, restore rehearsal and overlay inventory delegated while login pending. Live server remains3e605431.
+
+### GOOGLE-SIGNUP-ENTRY-20261119
+
+Authorized add Google button to /signup, verify and deploy. Prior ac9 Google login
+closure -> missing signup entry -> reuse GoogleSignInButton/AuthProvider/pending
+signup and explicit-link flows. Base78cfbfcf; foreign password-policy SignupPage
+hunks and CSS remain untouched/excluded. Skills antislop during + ui/human/copy:
+preserve current form/tokens; official GIS signup label; keyboard/error retry and
+retained email inputs; desktop/mobile localized screenshots. Risk shared auth UI,
+no backend/schema change. Checks existing isolated Google browser harness extended
+to signup entry/new owner/known/MFA/link/error retry, build/types once, exact candidate
+publication and server artifact/runtime/browser readback. No full CI wait.
 
 ### GOOGLE-SIGNUP-ENTRY-20261119 — deployed closure
 
@@ -15304,6 +15714,22 @@ repeat-login acceptance remain pending; full creation is verified in isolation.
 Skills applied: antislop during, UI/human/copy; existing tokens, official GIS,
 keyboard, retry/input retention and responsive/localized checks. Detailed evidence:
 [Google auth](../evidence/google-auth-20261119.md).
+
+### GOOGLE-STATIC-BUTTON-20261119
+
+Prior f43 signup entry/live callback PASS -> owner reports personalized Google
+identity and passive expiry -> narrow shared-button correction on login/signup.
+Base f81a2695, canonical Desktop/PlatformaCRM, existing branch; dirty password,
+SignupPage and evidence work remains foreign. Reuse GIS/API/session/MFA contracts.
+Official GIS medium button prevents personalization; renew expired idle preparation
+without a timeout alert, preserve email input and in-flight credential verification.
+No backend, migration, permission, AI, notification or provider scope changes.
+Skills antislop during + UI/human: preserve approved green form/tokens, official
+Google branding, no new assets; keyboard/retry and mobile screenshots. Existing
+visual direction retained (energy/rhythm/motion 1/1/1 for this bounded control).
+Checks: focused Google browser suite plus idle renewal/slow verification/recovery,
+real Google button screenshots and interaction, build/types, exact source-only
+publication and frontend rollout within ongoing server-form audit. No full CI wait.
 
 ### AUTH-HALVES-20261119 — shadow-free forms
 Owner pauses legal-document work; source analysis only, no legal product edits made.
@@ -15333,22 +15759,6 @@ error state and responsive layout. Frontend contract updated; no domain/passport
 roadmap behavior change. Legal files untouched; deferred analysis remains under output/
 legal-documents-20261119, no published legal changes. No remaining local CSS criteria.
 
-### GOOGLE-STATIC-BUTTON-20261119
-
-Prior f43 signup entry/live callback PASS -> owner reports personalized Google
-identity and passive expiry -> narrow shared-button correction on login/signup.
-Base f81a2695, canonical Desktop/PlatformaCRM, existing branch; dirty password,
-SignupPage and evidence work remains foreign. Reuse GIS/API/session/MFA contracts.
-Official GIS medium button prevents personalization; renew expired idle preparation
-without a timeout alert, preserve email input and in-flight credential verification.
-No backend, migration, permission, AI, notification or provider scope changes.
-Skills antislop during + UI/human: preserve approved green form/tokens, official
-Google branding, no new assets; keyboard/retry and mobile screenshots. Existing
-visual direction retained (energy/rhythm/motion 1/1/1 for this bounded control).
-Checks: focused Google browser suite plus idle renewal/slow verification/recovery,
-real Google button screenshots and interaction, build/types, exact source-only
-publication and frontend rollout within ongoing server-form audit. No full CI wait.
-
 ### GOOGLE-STATIC-BUTTON-20261119: closure
 
 Generic GIS medium label and silent idle renewal implemented4063c212. Actual browser
@@ -15362,6 +15772,176 @@ labels, keyboard chooser/cancel and resize chooser PASS; screenshots inspected.
 UI gate PASS within scope; full production account creation not performed. CI44542486686
 in_progress at inspection, not awaited. All task-owned test processes stopped/fixtures
 deleted. Evidence: [Google auth](../evidence/google-auth-20261119.md#static-google-entry-correction-2026-11-19).
+
+### AUTH-FORMS-INTEGRATED-DEPLOY-20261119
+
+Explicit user handoff from PlatformaCRM UI verified in its latest user message:
+deploy login/signup/forgot/reset updates with Google, preserve shared MFA styles.
+Prior Google-only overlay f7613883 deployed -> authorized integration of published
+forms and submit-consent backend -> exact candidate db270018 (origin/main readback).
+Canonical root/branch retained; password-policy and other dirty WIP excluded. Scope
+includes1541933a consent, f81a2695 widths,49b9b0fa shadow removal,4063/2e423 Google.
+No new product edits or legal body publication planned. Runtime backend delta is
+four auth/legal files, no migrations or dependency changes. Agent pilot_acceptance
+prepares immutable candidate/build and exact isolated backend/auth/consent checks;
+parent verifies shared contracts and deployed desktop/mobile reachable flows.
+Checks: system/drift, focused legal+Google+dependent auth on exact artifact; frozen
+build/types/bundle; safe paused-writer backup/restore readiness, service/beat/access
+readback; real browser forms/email entry/Google chooser or safe callback/recovery.
+No new real accounts, binding, legal acceptance or password reset; no AI/number
+activation. Preserve data/env/stand gate; rollback code/config with current data.
+UI skills antislop during/ui/human: preserve approved compact grid and typography,
+no shadows, visible focus, generic responsive Google buttons and retained inputs.
+Full CI not awaited per existing owner instruction. Final report must separate
+frontend/backend deployed SHA and exact remaining live acceptance boundaries.
+
+### GOOGLE-STATIC-BUTTON-20261119: stand-access regression reopened
+
+Prior48 browser PASS and f761 deployment -> user recurring error, live retry
+GET /api/auth/csrf/401 with STAND_ACCESS_REQUIRED (CDP response body verified)
+-> distinguish expired private-stand access from CRM/Google session failure.
+Minimal Google entry recovery notice opens fixed same-origin stand access in new
+tab, preserves form, retries on return; keep gate TTL/CSRF/auth isolation unchanged.
+Skills antislop/ui/human plus copywriting: clear cause/action, keyboard focus,
+retained input and generic button; RU/KK/EN. Test initial/idle gate refusal and
+recovery, genuine failures, focused Google suite; exact artifact build/types and
+integrated forms/browser acceptance before coordinated rollout. db270018 held.
+
+Owner steering: remove the extra CRM stand password instead of recovery notice.
+Notice code/docs/tests reverted only on task-owned previously clean paths. Focused
+56 browser cases and types had passed, but this implementation is intentionally
+not retained/published. Agent applies CRM-only Caddy gate removal with backup and
+protected API denial checks. Integrated exact candidate remains db270018; continue
+forms+consent rollout after exact-artifact browser checks. No CRM auth weakening.
+
+### GOOGLE-ENTRY-LAYOUT-20261119
+
+User reports vertical jump login/signup during load and missing UI changes. Read
+PlatformaCRM UI user messages: halves/stripe/MFA spacing, compact signup fields,
+email naming, submit consent,280px desktop buttons and no shadows all in db270018.
+Current rollout closes prior server composition gap. New gap: Google loading row
+changes height in centered card. Measure delayed SDK initial/rendered geometry,
+reserve provider slot with existing tokens; preserve errors, focus, idle renewal.
+Skills antislop/ui/human/layoutmobile during: stable geometry, no overflow, preserve
+approved design, keyboard. Focused desktop/mobile RU/KK/EN layout+loading/error/retry
+checks; exact build/types/bundle, static update only after validation.
+
+### GOOGLE-MULTITAB-20261119
+
+Real callback first failed, retry reached explicit linking; source confirms shared
+start consumes other-tab flows. Minimal backward-compatible tab selector + separate
+HttpOnly browser binding; retain nonce/JWT/CSRF/MFA/expiry/replay protection. No schema
+or account changes. Exact overlay7b5bd5e6 on a932:75 PostgreSQL tests PASS, system0,
+no drift; disposable DBs removed. Pending exact frontend build and multi-tab browser
+regression before authorized coordinated deployment. Real original nonce mismatch
+is plausible, not directly proven; do not label entire live sign-in verified.
+Layout a932 deployed static f69bbbd3; live layout12PASS and real GIS4PASS. Settled
+real signup desktop and login mobile screenshots visually inspected; generic text,
+no alert, no horizontal overflow. User authenticated session preserved.
+
+Closure update: cba360ca published; final artifact64d29158 runtime identical (only
+E2E source differs), includes approved a0dfb128 medium/pill/center/spacing design.
+Finalbuild/types/i18n/bundle PASS;23 focusedbrowserPASS/1expectedskip,12layoutPASS,
+75 exactbackend reused by hash; live publicGIS4PASS/screenshots inspected.
+Deployed16:56:30UTC, maintenance95s, source/assets/env/services/beat/access/backup
+restore and modern/legacy independent-flow metadata PASS. No data/schema/env edits,
+AI/number off, gate removed; backup auto timers/archive remain owner-disabled.
+Receipt final-receipt-google-cba360ca.json and google-auth evidence. Real Google
+post-deploy callback acceptance pending design-chat inspection; no account/link
+creation authorized or performed. FullCI44570250941 in_progress on inspection.
+
+First-paint verification reopened geometry after rollout: real GIS4 steady-state
+PASS and delayed mocked32px slot PASS -> rAF observed actual SDK transient slot
+44→64→44, card y shifts10px while fonts already loaded -> fix reserve to fixed44px
+height (not min-height), preserve overflow/logo/focus and medium/pill design.
+Add transient SDK bootstrap to focused regression; build/types and exact artifact
+first-paint desktop/mobile plus real screenshots before static-only rollout.
+
+User/real screenshot then exposed inner-button jump after fixed-slot card PASS:
+GIS temporarily keeps fallback32px plus iframe before removing fallback. Outer
+fixed44px protects card but not inner visual. Observe provider content geometry
+and iframe dimensions; keep mount invisible/inert until boot finishes, retain
+loading/error/retry/focus and no fixed reveal delay. Recheck delayed bootstrap,
+real first-load/reload visible-button positions, resize/idle/retry and callbacks.
+No backend change. Actual signed-in Google roundtrip still blocked in provider
+Loading before CRM callback; do not repeat identical attempts or call it PASS.
+
+### GOOGLE-ENTRY-LAYOUT-20261119: local continuation 2026-11-20
+
+Owner resumed inner Google-button jump fix and explicitly requested GIS large on
+login/signup. Local only, no CI/push/deployment. Canonical root PlatformaCRM,
+branch codex/ui-testing-toolkit, starting HEAD0adbbce644d042ee9930522db2273d341a232857.
+Prior fixed-slot closure -> visible inner bootstrap jump and unfinished render
+observers -> preserve that local patch, verify readiness and change size to large.
+Task-owned incoming WIP: GoogleSignInButton.tsx and google-entry-layout.spec.ts;
+auth evidence/checkpoint contain prior work. Preserve unrelated password-policy,
+signup/reset/i18n/backend and Google Sheets WIP; index initially empty.
+Risk: hidden/stuck provider, focus loss, resize/idle renewal and callback regressions.
+Reuse Google component/API and existing isolated OAuth/layout suites. No backend,
+permissions, tenant, BusinessEvent, notification, AI, migration or server changes.
+Skills: antislop during (owner preference), ui/layoutmobile/human. Requirements:
+reserve existing44px slot; no visible transient duplicate; retain keyboard/retry
+and inputs; preserve approved Serenity colors/spacing/pill design. Design read:
+existing CRM auth forms for business users, ENERGY1/RHYTHM1/MOTION1, no redesign.
+Checks: build/types/bundle once final, desktop/mobile RU/KK/EN delayed bootstrap,
+real GIS first-load/reload against local assets with synthetic API, screenshot
+inspection; isolated OAuth interactions (resize, idle, failure/retry, MFA, callback).
+Large explicitly supersedes medium; GIS may personalize large for returning users.
+Live deployed acceptance remains outside this local scope.
+
+Result: official large on both forms, incoming readiness patch retained/verified;
+new timeout/retry/input and visible-bootstrap regression, resize-focus assertion.
+Build/types/i18n/app/widget/bundle PASS (existing RU/KK chunk warnings).28 browser
+layout/recovery/real-GIS cases PASS including24 first-load/reload navigations,
+RU/KK/EN desktop/mobile; card and visible button displacement0px. Real focused
+screenshots inspected, Enter opens Google chooser and closes without signing in.
+50 isolated Google OAuth cases PASS; owned runtime ended/private fixture removed.
+Exact commands/boundaries and Anti Slop gate in existing google-auth evidence,
+section Local large button and inner bootstrap,2026-11-20. Source hashes/logs in
+output/google-large-20261120 and output/google-large-oauth-20261120.
+No remaining code/evidence gap inside requested local scope. No commit/push/CI
+or deploy; HEAD unchanged. Foreign WIP retained. Next external criterion only
+after rollout authorization: target-server first-load/reload and signed-in Google
+acceptance, including returning-user personalization allowed by large.
+
+Ordinary local dev follow-up20Nov: missing button traced to unset Vite client,
+not component regression. Owner explicitly approved existing Local Dev client
+configuration plus only accounts0012 on local PG127.0.0.1:55432/platformacrm.
+Backup/list verified; migration applied, exact additive table delta; check PASS.
+Ignored env configured, owned frontend/backend restarted. Both served modules
+have Google client; real local CSRF/start200 verified. Existing evidence section
+Ordinary local dev activation records commands/boundary. Chrome unavailable,
+ordinary-dev visual/live account verification pending; other migrations untouched.
+
+Reopened by owner screenshot20Nov11:13: ordinary local login shows Google loading
+instead of button despite configured client and successful Google-start200 in
+the same time window. Prior fresh-profile/build28PASS does not cover this actual
+profile/runtime result. Gap now provider rendering/readiness, cause unproven.
+Do not rewrite auth or apply more migrations. Need current provider DOM/console
+and dimensions before changing readiness logic; Chrome extension inventory again
+contains only MCP Apps, no Chrome surface. Asked owner to reconnect current tab.
+No speculative product change; local services remain running. Acceptance open.
+
+Owner authorized server release of Google buttons20Nov. Prepared task-only source
+patch/manifest in output/google-button-release-20261120 (four frontend/code-test
+paths, base0adbbce6; excludes unrelated WIP). Deployment attempt blocked before
+server access: verified historic SSH identity/known_hosts route94.131.87.21:22
+timed out, exit1; no remote state/version could be read or modified. Independent
+release blocker remains ordinary-local loading regression with no provider DOM
+evidence. Do not label old28+50PASS as closure. No commit/push/CI/deployment or
+working DB changes in release attempt. Resume after SSH access and relevant
+rendering acceptance are restored; preserve authorized button-only release scope.
+
+SSH diagnosis20Nov: DNS platformacrm.kz resolves94.131.87.21; HTTPS login200,
+direct TCP443 connects0.03s, target TCP22 times out8s. Same process reaches
+github.com22 and ssh.github.com443 and receives SSH banners. Failure precedes
+authentication, so key/password validation has not occurred. Saved deployment
+scripts use default22; no alternate port found. Local outbound sandbox block
+is scoped to SID ending1003, while current process user SID ends1001; no rules
+changed. Evidence: output/google-button-release-20261120/network-diagnostic.json.
+Root cause beyond target SSH path remains unproven: target/provider filtering,
+source-IP ban, routing or SSH service require host console inspection. Need
+hosting console access to inspect listener/firewall/logs; no remote mutations.
 
 ## VOICE-REALTIME-PANEL-20261125
 
@@ -15380,6 +15960,10 @@ Foreign WIP preserved; publication details in checkpoint/delivery.
 Evidence: docs/testing/evidence/voice-scribe-v3-20261117.md#realtime-panel--25112026.
 Checkpoint: output/voice-scribe-v3-20261117/CHECKPOINT.md.
 
+### Google: прямоугольная кнопка на входе и регистрации
+
+Ранее принята неперсонализированная кнопка medium в фиксированном слоте. Новый референс задаёт компактный прямоугольник с контуром и одинаковой подписью входа. Antislop during/UI/human: штатный GIS, одинаковая геометрия, фиксированный слот и клавиатурный доступ. Проверки: сборка, локальный desktop/mobile Google entry suite и визуальная проверка. Без смены протокола, учётных записей и деплоя.
+Проверено на локальном срезе cd21689a + рабочие изменения. Build/types/i18n прошли. playwright.google-entry.config.ts: 23/24 при одновременной сборке, отдельный повтор mobile signup kk PASS. Реальный GIS на dev-исходниках при одновременном запуске дал 1/4; на собранном frontend/dist последовательно 4/4 desktop/mobile login/signup, первое открытие и reload, сдвиг карточки и кнопки 0 px. Скриншоты просмотрены, подпись «Вход через аккаунт Google». Данные не отправлялись. Публикация/деплой не выполнены: проверен рабочий срез с зависимыми неопубликованными правками.
 # FORMY-F1-20261126 — internal command parity
 
 Owner scope: §24 external dental specification, F1 → F2 → F3; first candidate
@@ -16219,3 +16803,682 @@ authorization. Retain local implementation; no merge/rebase/cherry-pick/worktree
 CI/deploy. This evidence-only closeout changes no tested source; application gates
 reuse unchanged manifests/build inputs. Remaining publication requires an owner-
 authorized outgoing range; separate newF2shell/liveprovider work is not claimed.
+
+FORMY/QA011 initial-bundle follow-up27Nov — bounded contract (owner relaymain):
+Prior F1–F3 scopedPASS/b98a5a61 -> comparable emitted app-shell baseline410738bytes,
+QA011 token candidate411634bytes >409600budget -> minimal Formy initial loading split.
+Mode implementation/performance, gap code+evidence. Canonicalroot/currentbranch,
+HEADb98a5a61; no CI/deploy/workingDB/providers or broad redesign. Keep400KiBbudget.
+Inspect ownership first: useFormyPlacement/FormyAvatar clean, VoiceAssistantTrigger
+has foreignfloating WIP, VoicePanel/Header also foreign. Requested author/freeze
+coordination via main; no conflicting edit yet. QA owns pending finaldist/types
+build; wait explicitrelease before build. Read-only source-overlay comparison reuses
+QA bundle-compare method/sameinstalledlock, final emittedfilebytes are authoritative,
+not generateBundle pre-finalization report. Never restoresource or createothercheckout.
+Reuse approvedvisuals/behavior, permission and visibility guards, panelopener/context,
+keyboardclose/focus/audio cleanup/loading/error/retry; lazy startup mustretainthese.
+Skills performance+existing frontend/verification/AntiSlopduring(human/layout): no
+visualredesign/assets/deps, meaningfulloadingfallback, samefocus/close/context.
+Acceptance: exactQA candidate below400KiB withoutlimitchange; finaltypes/build,
+representative realwidgetstartup/open/close/reopen includingcoldloading and existing
+floatingbranch preserved; screenshotscaptured+viewed; scoped/sourceownedcommitonly.
+No backend/schema/permission/notification/BusinessEvent/API semantics changes.
+Read fullperformance skill+checklist; prior UI skills/gates reused fromF2/F3.
+
+Bundle follow-up diagnostic checkpoint: QA confirms finalemitted baseline410738 and
+candidate411634 (limit409600), same installedlock. Module report beforeminification:
+Trigger5156bytes/placement2080/avatar524; move window+placement behind on-open boundary
+is smallest plausiblecandidate, effect NOTmeasured. Shared Trigger foreignhunks at
+lines19/29/36/55/56 add floating props, statusgate, portalbranch. No author/freeze
+resolution received; do not move/rewrite them speculatively. Exactbeforepatch/hashes
+saved output/formy-bundle-20261127. Productsource unchanged bythis follow-up; no build,
+no claimed byte saving/widgetPASS. QA currently owns agreed finaldist/types build.
+Blocker sentmain: identify/coordinate currentTriggerauthor or authorize exactshared
+slice preservingfloating; then implement/measure exacttoken candidate and representative
+coldopen/close/focus/reopen. ExistingF1–F3 evidence remains scopedunchanged; no CI.
+
+Owner follow-up authorizes independent exact-overlay measurement before Trigger
+ownership resolution; no writes to sharedTrigger. Test candidate: keep existing
+portal/header/close/focus eager, lazy-load window content (speech status+VoicePanel)
+and placement on firstopen. This preserves coldloading chrome and current close
+behavior, avoids moving foreignfloating hunks. Newcleancomponent only; committed
+Trigger adaptation stays in buildplugin memory/reviewablepatch until authorized.
+Compare b98+exactQA011token vs same+candidate with sameinstalledlock/separateoutDir.
+Build/types and representativecold/error/retry desktop/mobile required after success.
+
+FORMY/QA011 overlay result27Nov (supersedes diagnostic/build-pending notes above):
+Exact b98+frozenQA011token final411634 -> split409326bytes (save2308, limit409600,
+headroom274) PASS. Currentdirty+floating-preserving overlay479740bytes FAIL budget;
+not samecandidate. App builds/exact+integrated overlaytypes/node types/i18n/widget
+PASS; desktop/mobile coldopen/close/reopen/focus/status503+retry verified on exact
+production output; bothfloating/normal startup checked on integrated production
+output; affected screenshots captured+visuallyinspected. Details, input/finalhashes,
+commands, attempts and limitations: output/formy-bundle-20261127/acceptance.md.
+SharedTrigger and sixotherfrozeninput hashes unchanged. Newclean
+frontend/src/features/voice/FormyWindowContent.tsx remains untracked/unwired;
+reviewable candidate.patch/integrated.patch and trigger-only variants in sameoutput.
+Transfer blocked pending authorization for sharedTrigger floating WIP; currentdirty
+budget also FAIL. No commit/push/CI/deploy/workingDB/provider calls. Owned browser
+and isolated runtime stopped. No API/permission/schema/notification/BusinessEvent
+contract changes; currenttechnicaldocs/README need no change for unintegrated overlay.
+Next: owner applies agreed Trigger slice preservingfloating, then exact final
+integration budget/affected checks; do not call sharedtree or QA011 fullyclosed.
+
+FORMY/QA011 applied integration27Nov — owner authorized the existing Trigger patch with floating retained. Prior exact overlay budget PASS / shared overlay FAIL -> apply Trigger-only patch against its current preimage and reuse the identical existing FormyWindowContent. Risk: delayed normal content, status/retry, close/focus, floating opener, and shared bundle. Verify both actual browser entry points desktop/mobile on isolated fixture, inspect captures, run i18n/types/app/widget build and official bundle gate on canonical source. Existing backend and role contracts unchanged; no broad suites, CI, deploy, provider or working DB.
+
+FORMY/QA011 applied integration result27Nov: Trigger-only patch applied to canonical
+codex/ui-testing-toolkit at b98a5a61 with owner authorization. Trigger equals reviewed
+overlay after newline normalization; all floating import/prop/portal/JSX guards and
+other selected input hashes preserved. Existing verified lazy component reused.
+Vite production app+widget build, TypeScript app+Node configs (isolated build info)
+and check:i18n 8640 keys PASS. Official check:bundle on the actual canonical
+working-tree build FAIL: app-shell-C5NyQeZK.js 479674 bytes vs 409600 (468.43KiB,
+70074 bytes over). See output/formy-bundle-applied-20261127/bundle-applied.json
+and bundle.log. Historical exact overlay409326bytes still scoped, not the shared build.
+Actual emitted app served against disposable browser runtime, real fixture login:
+normal history opener, floating header opener, text entry visibility, close/focus
+and simulated speech-status503 -> shared recovery notice -> retry200 passed at
+1440x900/390x844. Separate delayed-chunk check verified Escape/focus before response,
+no unexpected speech-status call/reopen, then normal reopen on both sizes.
+Seven screenshots captured and visually reviewed; layout fits, existing mobile
+float overlays background content as previously; no Formy control clipped.
+Earlier harness routing race, wrong readiness proxy and incorrect assumption that
+the shared retry stays in the dialog are retained in logs; retry is in the shared notice.
+No backend rule, API or data mutation changed; no provider calls, working DB, CI,
+commit/push or deployment. Remaining gate: reduce shared initial chunk in its
+outstanding integration changes before publication; no further edits to other work.
+
+## Formy: базовые команды пилота — 29.11.2026
+
+Предыдущая серверная проверка подтверждала календарь и чтение приёмов с
+контекстом, но первый RU-запрос вернул `provider_unavailable`. Задача владельца
+добавляет переходы к штатным формам, ручное сохранение и матрицу RU/KK. Канонический
+корень PlatformaCRM, `codex/ui-testing-toolkit`, база `c6a5f1a24` с прежними
+локальными изменениями. Флаги сервера и рабочая БД вне проверки.
+
+Проверяем ролевые ограничения, отсутствие CRM-записи до ручного сохранения,
+выбор ближайшего приёма и правильного пациента, восстановление после сбоя
+распознавания. Для UI оставляем штатные диалоги и их управление фокусом,
+используем строки трёх локалей и проверяем переполнение на разных ширинах.
+Распознавание ElevenLabs выполнялось отдельно на синтетике: 27 успешных
+HTTP-ответов, 78,75 секунды, 42 единицы `character-cost`. Три исходных
+распознавания имени потребовали нового образца. Виртуальный микрофон завис
+при подключении, поэтому браузер проверяет сценарии с фактическими расшифровками
+как введённым текстом. Сбой провайдера покрыт текстовым резервным режимом и
+модульными проверками обработки `provider_unavailable`.
+Результаты по каждому сценарию и команды запуска находятся в
+`output/formy-pilot-20261129/`.
+
+Финальный Chromium-прогон: 30/30 (15 RU, 15 KK) в отдельной SQLite, без
+повторов и пропусков. Два ручных сохранения вернули HTTP 201, до отправки формы
+записей не было. Проверены снимки штатных форм, результата и переноса при ширине
+412 и 1440 px. Целевые Node-тесты 30/30, сборка и бюджет стартового кода прошли.
+Повтор исправил потерю регистра имени в поиске. Тестовые проверки заголовков
+учитывают подсказки клинического профиля, а лимит входов задан для отдельного
+браузерного окружения. Рабочий сервер остаётся на предыдущем релизе.
+
+## Formy: рабочие команды, знакомство и справка
+
+Десять переходов проверены на отдельной БД → расширяем задачи и напоминания,
+добавляем первый вход и обучение на штатных экранах по действующему ТЗ.
+Канонический checkout, прежний WIP сохраняется. Важные проверки: цель и права
+задачи, отсутствие записи до подтверждения, прогресс человека отдельно от
+готовности клиники, доступность выхода и сохранение черновика. Используем
+существующие права, формы и переводы. Проверки: целевые Node, Django и
+Chromium на изолированных данных, типы, сборка и бюджет.
+
+Первый рабочий срез: задачи и напоминания через штатные формы, списки
+сотрудника и подтверждение переходов; приветствие, шаги, сохранение
+прогресса и локализованная справка. Итог настройки показывает наблюдаемые
+факты CRM. Рабочий сервер, проверка готовности свободного слота, реального
+Inbox, передачи оператору и живого микрофона остаются отдельными критериями.
+
+Локальная проверка: 4/4 Chromium, включая владельца, врача, продолжение
+после перезагрузки, исходные факты CRM, черновик записи, справку и подтверждения
+задач; 14/14 Django, 22/22 Node, check, drift, сборка, i18n и app-shell прошли.
+Снимки рабочего приветствия и подсветки просмотрены, мобильный снимок врача
+подтверждает доступность панели во время перехода. Полное визуальное и
+языковое покрытие уроков остаётся открытым. Новая миграция прогресса
+применялась в отдельной тестовой SQLite. В рабочую среду не выкладывалось.
+Описание проверенного Git-среза и ссылки на доказательства — `output/formy-learning/REPORT.md`.
+
+**Первый приём владельца, 29.11.** Предыдущий срез открывал форму в уже
+настроенной клинике. В изолированной SQLite зарегистрировали две пустые клиники
+через штатный API. Chromium RU, 1280 × 720 и 412 × 920: первый вход, приветствие,
+переходы по настройкам, создание пациента и ручное сохранение первого приёма.
+График, услугу и специалиста подготовили штатными API после первого входа.
+
+Первый прогон воспроизвёл перекрытие кнопки закрытия внешней панели под формой
+приёма. Теперь при открытии формы внешний слой закрывается, встроенная справка
+доступна и фокус переходит в диалог. Повторный прогон 2/2: с открытым днём сохранён
+первый приём; в день без смены API вернул пустой список, сохранение заблокировано,
+смена даты сохранила пациента и заметку. Отметка CRM появилась после ручного
+сохранения и сохранилась после обновления. Снимки проверены. Десктопное приветствие
+512 px при ориентире 384 px. Сервер, Inbox и голос вне этого прогона.
+Срез `8c8ac8aa` с локальными изменениями, [отчёт и артефакты](../../../output/formy-first-booking/REPORT.md).
+
+**Приветствие с интерактивным Formy, 29.11.** Расхождение 512 → 384 px устранено.
+Сам виджет сопровождает рассказ по целям на странице и появляется во встроенной
+подсказке формы приёма. В текстовых подсказках убраны отдельные изображения.
+На мобильном панель не перекрывается нижней навигацией. Поддерживается настройка
+сокращённого движения. Открытие виджета касанием не сдвигает кнопку начала тура.
+
+На собранной локальной версии Chromium 4/4: первый вход на десктопе и эмуляции
+iPhone 13, сохранение приёма, закрытая дата и восстановление. Проверены работа
+кнопок виджета, сохранение экземпляра при переходе, полные заголовки, фокус,
+касание и снимки. Build, TypeScript, i18n, бюджет и Node 14/14 прошли.
+Срез `00845874` с локальными изменениями. Сервер и физический телефон вне
+проверки. [Отчёт и команды](../../../output/formy-first-booking/REPORT.md).
+
+**Шапка, короткое знакомство и справка через Formy, 29.11.** Вернули согласованный
+портрет в кнопки запуска. В шапке один вход через Formy. Первичное знакомство
+сохраняет прогресс, его можно продолжить из меню виджета. Внутри знакомства
+персонаж перемещается без панели команд. Из поддерживаемого ответа действие
+«Показать на экране» открывает страницу или форму напрямую. На текущем экране
+при наличии цели переводит к ней фокус. На телефоне нижняя навигация не перекрывает
+действия даже при цели внизу страницы.
+
+Проверено на локальной сборке Chromium 4/4, сборка и бюджет прошли, Node 14/14.
+Снимки кнопки и мобильной панели просмотрены. Срез `00845874` с локальными
+изменениями, рабочая среда вне проверки. [Отчёт](../../../output/formy-first-booking/REPORT.md).
+
+## Formy: живая приёмка команд и общая сборка — 27.11.2026
+
+Владелец задал порядок: живая проверка RU/KK/EN и app-shell ≤409600 байт до реализации онбординга. KPI и поддержка на паузе. Канонический checkout, HEAD c6a5f1a2, имеющиеся правки других задач сохранить. Стабильные F1–F3 результаты не повторять автоматически. Проверка чтения подписки ElevenLabs с настроенным локальным ключом получила 401 invalid_api_key, запросов распознавания не было. Для живого сценария нужны рабочий тестовый ключ, связанный лимит 1000 кредитов и сверка общего бюджета OpenRouter.
+
+Кодовый пробел сборки: новый baseline 479745 байт, отчёт output/formy-release-local/bundle-baseline.json. Диагностика загрузки показала, что медицинский словарь и форма закупки включены в стартовый чанк. Временная проверка границ загрузки дала 385278 байт до финальной обработки; словарь без формы оставался выше лимита. Ленивая загрузка должна сохранить локализованный первый рендер стоматологии, синхронный слушатель завершения приёма и поведение самой формы. Риск: первый вход/переходы и состояние модального окна во время загрузки. Проверяем официальный бюджет, типы/i18n, тесты терминологии, выборочные Chromium desktop/mobile для холодного Formy и терминологии, открытие существующего предложения закупки без изменения его логики. CI и деплой исключены.
+
+Матрица живой проверки после восстановления ключа: по одной независимой записи речи на язык RU/KK/EN и на сценарий «задача с напоминанием», «что у меня сегодня», «создать визит», «перенести визит»; отдельные короткие фразы для отмены/уточнения и одного контролируемого сбоя. Для каждого прогона сохранить ожидаемый смысл, фактическую расшифровку, выбранное действие и результат в изолированной БД. Сравнивать отдельно транскрипцию и план, проверить отсутствие записи до подтверждения и отсутствие дубля после повторного подтверждения. Использовать вымышленные имена и данные; сервер, провайдер, лимиты и итоговый расход фиксировать без секретов. Попытка чтения подписки и профиля поставщика с отдельно предоставленным ключом: 401 invalid_api_key на обоих запросах; живых вызовов распознавания 0.
+
+FORMY live RU/KK/EN27Nov contract: diagnose existing F1 against orchestrator live corpus; product edits only for reproduced defects. Root/currentbranch unchanged, HEADc6a5f1a2; apps/ai_core clean. Gap currently evidence/environment: original run stopped before STT on UTF8 audio.json read through cp1251. No reviewer provider calls; sole next operator is Acceptance after original process exit. Minimal harness fixes: explicit UTF8, include punctuation in existing model limiter, full task/appointment pre-confirm/replay snapshots, fail exit on failed/incomplete cases. Preserve all12 audio hashes/results; no rerun/CI/workingDB/deploy/app-shell/onboarding/KPI/support. Validate offline syntax, wrapper coverage and PCM manifest, then handoff exact hash; live acceptance remains open.
+
+FORMY live diagnostic handoff27Nov: originalrunner exited UTF8/cp1251 beforeSTT; cases/STT/LLM0. Applied harness-only fixes after process exit, preserved original evidence. Offline syntax/wrapper/audio12hash+duration+PCM PASS; runner SHA256 3016ff3503c6e5b92a4765f1d6b3fdf54421294e97ea96feed55b3bffbf06265. Evidence output/formy-live-20261127/diagnostic-handoff.md + review-verification.json. Product unchanged; no reviewer provider calls or app-shell rebuild. Live command acceptance remains pending sole Acceptance operator; do not rerun a partially submitted corpus wholesale. No product failure reproduced, therefore no speculative F1 rewrite or product tests/build.
+
+FORMY live fixes27Nov: live-api evidence6/12PASS exposes unsolicited task client (RU/KK/EN), explicit KK2030 becoming2026, and selected appointment not resolved for all3 move requests. Prior deterministic F1PASS retained; new evidence -> minimal planner grounding/date guard + selected-card target resolution. HEADc6a5f1a2, apps/ai_core clean; foreign WIP preserved. Skills AI grounding/verification reused. No provider/CI/workingDB/ElevenLabs/app-shell/onboarding/KPI/support changes. Required: offline model-reply replay through real turns API, no pre-confirm mutation, exact saved dates/links/target, confirmation/replay, explicit link and relative-date preservation, role/tenant/branch/slot guards; affected suites + system/drift. Live6 rerun belongs independent Acceptance; do not claim end-to-end closure before results.
+
+FORMY live fixes27Nov candidate ready for independent acceptance: six recorded task/move failures reproduced through stock turnsAPI (baseline6FAIL); minimal task link/year grounding + selected appointment resolution implemented. Final157 tests PASS/0skip, check/drift/diff hygiene PASS;17 new regressions/guards include clarification link retention/new-task isolation, explicit links, relative/cross-year dates, current-card tenant denial and typed-ID precedence. Exact5owned files +114input SHA256 freeze: output/formy-live-fixes-20261127/candidate-hashes.json; patch/evidence/6scenario conditions: output/formy-live-fixes-20261127/handoff.md. Final patch SHA256 ff2e0e8910c0e77518e2bf4eff45a6f9eb8602d5e6a98728b05a219e5e345975. Dirty candidate on HEADc6a5f1a24af07f9a30a1c5a72e192be58e874dba; no commit/push yet, independent six live results required. All owned test processes exited; isolated DB cleanup complete. No paid calls/CI/deploy/workingDB/ElevenLabs settings/frontend/app-shell changes. Existing contracts already prohibit invented links/dates and require exact review: no API/schema/permission/notification/BusinessEvent contract change, README/currentcontracts unchanged. Next: sole Acceptance operator uses cached STT for RU/KK/EN task+move, exact hashes/ordinaryAPI/full pre-confirm snapshots/confirm+replay; do not close live delta before its result.
+
+
+## RELEASE-SERVER-20261127 — combined candidate and database preparation
+
+28Nov Formy follow-up: calendar navigation and dentistry card-route context shipped as static-only update 20261128-formy-calendar-b938cf37fe54. Chrome owner submit opened the calendar, then the ordinary schedule query still returned the no-data answer. Exact patient text with card ID returned only the synthetic 14:00 appointment in the server API recheck, with test data rolled back. Frontend tests 8/8, type/i18n/build/budget and asset verification passed. No browser patient fixture was published. Evidence and rollback in output/release-server-20261127/REPORT.md.
+
+28Nov12:53 Asia/Qyzylorda: first server Formy CRM text matrix 6/8 accepted. Empty/populated schedules, named lookup and scoped visits, missing client and task proposal in review passed. Bare navigation did not open the calendar in API or Chrome. Current-client appointment read returned provider_unavailable in the recorded run. Synthetic API records rolled back. Separate authenticated Chrome tab rendered the empty schedule under «Подробнее» and left one QA chat. Evidence in output/release-server-20261127/REPORT.md and formy-crm-text-matrix.log. No implementation changes.
+
+28Nov07:33UTC: permanent text Formy configuration enabled for web and worker. Dedicated server OpenRouter and ElevenLabs keys installed. Live generation and the PlatformaDental owner text API smoke passed, with the test conversation rolled back. ElevenLabs authenticated speech request reached payload validation without audio. Scribe remains disabled, restricted beat active. See the Formy addendum in output/release-server-20261127/REPORT.md.
+
+Current outcome 28Nov07:04UTC: owner-authorized server testing deployment completed, release20261128-candidate-e504edbc; five services active/no restarts;1828 hashes match, public HTTP/build/sign-up validation PASS.63 migrations applied with restored backup/data preservation;1 account/1 business retained. Keys/profile/signup configured; identity/representation remain closed by owner decision. Pilot acceptance still open, no publication/CI. Detailed current evidence: output/release-server-20261127/REPORT.md. Earlier entries below are chronological preparation history, superseded for deployment authorization/status.
+
+Owner request 27Nov in this chat: analyze all current CRM changes, prepare and verify the integrated server release, inspect temporary databases, apply necessary primary-local migrations with backup/rehearsal. Latest owner decision supersedes automatic deployment after checks: report the checks BEFORE deployment; no deployment during this preparation. Preserve server database and, by explicit owner decision, its existing account and PlatformaDental business; remove ONLY confirmed test data after verified backup, with none currently selected. No local business/account data transfer. Market excluded. Do not interrupt others' processes; freeze final source hashes before claiming candidate PASS.
+
+Starting root C:/Users/user/Desktop/PlatformaCRM, branch codex/ui-testing-toolkit, HEAD c6a5f1a2, 437 dirty/new paths. Full manifest, selected gates and operation plan: output/release-server-20261127/PLAN.md and starting-manifest.json. Source review, full isolated release gate, PostgreSQL restore/migration/data-preservation proof and affected UI/API acceptance are required. CI remains manual/not run. No automatic activation of outbound AI/providers or full beat schedule.
+
+Database results: primary PostgreSQL 127.0.0.1:55432/platformacrm started at272 migrations with scheduling0016 pending, no graph conflicts. Separate dental role-review SQLite also272 and same pending migration; quick_check OK. Historical root db.sqlite3 is not active primary (191 migrations), left unchanged. Backup/restore comparison initially failed because the disposable PostgreSQL timezone differed; UTC-normalized comparison and isolated migration rehearsal PASS. Main scheduling0016 then applied:273 migrations,228 tables checked, original-column data unchanged. Evidence: output/release-server-20261127/local-db-rehearsal.json and primary-local-migrate.json, with logs and backup checksum. Server SSH verified with pinned key; fiveCRM services active. Actual deployed manifest cba360ca / artifact tree64d29158 with later overlays; final overlays need review. Server has210 applied migrations and63 pending, no unknown applied migrations (server-migration-plan.json). Existing1 user/1 business retained by owner decision;0clients/0appointments. No server mutations yet.
+
+Release gate in progress: scripts/codex_verify.py --mode full --base-ref cba360ca3ef9bd64316784268f1fd2d44a426a78; log output/release-server-20261127/full-gate-1.log. Base is an actual HEAD ancestor. Preflight initially failed because six already-deleted UI files remained in git ls-files; reviewed their removal integration and staged only these existing deletions, after which stage inventory passed. No runner weakening or restoration of removed UI. Full gate is not yet PASS; no commit/push/deploy claimed.
+
+Status-report verification: session85507 no longer exists, and Win32_Process shows no codex_verify or manage.py test process. Log ends during AI tests without aggregate result or exit receipt. Cause of termination is unconfirmed; do not describe the gate as still running or passed. System check and migration drift passed,5593 tests discovered; full backend and subsequent release stages remain unproven. Candidate remains HEADc6a5f1a2 plus437 dirty/new paths. Required next step: diagnose interrupted run, restore the full gate on stable candidate, complete server migration/configuration rehearsal and artifact review; report before deployment. Main-local migration PASS remains separately evidenced.
+
+
+Release preparation resumed after owner correction: only deployment was deferred; continue all preparation through the final report. Full gate2 uses a hidden supervisor with full-gate-2-result.json exit receipt and candidate-v2-hashes.json. No concurrent product edits during candidate checks. Additional PostgreSQL concurrency/rollout/session checks use their own disposable cluster; frontend node tests are independent.
+
+Server rehearsal PASS: read-only streaming pg_dump restored locally;63 migrations applied210→273. All168 original tables compared: changes only in django_migrations, django_content_type, auth_permission;1 account/1 business retained,0clients/0appointments. Evidence server-db-rehearsal.json/log; no server mutations. Source inventory reconciled1244 deployed Python files against manifest base with LF/CRLF normalization; sole MFA overlay exactly matches candidate. Bounded secret-pattern scan found no tokens (two initial false positives were words in documentation paths).
+
+Confirmed release gaps: latest independent Formy six-case retest2PASS/4FAIL (KK task rejected, three moves wrong local time; no failed proposal confirmed). Server lacks medical keys and approved policies; dental release flag unset, so new candidate signup returns503; migrated existing business still has NULL profile. No synthetic config or automatic feature activation authorized by test evidence. Detailed deployment/backup/rollback plan: output/release-server-20261127/DEPLOYMENT-PLAN.md.
+
+Frontend diagnostic: all439 node tests yielded418PASS/21FAIL; one gate-env case was invoked outside isolated_runtime and needs the correct environment. Proven fixture gaps: missing localStorage for refresh recovery, missing PatientWorkspaceScope import mock, missing nativeEvent for keyboard composition. Minimal delta: repair these fixtures without changing their assertions; settings test must follow the moved dedicated messages editor instead of mounting its removed hook on every settings tab. Product UI unchanged by these repairs; focused node tests required, then full node suite in isolated runtime. Static certification and policy failures remain separately investigated.
+
+Release frontend fixture repairs (no product UI changes): password-session storage, global-search route/retry contract, searchable-select keyboard/native event and third state initializer, dedicated messages-editor scope, route fallback/connector error/import identity labels, shared warning action contract. Focused fixtures12PASS, settings6PASS, route/workspace policy9PASS. Intermediate isolated node sweep440 tests430PASS/10FAIL before the last static-contract repairs; preserve that receipt, final node sweep still required. Remaining suspected policy/certification failures include Google Calendar disconnect tone, native confirms in procurement, missing route certification entries and unsupported API expressions in fallback inventory; do not label all as functional defects or all as harmless.
+
+Deployment detail confirmed: CRM static root is /opt/platforma/releases/20261121-auth-entry-feedback/frontend/dist via Caddy, distinct from backend root. Current published Google client ID captured as public build input without logging credentials. Quality-gate build uses loopback API URL and is NOT the production artifact; a separate same-origin production build is required after deterministic build checks.
+
+Release isolation regression: full gate2 exposed two business-profile failures caused by manage.py loading working .env after safe_environment scrubbed process variables. Boolean-only diagnostic confirmed release flag and medical keys leaked into isolated settings. Stopped only the owned gate2 test child, retaining FAIL receipt; assertions were not weakened. Added a synthetic dotenv-canary regression (red before fix), disabled dotenv loading only when ZANI_QUALITY_GATE=1, and supplied test-only connector key configuration. Normal manage commands still load .env. Verification-tool/runtime suites:21 PASS. Fresh candidate-v3 hashes, full gate3 and PostgreSQL-v2 rerun are authoritative; earlier contaminated full/PG evidence cannot certify the candidate.
+
+Frontend final node sweep:440 total,435 PASS/5 FAIL. Remaining failures: danger tone on Calendar disconnect; unsupported medical API wrapper expressions and outdated fallback report; native confirmation in procurement; unresolved document-route template in certification scanner. Keep these open. Signup browser fixtures now use existing team-access roles button after login, replacing the removed medical-access panel expectation: four affected RU/KK/EN desktop/mobile cases PASS, six unchanged cases passed in prior run. Clinical057 period/totals and058 exact saved PDF tests:3 PASS. Screenshots visually inspected for057 mobile,058 desktop/mobile and signup team-access mobile; PDF mobile is fitted small with zoom control, evidence is draft-preview only, not legal issuance.
+
+Production same-origin build PASS with installed lock286 entries checked and existing public Google client preserved;698 output files. Runtime archive v3 contains1922 files, SHA25654e1e320622a95fe5d822abedd0fe7cab30e0a79b05d469d2b5dc0b0c58fa390; every archived file rehashed, no DB dumps included. Initial archive verification failed on Windows separator normalization; corrected output script and preserved failed attempt. Archive remains NOT_APPROVED_FOR_DEPLOY. Later build/browser/dependency gates are also being run independently to collect their results even if the long backend gate fails. No server changes, CI, publication or deployment.
+
+Current package supersedes the above intermediate archive: platformacrm-runtime-v3-NOT-APPROVED.tar.gz,1828 files, SHA2564757246f1f2259b76b8f138103056943940e27cf5e43f782ff6ad91871070f70. Excluded operator scripts, deploy tests and demo-account seed/prepare commands after checking runtime imports. Existing service-data migrations retained. Report draft output/release-server-20261127/REPORT.md is explicitly unfinished until remaining gates complete.
+
+Fresh isolated full gate3 found signup-document/password tests had relied on working .env enabling registration. Added DENTAL_MEDICAL_RELEASE_ENABLED=True only to those two test classes, retaining all assertions and explicit disabled-release tests. Focused legal/password/dental-signup12 tests PASS in65.605s. Full gate3 continues to collect all failures using its already-loaded earlier fixtures; do not relabel its eventual result as green. Runtime source unchanged by this test-only delta, archive remains the same runtime snapshot.
+
+Independent later stages: mobile owner/manager2 PASS; production/dev Python hash-lock installability PASS; Python and npm audits PASS; final working/index diff hygiene PASS. Initial npm ci hit EPERM on native modules loaded by pre-existing Vite processes. A package-lock=false recovery attempt was stopped before installation because it resolved newer ranges; subsequent normal lock-respecting install restored286 exact version/integrity entries, source package/lock hashes unchanged. Only three recovery directories created by that install were moved to output/locked-install-recovery after absolute-path checks; foreign processes not stopped. Fresh official frontend gate runs after browser shutdown. Host has8GB RAM and about126MB free at observed peak; do not launch more heavy checks concurrently. Full gate3 and isolated PostgreSQL-v2 remain running, with receipts/logs; no final PASS claims yet.
+
+Official frontend retry now PASS (frontend-gate-result.json): npm ci, Vite isolation,8714 i18n keys, TypeScript/build/bundle and hygiene. Source lock unchanged. Server auth read-only check: connector keys configured, device sessions enabled, Redis cache and privileged MFA enabled (server-auth-readiness.json); no values exposed or changed. Migration AST inventory:63 pending =57medical+2integrations+1accounts+1businesses+1procurement+1scheduling; no DeleteModel/RemoveField;22 forward no-op reverse guards plus Google disconnect-date backfill.
+
+Additional signup fixture gap found in MFA owner-registration test and statically confirmed in two-business onboarding fixture. Added explicit release enablement only to that method / onboarding class; CSRF negative tests stay unchanged. Extra focused check is queued after PostgreSQL to limit memory (signup_extra.py, signup-extra-result.json), not yet PASS. Full gate3 still collecting remaining failures from its earlier loaded test snapshot. Runtime archive remains unchanged. Optional user question pending: permission to stop only prior dev/preview servers5193/PID13436,57639/PID8624,59025/PID17352; no answer means no stopping. Main8000/5173 and verification processes retained; this question does not pause preparation.
+
+Owner approved stopping exactly those three dev/preview servers. Revalidated process commands/listening PID/ports, stopped13436/8624/17352; ports closed,8000/5173 still listening, verification continued. Free memory rose to647952KiB. No other processes stopped. Policy review found Google Calendar/Sheets disconnect calls google_oauth.disconnect, which revokes OAuth grants and erases encrypted credentials: danger is valid revoke, not reversible pause. Narrowed the static test classification to those exact two components/handlers; ordinary disconnect still warning. Focused6 PASS. Native-dialog inventory80 calls/48files shows the remaining policy failure is broader than the first procurement assertion; not80 proven functional bugs and no blanket UI rewrite. Final node sweep queued after signup-extra, concurrency1, receipt frontend-unit-final-result.json. Runtime source/archive unchanged by these test-only edits.
+
+Another full-gate fixture failure reproduced narrowly: ProductionReadinessTests unsafe-baseline expected zani.W018 but inherited the new safe synthetic connector keyring. Existing settings-only method failed before fix (readiness-fixture-before.log), then passed after explicitly clearing connector keys/active ID and setting legacy-decrypt/MFA unsafe baseline values in that method's override_settings. This direct invocation is diagnostic, not a completed Django suite. Full ProductionReadinessTests class queued after final frontend nodes (readiness_final.py/result.json). No production checks/assertions changed. Full gate3 continues with earlier loaded fixtures; runtime stability1828 files PASS at20:39UTC, package bounded secret/private-path scan1829 entries including manifest PASS. Final report remains draft until all queued/running checks have receipts. Use output/release-server-20261127/probe.py for compact live status; preserve all earlier attempts.
+
+PostgreSQL-v2 completed all275 tests OK in3969.687s, but command exit1 on test-DB teardown: two remaining sessions blocked DROP DATABASE. Supervisor finally stopped the disposable cluster and cleaned its temp root; main/server DB unaffected. Do not relabel original command PASS. OwnershipConcurrencyTests had close_old_connections in three worker finally blocks; with isolated default CONN_MAX_AGE=60 these need not close live thread connections. Changed only worker finalization to connections.close_all, matching other medical helpers. Focused ownership3 + final procurement-prompt1 rerun with real teardown queued after readiness-final (postgres_cleanup_final.py -> postgres_gate.py cleanup ownership; postgres-gate-cleanup-result.json). No forced DROP/termination of shared sessions, no production connection-policy change. Signup-extra is now running; node/readiness/PG-cleanup follow sequentially to conserve memory.
+
+Signup-extra11 PASS in32.483s (MFA signup, two-business invitation/revoke/isolation, login CSRF). Final node sweep440 tests436PASS/4FAIL/0skip in370.760s; remaining fallback inventory2, native-dialog policy1, route certification1. Readiness class and PG cleanup regression remain queued/running; full backend still running. Latest runtime archive is packaging revision4: platformacrm-runtime-v4-NOT-APPROVED.tar.gz, SHA256e504edbcd4ee9a9a1f53978f55e771a787b74aad76e56bd53d29d808e6259a6a; same1828 runtime files, explicit0644 mode,1829 archive entries including manifest rehashed/scanned,120935150 unpacked bytes. Earlier archives superseded. Operational path inventory confirms shared crm.env/stand.env/media/private/static, absolute stand gate path and old release hardcoded in shared beat launcher; runbook now covers launcher/ExecStart updates preserving allowlist/lock and per-release Python3.12 venv. Server read-only capacity25.7GiB disk free/4.16GiB RAM available, not load acceptance. User asked ETA: estimated45–60min to report from that reply, explicitly not deploy readiness; continue to final receipts/report, no deployment.
+
+Readiness28 and PostgreSQL cleanup4 now PASS, including normal test-DB teardown with CONN_MAX_AGE60. Full gate reached5162/5593, currently migration tests. Four additional medical failures reproduced separately:18 tests,1 failure/3 errors. Schema identity fixture expected4 although current approved storage writes5; legacy fixtures incorrectly retained schema5 document_rules. Historical contact test mocked a time before its role was granted. Test-only minimal corrections preserve crypto/permission/history assertions; repeat18 PASS in10.999s (medical-failure-fixed-result.json). Runtime1828-file stability PASS at21:21UTC. Candidate-final delta from v3 contains only nine test files and STATUS/checkpoint, no runtime changes. Working/index/committed-range diff hygiene PASS; branch/HEAD unchanged. Updated user ETA20–30min from4385 tests, explicitly estimate to report, not deployment readiness. Deployment remains deferred.
+
+Owner superseding instruction during checks: finish candidate checks, deploy all changes to server, verify, then shut down PC. This replaces the earlier deferred-deployment and shutdown-after-report requests. Preserve server DB/account/business; no local test records. Normal non-forced shutdown only after completed work/evidence. Async required target clarification pending: closed verification stand with new registration disabled vs working medical pilot needing real configuration/acceptance. No answer yet; continue independent checks, do not treat elapsed time as approval to weaken gates. Full gate now5165/5593, bots safety and initial-location rollback/restore tests passed; management-transition migration running. CPU activity confirms live work; no new failures. ETA20–30min proved optimistic because migration tests repeatedly rebuild large historical schemas; explicitly corrected estimate, no new unsupported deadline. Report remains draft, no deployment/shutdown yet.
+
+Hourly continuation checkpoint: full gate5414/5593, continuing medical migration guards. Additional failing method DocumentArtifactMigrationTests.test_export_audit_blocks_reverse_before_constraints_change reproduced in isolated module:3 tests,2PASS/1ERROR,617.325s. Guard/audit-preservation assertions passed, then current audit service queried state_revision on partially rolled-back schema. Test-only fix restores leaf schema after checking0038 remained applied, before current audit write. Affected method rerun active (artifact-migration-after-result.json/log; supervisor session31528); unchanged two preservation tests retain PASS. Before receipt/log kept. Total known full-gate failed methods16; first15 covered by successful scoped reruns. Runtime/migration files unchanged. No target answer, deployment, publication or shutdown. Continue collecting full result and focused rerun, then update report and resolve remaining deployment boundary.
+
+Continuation checkpoint28.11UTC: export-audit migration regression nowPASS,1 test205.360s with normal teardown. All16 known failing full-gate methods have successful focused rechecks; original full-gate status is not rewritten. Full gate5484/5593, role-basis migration running; prior reception/participation/document preservation checks passed. Narrow verification-tool correction: functional route scanner now expands only static template literals using supported routeMetadata segments and still rejects dynamic calls. Fixture testPASS; real certification remainsFAIL with11 missing route entries and one wildcard-count mismatch (route-certification-after.log). No fabricated registry/evidence entries or UI edits. Frontend full sweep remains436/440 with the same four failed checks; route failure is now a concrete coverage gap rather than parser limitation. Report/plan updated. Target question still unanswered; no server writes, deployment, commit/push/CI or PC shutdown. Continue full gate to final receipt; then final snapshot/hygiene/report and resolve deployment boundary.
+
+FINAL CHECKS28.11: full gate3 completed5593 tests in19457.385s; raw FAIL39 failures (including subtests),4 errors,182skips. These failures correspond to16 methods, all mapped to passing focused receipts12/11/28/18/1 by FINAL-CHECKS.json; raw full log is preserved. All182 skips are PostgreSQL-only. Reconciliation found22 methods outside the original275-test filename selection. Supplemental22 assertions PASS159.834s but teardown failed; fixed six persistent-thread cleanup blocks across tests_handoff_recovery, tests_schedule_weekdays, tests_import_identity, tests_service_status and tests_resource_booking_concurrency. Repeat22 plus shared-helper3:25PASS183.208s with normal test-DB destruction and temporary-cluster stop. Ownership cleanup4PASS is also retained. No uncovered skip IDs remain. All changes since candidate-v3 are tests/verification tooling/docs; runtime1828 hashes unchanged. The final source/delta manifests are candidate-final-hashes.json/candidate-final-delta.json. Latest route regression retains both direct and template dynamic-call rejection; fixturePASS, actual registryFAIL (route-certification-after-v2.log). Full frontend436/440 and four genuine policy/inventory gaps remain, not hidden by parser repairs.
+
+Delivery boundary: final output/release-server-20261127/REPORT.md and DEPLOYMENT-PLAN.md saved; five remaining groups (frontend, Formy, target environment/owner decision, external acceptance, fixation/deployment). Local primary migration and server-copy63-migration rehearsalPASS; preserved account/business and no local test-data transfer. Runtime archivev4 SHAe504edbcd4ee9a9a1f53978f55e771a787b74aad76e56bd53d29d808e6259a6a remains NOT_APPROVED. No active verification jobs. Main dev8000/5173 retained; only three approved old preview servers stopped earlier. No new paid provider calls, server writes, commit/push/tag/CI/deploy or shutdown. Deployment authorization persists, but closed-stand versus working-medical-pilot question remains unanswered and applicable gates/configuration are not accepted. Next dependent action requires that target decision and resolution of its blockers; shutdown follows verified deployment per latest instruction. This closes the requested checks/report, not the full deployment task. Relevant runtime contracts/README need no behavior updates: application behavior was not changed by late fixture/tool fixes. Existing open acceptance IDs and historical evidence remain intact.
+
+## Formy — взаимодействие с плавающим виджетом, 29.11.2026
+
+Расширена зона наведения снизу, подсветка и фокус помещены внутрь панели, клик по персонажу запускает анимацию с учётом reduced motion. Текст открывается отдельной командой: Enter отправляет, Shift+Enter переносит строку, ввод через IME сохраняется. История и сообщение о распознавании удалены из текстового виджета. Голосовой режим сохраняет обратную связь о недоступности. Существующие сценарии Playwright обновлены для новых действий и проверки нижней зоны. Build/types/i18n PASS. Два изолированных прогона Formy provider остановились до тестов на тайм-ауте webServer (240 с), визуальная приёмка не подтверждена. Срез содержит ранее существовавшие неопубликованные файлы Formy; публикации и деплоя не было.
+
+## Календарь: дневная сетка, 29.11.2026
+
+02.12.2026, повторная проверка окна: принятая изолированная версия → на обычном стенде зафиксированы старый ответ оплат, отказ клинического запроса у медруководителя и сокращённая форма по сравнению с MacDent → расширяем поля регистрации и окно, подключаем штатные полномочия для участников и документов, проверяем актуальный API отдельным локальным процессом. Anti Slop During: существующие токены, видимые ошибки и повтор, единый порядок Tab, мобильная раскладка. Проверяем Django (регистрация, доступ, деньги), типы, сборку и desktop/mobile. Тестовый доступ ограничен текущим демо-аккаунтом и клиникой. Текущие права остальных, схема рабочего стенда, CI, выкладка и неподтверждённые складские операции вне дельты.
+
+Сверка MacDent в Chrome: отдельные данные пациента и заметки записи, время/кресло/врач, флаги первичного визита, ребёнка и напоминания, поля источника/рекомендации; вкладки оплаты, материалов с остатком и стоимостью, участников и документов. Локальная дельта на `0c57e366`, `codex/ui-testing-toolkit`: шире форма, зашифрованные контакты родителей, источник и заметка пациента, контекст выбранного слота, клинические документы медруководителя по филиалу, управление ассистентами через штатные правила, планы пациента и привязанные оплаты/возврат. Склад, второй врач, индивидуальное напоминание, реферальная связь и внешние направления остались без реализации. Изменения в жизненном цикле приёма, правилах выдачи документов, схеме, AI и новых уведомлениях отсутствуют.
+
+Проверки: `manage.py check`, `makemigrations --check --dry-run`, целевая группа Django (71 PASS) и повтор регистрации и локальных прав (9 PASS, включает новое ограничение для медруководителя). Chromium 1440/390 под отдельным медруководителем на SQLite: пять вкладок, оплата и частичный возврат HTTP 201, регистрация с контактами родителей и создание приёма HTTP 201, Escape и возврат фокуса. Снимки просмотрены, `runtime.log`, `build.log` в `output/playwright/dental-calendar-expanded-20261202/`. Устранены плавающий алерт вместо ошибки вкладки и обрезание последней вкладки на телефоне. После раннего WinError32 временная SQLite удалена, отсутствие файла подтверждено. Сквозной прогон завершился кодом 0 с уборкой временной базы. `npm run build` проходил в ходе задачи. При повторе i18n прошёл (9005 ключей), TypeScript выявил ошибки в параллельных изменениях `features/voice/formyCommands.ts` и `features/voice/navigationCommand.ts`. На последней попытке общий gate остановился раньше, на новых строках Formy `medical.formy.*` в словаре медицинского модуля.
+
+Прямые сборки Vite приложения и виджета прошли в отдельный каталог. Рабочая локальная среда `5173/8000`: у членства №31 уже действует прежний dev-доступ CRM, медицинская роль `head` на исходной проверке была ограничена филиалом. Первое изменение откатилось в транзакции на неверном предположении о наличии отдельной CRM-роли у администратора. Уточнённая команда в `output/playwright/dental-calendar-expanded-20261202/grant-local.py` остановилась на `ConnectionTimeout` PostgreSQL до транзакции, повторная проверка `/health/db/` также истекла. Автоматическая проверка отклонила запуск отдельной пары dev-процессов для обычной БД. Сохранили изменения локально, без миграции рабочей БД, commit/push/CI/deploy. Остаток приёмки: применить назначение к членству №31 и проверить пять вкладок после запуска актуального API на рабочем локальном стенде.
+
+Окно приёма из «Главной», 02.12.2026. После локальной проверки сетки и утверждения трёх референсов дельта ограничена календарным входом: сохранённый приём открывается поверх расписания, новая запись сохраняет точный интервал, регистрация пациента остаётся в окне. Вкладки по правам: «Приём», «Оплата», «План», «Участники», «Документы». Переиспользуем CRM-карточку как источник данных, штатные действия с записью и медицинскими документами; для оплат проверяем scoped фильтр, агрегацию и безопасный повтор. Anti Slop и frontend: одинаковая структура шапки, контекст над вкладками, доступный фокус, формы в одну колонку на телефоне. Приёмка: изолированные тесты оплаты, build и браузер desktop/mobile с временным слотом, чтением/переходами и сохранением. Без миграции рабочей БД, CI и деплоя.
+
+Подтверждено на SQLite с миграциями: `check`, `makemigrations --check --dry-run`, `test apps.payments.tests` (22 PASS, реестр приёма, возврат, итоги до пагинации, неверный ID и чужой бизнес). Изолированный Chromium: карточка остаётся над дневной сеткой, вкладка «План» показывает отсутствие связи, тестовая оплата сохраняется по конкретному приёму, открытие осмотра сохраняет дату для возврата, форма пациента показана внутри окна, создание приёма открывает сохранённую карточку. Pixel 7: вкладка финансов скрыта для роли без доступа, окно помещается в viewport и закрывается по Esc. Просмотрены desktop/mobile снимки из `output/playwright/dental-calendar-modal-20261202/`. TypeScript и обе Vite-сборки прошли отдельно. `npm run build` как общий gate заблокирован предсуществующим `voice.learn.dentalBooking` в индустриальном smoke i18n. Перезапуск обычного Django на 8000 заблокирован автоматической проверкой команды остановки процесса; новый API принят на изолированном стенде. Локальный WIP без commit/push.
+
+Отдельный Chromium под назначенным врачом в синтетическом профиле dentistry v2 подтвердил отображение пяти вкладок и чтение медицинских разделов «Участники» и «Документы» через реальные endpoint'ы. У разрешённой роли видна команда приглашения ассистента; при отсутствии данных показаны пустые состояния. Зафиксированы отказ без `medical_participation.create` и успешный повтор после временного 503 на SQLite. Отправку приглашения, выпуск документа и регистрацию с ИИН в этом браузерном прогоне не выполняли; используются существующие сервисы. Скриншоты просмотрены (`output/playwright/dental-calendar-clinical-20261202/`). При завершении тестовый runner получил WinError32 при удалении SQLite, после завершения процесса файл удалён и отсутствие подтверждено.
+
+Дневная «Главная» стоматологии, 02.12.2026 (0c57e366, codex/ui-testing-toolkit). Прежняя дневная сетка и проверенный в Chrome референс MacDent → конкретная дельта по согласованному референсу: один старт для ролей стоматологии, дата вместо постоянного мини-календаря и панели фильтров, кабинеты со сменами и цветом врача, выбор кварталов. Используем существующие права, график, форму и транзакцию записи. Anti Slop и frontend: закреплённые подписи, цвет вместе с именем, доступный выбор по клавиатуре/касанию, белые карточки. Проверки: права и конфликт кабинета/смены на API, browser desktop/mobile, сборка. Локальная работа без CI и деплоя, рабочую БД не мигрируем. Предшествующий WIP маршрутов, расписания, UI и исходящий диапазон сохраняются.
+
+Локально подключены старт стоматологии, дневная сетка, «Управление → Смены» и запись точным интервалом. Кабинет хранится в существующих интервалах графика. Django check/drift прошли, из 50 целевых тестов SQLite прошли 49, один тест требует PostgreSQL. Сборка фронтенда прошла вместе с tsc и проверкой 8974 ключей RU/KK/EN. В изолированном Chromium подтверждены создание приёма на четыре 15-минутных слота с сохранением кабинета, переключение врача при прокрутке, редактор смен и открытие формы на телефоне под ролью ресепшена. Полный браузерный прогон всех ролей в этом срезе не подтверждён.
+
+По запросу владельца на 02.12.2026 локальная «Демо Стоматология» заполнена для просмотра под демо-медруководителем: пять кабинетов, пять специалистов, десять смен и двенадцать тестовых приёмов с меткой `DENTAL-DAY-DEMO-20261202`. Три прежних приёма сохранили время и кабинет. В Chrome подтверждены 15 карточек, окраска интервалов и смена всех пяти подписей при прокрутке. Снимок и квитанция записи в `output/playwright/dental-calendar-home-20261202/`. Миграции рабочей БД, CI, публикация и деплой не выполнялись.
+
+Референс дня реализован как отдельный режим в существующем календаре. Пункт в боковом меню, выбор даты и филиала, мини-календарь на широком экране, колонки кабинетов/специалистов, длительность и статус приёмов, линия локального времени и открытие штатной карточки. Интервалы расписания специалиста открывают обычную форму записи; кабинет отображается по сохранённой резервации. Раздельные стартовые представления ролей и бронирование из колонки кабинета ещё не подключены. Серверные права и схема без изменений.
+
+На локальном PostgreSQL 127.0.0.1:55432/platformacrm в демобизнесе 20 через штатный CRM API/доменный сервис созданы три синтетических клиента без контактов и приёмы 201–203 на 30.11.2026, филиал 21 (пометка CALENDAR-DAY-20261129). В браузере проверены 3 карточки, группировки и открытие приёма 201. Локальные примеры без резервации показаны в «Без кабинета». В отдельной SQLite Playwright desktop-chromium проверил реальные резервации в кабинете, 3 карточки, группировку по специалисту и переход на следующий день: 1 PASS. Первый запуск ограничен 120 с на подготовку webServer; повтор прошёл после отдельной подготовки БД. Build/types/i18n PASS. Публикация остаётся закрытой из-за чужого диапазона и совместных WIP в календаре и навигации.
+
+Календарь, 30.11.2026, общая панель режимов: Anti Slop и frontend, общее положение и прежние компоненты фильтра и даты, без внутренней шапки. День/неделя/месяц используют одну раскладку, старый view=year открывает месяц, годовой запрос снят. В локальном браузере проверены три режима, стабильная позиция фильтров при скролле, визуальная раскладка и открытие фильтра. Build/types/i18n прошли. Серверная схема и права не затронуты. Изменения остаются локальными в общем WIP.
+
+Дневная сетка, 30.11.2026, локальная компоновка: прежняя панель закреплена по позиции, но сетка ограничена 70dvh и на Chrome 1536×639 занимает 447 px; верх и низ мини-календаря расходятся с сеткой. Дельта в текущем календарном WIP (codex/ui-testing-toolkit, 00845874): общая строка для блоков режима «День», использование высоты окна и отдельный скролл расписания. Anti Slop UI/Layout и frontend: прежний ритм отступов, узкая раскладка со складываемой датой, границы скролла внутри сетки. Приёмка: замеры и скриншоты wide/mobile, выбор режима, даты и прокрутка расписания, frontend build. Изменения визуальные, серверных контрактов нет.
+
+Проверка: Chrome 1536×639 — сетка 493 px (+45 px по одинаковому замеру), обе панели от y=122,6 до y=615,2, три учебных приёма на скриншоте, прокрутка с клавиатуры сдвигает интервал, панель сохраняет координаты в трёх режимах. Chrome 390×720 — визуально проверены свёрнутая дата, внутренняя прокрутка сетки и отсутствие горизонтального скролла страницы, дата выбрана через раскрываемый календарь. `npm --prefix frontend run build` PASS (типы, i18n 8824, приложение и виджет); `git diff --check` PASS по затронутым отслеживаемым путям. E2E и CI не запускались для визуальной дельты. Локальный срез включает ранее существующие незакоммиченные зависимости календаря и 17 исходящих коммитов относительно локального origin/main; без commit/push/deploy.
+
+Уточнение владельца 30.11: растянутая сетка принята за основу, мини-календарь должен занимать естественную высоту с общим верхним краем. Anti Slop UI/Layout и frontend: меняется только выравнивание сайдбара, сохраняются размеры сетки и узкая раскладка. Проверка: геометрия и скриншот в Chrome, сборка.
+
+Подтверждено на a31250ea с локальной дельтой: Chrome 1536×695 — общий верх 122,6 px, мини-календарь 393,6 px, сетка 548,6 px, повтор после «Неделя → День» дал те же размеры. Скриншоты 1536×695 и 390×720 просмотрены, на узком экране дата свёрнута, прокрутка по ширине внутри сетки. `npm --prefix frontend run build` PASS, `git diff --check` PASS. Код зависит от существующего локального WIP календаря, исходящий диапазон содержит 18 коммитов относительно локального origin/main. Изменения локальные, без commit/push/CI/deploy.
+
+## Задачи — таблица и модальное окно, 30.11.2026
+
+05.12.2026, выравнивание списков. Десктопная сетка приведена к общим 24/16/17 px. Пагинация Задач и Истории унифицирована с Пациентами и Приёмами. Продолжение выборки по странице подтверждено API. Обычный вход в Приёмы показывает сегодня без восстановления диапазона сессии. Черновая проработка Кампаний отдельная. [Браузер, тесты и границы](../../../output/playwright/crm-list-layout-20261205/REPORT.md).
+
+Согласованный референс заменяет прежнюю разметку и режим загрузки команды одной очередью. Переиспользованы API задач и исполнителей, редактор, команды жизненного цикла, общая модалка и форма приёма. Anti Slop и frontend: действия по правам, видимый фокус и возврат в строку, адаптивная таблица, белая поверхность с общим затемнением. Сервер, схема, роли и рабочие данные не изменены. Приём создаётся штатной формой; ссылка после записи передаётся при возврате, отдельная постоянная связь с новым приёмом в этом срезе не добавлена.
+
+Chrome 1536 px и 390 px: просмотрены таблица и модалка, применён срок, открыт поиск исполнителя в общей очереди, проверены перенос заголовка, Escape и возврат фокуса. На учебном поручении проверены открытие записи с выбранным клиентом и возврат при отмене. `npm run build` PASS (TypeScript, RU/KK/EN, приложение и виджет), `node --test scripts/tests/route-prefetch.test.mjs` 8 PASS, `git diff --check` PASS. Playwright на отдельной SQLite: фильтры, клавиатура, комментарии и черновики, восстановление после 503, экран только для чтения — 8 PASS. Отдельный повтор записи — 2 PASS (desktop/mobile): выбор клиента из задачи, отмена, создание, ссылка на запись и отдельное завершение задачи. Начальный запуск не уложился в 120 с на подготовку webServer, а сценарий записи потребовал учесть выбор филиала и английский формат времени. Срез проверен в `C:/Users/user/Desktop/PlatformaCRM`, `codex/ui-testing-toolkit`, HEAD `70048002` с локальным diff. Предшествующий WIP в TasksPage, TaskInspector и RecordsPage и исходящий диапазон других задач оставляют изменения локальными. Commit/push/CI/deploy не выполнялись.
+
+## Formy — виджет и рабочий диалог
+
+08.12, перетаскивание рядом с уведомлениями. Chromium воспроизвёл ограничение
+по высоте уведомлений в свободной части окна → для маскота и компактного чата
+учитываем пересечение по ширине, боковой чат сохраняет прежнее размещение.
+Срез `aa18241c`, локальная проверка, без выкладки.
+Chromium 2/2 на 1440 и 390 px проверил позицию относительно уведомлений,
+доступность чата, восстановление высоты и черновик. Сборки и бюджет прошли.
+[Проверки](../../../output/formy-alert-clearance-20261208/REPORT.md).
+
+08.12, неразборчивая запись. Пользователь подтвердил запуск и отправку голосовых
+на рабочей локальной вкладке. В журнале отдельного учебного стенда 0 загрузок,
+поэтому отдельный замер шести первых кликов не подтверждён. На скриншоте
+`[outro jingle]` появился как запрос → Chromium до изменения подтвердил
+запрос с этим текстом → перед отправкой Formy отсеивает пустую речь и показывает
+просьбу повторить. Chromium 2/2 на 1440 и 390 px: черновик сохраняется,
+микрофон доступен для новой записи, обычная речь доходит до подтверждения.
+Семь единичных проверок. [Проверки](../../../output/formy-unrecognized-speech-20261208/REPORT.md).
+
+08.12, запуск микрофона. Прежние проверки при готовом Speech API → Chromium
+воспроизвёл кеш «недоступно» с текстовым полем и нулём вызовов захвата → общий
+запуск из виджета и бокового чата ждёт свежий статус и поддерживает отмену.
+Локально, `aa18241c`, совместное дерево, без изменений провайдера или схемы.
+Chromium 2/2 на 1440 и 390 px подтвердил старт, отмену, ошибки и сохранение
+черновика. Для итогового прогона использовались синтетические PCM и расшифровка.
+Сборки и бюджет прошли. Живой SpeechKit и физический микрофон в этом срезе
+не проверялись. [Проверки](../../../output/formy-widget-mic-20261208/REPORT.md).
+
+07.12, единый формат четырёх действий. Утверждённые референсы → в реальном чате короткий ответ мог разорвать черновик записи, а результат показывал служебные названия и номера → переиспользуем расписание, задачи и подтверждение Formy, добавляем структурированное уточнение и карточки создания/переноса приёма и создания/срока задачи. Локально на `aa18241c` в совместном дереве. Не меняем права, доменные операции, события, провайдеры и схему БД. Риски: неверная цель после уточнения, потерянный черновик, устаревший выбор, обход подтверждения, дубли. Проверки: backend изолированно с подтверждением, отказом, повтором и коррекцией, браузер 5173 с текстом и тестовым вводом через микрофон, сборки и бюджет. Отдельно инвентаризируем применимые команды.
+
+На 5173 с изолированным API прошли четыре операции на тексте 1440 px и голосовом пути 390 px с контролируемым PCM и расшифровкой. Сохранены черновик и точная цель, изменения появлялись после подтверждения, повторы не дублировали запись. Django 69/69, system check, drift, переводы, типы, сборки и бюджет прошли. Рабочий Django запущен с `--noreload` до правок, физический микрофон/SpeechKit и обычный рабочий API остаются вне этой приёмки. D03 и клиническая диктовка вне этапа. [Проверки и команды](../../../output/formy-action-format-20261207/REPORT.md).
+
+07.12, непрозрачность маскота. Перетаскивание уже принято → на контрастном фоне через корпус всех восьми кадров видны строки CRM, а при появлении рядом с чатом CSS дополнительно меняет прозрачность → исправляем альфа-канал внутри контура и эффект появления. Канонический срез `aa18241c`, локально. Риски: прямоугольный фон, повреждённый край, потеря позы или перетаскивания. Проверки: сравнение кадров на разных фонах, Chromium на 5173 при перетаскивании и раскрытии, типы, сборки и бюджет.
+
+Локально принято. В восьми кадрах изменён альфа-канал внутри силуэта, сохранены исходные размеры и цвета. У движения при появлении и указании на поле убрано изменение прозрачности. Chromium на 5173 подтвердил неподвижность цвета корпуса при смене фона во время перетаскивания на 1440/390 px и при появлении рядом с боковым чатом. Пространство вокруг силуэта прозрачно. Переводы, типы, сборки CRM и виджета, бюджет оболочки прошли. В локальном объёме открытых критериев нет. [Проверки](../../../output/formy-mascot-opacity-20261207/REPORT.md).
+
+07.12, контекст приёма в голосовом Formy. Текстовый сценарий пары принят → SpeechKit RU вернул 200, но ход пришёл без `current_entity` при отмеченной карточке → чекбокс заменён кнопкой с именем и временем из CRM, согласованный контекст закреплён за записью. Chromium 2/2 на 5173 проверил отправку сохранённой живой расшифровки через синтетический аудиовход, ноль изменений до отдельного подтверждения, обновление статуса, повтор и отмену записи при навигации. Типы, переводы, сборки и бюджет прошли. Живое распознавание на исправленном фронтенде открыто. База `aa18241c`, совместное рабочее дерево, без выкладки. [Проверки](../../../output/formy-card-context-20261207/REPORT.md).
+
+07.12, подтверждение приёма и задача обратного звонка, локально. Принятые отдельное подтверждение и обратный звонок → виджет ограничивает два изменения → добавлена конкретная пара для выбранного приёма. API подтверждает обе версии предложений вместе и откатывает оба действия при сбое. Chromium 1440/390 на 5173 с одноразовой БД подтвердил текстовый сценарий ресепшена двух филиалов, отмену и повтор без дубля. `check`/drift и сборка прошли. Из 53 тестов 50 прошли, 3 старые проверки прав исполнителя задачи остановились в допуске к чату. База `aa18241c`, совместное рабочее дерево, CI и выкладки нет. Следующий критерий — живые RU/KK фразы с физического микрофона. [Проверки и границы](../../../output/formy-confirm-callback-20261207/REPORT.md).
+
+07.12, микрофон для длинной команды. Предыдущий текстовый проход → две физические записи RU/KK получили HTTP 200 от SpeechKit → русский открыл диалог №1, казахский исказил дату и время. Добавлено уточнение для распознаваемой структуры казахской команды, без подстановки даты/времени. По сохранённой расшифровке и «Ертең 11:00» Chrome открыл диалог №9 и подтвердил ровно одну задачу. RU-предложение с микрофона отменено с нулём задач, подтверждение проверено на повторе полученной расшифровки. Локальная дельта `aa18241c`, две одноразовые БД, эффект только после подтверждения. [Расшифровки и границы](../../../output/formy-callback-mic-20261207/REPORT.md).
+
+07.12, длинная команда обратного звонка. Общий серверный прогон подтвердил ограничение одного изменения → для стоматологии добавлен маршрут «чтение завтрашних неподтверждённых → переход в первый связанный диалог → одно предложение задачи» через существующее подтверждение CRM. Chromium на 5173, 1440/390 px, одноразовый API/SQLite: 0 задач до подтверждения и после отмены, одна задача после подтверждения и повтора, отказ для чужого диалога. Срез `aa18241c` с рабочей дельтой. Локальные проверки без вызова модели и выкладки. [Результаты и границы](../../../output/formy-callback-20261207/REPORT.md).
+
+07.12, повторная запись К13 через Formy. Штатный маршрут уже проверен 07.12 → в Formy был доступен просмотр статуса → добавлены открытие формы из завершённого приёма, переход в филиальную очередь и обновление статуса со ссылкой. Chromium на 5173 и одноразовом API/SQLite прошёл две роли на «Севере» и «Юге» (1440/390 px). До отправки ноль поручений, при конфликте 409 ноль новых приёмов, повтор отправки и брони вернул те же ID, врач открыл точный визит. Локальная дельта `aa18241c`, без миграций, выкладки и вызовов модели. Граница широкого набора старых тестов зафиксирована в отчёте. [Контракт, проверки и снимки](../../../output/formy-follow-up-20261207/REPORT.md).
+
+07.12, серверная приёмка Formy по отдельному ТЗ. Релиз `20261206-crm-full-60e6e5cc6b30` и публичная статика сверены. На его коде прошли изолированные проверки CRM и ролей, Chromium 7/7 плюс 1/1 по безопасному отказу длинного запроса на три задачи. Правка названия через штатную модалку создаёт ровно одну запись после сохранения. Подсветка полей на этой сборке отсутствует. Живые STT/TTS, физический микрофон и свободный текст через OpenRouter открыты. Рабочая БД, код и конфигурация не менялись. [ТЗ, команды, итоги и границы](../../../output/formy-server-acceptance-20261207/REPORT.md).
+
+06.12, помощь по открытому экрану. Штатная навигация открывает раздел → сотруднику нужна была помощь с тем, что уже открыто → добавлены локальный обзор, поиск элементов и объяснение видимой блокировки с подсветкой. Изменения в `aa18241c` с общей локальной дельтой, без схемы и новых прав. Chromium прошёл «Задачи» → «Услуги» → форма на 1536/390 px. Проверены пропуск, ручная подсветка, отмена, ввод и отсутствие записи данных. Типы, переводы, сборки и бюджет PASS. Дальше открыта приёмка семантики клинических и прочих специальных экранов, произвольных формулировок и сквозных запросов к другой странице. [Доказательства](../../../output/playwright/formy-page-guide-20261206/REPORT.md).
+
+05.12, голосовой запрос из чата. Прежняя расшифровка оставалась в поле → владелец сообщил о зависании микрофона и ошибке в имени → аудио запускается из клика, после остановки запрос автоматически отправляется с исправленным обращением. Время под репликами. Под `aa18241c` с локальной дельтой доказаны истечение ожидания и освобождение микрофона, один запрос через обычный маршрут и ноль задач до подтверждения. На `5173` подтверждены оба состояния чата. Физический микрофон и живой SpeechKit требуют отдельного прохода. [Проверки](../../../output/formy-widget-layout-20261205/REPORT.md#голосовой-ввод-и-время-под-репликами).
+
+05.12, примыкание бокового чата. Полноразмерная панель → заметный зазор у маскота и снизу поля по отзыву владельца → уменьшено расстояние слева, убран нижний отступ строки ввода. Локальный CSS под `aa18241c`. Chromium 3/3 на 1440 и 390 px, подтверждён возврат поля и панели к краю после уведомления. Сборки и типы прошли, `5173` отдаёт новые стили, просмотр за экраном входа подтверждён на изолированной сборке. [Проверка](../../../output/formy-speechkit-tts-20261205/REPORT.md#примыкание-бокового-чата).
+
+05.12, компактная озвучка и высота. Выбор Жанар подтверждён → в браузере показался системный голос за пределом разрешённого синтеза → в UI остаётся значок только для доступного серверного аудио. Добавлены времена запроса и ответа, боковая панель использует границы рабочего окна и уступает место уведомлению. В рамках `aa18241c` с локальной дельтой прошли Django 28/28, system/migration check, типы, переводы, сборки и Chromium 3/3. На основном стенде новые модули отдаются, повторная проверка под демо-профилем остановилась на входе. [Проверки и снимки](../../../output/formy-speechkit-tts-20261205/REPORT.md#компактная-озвучка-и-высота-чата).
+
+05.12, выбранный голос Formy — после сравнения владелец утвердил Жанар `friendly`. В адаптере локального пилота для RU выбран `zhanar_ru`, для KK — `zhanar`. Chromium 2/2 в одной одноразовой клинике подтвердил два живых вызова SpeechKit KZ по кнопке, воспроизведение, остановку и повтор из памяти. Django 28/28, system check, проверка миграций, сборки и бюджет. Выкладки и CI не было. [Приёмка](../../../output/formy-speechkit-tts-20261205/REPORT.md#выбранный-голос).
+
+05.12, локальный пилот голоса Formy. Выбор системного голоса → единая озвучка Marina для RU и Saule для KK через SpeechKit KZ v3. Пилот опционален для одной учебной клиники. Синтез по кнопке из короткого сохранённого ответа с проверкой роли, видимости, принадлежности диалога и допустимости текста. Микрофон использует прежний маршрут. Проверки: адаптер и HTTP-границы, Chromium с тестовым WAV, до двух обращений к провайдеру на учебных фразах, сборки и типы. Без выкладки и рабочей БД.
+
+Результат на `aa18241c` с локальной дельтой. Django 28/28, system check и проверка миграций. После первоначального отказа для ключа распознавания новый ключ синтеза дал HTTP 200 для Marina и Saule, один запрос на язык. Chromium 2/2 проиграл полученные WAV с побайтовой сверкой ответа, остановил озвучку и повторил её без нового запроса. В браузерной стадии транспорт воспроизвёл записанные ответы, поэтому дополнительных обращений к SpeechKit не было. Только локальная учебная клиника и одноразовая БД. [Проверки, WAV и квитанции](../../../output/formy-speechkit-tts-20261205/REPORT.md).
+
+05.12, локальные подсказки и выбор голоса Formy. Пустая правая панель → до трёх компактных команд по подтверждённой роли и правам, с заполнением черновика. Последний приём — последний завершённый у текущего врача. Для озвучки выбор только из локальных голосов текущего языка. Проверки: API ролей и чтения приёмов, Chromium под врачом и ресепшеном, выбор голоса, сборка, типы и i18n. Только локально.
+
+Результат на `aa18241c` с локальной дельтой. Chromium 3/3 подтвердил подсказки врача и ресепшена на 1440/390 px, фильтрацию собственных приёмов, переход в последний завершённый приём, сводку сообщений и смены, лист ожидания, выбор подходящего локального голоса и восстановление после перезагрузки. Django 73/73, system check, проверка миграций, типы, i18n и сборки прошли. Проверка голоса использовала подмену системной очереди. Реальное звучание и облачный синтез вне среза. [Отчёт и снимки](../../../output/formy-starters-20261205/REPORT.md).
+
+05.12, уточнение владельца по снимку бокового чата. Пробный наклон обрезал лицо краем → отдельный маскот для раскрытого чата, полностью виден снаружи слева. У него собственная анимация покоя, взгляда на поле и переписку, реакция на курсор и запрос. Высота панели и положение маскота синхронизируются при уведомлениях. Приёмка на десктопе и мобильной ширине, в том числе reduced motion, фикстура уведомления и переключение обратно к перетаскиваемому маскоту. Только локально.
+
+Приёмка нового режима на `aa18241c` с локальной дельтой подтвердила, что маскот целиком виден рядом с панелью, реагирует на ввод, прокрутку и курсор, а после готового ответа возвращается к анимации покоя. Проверены запись и расшифровка с виртуальным микрофоном, reduced motion, отсутствие бокового маскота на 390 px, изменение высоты и возврат к прежней высоте после уведомления. [Снимки и проверки](../../../output/formy-drawer-motion-20261205/REPORT.md).
+
+05.12, локальная анимация маскота у правого чата на `aa18241c`. Панель уже открывается поверх страницы → по снимку маскот остаётся прямо у верхнего края → расположить по середине высоты, добавить наклон, взгляд на поле при наборе и реакции на запись, обработку и готовый ответ. Переиспользуем изображения и состояние текущего запроса. Риски: перекрытие управления, залипание позы или курсора и движение при reduced motion. Проверки: Chromium для обычного и уменьшенного движения на десктопе, узкий экран и регрессия бокового чата, сборки и типы. Рабочая БД, провайдеры, выкладка и CI вне среза.
+
+05.12, локальная UX-доработка на `aa18241c`. Прежняя приёмка поз и возврата к ответу → владелец заметил уменьшение, ранний переворот и переход из чата на отдельную страницу → вернуть размер, выбирать сторону по фактическому месту, оставить быстрые входы в текст и голос, раскрывать тот же диалог справа. Риски: обрезание у шапки и низа, потеря черновика, фокуса или отправки. Проверки: 1440/390 px, перемещение и оба режима, отправка и сворачивание, состояние голоса, сборка, типы, переводы и бюджет. Рабочая БД, сервер и CI вне задачи.
+
+Результат: прежний масштаб восстановлен, кнопки «Текстовый чат» и «Записать запрос» раскрываются по доступному месту. Список активности убран из панели маскота. Отправка «привет» и ручное раскрытие открывают текущий чат справа без перехода. Chromium 3/3 подтвердил также сохранение черновика, обработку в свёрнутом виде, фокус ответа, мобильную расшифровку и отсутствие записи до подтверждения. Типы, i18n, обе сборки, бюджет и 12 Node-тестов прошли. Физический микрофон и провайдеры остаются за границей этого прогона. [Приёмка и снимки](../../../output/formy-widget-layout-20261205/REPORT.md).
+
+05.12, второй этап маскота принят локально. Статус одного свёрнутого запроса → добавили «Активность Formy» с пятью недавними личными диалогами и позами записи, обработки и готового ответа. Список использует штатный приватный API, обновляется во время обработки и скрывает архивные записи и записи со скрытым заголовком. Chromium 4/4 на 1440/390 px подтвердил открытие точного диалога, сохранение текущего черновика, обновление статуса, недоступность чужого диалога, статичную позу при reduced motion и регрессию первого этапа. Дельта фронтенда на `aa18241c`. Реальный микрофон, сервер и CI вне этапа. [Приёмка и снимки](../../../output/formy-mascot-activity-20261205/REPORT.md).
+
+05.12, первый этап маскота завершён локально. Прежний вызов из хедера и два размера чата → аудит показал перекрытие шапки, сброс позиции и отсутствие статуса свёрнутого чата → уменьшили маскота, сохранили координаты и добавили переход из статуса к нужной реплике. На 1440/390 px проверены удержание границ, повторный вызов, раскрытие вверх, уменьшенное движение, «Ответ готов», «Нужно подтверждение», одна отправка, отсутствие задачи до подтверждения и возврат черновика при ошибке. Типы, i18n, сборки, бюджет и 23 Node-теста прошли. Дельта фронтенда на `aa18241c` в каноническом каталоге. Реальный микрофон, серверный стенд и CI вне этапа. Отдельный список активности и новые кадры персонажа остаются возможным следующим улучшением интерфейса. [Прогон и снимки](../../../output/formy-mascot-local-20261205/REPORT.md).
+
+05.12, уточнение интерфейса. RU/KK: техническое имя Inbox в пользовательском тексте → «Сообщения» / «Хабарламалар». Сохраняем маршруты, ключи и прежние команды, добавляем варианты с новым названием. Сверяем строки, сводки, уведомления и доступный UI в обеих локалях. Отдельно уточняем выбор показанного в предвизитной сводке приёма. Только локальный checkout, база `aa18241c`, предшествующий WIP сохраняется.
+
+05.12, результат: словари, подсказки, уведомления и серверная сводка переведены. История использует локализованную подпись для сохранённых системных сводок, фразы пользователя сохранены. Предвизитная команда берёт ID из открытой записи назначенного врача. [Результат и границы](../../../output/formy-messages-localization-20261205/REPORT.md).
+
+05.12, следующий локальный этап по поручению владельца. B04: прежние уведомления автору при смене статуса и уровни просрочки в очереди → проверить доставку при просрочке поручения → переиспользовать сроки CRM, уведомлять автора с действующим доступом, хранить атомарный ключ срока/уровня. D03, рабочие данные, CI и выкладка исключены. Риски — дубль, устаревшие права и неверная видимость филиала. Гейт: изолированные тесты порогов, повтора, смены срока и прав, соседние напоминания, check/drift и доступный маршрут Formy. База `aa18241c`, сохраняем существующий WIP.
+
+05.12, продолжение завершённого среза: эскалация B04 использует существующие пороги CRM, уведомление автору, штатную ленту и повторяемую транзакцию. F1 добавляет подтверждение начала работы с выбранной заявкой и чтение штатной очереди сделок без следующего шага. D02 проверен на синтетических ответах YCloud. [Отчёт, точные проверки и остаток](../../../output/formy-escalation-20261205/REPORT.md).
+
+05.12, владелец поручил продолжить этапы с автоматической утренней сводки. Локально, D03 пропускаем, проверяем по затронутым сценариям. B02: принятая сводка по запросу → личное расписание по времени клиники → одна приватная сводка и штатное уведомление за локальный день. Использовать действующие права и повторную проверку при чтении. Без провайдера и внешних отправок. База `aa18241c`, предшествующий WIP сохраняется. Проверки: границы суток, повтор тика, разные филиалы/роли, отзыв допуска и ссылка на точный чат.
+
+05.12, результат продолжения: ежедневная сводка Inbox включается сотрудником в настройках Formy, время по умолчанию 09:00. События записей взяты из штатного журнала, переходы в диалоги проверены. B04 принимается только выбранная открытая задача исполнителя, затем автор с правом просмотра получает уведомление по статусу. D05 показывает ровно доступные метрики вкладки команды. Браузер выявил, что старый снимок прав мог скрыть новую сводку. Чтение исправлено свежим пересчётом и проверкой Inbox/Formy. [Прогон, остаток и ограничения](../../../output/formy-inbox-schedule-20261205/REPORT.md).
+
+04.12, владелец разрешил пройти остаток ТЗ одним локальным прогоном с целевыми проверками. D03 исключён из этой работы, согласованные сводки и единственный вход из хедера сохраняются. База `aa18241c`, `codex/patients-list-reference`, существующий WIP. Очередность: D04 → D02/B01–B04 → D01 → D05–D07 → F1–F3 и оставшиеся критерии. Использовать действующие правила документов, CRM ACL, реальные источники и утверждённые команды. Переходить к независимым сценариям, если часть требует утверждённой методики, производственных поставщиков или отдельного решения. Локальная проверка статусов, ролей, точных ссылок и затронутых жизненных циклов. Без CI, выкладки, рабочих данных и внешних отправок.
+
+04–05.12, фактический результат прогона: контроль обязательных полей и доступ к шаблонам/правилам (D04), Inbox за предыдущий день и подтверждение выбранной записи с отдельным просмотром (D02/B02), проверка готовности осмотра (D01), сводки руководителя и подтверждённых оплат/возвратов (D05/D06), статусы повторной записи, поручений и личных закупочных заявок (B04/D07), чтение лидов и сделок, локальная озвучка, справка по аналитике/автоматизациям и рабочее место поддержки (F1–F3/S01). Модули, роли и уведомления определяются штатными разрешениями. Проверки 69 Django, 12 Node и 2 Chromium, check/drift, i18n, TypeScript, Vite и бюджет. Остаток по каждому ID, проверенные источники и снимки в [отчёте](../../../output/formy-roadmap-local-20261204/REPORT.md). Без рабочих данных, внешних провайдеров, публикации и выкладки.
+
+Вход из хедера, 04.12. Ранее локально подтверждён ручной осмотр. Повторный обзор обнаружил отдельные кнопки Formy в карточках CRM и остаток клинической диктовки в редакторе назначений. По решению владельца оставляем один вход из общего хедера и голос в чате. Убираем дополнительные точки входа, а подсказки по приглашениям, сменам и листу ожидания показываем как штатные сообщения CRM. Проверяем клиентские маршруты и ручное назначение в изоляции, типы и сборку. Риски: потеря контекста приёма, сохранения черновика и ссылок на исходные записи. Только локальная проверка.
+
+Результат 04.12. На `aa18241c` с рабочими изменениями остался единственный вызов виджета из общего хедера. Chromium 6/6 суммарно: ответ Inbox внутри панели и точные ссылки для владельца/ресепшена, предвизитная сводка и ручной приём, сохранение и повторное открытие назначения RU/KK без действий диктовки. Типы, i18n, обе сборки и бюджет прошли. Изменения остались локально. [Команды, исходы и снимки](../../../output/formy-header-only-20261204/REPORT.md).
+
+04.12, D01 — предвизитная сводка из открытого назначенного приёма. Существующие справка и клинические переходы → отдельное аудируемое чтение признаков: сохранённая жалоба или содержательное примечание записи, выполненные процедуры и записи об аллергиях из завершённых осмотров, доступные незавершённые этапы активных планов. Ссылки ведут к точной версии источника и штатному плану. Данные показываются в текущем окне Formy без постоянной истории и моделей. Срез `aa18241c` с параллельной работой. Риски: чужой пациент, смена/отмена записи и роли, перепутанные проекты и фактическое лечение. Проверки: врач и запреты, история и источники, данные/пропуски, аудит/no-store, Chromium из приёма и по ссылкам, types/i18n/build. Только изолированная база, без CI и выкладки.
+
+04.12, D01 — предвизитная сводка принята локально. Назначенный врач на 1440/390 px получил четыре раздела, открыл точную версию осмотра из другого филиала и активный план. Панель при переходе скрывается. Django 49/49, Node 13/13, Chromium 2/2, check, drift, типы, i18n, сборки и бюджет прошли. Клиническая диктовка остаётся отдельным сценарием D01. [Проверки](../../../output/formy-previsit-20261204/REPORT.md).
+
+04.12, D01 — диктовка осмотра и одонтограммы. Ранее К15 принял диктовку текста осмотра и назначения. В основной карточке осмотра не подключён существующий механизм помощи поля; редактор зуба без голосового ввода. Подключаем помощь в основной маршрут и расширяем тот же защищённый preview/accept для выбранного зуба, с разбором явного FDI и однозначной поверхности из утверждённого справочника. В форму переносится наблюдение, сохраняет врач штатной командой. Срез `aa18241c`, локально; синтетическая речь, без провайдерских вызовов, выкладки и CI. Риски и проверки: ошибочный номер/поверхность, постоянный/молочный зуб, поздний ответ, отзыв/чужой пациент, отсутствие записи до save, регрессия К15, проверки Django и Chromium desktop/mobile, типы/i18n/build.
+
+04.12, D01 — локально приняты диктовка «Жалоб» в основной карточке и наблюдение в одонтограмме. Назначенный врач подтвердил RU 16, KK 55 и EN/auto 17, отклонение неверного зуба и позднего ответа, отсутствие клинической записи до ручного сохранения и открытие сохранённой истории. Django 90/90, Node 3/3, Chromium 4/4, check/drift, типы, i18n, сборки и бюджет прошли. Срез `aa18241c` с локальным diff. В scope локального кода и проверок остатка нет. Реальные медицинские аудиоданные, точность STT и приёмка согласованного провайдера остаются открытыми. Без коммита, публикации, CI и выкладки. [Отчёт и снимки](../../../output/formy-tooth-dictation-20261204/REPORT.md).
+
+04.12, D01 L14/L15, подготовка живой приёмки. Предыдущая синтетика подтверждала цифровой FDI, в реальном wire contract Scribe обнаружено `numbers_format=words`. Минимальная дельта — цифры в диктовке одонтограммы, прежний формат других вызовов. Срез `aa18241c`, независимый локальный API/adapter тест для FDI и запрета отправки без политики. Сквозной прогон физического микрофона только под врачом на учебных фразах и с согласованным клиническим аккаунтом. HEAD и исходный рабочий diff сохранены, без изменений рабочей БД, privacy/retention, CI и выкладки.
+
+04.12, D01 L14/L15 — локальный preflight. Дефект цифр воспроизведён и исправлен, Django 49/49, Node 3/3, check и drift прошли. Windows видит Realtek. В окружении и локальных профилях нет утверждённой `MEDICAL_SPEECH_POLICY`; тест врача воспроизвёл HTTP 503 с нулём отправок и медицинских записей. Живой звук и STT не приняты. Следующий шаг зависит от источника согласования и конфигурации тестового медицинского аккаунта с нулевым хранением. [Проверки и учебные фразы](../../../output/formy-clinical-live-preflight-20261204/REPORT.md).
+
+04.12, D01 L14/L15 — проверка SpeechKit KZ для медицинского контура. Общий голос CRM подтверждён ранее, клинический API разрешал только Scribe. Минимальная дельта — повторное использование потокового адаптера SpeechKit KZ через отдельную клиническую политику и credential, с отключённым логированием, учётом нормализации FDI и сохранением существующего авторства и ручного save. Срез `aa18241c`. Риски: смешение профилей, чужой врач и клиника, подмена квитанции, неверный FDI/повтор сегмента, ошибки провайдера. Локальный транспорт/API/UI, одноразовая БД, без публикации. Живой микрофон требует подтверждённого тестового аккаунта и участия владельца.
+
+04.12, D01 L14/L15 — SpeechKit KZ проходит локальный маршрут с имитацией gRPC. Django 55/55, Chromium 3 одонтограммы RU/KK/EN и 1 поле «Жалобы» под врачом. Пользовательские действия, ручное сохранение и повторное открытие проверены. Публичные условия исключают специальные и охраняемые сведения. Для живого учебного прогона нужны подтверждение использования ключа и физический микрофон. Провайдерских вызовов, публикации, CI и выкладки нет. [Проверки](../../../output/formy-clinical-speechkit-20261204/REPORT.md).
+
+04.12, решение владельца по пилоту. Ранее локально приняты подсказки в полях → владелец исключил диктовку и автоматическое оформление из приёма → убраны точки входа в форме и одонтограмме. Календарь открывает ту же страницу приёма, отдельный редактор назначения в карте пациента остаётся вне этой дельты. Живой тест отменён. Срез `aa18241c`, без выкладки и CI. Проверки: назначенный врач, отсутствующие блоки, ручное редактирование/перезагрузка, штатный вход Formy, типы и сборка.
+
+04.12, пилот — Chromium 2/2 на отдельной SQLite. Врач открыл предвизитную сводку из общего хедера, сохранил наблюдение зуба вручную и прочитал ручную жалобу после перезагрузки и перехода из календаря. API клинической помощи не вызывался. Типы, i18n, сборки и бюджет прошли. В пределах пилотной дельты остатка нет. Без провайдерских вызовов, коммита, CI и выкладки. [Проверки](../../../output/formy-pilot-manual-visit-20261204/REPORT.md).
+
+04.12, D02/B02 — локальная сводка «Что требует моего внимания?»: действующие чтение и статусы Inbox → общие счётчики и ссылки в Formy. Диалог не хранит филиал, известная область следует из настройки агента; для сотрудника с ограниченными филиалами допускается только явно заданное множество филиалов агента целиком внутри разрешённой области, с сохранением штатного VIEW/OWN. Один бизнес Formy, только чтение, без внешнего планировщика, сообщений, новых прав и схемы. Срез `aa18241c` с параллельными изменениями. Проверки: штатные API и Chromium под владельцем/ресепшеном двух филиалов, паритет, прямые ссылки, закрытие, пустая очередь, отзыв и чужой бизнес; сборка и системная проверка. Без выкладки и CI.
+
+04.12, D02/B02: локально принят ответ Formy по запросу. Цифры совпали с Inbox под владельцем и ресепшеном, Chromium открыл точные диалоги двух филиалов. Django 81/81, Chromium 2/2, check, drift, TypeScript, i18n, сборки и бюджет прошли. Первая миграционная база выявила коллизию имени агрегата, итоговый кандидат проверен на отдельной схеме из моделей. Остаются сводки по расписанию и координация B04. Рабочая база, внешние провайдеры, CI и выкладка не использовались. [Проверки](../../../output/formy-inbox-attention-20261204/REPORT.md).
+
+04.12, D02 — передача смены. Проверенная сводка Inbox остаётся отдельной → рабочий запрос на сводку записей и задач → добавить чтение четырёх групп из хедера. Срез `aa18241c` с параллельными изменениями. Переиспользовать CRM scope, интервалы и статусы записей и задач. Проверить паритет счётчиков, прямые переходы, недоступный филиал и бизнес, отзыв прав, пустой день, отсутствие изменений CRM и вызовов модели, затем Chromium под владельцем и ресепшеном. Изолированная база, без выкладки и CI.
+
+04.12, D02 — сводка передачи смены по запросу принята локально. Владелец видит оба филиала, ресепшен — свой. Четыре счётчика сверены с CRM, прямые переходы приняты, дата и запреты проверены. В задаче со связанным приёмом учитывается видимость приёма. Django 95/95, Chromium 4/4, типы, переводы, сборки и бюджет прошли. Остатка по локальной сводке нет. Лист ожидания и координация задач отдельны. Внешних вызовов, рабочей БД, коммита, публикации, CI и выкладки нет. [Доказательства](../../../output/formy-shift-handoff-20261204/REPORT.md).
+
+04.12, D02 — лист ожидания. Сводка передачи смены принята → владелец поручил подбор на отменённое окно и отдельно референсы → выделить очередь ожидания и предложение точного интервала. Роль ресепшена с действующими правами записи/клиента и филиала, владелец с сетевым доступом. Formy предлагает по филиалу, услуге, врачу и пожеланиям. Согласие на конкретное время фиксирует ресепшен после контакта, запись отдельным действием через штатную проверку и сервис CRM. Ожидание и предложение не резервируют окно. Медицинские поручения, автоматическая связь с пациентом и перенос действующей записи вне этой итерации. Миграция очереди и предложений, аудит действий, штатные события и уведомления новой записи, без модели. Срез `aa18241c` с параллельными изменениями, только изолированные базы/порты. Проверки API и Chromium на двух филиалах, отказ и повтор, гонка окна, сохранённые ссылки и кнопка рядом с датой, системная проверка, миграция, типы и сборка. Без CI и выкладки.
+
+04.12, D02 — локальная очередь принята. Под владельцем видны совпадения двух филиалов, каждый ресепшен видит свой. Через API оба филиала завершили свободную запись после согласия. В Chromium кнопка рядом с датой на 1440/390 px, отмена и предложение в обоих филиалах, запись на Севере и 409 после конкурирующей записи на Юге. SQLite с миграциями 44/44, финальные модели 45/45, Chromium 2/2, check/drift, типы/i18n/терминология, сборки и бюджет прошли. В объёме локального пилота остатка нет. Автоматический контакт, самостоятельное согласие пациента через сервис и перенос действующей записи не входят в эту дельту. [Доказательства и три референса](../../../output/formy-waitlist-20261204/REPORT.md). Без рабочей БД, коммита, публикации, CI и выкладки.
+
+04.12, D02 — перенос из листа ожидания. Прежний сценарий новой записи принят → владелец добавил перенос → участвует единственный будущий визит по той же услуге, в том же филиале и у того же врача. Ресепшен видит исходное и предлагаемое время, фиксирует согласие; CRM сверяет версию записи, разрешение на перенос, условия визита и окно под блокировкой расписания. Переиспользуем штатный перенос с его событиями и уведомлениями, текущий аудит и детерминированный подбор Formy. Добавляем снимок предложения в миграции; рабочая БД, внешние контакты, платные провайдеры, CI и выкладка вне scope. Срез `aa18241c` с существующим локальным WIP. Приёмка: две филиальные роли, сохранённые ID/длительность/цена, запрет до согласия, конкурирующее окно, изменившаяся исходная запись, повтор и регрессия создания. Сначала изолированные API-тесты, затем миграции, зависимые suites, типы/i18n, сборка и Chromium.
+
+04.12, D02 — перенос принят локально. API обоих филиалов сохранил ID, цену и длительность, отказы до согласия, при занятом окне, изменившейся записи и отзыве права подтверждены. Chromium 2/2: Север перенёс запись 17:00 → 15:00 и открыл тот же визит, на Юге HTTP 409 сохранил 17:00. Прошли 92 теста функциональных/зависимых групп и отдельно повтор миграционного теста 1/1 после коррекции исторической фикстуры. Проверены `check`, drift, типы, словари, терминология, сборка и бюджет. В согласованном местном сценарии остатка нет. Автоматический контакт, перенос между врачами/филиалами и rollout остаются вне этапа. [Отчёт, снимки и логи](../../../output/formy-waitlist-move-20261204/REPORT.md). Рабочая БД, CI и сервер не затрагивались.
+
+#### Лист ожидания — восстановление локальной схемы 05.12.2026
+
+Принятый D02 → оба GET на локальном стенде под демо-врачом вернули HTTP 500, `UndefinedTable scheduling_waitlistentry` → операционная дельта схемы. Рабочая PostgreSQL отставала на `scheduling.0017_appointment_waitlist` и `0018_waitlist_reschedule`. План до 0018 содержал ровно эти две миграции. По прямому разрешению владельца выполнен `manage.py migrate scheduling 0018_waitlist_reschedule --noinput` без резервной копии. Журнал миграций увеличился ровно на два ожидаемых элемента, обе таблицы и поля исходного визита в предложении подтверждены.
+
+В транзакции PostgreSQL `READ ONLY` исходные обработчики `/api/appointment-waitlist/` и `/api/appointment-waitlist/openings/` с тем же аккаунтом, клиникой и датой вернули 200. Затем оба реальных GET под тем же демо-врачом вернули HTTP 200 в локальном серверном логе в 00:20 по времени клиники. Изолированная проверка `manage.py test apps.scheduling.tests_waitlist apps.scheduling.tests_waitlist_migration --noinput -v 2` прошла 9/9, включая границы филиалов и сохранение согласий при обновлении. [Журнал](../../../output/local-dev/waitlist-migration-verification-20261205.log). Визуальная проверка текущей вкладки Chrome остановилась на таймауте расширения. `aa18241c`, канонический checkout со сторонними изменениями. Код, остальные миграции, серверный стенд и CI не затрагивались.
+
+#### Остальные миграции локальной PostgreSQL — 05.12.2026
+
+Восстановлен лист ожидания → владелец разрешил применить весь остаток к тому же локальному кластеру. План на `aa18241c`: `ai_core.0010`, `integrations.0016–0017`, `medical.0058–0062`, `onboarding.0001`, `outreach.0004`. Девять новых таблиц и одно nullable-поле кампании, без миграций данных. Риски: ошибочная цель, дрейф плана, блокировки и доступность API. Перед применением сверить закреплённую локальную БД, план и читаемую локальную резервную копию. После проверить точную дельту журнала, схему, `migrate --check`, системные проверки и `/ready/`. Код, CI и сервер за пределами операции.
+
+Первая попытка остановилась до записи из-за таймаута локальной PostgreSQL. После успешного подключения `READ ONLY` план и хеши файлов перепроверены. Для этого широкого пакета сделан локальный `pg_dump --format=custom` в игнорируемом `output/local-db-maintenance/migrations-20261205/postgresql-g4nhletr/`. `pg_restore --list` и чтение всех секций архива прошли, SHA-256 записан рядом. Восстановление базы из архива не выполнялось.
+
+`manage.py migrate --noinput` применил 10/10, дельта `django_migrations` совпала с планом, файлы миграций совпали по SHA-256. `manage.py migrate --check` и `manage.py check` прошли. Сверены столбцы девяти новых таблиц и nullable `outreach_outreachcampaign.workspace`. После прежнего таймаута `dev.ps1` запустил отсутствующий Django API, остальные локальные процессы переиспользованы. Лаунчер завершился с кодом 0, readiness через Vite вернул HTTP 200 с `database: ok`. Это проверка установки схемы и доступности, продуктовые сценарии и внешние каналы в этой операции не запускались.
+
+04.12, Formy v1.1 D03/B03 — первый сценарий ассистента врача. D02 принят → владелец продолжил ТЗ → сводка подготовки на сегодня и завтра из принятых назначений. Сверенный ТЗ v1.1, SHA-256 `4caab260100f6741f7a0103815b5933ce1858c136d582e648c0186a6a299fad4`, §4 D03 и §5 B03. Показывать время, филиал, врача и забронированный кабинет, переход в разрешённое рабочее место. Проверять живое основание назначения на исходном уровне доступа, не возвращать идентификаторы пациента, контакты и клинический текст. Утверждённый чек-лист, факт стерилизации, отметка готовности и закупки остаются отдельными критериями полного D03. Нет миграций, LLM, внешних уведомлений или мутаций предметных данных, сохраняется аудит чтения. `aa18241c`, локально с существующим WIP. Изолированная приёмка API и Chromium с двумя филиалами, ожидающим/отозванным назначением, ролью без доступа и точной ссылкой, плюс смежные регрессии, системная проверка, схема, типы и сборка.
+
+04.12, D03/B03 — сводка принята в выделенном объёме. Север видит два принятых назначения, третье ожидает принятия и скрыто из Formy. Юг видит своё назначение с отсутствующей бронью кабинета. Прямые ссылки открывают именно исходные назначения, подстановка чужой ссылки даёт 403 в обоих филиалах. Django 29/29 на временной базе с миграциями, Chromium 2/2 на 1440/390 px с русской/казахской командами, check/drift, типы, i18n, терминология, сборка и бюджет. Первый оставшийся критерий D03 — утверждённый регламент подготовки и источник фактических отметок. [Отчёт и снимки](../../../output/formy-assistant-preparation-20261204/REPORT.md). Без внешних вызовов, изменений рабочей БД, публикации, CI и выкладки.
+
+04.12, решение владельца по Formy D03: в пилоте остаётся проверенная сводка. Чек-лист и журнал стерилизации отложены, полный D03 остаётся открытым. Следующий срез Formy v1.1 D04 — очередь документов на проверку медруководителем. Используем исходное правило и актуальное представление конкретной версии, действующие медицинские/CRM права и филиалы, штатное подтверждение в рабочем месте документа. В чат идут только время, филиал и ссылка, чтение аудируется. Без миграций, подтверждений из чата, включения подписи, изменений рабочей БД, CI и выкладки. `aa18241c`, локальный WIP. Приёмка: актуальная очередь, исключение старого/подтверждённого цикла, фильтрация доступа, точная ссылка и повтор после обычного подтверждения. Фокусные API и смежные тесты, system/drift, Chromium, типы и сборка.
+
+04.12, Formy D04 — сводка проверки принята локально. Под медруководителем открылся документ филиала Север, версия 1 подтверждена, повторная сводка пуста. Под врачом запрос и прямая ссылка вернули 403. API подтвердил филиал, отзыв прав, повторную передачу, сохранённое правило и закрытие доступа при сбое аудита. Django 54/54 на изолированной БД с миграциями, Chromium 2/2 на 1440/390 px, check/drift, типы, i18n, терминология, сборка и бюджет. Дальше по D04 остаётся контроль обязательных документов и подписей вне текущего цикла подтверждения. [Отчёт и снимки](../../../output/formy-head-review-20261204/REPORT.md). Без рабочей БД, CI, публикации и выкладки.
+
+04.12, Formy D04 — следующий локальный срез: очередь проверки уже принята, но не обнаруживает отсутствующие документы и подписи. Сводка из хедера использует правила обязательности по приёму, сохранённую версию и проверяемое свидетельство подписи. Для отсутствующего документа ссылка на приём, для сохранённого — на его конкретную версию. Граница — действующая роль медруководителя, медицинские и CRM-права на данные и ссылки, аудит чтения, без изменений документов, уведомлений, BusinessEvent, провайдера, миграций и рабочей БД. База `aa18241c`, рабочая ветка `codex/patients-list-reference` с предшествующим WIP. Проверки: API статусов и границ доступа, старый цикл и синтетическая подпись, прежняя очередь, check/drift, Chromium из хедера со ссылками, локализация и сборка.
+
+04.12, результат среза D04: из хедера Formy показывает отсутствующие, незавершённые и неподписанные обязательные документы с датой, филиалом и ссылкой. В Chromium проверены оба перехода и 403 под врачом, снимки 1440/390 px. Django 74/74 на одноразовой схеме моделей, check/drift, Node 11/11, i18n, типы, Vite и бюджет. Прогон с полным графом миграций прервался до тестов при параллельной правке импорта формы 057/у. Повтор со схемой моделей выполнен после восстановления импорта. Остаток D04 — действительные подписи и остальные сценарии медруководителя по ТЗ. [Отчёт и снимки](../../../output/formy-head-gaps-20261204/REPORT.md). Без публикации, CI, рабочей БД и выкладки.
+
+03.12, стоматология D01/D04 — пользователь поручил расчёт 057/у за выбранный период и приёмку под медруководителем только локально. Существующий серверный итог посещений по дате, филиалу и врачу принят ранее. В Formy период теряется в переходе. Дельта — передать однозначный диапазон в штатный предпросмотр, сохранить ручной выбор при неопределённом запросе и очищать устаревший результат при изменении фильтров. Риски — неверный локальный день, старый результат, выход за филиал и подмена расчёта выпуском. Гейты — разбор дат и лимит 31 день, API прав и подсчёта, Chromium с синтетическим месяцем и медруководителем, сборка. Без выкладки, CI и изменений рабочей БД.
+
+03.12, D01/D04 результат: Formy передаёт в 057/у явные даты либо текущий/прошлый месяц клиники. Медруководитель проверил контрольный ноябрь и 30.11 в Chromium 1440/390, итоги 2 и 1, 403 за филиал вне медицинского назначения, отсутствие расчёта до клика и очистку прежнего итога при смене периода. Django 3/3, Node 12/12, i18n, TypeScript, Vite приложения/виджета и бюджет PASS. Колонка посещений принята локально, официальная ведомость и оставшиеся графы идут отдельно после подтверждения правил и контрольных данных. [Проверки и снимки](../../../output/formy-clinical-057-period-20261203/REPORT.md).
+
+03.12, приоритет владельца — стоматология, локальная реализация. D01, форма 058/у: прежняя проверка готовности и открытия сохранённой версии сохранена. В открытом приёме найден разрыв между проверенным осмотром и общей ссылкой на документы пациента. Сохраняем контекст до штатного предпросмотра конкретного приёма и читаем только его завершённый осмотр через существующий scoped API. Риск — неверный осмотр при нескольких приёмах одного пациента и доступ к чужому документу. Гейты — Chromium на синтетической клинике с двумя осмотрами одного пациента, сохранённой версией и отказом ресепшена, сборка и API выборка. Сервер и второй отраслевой пакет вне этапа.
+
+03.12, локальный результат D01: `formyClinical.ts` передаёт `history_appointment_id` в проверку завершённого осмотра и ведёт в `tab=documents&form=058` того же приёма. Chromium 2/2: два осмотра, сохранение и PDF правильной версии, ассистент и запреты ресепшену. Django 27/27, Node 11/11, i18n, TypeScript, Vite приложения/виджета и бюджет PASS. Сервер и рабочая БД не менялись. Для следующего среза открыта положительная приёмка 057/у под медруководителем. [Проверки и снимки](../../../output/formy-clinical-058-context-20261203/REPORT.md).
+
+03.12, живая приёмка F1 после замены тестового ключа: сохранённая KK расшифровка SpeechKit → OpenRouter ZDR → одна задача с правильными датами. До коррекции RU маршрут выбрал `appointments/update`, KK `reschedule` оставил пустые `values`; записи не изменились. Изменены подсказки маршрута и форма предложения. 59/59 изолированных тестов и 2/2 живых переносов на тех же RU/KK расшифровках после коррекции, время `15:00 07.11.2030`, повтор без дубля. Источник — восемь хешей локального кандидата `aa18241c`; код и новый ключ использованы только локально. Остались серверная выкладка кандидата и живой микрофон на казахском. [Команды, квитанции и учёт](../../../output/formy-voice-reschedule-20261203/REPORT.md#новый-ключ-и-живой-openrouter-zdr).
+
+03.12, продолжение F1 после выкладки дат. Семь хешей локального исправления переноса совпали. В отдельной SQLite штатный voice API подтвердил создание задач на сохранённых живых RU/KK расшифровках SpeechKit с заданными ответами модели. Срок `12:00 07.11.2030`, напоминание `11:00 07.11.2030`, без незапрошенного клиента. Django 28 PASS, отдельная проверка отмены переноса 1 PASS, подтверждение после отмены вернуло 403 и запись в БД сохранилась неизменной. Тестовый OpenRouter вернул 401 на GET `/api/v1/key`, новых запросов к модели и распознавателю не было. Дальше нужен действующий тестовый ключ с ZDR, чтобы принять перенос на реальном планировщике и казахский маршрут с микрофона. Продукт и сервер этим прогоном не менялись. [Команды и журналы](../../../output/formy-voice-reschedule-20261203/REPORT.md#повторная-приёмка-f1-после-выкладки-дат).
+
+03.12, продолжение приёмки v1.1: локально проверенный формат срока опубликован отдельной статикой `20261203-formy-chat-c76f8bd943ef` на неизменном backend `20261203-ai-usage-cbcfadfbee30`. На точном пакете Chromium 4/4 Formy, 2/2 Inbox/настройки агента, проверены 240 модулей и 18 импортов прежней точки входа. В изолированном Django 15/15 для обновления задачи, включая отмену, отказ по правам и повтор. Публичные `health` и `ready` 200, три HTML и проверенные JS совпали по SHA-256, Chrome на сервере подтвердил `16:28 03.12.2026` в истории голосовой задачи. Открыты живая приёмка исправленного планирования переноса и сквозной казахский сценарий. UNI-06 и сводка Inbox не входили в эту выкладку. [Доказательства и откат](../../../output/formy-date-server-20261203/REPORT.md).
+
+03.12, исправление F1 по поручению владельца. Прежний pass подтверждения и повторов → воспроизведённое предложение 20:00 вместо 15:00 → для голосового переноса сервер проверяет указанное сотрудником время и сам применяет зону. Старый неподтверждённый перенос должен запросить новый предпросмотр, успешный повтор остаётся идемпотентным. База `aa18241c` и существующие локальные зависимости; объект, права, доменный перенос и фронтенд-контракт переиспользуются. Проверки — RU/KK/EN, явное UTC, неоднозначность, старые предложения, отказ второй роли и повтор штатного API.
+
+03.12, локальный итог F1: 33 целевых и 79 смежных тестов PASS. Старое ISO предложения и неверный час отклонены до создания карточки. Владелец и оператор подтвердили правильные предложения, отказ и replay проверены. Старая карточка требует новой подготовки, общий вход выполнения также защищён. Ошибки промежуточного прогона на обновлявшемся модуле сняты повтором на неизменном снимке. Живой тест не запускался: OpenRouter `/api/v1/key` вернул 401 без платного вызова. Стенд и рабочая БД не менялись. [Доказательства](../../../output/formy-voice-reschedule-20261203/REPORT.md).
+
+03.12, запуск приёмки v1.1 по поручению владельца. Сверены F1/F2/F3 и D01 по коду, локальным тестам и активному стенду. На версии `aa18241c` с существующим WIP API/Django 5 PASS на сценариях задачи, переноса, двух ролях, отмене, 403 и повторе. 1 диагностический FAIL с прежним неверным ответом планировщика: явно сказанные 15:00 по Кызылорде попали в карточку как `15:00Z` (20:00 местного времени), подтверждение не отправлено, запись осталась неизменной. Стенд `20261203-ai-usage-cbcfadfbee30` и статика `20261203-formy-chat-6bf409f86087` сверены чтением; оба компонента подсказок F3 найдены в совпадающей статике. Для F1 открыт безопасный разбор времени переноса и его живая приёмка. UNI-06 отдельно. [Матрица, журнал и критерий исправления](../../../output/formy-v11-acceptance-20261203/REPORT.md).
+
+03.12, физический микрофон в Chrome на `platformacrm.kz`. Владелец записал и отправил русскую голосовую команду, затем нажал подтверждение. SpeechKit KZ вернул расшифровку, журнал связал распознавание с успешным запросом `de316b554f0d409cb98212a3c2497e47`. Chrome получил 200 на отдельном `/turns/133/confirm/` примерно через 16 секунд после ответа подготовки. PostgreSQL в read-only подтвердил `review` перед записью и одну открытую задачу №83 на 04.12 в 15:00 по Кызылорде; строка видна в «Мои задачи». [Живая проверка](../../../output/formy-mic-server-20261203/REPORT.md).
+
+03.12, владелец увидел ISO-срок в подтверждении создания №83. Срез `aa18241c`, чисто отображение дат Formy в виджете, боковом чате и истории, включая вопросы и ответы. Используем часовой пояс бизнеса, формат `ЧЧ:ММ ДД.ММ.ГГГГ`, даты без времени сохраняют точность до дня. Формат хранения, права, payload подтверждения и ввод сотрудника сохраняются. Риски — сдвиг дня при преобразовании зоны, пересечение полуночи, повторное форматирование истории. Гейты — проверка форматтеров, изолированные тесты расписания и уточнений, frontend build и Chromium на достижимом Formy.
+
+03.12, формат сроков принят локально. Форматтер 2/2, Django 60/60, `check` и проверка миграций прошли, сборка и бюджет прошли, Chromium 2/2 на 1440 и 390 px, снимки проверены. В браузере подтверждён исходный payload команды после клика. В индексе чужие медицинские изменения, исходящий диапазон включает 28 прежних коммитов, поэтому публикация текущего рабочего дерева не выполнялась. [Отчёт](../../../output/formy-date-format-20261203/REPORT.md).
+
+03.12, публикация доработок по поручению владельца. Пять локально принятых файлов перенесены на серверную основу `20261203-ai-usage-cbcfadfbee30`. Сохранены Inbox, настройки агента и серверная маршрутизация Formy. При приёмке первого пакета нашли второй запуск React из-за импортов из исходного имени Vite entry. В финальном пакете имя переэкспортирует единый стартовый модуль, проверены 18 отложенных зависимостей. Статика `20261203-formy-chat-6bf409f86087` активна. Chromium 2/2 Formy, 2/2 смежные экраны, 1/1 переход через аккаунт и приветствие. Публичные health/ready и хеши статики прошли, Chrome подтвердил поле 264 px. Физический микрофон вне прогона. [Отчёт и путь отката](../../../output/formy-refinement-release-20261203/REPORT.md).
+
+03.12, замечания владельца на серверной статике `20261203-formy-chat-6d6002bff868` → локальный срез плавающего виджета на `aa18241c`. Уменьшаем пустой ввод, освобождаем вертикальное перетаскивание, упрощаем оба чата и показываем реплику при отправке. Переиспользуем диалог, микрофон, маскот и API; явно различаем сворачивание боковой панели и закрытие виджета. Риск — обрезание ввода у края, дубли при получении ответа, потеря черновика при переключении и перекрытие уведомлений. Проверки — текущий frontend build и локальный Chromium 1440/390 с изолированной БД, задержкой ответа и тестовой расшифровкой. Миграции и настройки провайдеров вне среза.
+
+Локальная проверка 03.12: пять изменённых файлов Formy, итоговые сборка, TypeScript, i18n и бюджет прошли. Chromium 2/2 подтвердил перемещение вверх/вниз, hover и крестик, немедленную реплику и дедупликацию после ответа, восстановление текста при ошибке, сворачивание и повторное раскрытие рядом с уведомлением. Первая браузерная проверка воспроизвела запаздывание при обратном перетаскивании с нижней границы. Отсчёт теперь начинается с видимой позиции маскота. Рабочее дерево включает существующие незакоммиченные зависимости Formy, срез локальный. [Отчёт, хеши и снимки](../../../output/formy-refinement-20261203/REPORT.md).
+
+03.12, серверная выкладка по поручению владельца. Локально принятый чат → на стенде активен `20261203-inbox-handoff-cb13207dd84a` → опубликована отдельная статика `20261203-formy-chat-6d6002bff868` с сохранением UI-изменений Inbox, realtime и задержки агента. TypeScript разобрал четыре модуля и проверены 62 импорта. Chromium на итоговой сборке: Formy 2/2 на 1440/390 px с тестовой расшифровкой, соседние Inbox и настройки агента 2/2 на изолированной БД. Публичные health/ready, совпадение HTML и ассетов, старая статика для открытых вкладок и пять backend-процессов проверены. В авторизованном Chrome подтверждено поле под маскотом на новой сборке без отправки запроса. Сохранение голосовой команды с физического микрофона остаётся открытым. [Выкладка и откат](../../../output/formy-server-chat-20261203/REPORT.md).
+
+02.12, утверждённые референсы → реализовать поле под перетаскиваемым Formy, рост компактной переписки и перенос того же узла в правый сайдбар при нехватке места → уменьшенный крестик, одинаковый вид текста и расшифровки, сохранение фокуса/черновика. Anti Slop и CRM Frontend: существующие токены, область нажатия 44 px, повторное открытие, клавиатура, малый экран и reduced motion. Проверки: браузер на 1440/390 px, текст, запись, расширение и сброс панели, сборка, бюджет и точечный production-пакет. Рабочие API и схема не входят в дельту. Сервер отвечает readiness; штатный SSH на старте недоступен по тайм-ауту.
+
+Утверждённый вариант реализован. Значок закрытия 9 px, цель 44 px. Оба вида ввода открывают поле под Formy, длинная переписка переходит вправо с сохранением того же поля и фокуса. Первое мобильное испытание обнаружило ложное раскрытие панели из-за статуса прерванной записи. После исправления размер считается по репликам. На точном веб-пакете `run-production-browser.py` дал 2 PASS на 1440/390 px, со снимками, клавиатурой и reduced motion. Микрофон виртуальный, ответ Speech API тестовый. `output/formy-anchored-20261202/build-production.py` собрал дельту пяти файлов от побайтно воспроизведённой базы активного релиза. i18n (8970 ключей), TypeScript, обе сборки и бюджет app-shell прошли. Все 696 файлов архива сверены, SHA256 `68c9f535036c38a06367d6937f1f833e08919d0b0a45a023fe89641372688b2e`. Код и артефакты локальны. Два актуальных подключения к TCP 22 завершились по тайм-ауту, публичный HTML совпадает с прежней версией. Следующий шаг при доступном SSH: точечное переключение статического каталога и проверка с реальным микрофоном в Chrome. CI, миграции и изменения рабочей БД не выполнялись.
+
+02.12.2026, голосовой и текстовый виджет: после принятия текстового чата серверные скриншоты показали отдельный голосовой вывод и статус над маскотом после сворачивания. Дельта: общий диалог и поле ввода, статусы и подтверждение внутри диалога, отдельное закрытие маскота. Anti Slop UI/Human и CRM Frontend: существующая геометрия диалога, доступная цель 44 px, возврат фокуса, устойчивые прокрутка и черновик. Проверки: текст и распознанный текст, подтверждение, сворачивание и закрытие на двух ширинах, визуальный осмотр, frontend build. Источник: канонический checkout `0c57e366` с существующими локальными правками, серверные изменения вне этапа.
+
+Проверка этого среза: `npm --prefix frontend run build` и `npm --prefix frontend run check:bundle` прошли, 9037 ключей RU/KK/EN и app-shell 390,0 КиБ. `& '.venv/Scripts/python.exe' output/formy-context-20261201/browser.py --config output/formy-widget-parity-20261202/playwright.config.cjs` — 4 PASS на изолированной SQLite. Один отчёт введён вручную и продиктован с виртуальным микрофоном и тестовым результатом Speech API. Проверены единый диалог, видимость итога без раскрытия расшифровки, переход в тот же чат, сохранение черновика при сворачивании, закрытие крестиком и возврат фокуса. Снимки 1440/390 px просмотрены, артефакты в `output/formy-widget-parity-20261202/`. Механизм подтверждения остаётся в карточке предложения; изменение данных через него в этом браузерном прогоне не выполнялось. Живой микрофон и серверный распознаватель вне локального прогона. Нет коммита, push, CI и выкладки: общий checkout содержит незакоммиченные зависимости Formy.
+
+02.12, подготовка выкладки и новое пожелание по виджету. Активный `20261202-candidate-3eed4c927015` подтверждён по публичному HTML, `/health/` и `/ready/` вернули 200. Два подключения к TCP 22 завершились по тайм-ауту. `build-production.py` восстановил 699 файлов активной сборки побайтно, после чего собрал отдельный статический пакет из дельты четырёх файлов Formy. i18n, типы, сборка и бюджет прошли. SHA256 архива в `output/formy-widget-parity-20261202/` — `763e24a2d950f9f2d86d8fb85b52acd5823bffc3d25d6d6009b87ef757514743`. Все 696 файлов архива сверены, `playwright.production.config.cjs` — 2 PASS на 1440/390 px с тестовым распознаванием. Предыдущий вариант удержан после новых замечаний пользователя. Подготовлены два референса: закрепление поля и короткой переписки под перемещаемым Formy, перенос того же диалога в правый сайдбар при росте, визуально уменьшенный крестик и одинаковое поле для ручного ввода и расшифровки. Новое поведение в коде пока не реализовано. Рабочий сервер не переключался, реальный микрофон после выкладки остаётся отдельным критерием.
+
+02.12.2026, этап «Помощь в приёме и с документами», в работе. Предыдущие два этапа приняты. На `codex/ui-testing-toolkit` / `0c57e366` добавляем только стоматологические темы и команды. Переиспользуем проверку назначения на приём, доступ к реестру, серверную готовность 058/у и допустимые параметры 057/у. Риски: раскрытие сведений чужого пациента или филиала, ложный статус готовности и переход без действующего медицинского основания. В ответе только утверждённая инструкция, ограниченный статус и штатная ссылка. Целевые проверки: маршрутизация RU/KK/EN, профильные тесты существующих API, Chromium под врачом, ассистентом, медруководителем и ресепшеном, затем сборка и бюджет. Anti Slop During и Copywriting: тот же виджет, подписи по назначению действия, видимый фокус и проверка в узком окне. Миграций, новых полномочий и внешней обработки нет.
+
+02.12.2026, следующий этап «Настройки клиники, команда и смены». Переиспользуем опубликованный каталог предложений, графики филиала, медицинские назначения и существующий каталог справки. Добавляем услуги по филиалам, врачей на смене сегодня и сейчас и переходы к настройкам. Риски: перепутать состав команды и смену, включить врача вне часов филиала, показать закрытый филиал, отобразить устаревший ответ после отзыва прав. Сначала узкий API против данных графика и прав, затем Chromium под владельцем и сотрудником одного филиала, desktop/mobile, сборка и схема. Для UI сохраняем общую панель ответов и штатные маршруты. Изменений расписания, прав, очередей и модели данных в этом этапе нет.
+
+Этап принят локально на `0c57e366` с текущими зависимостями. Chromium desktop/mobile 2 PASS: владелец видит график двух точек и переходит из справки в смены и командой в услуги; ресепшен видит каталог и смены своего филиала и получает отказ на открытие настроек. Снимки осмотрены. Целевой backend 11 PASS, включая действующее назначение при отключённом входе, ограничение часами филиала, исключения и старые часы основной точки, отсутствие, отзыв доступа и прежнее сохранение графика. Первый сбой проверок расписания устранён сохранением прежнего вызова окон в сервисе. Node 5 PASS, схема и сборка прошли, RU/KK/EN, app-shell 399,5/400 КиБ. CI и выкладки не было. [Доказательства](../../../output/formy-clinic-team-shifts-20261202/REPORT.md).
+
+02.12.2026, первый рабочий этап «Пациент → запись → календарь»: переиспользуем справку, поиск пациентов, форму записи со штатной проверкой слотов и отчёт Formy. Добавляем стоматологическую команду записи по имени и отчёт за указанный интервал с совпадающей выборкой перехода. Риски: чужой бизнес или филиал, совпадение имён, права ресепшена, неверные границы времени и несоответствие отчёта календарю. Проверки: точечный API (границы, пустая выборка, отказ, изоляция и отзыв), сквозной Chromium под ресепшеном с настоящей записью в тестовой БД, mobile, сборка и схема. Anti Slop During: существующие компоненты, читаемый период и источник, видимый фокус, проверка на узком экране. Изменение не вводит новый маршрут записи, миграцию, событие или отправку.
+
+Локальная приёмка первого этапа прошла. Chromium 1440/390 px под двумя отдельными ресепшенами: справка, поиск и карточка пациента, заполненная форма, свободный слот, сохранение 201, отчёт, перезагрузка, список и календарь с тем же интервалом. Итоговая мобильная проверка после исправления перекрытия кнопки тоже прошла, снимки осмотрены. Совместный backend-прогон расписания и отчётов 17 PASS; финальный целевой повтор 3 PASS, включая сохранение филиала при уточнении, отказ вне профиля или права и очистку результата после отзыва. Django check, проверка схемы, RU/KK/EN, типы, сборка и бюджет app-shell 398,4/400 КиБ прошли. Приёмка текстовая, без рабочих данных и провайдеров. Код локальный на `0c57e366` с локальными зависимостями, CI и выкладки не было. [Доказательства](../../../output/formy-patient-booking-interval-20261202/REPORT.md).
+
+02.12.2026, спецификация базы знаний и действий: общая матрица сохранена, текущий выпуск ограничен серверным профилем стоматологии. В [контракте Formy](../../current/voice-assistant.md#база-знаний-и-действий-formy-для-стоматологии) описаны редакции справки, работа с актуальными данными, реестр действий, состояния ответа и проверка прав. Ближайший результат — справка, команды и отчёт в процессе «Пациент → запись → календарь». Текущие локальные доказательства четырёх ответов по клинике сохранены. Технический остаток включает единое ограничение профиля для нового охвата. Изменения только в документации.
+
+02.12.2026, ответы по клинике: отчёт по приёмам уже есть; добавляем проверяемые источники для состава команды, карточек пациентов, часов филиала и обзора. Formy запрашивает только именованные выборки, итог собирается на сервере. Риски: подсчёт чужих пациентов, суммарные данные закрытого филиала, сохранённый ответ после отзыва прав, ошибочный ноль вместо отказа. Проверки: API успешного чтения, отказ и изоляция, изменение доступа, проверка схемы маршрута и отсутствие вызова провайдера для точных вопросов. Существующие чат, виджет и панель источников переиспользуются.
+
+Срез принят локально на `0c57e366` с рабочими зависимостями. В истории активного релиза обзор клиники завершился `provider_unavailable`; точная причина общим кодом не определяется. Добавлены четыре источника и проверка видимости сохранённых ответов. Целевой повтор `apps.ai_core.tests_voice_clinic_facts` — 5 PASS. В первом свежем прогоне прошли все 15 зависимых проверок расписания; два новых сценария выявили отсутствующий профиль в тестовых данных, исправленный до повтора. Chromium, 1440 и 390 px — 2 PASS с раскрытием источников и повторным открытием. Первый браузерный запуск исправлен на штатную кнопку отправки полного чата. Снимки осмотрены, `manage.py check` и `makemigrations --check --dry-run` прошли, новых миграций нет. Доказательства в `output/formy-clinic-sources-20261202/`. Живой провайдер и микрофон не проверялись. На сервер срез не выложен. План продолжения и ограничения в [контракте Formy](../../current/voice-assistant.md#ответы-formy-по-данным-клиники).
+
+03.12.2026, решение владельца: принятые приветствие и уроки Formy → убрать текущий режим обучения из интерфейса, сохранить кнопку в шапке в состоянии disabled. Область: шапка, первый вход, календарь и форма записи, справка по запросу остаётся рабочей. Риски: скрытая активация через старую ссылку или прогресс, подмена реального расписания и регрессия виджета. Проверки: отсутствие входов и запросов прогресса, Chromium desktop/mobile, переход из справки, сборка и бюджет. Канонический checkout `codex/patients-list-reference` / `aa18241c`, с существующими незакоммиченными изменениями.
+
+03.12.2026, завершение изменения интерфейса. Удалены приветствие, панель уроков, учебное расписание, подсказка в форме записи и клиент чтения прогресса. Кнопка «Обучение» остаётся в шапке с нативным disabled. Справка и команды виджета сохранены; серверная схема и накопленный прогресс не менялись. Chromium на копии изолированной SQLite: 3 PASS, владелец 1440 px, врач 390 px, старая ссылка на форму, отсутствие запросов прогресса и переход из справки к форме. Снимки обоих размеров осмотрены. В первом прогоне два сценария прошли, проверка справки ожидала общий текст вместо стоматологического; после исправления ожидания прошли все три. Логи: `output/formy-learning-removal-20261203/browser.log`, `output/formy-learning/ui-removal-build.log`, `output/formy-learning/ui-removal-commands.log`. `npm --prefix frontend run build` и `check:bundle` PASS, app-shell 388,6 из 400 КиБ; `node --test frontend/scripts/tests/formy-commands.test.mjs` — 6 PASS. Срез локальный, зависит от ранее незакоммиченных шапки, календаря и виджета. Коммита, публикации, CI, миграций рабочей БД и деплоя не было.
+
+02.12.2026, урок дневной «Главной»: принятая кнопка обучения → согласованы три кадра и учебные данные на пустой странице → добавить шаги даты, приёма и свободного времени с существующими сеткой и панелью Formy. Учебное расписание помечено, живёт в браузере и не вызывает операций CRM. Anti Slop UI/Layout/Human/Copy и CRM Frontend: одна доступная цель, панель вне цели, действующий фокус, эквивалентные RU/KK/EN. Проверки на изолированной базе: пустой и заполненный экран, права, завершение, сохранение прежнего знакомства, mobile/desktop и сборка. Канонический checkout, HEAD 0c57e366, существующие правки и миграции сохраняются.
+
+Продолжение урока «Главной»: первый изолированный Chromium 4/4 → на десктопных снимках боковое меню поверх затемнения, учебные смены частично без цвета → поднять слой урока над меню, сохранить доступность календаря и диалогов, уточнить маркировку примера. Повторить три действия на десктопе и телефоне, проверить шесть снимков и сборку на текущей ветке.
+
+Итог урока «Главной» 02.12.2026. На каноническом checkout `codex/patients-list-reference`, HEAD `0c57e366`, выполнен `.venv/Scripts/python.exe output/formy-home-learning-20261202/run.py`. Chromium 4/4 на изолированной SQLite: приветствие и сохранение шага владельца, три шага на 1440×900 и touch 360×800, смена даты, открытие примеров, Escape и возврат фокуса, реальные записи на заполненном дне, просмотр без права записи. Учебные клики не вызвали операций записи в CRM. Осмотрены все шесть снимков в `output/formy-home-learning-20261202/browser-accepted/`; боковое меню и нижняя навигация затемнены, цель и Formy видны, пометка примера читается на всех шагах. Первый запуск требовал повторного старта с копией изолированного тестового снимка и применением дельты миграций в тестовой базе.
+
+`tsc -b`, отдельные Vite-сборки CRM и виджета, бюджет app-shell 390,0/400 КиБ и проверка diff прошли. Общий `npm run check:i18n` блокируется четырьмя отраслевыми ключами параллельного списка пациентов во всех трёх локалях; точные логи в `output/formy-home-learning-20261202/i18n-readback.log`. Общая сборочная команда с этим гейтом, коммит и публикация остаются открыты. Остальные изменения и staging сохранены. Рабочая база, CI и deployment не затронуты.
+
+02.12.2026, кнопка обучения: подключаем знак вопроса в шапке к существующей панели и сохранённому прогрессу. Применяем правила CRM Frontend и локальной проверки, сохраняем размеры соседних кнопок, доступную подпись и возврат фокуса. Проверяем открытие, повторное закрытие, Escape, соседний Formy, узкий экран и сборку. Содержание уроков вне этой доработки.
+
+Кнопка принята локально. Chromium 1440/360 px, клавиатура и касание: открытие, закрытие повторным нажатием, Escape и кнопкой панели, возврат фокуса, восстановление второго шага после перезагрузки, переключение между Formy и обучением. Кнопка и основное действие помещаются в мобильной шапке. Первый мобильный запуск остановился на настройке Playwright без touch; после включения `hasTouch` мобильный сценарий прошёл. Проверены снимки из `output/formy-learning-header-20261202/`; изолированные тестовые клиники. `npm --prefix frontend run build` и `npm --prefix frontend run check:bundle` прошли, app-shell 397,1/400 КиБ. Изменение на общей ветке `9a646bea`, совместно с существующими локальными зависимостями. Сервер, рабочая БД, CI и публикация не затронуты. Пересмотр уроков остаётся отдельной задачей.
+
+Единый текстовый виджет: проверенный переход в общий диалог и отчёт на странице → в плавающем окне пока только последний ответ → показать первый ответ, продолжение и отчёт на одной поверхности. Переиспользуем серверную историю, VoiceTurnResult, форму, отчёт и расчёт доступной высоты. Anti Slop UI/Layout/Human: исходные токены и маскот, стабильная ширина и прокрутка реплик, видимый фокус, reduced motion. Риски: потеря фокуса и черновика, скрытие нового ответа, повтор действий в истории и выход из диалога при отчёте. Проверки: целевой Chromium desktop/mobile, снимки, восстановление, сборка с типами/переводами и бюджетом. Серверный контракт, права, миграции и отправка уведомлений остаются прежними. Канонический checkout HEAD `9a646bea` с параллельными правками в файлах Formy.
+
+Итог 02.12: первый ответ компактен, следующие реплики увеличивают окно вверх до предельной высоты; прокручивается история. Отчёт за прошлый месяц содержит итог, разбивку, раскрываемые ссылки и переход к отфильтрованным приёмам. Открытие полного чата сохраняет ID серверного диалога. Локальные команды сохраняются в виджете в текущем контексте, серверные реплики восстанавливаются из штатной истории. `node --test frontend/scripts/tests/formy-commands.test.mjs` — 5 PASS. `npm --prefix frontend run build` и `npm --prefix frontend run check:bundle` — PASS, 8855 ключей RU/KK/EN, app-shell 396,6/400 КиБ. Изолированный прогон `& '.venv/Scripts/python.exe' output/formy-context-20261201/browser.py --config output/formy-context-20261201/playwright.widget.config.cjs` — Chromium 4 PASS при 1440 и 390 px. Проверены рост, фиксированная ширина, reduced motion, отчёт без навигации, единичная отправка, ссылка в тот же чат, Escape/возврат фокуса, черновик и ссылка восстановления по правам. Просмотрены шесть снимков трёх состояний. Первый прогон выявил наследование общего перехода при reduced motion; явное отключение проверено повтором. Реальная мобильная клавиатура и серверная выкладка не проверялись. Код локальный на `codex/ui-testing-toolkit`/`9a646bea`. Изменения зависят от существующих незафиксированных файлов Formy; изолированный коммит и push заблокированы смешанным диапазоном, отсутствующим upstream и зависимостями из рабочего каталога. CI не запускался.
+
+Доработка этапа 1: после неподдерживаемого запроса Formy предлагает разрешённый рабочий экран по теме запроса или открытому разделу. Используем действующие маршруты и права просмотра. Проверяем неоднозначный запрос, запрет доступа, отсутствие автоматического перехода и сохранение черновика при открытии ссылки, затем desktop/mobile, переводы и сборку. Сохраняем текущие компоненты, фокус и видимую подпись ссылки.
+
+Этап 1 локально принят в границах общей обработки и исходной матрицы. Для отказа предложен один разрешённый рабочий экран из календаря, приёмов, пациентов и задач. Ссылка не ведёт на операцию изменения, не показывается при неоднозначности, отозванном доступе, частично выполненной операции и временном сбое. В новой вкладке открывается штатный экран; черновик остаётся в чате. Матрица дополнена реальными маршрутами, источниками и критериями будущих операций, включая ассистента и документы. `node --test frontend/scripts/tests/formy-commands.test.mjs` — 5 PASS. Изолированный Chromium `output/formy-context-20261201/browser.py` — 2 PASS: виджет и чат при 1440/390 px, ссылка открывается только по нажатию, черновик сохраняется, в мобильном сценарии ссылка отсутствует при отключённом модуле в тестовом ответе о правах. Проверены четыре снимка. `npm --prefix frontend run build` и `npm --prefix frontend run check:bundle` PASS, 8855 ключей RU/KK/EN, app-shell 389,3/400 КиБ. Серверные контракты не менялись; локальная проверка клиентской видимости не заменяет проверки ролей будущих операций. HEAD `9a646bea`, общая ветка с параллельными изменениями, публикация не выполнялась. Следующий этап — день и интервал в календаре и составной запрос «открой и посчитай» через существующую выборку приёмов.
+
+Этап 1, рабочий срез: общий результат Formy различает запрос, который нужно исправить, и сбой, который можно повторить. Риск — повтор неподдерживаемого запроса или потеря текста при уточнении. Переиспользуем VoiceTurnResult, существующий API и кнопку исправления. Проверки: отказ с исправлением запроса, доступный повтор при сбое, desktop/mobile и сборка с бюджетом. Для интерфейса используем существующие кнопки, перевод RU/KK/EN и возврат фокуса к сохранённому вводу.
+
+Результат среза: общий UI не предлагает повтор для неподдерживаемой команды, нескольких независимых операций, неразобранного запроса и изменившегося доступа. Для прерванной обработки остаётся штатный повтор. Кнопка исправления восстанавливает исходный запрос в пустом поле, сохраняет введённый черновик и возвращает фокус. В полном диалоге ошибка отображается в истории один раз. Серверные права и API на этом срезе не изменялись. `node --test frontend/scripts/tests/formy-commands.test.mjs` — 4 PASS; изолированный Chromium через `output/formy-phase1-20261201/browser.py` — 2 PASS с независимыми клиниками и тестовыми состояниями в БД. Проверены обе поверхности, повтор через штатный API (200 с mock-провайдером), скрытие данных и действий при изменившемся отпечатке прав, восстановление ввода и четыре снимка. Живой вызов модели не выполнялся. Собран app-shell 389,3 при лимите 400, проверены типы и 8854 ключа RU/KK/EN. Матрица раскрыта по основным маршрутам и текущим операциям календаря, пациентов и задач. Остаются детализация остальных операций и контекстные варианты продолжения после отказа. Изменения локальные, HEAD `9a646bea` с параллельной работой; CI, публикация, внешние провайдеры и рабочая БД не затронуты.
+
+Уточнение владельца 01.12.2026: Formy сопровождает сотрудника по всем доступным разделам и данным CRM. В [контракте Formy](../../current/voice-assistant.md#целевой-охват-formy-в-crm) описаны виджет и диалог, матрица по областям, онбординг, контекст, исполнение, fallback и последовательность приёмки. Базовые команды и локально принятый отчёт сохраняют прежние доказательства. Проверки документации: сопоставление областей с `merchantRoutes.tsx`, входа в обучение с `Header.tsx`, проверка ссылок и `git -c core.safecrlf=false diff --check` для затронутых документов. HEAD `9a646bea`, общий рабочий каталог. Следующий критерий: сопоставить строки областей с конкретными маршрутами, операциями, правами и доказательствами, затем дополнить общий результат отказа и уточнения. Код, CI и сервер этой задачей не менялись.
+
+Согласовано: быстрый виджет и полноразмерный диалог используют существующую серверную историю. Переиспользуем маршрут voice/history, компоненты ввода, список и права. Первый срез: переход в тот же диалог, продолжение на странице, подтверждение открытия и выбор при неоднозначном имени. Сохраняем текущие фильтры и сценарий обучения через шапку. Риски: дубли запросов, выбор истории другого пользователя и лишняя навигация. Проверки: затронутые команды, типы/сборка и доступный desktop/mobile сценарий. Автоматическое открытие структурированного отчёта за период требует отдельного подтверждённого контракта результата.
+
+Локальный результат: виджет открывает тот же voice/thread, страница использует общий ввод и историю, календарь подтверждается штатным уведомлением, неоднозначный поиск выводит ссылки выбора как действия. Chrome: переход из виджета, открытие существующего диалога, команда календаря и уведомление проверены; снимки desktop/390 px просмотрены. При первом узком просмотре было временное состояние ошибки чтения, после восстановления история загрузилась. 11 целевых тестов команд/аудио прошли; сборка с уведомлением и лимит 389,2/400 КиБ прошли. Отправка нового AI-запроса через оба интерфейса и выбор одноимённых пациентов в браузере не подтверждены; новые платные запросы и записи CRM не создавались. Отчёт по приёмам, фильтры источников и автоматический перевод отчётов остаются. Публикация и CI не выполнялись, работа в общей ветке с параллельными правками.
+
+Отчёт за предыдущий календарный месяц: структурированный read-only результат в существующем voice turn, выборка разрешённых приёмов и те же границы дат, что в списке записей. Риски: смена доступа, чужой филиал, двойная отправка, переход после ухода со страницы. Проверки: данные/границы месяца, API и права, навигация в сохранённый запрос, desktop/mobile и сборка.
+
+Итог отчёта Formy: HEAD 70048002 и локальный WIP. 14 из 15 целевых backend-проверок прошли в первом запуске; сценарий филиала выявил, что в тестовом запросе пропущен origin=voice, который уже отправляет штатный виджет. Повтор двух отчётных тестов PASS после исправления входа; check и отсутствие дрейфа PASS. Chromium 1440/390: запуск из виджета, один POST, тот же сохранённый запрос после reload, 4 строки и переход по фильтру PASS. Первый браузерный запуск остановился на запуске среды; повтор использовал копию проверенной тестовой схемы со свежими сущностями. Проверку уникальности сообщения сузили до области диалога, поскольку в сайдбаре такое же название. Снимки просмотрены, журнал output/formy-visit-report-browser-acceptance.log, скрины output/formy-visit-report-20261130/browser. Сборка и бюджет PASS, app-shell около 389,3 КиБ. Без платных вызовов, CI и выкладки. Прямые ссылки сформированы штатным маршрутом; в браузере пройден переход в общий отфильтрованный список, а не открытие всех карточек. Произвольные даты и голосовая приёмка этим этапом не покрыты. Публикация ограничена смешанным исходящим диапазоном и зависимостью от общего WIP страницы/виджета.
+
+## YCLOUD-VISIT-CONFIRMATION-20261130
+
+Prior booking-contact slice reused. Scoped commit 9a646bea passed 121 isolated PostgreSQL tests with both visits independently requested and only the selected visit confirmed. No provider/network delivery or working environment changed. Apply `integrations.0016_ycloud_visit_confirmation` and configure the approved WABA template only in an authorized target before the handset check. Current branch has unrelated outgoing work, so no push. [Scope, checks and evidence](../evidence/ycloud-visit-confirmation-20261130.md).
+
+## AI-AGENTS-REDESIGN-20261113 private server E2E 01.12.2026
+
+Prior agent/inbox local acceptance and public pilot observations → private server fixture candidate with the current Git worktree → update the existing help, restore ordinary Inbox memory and route save errors to the affected form. Ownership stays with the canonical branch codex/ui-testing-toolkit, starting HEAD 9a646bea. Backend managed settings, history, language and privacy are the behavior gates. Existing agent UI, draft state and provider contracts are reused.
+
+Candidate location, exact source/overlay hashes, retries and results live in output/ai-agents-server-20261201/CHECKPOINT.md. Test data, model and messaging providers are fixtures. PostgreSQL 17 passed 62, SQLite passed 86 after the conversation-memory fix. Browser acceptance passed 90 distinct desktop/mobile combinations after scoped reruns, including saves by the administrator role and recovery after failed Inbox mutations. Final build, i18n, types, widget and bundle passed. Visually inspected instructions, error recovery and queue labels. Private QA instance removed. Public readiness 200 with existing service PIDs and release. No commit, push, public rollout or provider traffic in this phase. [Evidence](../evidence/ai-agents-redesign-20261113.md#private-server-acceptance-on-1-dec-2026)
+## Рассылки — сервисные кампании, 02.12.2026
+
+05.12.2026, первый этап контактной книги. Предыдущий мастер выбирал пациентов
+по существующей области доступа. Добавлены «Контакты» рядом с «Кампаниями» и
+«Шаблонами», источник карточки в книге и мастере и проверка файла с повторами
+и совпадениями без применения. Тот же Client и доступы, без отдельной копии
+пациентов, миграций, BusinessEvent и очереди. Синхронизация WhatsApp Business
+и применение импорта остаются вне выполненного этапа.
+
+Chromium 1536×639 и 390×844 на отдельном процессе, 14 профильных и 186 затронутых
+тестов Django, системная проверка, дрейф, сборка и бюджет пройдены.
+Доказаны появление нового пациента, сохранение выбора под фильтром, дубли CSV
+и XLSX, пустая очередь и отсутствие записей импорта. Основной локальный API
+запущен без автоперезагрузки. [Отчёт](../../../output/playwright/outreach-contacts-20261205/REPORT.md).
+
+05.12.2026, следующий этап контактной книги. После разрешения в форме подключения
+Business App входящие контактные события Meta и YCloud проецируются в книгу по
+привязке и нормализованному номеру. В одном списке на номер одна строка.
+Доступ ограничен областью бизнеса и филиалов, совпадение ведёт в CRM только
+при единственном пациенте. Схема `integrations.0018` проверена на отдельных БД.
+PostgreSQL 142/142, финальный API поиска — 19/20 на SQLite с одним
+PostgreSQL-only тестом. Chromium 1536×810 и 390×844, сборка и бюджет прошли.
+Реальный номер, рабочая БД, отправки и продакшен вне этого прогона.
+[Приёмка, ограничения и снимки](../../../output/playwright/outreach-whatsapp-contacts-20261205/REPORT.md).
+
+05.12.2026, уточнение отбора. В предыдущем срезе управляющее поле было скрыто.
+Теперь сервисный мастер допускает пригодный номер без отметки согласия либо
+со статусом «Неизвестно». Явный отказ на карточке или на совпадающем номере
+продолжает блокировать отправку. При сохранении и новом подтверждении
+нормализуется политика нового или ранее сохранённого черновика. Условия уже
+подтверждённых запусков и прежнего API сохраняются.
+
+Изолированная SQLite, 146 тестов Django, системная проверка и отсутствие дрейфа,
+Chromium 1536×639 и 390×844, сборка и бюджет пройдены. Очередь при подтверждении
+проверена с подменённым транспортом, браузерный сценарий не ставил записи в очередь.
+Основной локальный ASGI-процесс работает без автоперезагрузки и не перезапускался.
+[Проверки](../../../output/playwright/outreach-service-eligibility-20261205/REPORT.md).
+
+05.12.2026. Прежний результат — подтверждённые серверный предпросмотр и макеты
+списка и мастера. В локальной копии `codex/patients-list-reference` с HEAD
+`aa18241c` перенесены список со сводкой, аудитория и форма пациента, сообщение,
+проверка и подтверждение. Превью и вставка имени переиспользуют элементы
+«Шаблонов», персональный текст возвращает API. `require_opt_in` отсутствует в
+сервисном интерфейсе и ответах API списка, карточки и черновика. Контактный
+отбор, права, проверки отказов и механизм доставки остаются серверными.
+
+Проверки — Django 10 профильных и 145 затронутых тестов, системная проверка и
+дрейф, `npm run build`, `npm run check:bundle`, Chromium 1536×639 и 390×844.
+Проверены сохранение пациента и выбор дубля, вставка и подстановка имени,
+фильтры, восстановление черновика, блокировка без шаблона и отмена запуска.
+В изолированной БД ноль записей очереди и исходящих событий. Локальная приёмка
+до подтверждения закрыта. Проверка живой доставки и мониторинг квитанций идут
+отдельным этапом. CI и публикация не запускались.
+[Проверки и снимки](../../../output/playwright/outreach-layout-20261205/REPORT.md).
+
+Сообщение, проверка и референсы, 05.12.2026. Клиентская подстановка первого контакта → API предпросмотра для выбранного допустимого получателя. Шаги показывают номер отправителя, код и язык шаблона, причины блокировки. Сервер связывает запуск с актуальными отправителем, шаблоном, аудиторией и персонализированным текстом. Номер и текст повторно сверяются перед доставкой. Изолированно прошли 145 тестов Django, системная и схемная проверки, сборка, бюджет и Chromium 1536/390. Сохранённый черновик содержит два контакта, очередь и исходящие события пусты. Визуальный сценарий из восьми кадров собран в реальном каркасе на 1536 × 639 CSS px по замеру Chrome. Мониторинг по квитанциям показан на учебных примерах как макет. Рабочая БД, провайдер, CI и публикация вне этапа. [Отчёт и снимки](../../../output/playwright/outreach-preview-20261205/REPORT.md).
+
+Аудитория из CRM и добавление пациента, 05.12.2026. Макеты и сохранение черновика → боковая форма CRM со сверкой дублей, повторная проверка согласия существующего контакта и защита от повторного выбора номера в другой выдаче. Новый клиент появляется со статусом «Нет согласия», текущий черновик сохраняет выбор, фильтры и текст. Канонический `codex/patients-list-reference` / `aa18241c` с исходными локальными изменениями. 146 тестов Django, проверка схемы, сборка и Chromium 1440/390 прошли. Явный запрет `clients.create` проверен запросом API и в UI. В тестовой БД два выбранных получателя и ноль записей очереди. Миграций, рабочего наполнения, отправки, CI и публикации в этом этапе нет. [Локальный отчёт](../../../output/playwright/outreach-audience-20261205/REPORT.md).
+
+Локальный доступ демо-врача, 05.12.2026. Прежний отказ специалисту → подтверждённый 403 в API кампаний → назначена штатная CRM-роль администратора только членству 32 клиники `dental-demo-local`. Назначение врача, связанный ресурс и 79 эффективных CRM-прав сверены до и после. Второй демо-врач по-прежнему получает 403. На локальной PostgreSQL `platformacrm` (loopback, 55432) после резервной копии применена только `medical.0063_reception_plan_source`, `outreach.0004_outreachcampaign_workspace` уже применена. Обе ручки уведомлений вернули 200. В Chromium создан черновик кампании №1 без получателей. Приложение, правила доставки и серверы вне localhost в этой операции не изменялись. [Доказательства](../../../output/local-demo-outreach-20261205/REPORT.md).
+
+
+Приоритеты: `/app/outreach`, затем стартовые страницы ролей, затем Inbox → визит → 058/у и контрольный месяц 057/у. Текущий этап: существующий редактор авто-сообщений сохраняется, закрываем ручную сервисную кампанию WhatsApp на том же маршруте. Исходный HEAD `0c57e366`, канонический PlatformaCRM, файлы маршрутов и редактора уже содержат рабочие изменения. Переиспользуем разрешения, согласия, контакты, очередь уведомлений и общие контролы. Маркетинг и изменение правил автосообщений вне этапа.
+
+Граница и проверки: черновик с точным выбором контактов, серверная сверка актуальных разрешений, филиалов, согласий и адресов, явное подтверждение перед постановкой в очередь и защита от повтора. Только локальные изолированные API/worker проверки, затем desktop/mobile с визуальным осмотром, типы, i18n, сборка, лимит app-shell и схема. Anti Slop в процессе: штатные вкладки и контролы, реальные данные и различимые состояния, доступные действия с клавиатуры, перестроение таблицы на узком экране. Реальный провайдер, рабочая БД, CI и деплой вне локальной приёмки. Уведомления и аудит используют существующий механизм; AI и новые BusinessEvent не требуются.
+
+Результат: одна страница с двумя вкладками и тремя шагами редактирования сервисной кампании. Поиск, метки, сегменты и фильтр доступного филиала, серверные основания исключения, сохранение выбора, пересмотр и явный запуск до 100 контактов. Версия выбора связывает подтверждение с актуальными номерами и согласиями. Повтор подтверждения возвращает ту же очередь. Канал и содержимое шаблона сверяются с операторским подтверждением Meta перед запуском и доставкой. Отказ или изменение номера до отправки завершают попытку без вызова провайдера.
+
+Проверки в канонической рабочей копии `0c57e366` с рабочими изменениями: `check` и `makemigrations --check --dry-run` PASS, `outreach.0004` применена в одноразовой SQLite. Первый `manage.py test apps.outreach` — 124 прохода и ошибка фикстуры несуществующего `Branch.slug`; после исправления прошли `apps.outreach.tests_workspace` и `test_campaign_cancel_uses_service_and_records_lifecycle_outputs`, 7 PASS. Серверная приёмка покрыла повтор запуска, чужой бизнес, ветку филиала, отзыв доступа, повторную сверку согласия и адреса. `npm run build`, RU/KK/EN, типы, app/widget и `npm run check:bundle` PASS, app-shell 397,5 КиБ/400. Логи `output/outreach-workspace-backend.log`, `output/outreach-workspace-backend-final.log`, `output/outreach-workspace-build-accepted.log`, `output/outreach-workspace-bundle-accepted.log`.
+
+Chromium: mobile фильтры, сохранение и повторное открытие выбора, вкладка авто-сообщений PASS. Первый desktop прошёл сохранение, восстановление и API постановки одного сообщения в очередь, но карточка оставалась черновиком из-за строкового ключа инвалидирования. После исправления desktop на новом контакте прошёл повторное открытие, сохранение клавиатурного фокуса, подтверждение, отображение очереди, отмену и авто-сообщения. Повтор вместе с mobile viewport — 2 PASS. Снимки списка, аудитории, проверки и mobile 390 просмотрены. Логи `output/outreach-workspace-browser.log`, `output/outreach-workspace-browser-recheck.log`. Временный стенд и фейковый профиль доставки реальных сообщений не отправляли.
+
+Открыто: утверждённый шаблон и подтверждённый отправитель Meta WhatsApp Cloud, контролируемая отправка с реальными квитанциями и STOP, применение миграции на согласованном стенде. Публикация требует проверенного исходящего диапазона и зависимого редактора `AppointmentMessagesPage.tsx`, который уже был незакоммиченным при старте. Рабочая БД, CI и серверные стенды в этом срезе не менялись. Маркетинговые кампании сохраняют прежнюю границу пилота.
+
+Уточнение интерфейса от 02.12: предыдущая приёмка кампаний сохраняется, пользователь запросил «Шаблоны» вместо «Автосообщения», сохранение бокового списка сценариев и главное действие в общем хедере. Переиспользуем существующие редактор, боковой список, модалку, управление черновиками и проверку перед включением. Правила доступа, API, данные и доставка без изменений. Anti Slop и frontend checklist: верхнее выравнивание, штатные контролы, фокус диалога, перенос предпросмотра на телефоне. Проверки: роли с двумя и с одной вкладкой, прямой адрес, переключение и сохранение сценариев, создание из хедера и фокус, снимки desktop/mobile и локальная сборка с бюджетом. Исходный `0c57e366`, в редакторе уже есть рабочие правки создания и активации, сохраняем их поведение.
+
+Уточнение принято локально: «Кампании» и «Шаблоны» по прежним правам, боковой список и редактор выровнены по верхнему краю под вкладками, предпросмотр справа на desktop и под редактором на mobile. Действие в общем хедере, проверка активации по переключателю. Chromium прошёл пять целевых сценариев: desktop 1536 и mobile 390, обе конфигурации вкладок, открытие старого адреса и KK, переключение с клавиатуры, фокус после диалога, создание выключенного черновика с повторным открытием, повтор сохранения после ответа 503. В первом прогоне четыре PASS, тест восстановления ожидал ошибку внутри формы, хотя она отобразилась общим уведомлением. Исправлен локатор, целевой повтор PASS, исходная трасса сохранена. `npm run build` с типами и 8971 ключом RU/KK/EN и `npm run check:bundle` PASS (397,5 из 400 КиБ). Снимки `output/outreach-templates-desktop.png`, `output/outreach-templates-mobile.png`, `output/outreach-templates-mobile-preview.png` просмотрены. Логи `output/outreach-templates-browser-local.log` и `output/outreach-templates-browser-recheck.log`. Рабочая БД, отправка, CI, публикация и деплой вне локального результата.
+
+На скриншоте пользователя от 02.12 врач видит только «Шаблоны». Уточнение UI: вкладка «Кампании» видна всем, кому доступен экран рассылок, и объясняет ограничение роли. Сохраняем начальную вкладку, API и доступ к содержимому. Проверки по риску: запрещённые роли не загружают список, карточку или форму создания даже по прямой ссылке; владелец открывает обычный список; layout, клавиатура и сборка. Общий `Tabs` и стандартное состояние запрета, RU/KK/EN.
+
+Локальный Chrome на `5173`, аккаунт «Демо Врач Анна»: видны обе вкладки, стартовый экран «Шаблоны», переход к «Кампаниям» показывает ограничение доступа. Прямое открытие `?compose=1` оставляет то же ограничение и без кнопки создания; ArrowRight возвращает к «Шаблонам» с действием в хедере. Осмотрены desktop и mobile 390. При отсутствии прав компоненты с запросами кампаний за пределами ветки рендера. Ветка владельца сохраняет прежние API, список и действия, доказательства предыдущей проверки этих частей не повторялись. Права и рабочие данные не менялись.
+
+`npm run build` (8972 ключа RU/KK/EN, типы, приложение и виджет), `npm run check:bundle` (397,5/400 КиБ) и diff hygiene пройдены. Логи `output/outreach-tabs-visibility-build.log` и `output/outreach-tabs-visibility-bundle.log`. Обновление локальное, общий исходящий диапазон остаётся вне этой приёмки.
+
+Уточнение редактора и локальной демо-аудитории, 02.12: убрать видимую строку прогресса, разместить редактируемое название в заголовке всех трёх состояний и сохранить переход «К кампаниям». Переиспользуем общий Input, `DraftGuard`, заголовок для фокуса и серверную проверку выбранных контактов. Anti Slop: короткий верх страницы, читаемая кнопка назад, общий контрол ввода, проверка desktop/mobile и клавиатуры. В `dental-demo-local` заполняем только подтверждённые синтетические записи пациентов уникальными тестовыми WhatsApp-идентификаторами и отмеченным тестовым согласием; сохраняем обычные телефоны и отказы. Проверяем транзакцию до записи, связку номера и согласия через серверный расчёт, отсутствие live-отправителя и локальную сборку. Права, правила доставки и другие клиники вне изменений.
+
+На локальном PostgreSQL Business 20 подготовлены все 8 активных профилей пациента. Для семи происхождение подтверждено демо-фикстурами, восьмой — синтетический сценарий 058/у, клиент 276 и осмотр 30. Коммит транзакции выполнен после проверки `workspace.audience`: доступны 8, канал отправки недоступен. Заданы отдельные зарезервированные тестовые WhatsApp-идентификаторы и синтетическое согласие с источником `local-outreach-demo-20261202`; обычные телефоны и посторонние CRM-контакты сохранены. Логи `output/outreach-demo-audience-apply.log` и `output/outreach-demo-audience-final.log`. `outreach.0004` в этой БД ещё не применена, сохранение сюда и отправка вне локальной проверки редактора.
+
+Chrome под медруководителем: строка прогресса убрана, название редактируется сразу, выбраны 8 получателей, переход к сообщению сохраняет ввод. Playwright на том же dev прошёл 1440 и 390 px (раздельные логи `outreach-composer-browser-desktop-final.log` и `outreach-composer-local-browser-recheck.log`): 8/8/0, неизменное название между экранами, предпросмотр, недоступный запуск, отсутствие бокового переполнения. Снимки четырёх областей просмотрены. После удаления повторяющейся подписи на экране проверки финальная сборка и `check:bundle` PASS (397,4 КиБ). Дополнительная визуальная проверка этой строки остановилась до редактора на ожидании загрузки dev и авторизации, остальные проверенные действия не менялись. Реальных отправок, изменений схемы, CI и публикации не было.
+
+### AI-AGENTS-REDESIGN-20261113 — agent templates and runtime checks on 2 Dec
+
+Neutral client-agent starter profiles, templates by field and draft generation are implemented. The isolated server verified 36 backend tests, desktop/mobile settings and template E2E, and localized rendering. Public deployment and live model/messenger acceptance remain open. [Evidence](../evidence/ai-agents-redesign-20261113.md#agent-setup-templates-and-appointment-checks-on-2-dec-2026).
+
+### AI-AGENTS-REDESIGN-20261113 — shared template catalog on 2 Dec
+
+The user changed the scope from in-editor field templates to a shared text library. The dedicated route, header access and clipboard replace the old tab and draft-generation workflow. The previous starter-profile behavior is still verified. [Evidence](../evidence/ai-agents-redesign-20261113.md#shared-agent-template-catalog-on-2-dec-2026).

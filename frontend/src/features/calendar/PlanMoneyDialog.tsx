@@ -10,12 +10,16 @@ import { Textarea } from "../../components/ui/Textarea";
 import { ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { useActionConfirm } from "../../components/actions/ActionConfirmProvider";
 import { useI18n } from "../../lib/i18n";
+import { hasPermission } from "../../lib/permissions";
+import { useAuth } from "../auth/AuthProvider";
 import { paymentSubmissionId } from "../payments/paymentSubmissionId";
 import { usePaymentDraftGuard } from "../payments/usePaymentDraftGuard";
 
 type Kind = "terms" | "remainder" | "credit";
 export function PlanMoneyDialog({ plan, kind, onClose }: { plan: VisitPlan; kind: Kind; onClose: () => void }) {
   const { t } = useI18n();
+  const { user } = useAuth();
+  const canRefund = hasPermission(user, plan.business, "payments", "refund");
   const cache = useQueryClient();
   const confirm = useActionConfirm();
   const terms = plan.money?.terms;
@@ -113,7 +117,7 @@ export function PlanMoneyDialog({ plan, kind, onClose }: { plan: VisitPlan; kind
             <dl className="grid gap-2 sm:grid-cols-2">{Object.entries(preview.balance).map(([key, value]) => <div key={key}><dt className="text-sm">{t(`planMoney.${key === "unallocated" ? "advance" : key}`)}</dt><dd className="tabular-nums">{value} {preview.currency}</dd></div>)}</dl>
           </section>}
         </> : kind === "credit" ? <>
-          {credits.isPending ? <LoadingState /> : credits.error ? <ErrorState error={credits.error} action={<Button type="button" onClick={() => void credits.refetch()}>{t("common.retry")}</Button>} /> : <>
+          {credits.isPending ? <LoadingState /> : credits.error ? <ErrorState error={credits.error} onReadRetry={() => credits.refetch({ cancelRefetch: false })} retrying={credits.isFetching} /> : <>
             <Select label={t("planMoney.source")} required value={receipt} options={[{ value: "", label: t("planMoney.selectSource") }, ...(credits.data?.results || []).map(item => ({ value: `${item.source_plan}:${item.receipt}`, label: `${t("plans.plan")} #${item.source_plan} · ${item.amount} ${item.currency}` }))]} onChange={e => { setReceipt(e.target.value); setDirty(true); setConsent(false); }} />
             {!credits.data?.results.length && <p>{t("planMoney.noCredit")}</p>}
             <div className="flex justify-between gap-2"><Button type="button" variant="secondary" disabled={!credits.data?.previous} onClick={() => { setCreditPage(p => p - 1); setReceipt(""); }}>{t("pagination.previous")}</Button><Button type="button" variant="secondary" disabled={!credits.data?.next} onClick={() => { setCreditPage(p => p + 1); setReceipt(""); }}>{t("pagination.next")}</Button></div>
@@ -122,7 +126,7 @@ export function PlanMoneyDialog({ plan, kind, onClose }: { plan: VisitPlan; kind
         </> : <>
           <Select label={t("planMoney.source")} value={receipt} required options={[{ value: "", label: t("planMoney.selectSource") }, ...(plan.money?.sources || []).filter(s => Number(s.available) > 0).map(s => ({ value: s.id, label: `#${s.id} · ${s.available} ${terms?.currency || ""}` }))]} onChange={e => { setReceipt(e.target.value); setDirty(true); setConsent(false); }} />
           <Input label={t("payments.amount")} inputMode="decimal" value={amount} required onChange={e => { setAmount(e.target.value); setDirty(true); setConsent(false); }} />
-          <Select label={t("planMoney.choice")} value={choice} required options={[{ value: "", label: t("planMoney.choose") }, { value: "refund", label: t("payments.refund") }, { value: "retain", label: t("planMoney.retain") }, ...(plan.money?.terms_current && Number(plan.money?.sources.find(s => String(s.id) === receipt)?.retained) > 0 ? [{ value: "reuse", label: t("planCorrection.reuse") }] : [])]} onChange={e => { setChoice(e.target.value); setDirty(true); setConsent(false); }} />
+          <Select label={t("planMoney.choice")} value={choice} required options={[{ value: "", label: t("planMoney.choose") }, ...(canRefund ? [{ value: "refund", label: t("payments.refund") }] : []), { value: "retain", label: t("planMoney.retain") }, ...(plan.money?.terms_current && Number(plan.money?.sources.find(s => String(s.id) === receipt)?.retained) > 0 ? [{ value: "reuse", label: t("planCorrection.reuse") }] : [])]} onChange={e => { setChoice(e.target.value); setDirty(true); setConsent(false); }} />
           <p className="text-sm text-platforma-subtle">{t("payments.manualNotice")}</p>
         </>}
         {(kind !== "terms" || preview) && <>

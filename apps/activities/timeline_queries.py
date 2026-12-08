@@ -122,8 +122,12 @@ def filter_timeline(queryset, values, business, *, user=None):
         clients = readable_across_businesses(Client.objects.all(), actor=user, resource=Resources.CLIENTS) if user is not None else Client.objects.none()
         readable = Q(client__isnull=True) | Q(client__in=clients, client__business_id=F("business_id"))
         queryset = queryset.filter((readable & Q(text__icontains=query)) | Q(event_type__icontains=query) | client_search_q(user, query, fields=("full_name",)))
+    return with_timeline_actor_membership(queryset).order_by("-created_at", "-pk")
+
+
+def with_timeline_actor_membership(queryset):
     members = BusinessMember.objects.filter(business_id=OuterRef("business_id"), user_id=OuterRef("actor_id"))
-    return queryset.annotate(actor_is_member=Exists(members)).order_by("-created_at", "-pk")
+    return queryset.annotate(actor_is_member=Exists(members))
 
 
 def timeline_actor_rows(queryset, query=""):

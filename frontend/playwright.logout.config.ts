@@ -1,7 +1,9 @@
 import base from "./playwright.config";
 import { defineConfig } from "@playwright/test";
-const servers = base.webServer as { command: string }[];
-export default defineConfig({ ...base, webServer: [
-  { ...servers[0], command: `"${process.env.E2E_PYTHON}" ../output/remediation-c05-20261104/serve.py` },
-  servers[1],
-] });
+
+export default defineConfig({
+  ...base,
+  testMatch: ["logout-callers.spec.ts", "logout-cross-tab.spec.ts", "logout-recovery.spec.ts"],
+  webServer: Array.isArray(base.webServer) ? base.webServer.map((server, index) =>
+    index === 0 ? { ...server, env: { ...server.env, E2E_LOGOUT_FIXTURE: "1" } } : server) : base.webServer,
+});

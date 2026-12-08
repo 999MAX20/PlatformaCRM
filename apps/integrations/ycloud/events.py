@@ -5,8 +5,8 @@ from django.utils.dateparse import parse_datetime
 from rest_framework.exceptions import APIException
 
 from apps.integrations.channel_boundary import lock_channel_business
-from apps.bots.models import BotChannel
-from apps.integrations.ycloud import client, onboarding
+from apps.bots.models import BotChannel, BotMessage
+from apps.integrations.ycloud import client, contact_sync, onboarding
 from apps.integrations.ycloud.models import YCloudConnection, YCloudEvent
 
 
@@ -21,16 +21,31 @@ def current_channel(connection, *, active=True):
     return channel
 
 
-@transaction.atomic
 def process(event_id):
-    initial = YCloudEvent.objects.select_related("connection__channel__bot__business").get(pk=event_id)
+    if _store_event(event_id):
+        _process_inbox_reply(event_id)
+
+
+@transaction.atomic
+def _store_event(event_id):
+    initial = YCloudEvent.objects.select_related("connection__channel__bot__business").filter(pk=event_id).first()
+    if initial is None:
+        return False
     lock_channel_business(initial.connection.channel.bot.business_id)
-    BotChannel.objects.select_for_update().get(pk=initial.connection.channel_id)
-    connection = YCloudConnection.objects.select_for_update().select_related("channel__bot__business", "initiated_by").get(pk=initial.connection_id)
-    event = YCloudEvent.objects.select_for_update().get(pk=event_id)
-    if event.status != "pending" or event.next_attempt_at > timezone.now():
-        return
+    if not BotChannel.objects.select_for_update().filter(pk=initial.connection.channel_id).first():
+        return False
+    connection = YCloudConnection.objects.select_for_update().select_related("channel__bot__business", "initiated_by").filter(pk=initial.connection_id).first()
+    event = YCloudEvent.objects.select_for_update().filter(pk=event_id).first()
+    if not connection or not event or event.status != "pending" or event.next_attempt_at > timezone.now():
+        return False
+    if "inbox_reply" in event.payload:
+        return True
     event.attempts += 1
+    reply = {}
+
+    def defer_reply(*, conversation, message, channel):
+        reply.update(message_id=message.pk, setup_revision=connection.setup_revision)
+
     try:
         with transaction.atomic():
             if event.kind == "whatsapp.business_account.updated":
@@ -51,29 +66,79 @@ def process(event_id):
                 elif update == "PARTNER_ADDED":
                     onboarding.confirm(connection, account, event_time=event_time or event.created_at)
             elif event.kind == "whatsapp.inbound_message.received":
-                inbound(connection, event.payload["whatsappInboundMessage"])
+                inbound(connection, event.payload["whatsappInboundMessage"], defer_pipeline=defer_reply)
             elif event.kind == "whatsapp.smb.history":
                 from apps.integrations.ycloud.history import record_history
                 record_history(connection, event.payload)
+            elif event.kind == contact_sync.EVENT_KIND:
+                contact_sync.record(connection, event.payload[contact_sync.EVENT_KEY])
+                event.payload = {}
             elif event.kind in {"whatsapp.smb.message.echoes", "whatsapp.smb.message.created"}:
                 from apps.integrations.ycloud.coexistence import record_app_message
                 record_app_message(connection, event.payload["whatsappMessage"])
             else:
                 from apps.integrations.ycloud.dispatch import apply_status
                 apply_status(connection, event.payload["whatsappMessage"])
-        event.status = "processed"
+        event.status = "pending" if reply else "processed"
+        if reply:
+            event.payload["inbox_reply"] = reply
         event.error_code = ""
     except Exception as exc:
+        reply.clear()
         event.error_code = exc.code if isinstance(exc, client.YCloudError) else "processing_rejected"
         retryable = exc.retryable if isinstance(exc, client.YCloudError) else not isinstance(exc, (APIException, IntegrityError))
         event.status = "pending" if retryable and event.attempts < 6 else "failed"
         event.next_attempt_at = timezone.now() + timezone.timedelta(seconds=min(30 * 2 ** event.attempts, 1800))
         if event.kind == "whatsapp.business_account.updated":
             YCloudConnection.objects.filter(pk=connection.pk).update(last_error=event.error_code)
-    event.save(update_fields=["status", "attempts", "next_attempt_at", "error_code"])
+    inbound_data = event.payload.get("whatsappInboundMessage", {})
+    if event.status != "pending":
+        inbound_data.pop("media", None)
+    event.save(update_fields=["status", "attempts", "next_attempt_at", "error_code", "payload"])
+    return bool(reply and event.status == "pending")
 
 
-def inbound(connection, data):
+def _process_inbox_reply(event_id):
+    from apps.integrations.whatsapp import maybe_run_auto_pipeline
+
+    now = timezone.now()
+    # Leave the handoff durable across a worker exit after the Inbox commit.
+    # Claim it briefly without holding a database lock across model calls.
+    lease = now + timezone.timedelta(minutes=5)
+    pending = YCloudEvent.objects.filter(pk=event_id, status="pending", payload__has_key="inbox_reply")
+    if not pending.filter(next_attempt_at__lte=now).update(next_attempt_at=lease):
+        return
+    event = pending.select_related("connection__channel__bot__business").filter(next_attempt_at=lease).first()
+    if event is None:
+        return
+    reply = event.payload["inbox_reply"]
+    try:
+        channel = current_channel(event.connection)
+        if reply["setup_revision"] != event.connection.setup_revision:
+            raise client.YCloudError("setup_changed")
+        message = BotMessage.objects.select_related("conversation__business", "conversation__bot").get(
+            pk=reply["message_id"], direction=BotMessage.Directions.INBOUND, conversation__bot_id=channel.bot_id,
+            conversation__business_id=channel.bot.business_id, conversation__channel=channel.channel,
+        )
+        result = maybe_run_auto_pipeline(conversation=message.conversation, message=message, channel=channel)
+        if result.status in {"skipped_preparing", "skipped_failed"}:
+            raise client.YCloudError("reply_interrupted")
+    except Exception as exc:
+        event.attempts += 1
+        event.error_code = exc.code if isinstance(exc, client.YCloudError) else "reply_processing_failed"
+        retryable = exc.retryable if isinstance(exc, client.YCloudError) else not isinstance(exc, BotMessage.DoesNotExist)
+        event.status = "pending" if retryable and event.attempts < 6 else "failed"
+        event.next_attempt_at = now + timezone.timedelta(seconds=min(30 * 2 ** event.attempts, 1800))
+    else:
+        event.status = "processed"
+        event.error_code = ""
+        event.next_attempt_at = now
+        event.payload.pop("inbox_reply")
+    pending.filter(next_attempt_at=lease).update(status=event.status, attempts=event.attempts,
+        next_attempt_at=event.next_attempt_at, error_code=event.error_code, payload=event.payload)
+
+
+def inbound(connection, data, *, defer_pipeline):
     channel = current_channel(connection)
     if data.get("wabaId") != connection.waba_id or data.get("to") != connection.phone_number:
         raise client.YCloudError("binding_conflict")
@@ -86,9 +151,12 @@ def inbound(connection, data):
     from apps.integrations.ycloud.visit_confirmation import apply_reply
     if apply_reply(connection, data):
         return
-    if data.get("type") != "text":
+    media = data.get("media")
+    if data.get("type") != "text" and (media is None or data.get("groupId")):
         raise client.YCloudError("unsupported_message_type")
-    text = (data.get("text") or {}).get("body") if isinstance(data.get("text"), dict) else None
+    text = "[WhatsApp attachment]" if media else (
+        data["text"].get("body") if isinstance(data.get("text"), dict) else None
+    )
     if not isinstance(text, str) or not 0 < len(text) <= 4096:
         raise client.YCloudError("invalid_message")
     from apps.integrations.whatsapp import save_whatsapp_inbound_message
@@ -97,9 +165,13 @@ def inbound(connection, data):
     profile = data.get("customerProfile")
     payload = {"phone_number_id": connection.phone_id, "message_id": message_id, "text": text, "ycloud_sent_at": sent_at.isoformat(),
         "contact": {"id": sender, "name": str(profile.get("name") or "")[:255] if isinstance(profile, dict) else ""}}
-    return save_whatsapp_inbound_message(payload, VerifiedWhatsAppWebhook(
+    conversation, message = save_whatsapp_inbound_message(payload, VerifiedWhatsAppWebhook(
         mode="ycloud", channel_id=channel.pk, bot_id=channel.bot_id, business_id=channel.bot.business_id,
-    ), booking_contact_encrypted=data.get("booking_contact_encrypted", ""))
+    ), booking_contact_encrypted=data.get("booking_contact_encrypted", ""), inbound_media=media, defer_pipeline=defer_pipeline)
+    if media and (message.payload_json or {}).get("inbound_media"):
+        from apps.integrations.ycloud.media_jobs import enqueue
+        enqueue(connection, message, media)
+    return conversation, message
 
 
 def process_due(limit=100):

@@ -1,6 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
-from django.db import close_old_connections
+from django.db import close_old_connections, connections
 from django.test import TestCase, TransactionTestCase, skipUnlessDBFeature
 from rest_framework.test import APIClient
 
@@ -101,7 +101,7 @@ class ScheduleWeekdaysConcurrencyTests(TransactionTestCase):
                 }, format="json")
                 return response.status_code
             finally:
-                close_old_connections()
+                connections.close_all()
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             futures = [pool.submit(save, branch) for branch in (fixture.first, fixture.second)]

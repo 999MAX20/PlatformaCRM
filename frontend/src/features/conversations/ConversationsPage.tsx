@@ -1,3 +1,4 @@
+import { useSectionQueriesFailure } from "../../components/ui/SectionReadFailure";
 import { useInboxLinking } from "./useInboxLinking";
 import { InboxTaskDialog } from "./InboxTaskDialog";
 import { InboxQuickRepliesDialog } from "./InboxQuickRepliesDialog";
@@ -7,8 +8,8 @@ import { useInboxSending } from "./useInboxSending";
 import { createIdempotencyKey } from "./inboxIdempotency";
 import { InfiniteData, useMutation, useQueryClient } from "@tanstack/react-query";
 import { BellDot, CheckSquare, Link2, Sparkles, UserRound, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { Navigate, Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { Navigate, Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { getApiErrorMessage, getApiFieldErrors } from "../../api/client";
 import { normalizeAppError } from "../../api/appError";
@@ -24,9 +25,9 @@ import { Input } from "../../components/ui/Input";
 import { Dialog, Drawer } from "../../components/ui/Overlay";
 
 import { StatusBadge } from "../../components/ui/StatusBadge";
+import { StatusNotice } from "../../components/ui/StatusNotice";
 import { EmptyState, ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { usePageLoading } from "../../components/ui/PageLoadingBoundary";
-import { StatusNotice } from "../../components/ui/StatusNotice";
 
 import { cn } from "../../lib/cn";
 import { useI18n } from "../../lib/i18n";
@@ -35,9 +36,11 @@ import { hasPermission } from "../../lib/permissions";
 import { useActiveBusiness } from "../../hooks/useBusiness";
 import { useAuth } from "../auth/AuthProvider";
 import { ConversationListPane } from "./components/ConversationListPane";
+import { useDentalWorkspace } from "../medical/PatientWorkspaceScope";
 import type { ActionMenuItem } from "../../components/ui/ActionMenu";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { InboxCustomerContext } from "./components/InboxCustomerContext";
+import { InboxNewClientDialog } from "./components/InboxNewClientDialog";
 import { appendReplyDraft, useInboxDraft } from "./hooks/useInboxDraft";
 import { ConversationThreadPane } from "./components/ConversationThreadPane";
 import { Tooltip } from "./components/ConversationPrimitives";
@@ -68,35 +71,46 @@ function isIntegrationsAction(href: string) {
 export function ConversationsPage() {
   const { t } = useI18n();
   const navigate = useNavigate();
+  const location = useLocation();
   const { id: routeId } = useParams();
   const showNotification = useNotification();
   const { notifyError } = useActionFeedback();
   const { setPageHeader } = usePageHeader();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
+  const { user } = useAuth();
+  const { business } = useActiveBusiness();
+  const businessId = business?.id;
   const routeSelectedId = asNumericId(routeId);
   const legacySelectedId = routeSelectedId
     ? null
     : Number(searchParams.get("conversation")) || null;
-  const [selectedId, setSelectedId] = useState<number | null>(
-    () => routeSelectedId || legacySelectedId || null,
-  );
-  const { activePreset, applyFilters, filters, normalizedFilters, sortBy } =
+  const listSearch = searchWithoutLegacyConversation(searchParams);
+  const listPath = `/app/conversations${listSearch}`;
+  const { activePreset, applyFilters, filters, normalizedFilters, searchInput, setSearchInput, sortBy } =
     useConversationFilters({
+      businessId,
       searchParams,
       setSearchParams,
     });
   const [bulkMode, setBulkMode] = useState(false);
-  const [mobileThreadOpen, setMobileThreadOpen] = useState(() =>
-    Boolean(routeSelectedId || legacySelectedId),
-  );
+  const mobileThreadOpen = Boolean(routeSelectedId || legacySelectedId);
   const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [createClientFor, setCreateClientFor] = useState<number | null>(null);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
   const [priorityOpen, setPriorityOpen] = useState(false);
   const [automationOpen, setAutomationOpen] = useState(false);
   const desktopInspector = useMediaQuery("(min-width: 1440px)");
   const desktopThread = useMediaQuery("(min-width: 1024px)");
+  const listViewportRef = useRef<HTMLDivElement>(null);
+  const restoredListKey = useRef<string | null>(null);
+  const listContextKey = ["inbox-list-return", businessId, listSearch, searchInput];
+  const savedList = queryClient.getQueryData<{ id: number; scrollTop: number }>(listContextKey);
+  const [defaultSelection, setDefaultSelection] = useState<{ businessId?: number; id: number } | null>(null);
+  const defaultSelectedId = defaultSelection?.businessId === businessId ? defaultSelection?.id : null;
+  const selectedId = routeSelectedId || legacySelectedId || (desktopThread ? savedList?.id ?? defaultSelectedId ?? null : null);
+  const [keyboardInset, setKeyboardInset] = useState(0);
   const readSelectionRef = useRef<string | null>(null);
   const contextTriggerRef = useRef<HTMLButtonElement>(null);
   const aiTriggerRef = useRef<HTMLButtonElement>(null);
@@ -123,21 +137,13 @@ export function ConversationsPage() {
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const messageScrollRef = useRef<HTMLDivElement | null>(null);
   const messageEndRef = useRef<HTMLDivElement | null>(null);
-  const { user } = useAuth();
-  const { business } = useActiveBusiness();
-  const businessId = business?.id;
+  const dental = useDentalWorkspace();
   const canViewIntegrations = hasPermission(
     user,
     business?.id,
     "integrations",
     "view",
   );
-  useEffect(() => {
-    if (!routeSelectedId || routeSelectedId === selectedId) return;
-    setSelectedId(routeSelectedId);
-    setMobileThreadOpen(true);
-  }, [routeSelectedId, selectedId]);
-
   function resizeComposer() {
     const composer = composerRef.current;
     if (!composer) return;
@@ -231,7 +237,7 @@ export function ConversationsPage() {
   }, [setPageHeader, t]);
 
   useEffect(() => {
-    if (selectedId || conversations.isLoading || !items.length) return;
+    if (!desktopThread || selectedId || conversations.isLoading || !items.length) return;
     const slaOverdue = sortedItems.find(
       (item) => item.sla_overdue || (item.sla_overdue_minutes || 0) > 0,
     );
@@ -239,20 +245,48 @@ export function ConversationsPage() {
     const unread = sortedItems.find((item) => (item.unread_count || 0) > 0);
     const priority = slaOverdue || handoff || unread || sortedItems[0];
     if (!priority) return;
-    setSelectedId(priority.id);
-    const params = new URLSearchParams(searchParams);
-    params.delete("conversation");
-    const query = params.toString();
-    navigate(`/app/conversations/${priority.id}${query ? `?${query}` : ""}`, {
-      replace: true,
-    });
+    setDefaultSelection({ businessId, id: priority.id });
   }, [
+    businessId,
     conversations.isLoading,
-    navigate,
+    desktopThread,
+    items.length,
     sortedItems,
-    searchParams,
     selectedId,
   ]);
+
+  useLayoutEffect(() => {
+    if (mobileThreadOpen) {
+      restoredListKey.current = null;
+      return;
+    }
+    const viewport = listViewportRef.current;
+    if (desktopThread || !viewport || !savedList || conversations.isLoading ||
+        restoredListKey.current === location.key) return;
+    restoredListKey.current = location.key;
+    viewport.scrollTop = savedList.scrollTop;
+    const row = viewport.querySelector<HTMLElement>(`[data-conversation-id="${savedList.id}"]`);
+    (row ?? viewport).focus({ preventScroll: true });
+  }, [conversations.isLoading, desktopThread, location.key, mobileThreadOpen, savedList, summary.isLoading]);
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (desktopThread || !mobileThreadOpen || !viewport) {
+      setKeyboardInset(0);
+      return;
+    }
+    const update = () => {
+      const occlusion = window.innerHeight - viewport.height - viewport.offsetTop;
+      setKeyboardInset(viewport.scale === 1 ? Math.max(0, occlusion) : 0);
+    };
+    update();
+    viewport.addEventListener("resize", update);
+    viewport.addEventListener("scroll", update);
+    return () => {
+      viewport.removeEventListener("resize", update);
+      viewport.removeEventListener("scroll", update);
+    };
+  }, [desktopThread, mobileThreadOpen]);
 
   const {
     hasActiveFilters,
@@ -292,6 +326,7 @@ export function ConversationsPage() {
       unread: undefined,
       unanswered: undefined,
       handoff_required: undefined,
+      handoff_category: undefined,
       bot_enabled: undefined,
       status: "",
     };
@@ -325,6 +360,7 @@ export function ConversationsPage() {
         !next.unread &&
         !next.unanswered &&
         !next.handoff_required &&
+        !next.handoff_category &&
         !next.bot_enabled &&
         !next.status &&
         !next.bot &&
@@ -344,19 +380,17 @@ export function ConversationsPage() {
   }
 
   function resetConversationFilters() {
-    const next: InboxFilters = { search: filters.search };
-    applyFilters(next, "all", "latest");
+    setSearchInput("");
+    applyFilters({}, "all", "latest");
     setSelectedIds([]);
     setBulkMode(false);
   }
 
   function selectConversation(id: number) {
-    setSelectedId(id);
-    setMobileThreadOpen(true);
-    const params = new URLSearchParams(searchParams);
-    params.delete("conversation");
-    const query = params.toString();
-    navigate(`/app/conversations/${id}${query ? `?${query}` : ""}`);
+    queryClient.setQueryData(listContextKey, { id, scrollTop: listViewportRef.current?.scrollTop ?? 0 });
+    if (id !== routeSelectedId) navigate(`/app/conversations/${id}${listSearch}`, {
+      state: { inboxFromList: !desktopThread && !mobileThreadOpen ? listPath : null },
+    });
     const conversation = items.find((item) => item.id === id);
     if (
       id === selected?.id &&
@@ -366,6 +400,11 @@ export function ConversationsPage() {
       readSelectionRef.current = `${user?.id}:${selected.business}:${selected.id}`;
       markReadMutation.mutate(id);
     }
+  }
+
+  function closeMobileConversation() {
+    if (location.state?.inboxFromList === listPath) navigate(-1);
+    else navigate(listPath, { replace: true });
   }
 
   const invalidateInbox = async () => {
@@ -555,32 +594,6 @@ export function ConversationsPage() {
     onError: (error) => notifyError(error),
   });
 
-  const closeMutation = useMutation({
-    mutationFn: inboxApi.closeConversation,
-    onSuccess: async (_data, variables) => {
-      setNotice(null);
-      await invalidateInbox();
-      appendSystemEvent(
-        Number(variables.conversationId),
-        t("conversations.systemClosed"),
-      );
-    },
-    onError: (error) => notifyError(error),
-  });
-
-  const reopenMutation = useMutation({
-    mutationFn: inboxApi.reopenConversation,
-    onSuccess: async (_data, conversationId) => {
-      setNotice(null);
-      await invalidateInbox();
-      appendSystemEvent(
-        Number(conversationId),
-        t("conversations.systemReopened"),
-      );
-    },
-    onError: (error) => notifyError(error),
-  });
-
   const suggestMutation = useMutation({
     mutationFn: (conversationId: number) => {
       if (!canSuggestAi) throw new Error(t("conversations.aiReplyForbidden"));
@@ -639,19 +652,9 @@ export function ConversationsPage() {
     onSuccess: async (result, variables) => {
       if (currentConversationRef.current !== variables.conversationId) return;
       if (result.requires_confirmation && result.duplicates.length) {
-        setCrmLinkModal("client");
-        setNotice(
-          result.duplicates.some((item) => item.id !== null)
-            ? t("conversations.duplicateClientShort", {
-                list: result.duplicates
-                  .filter((item) => item.id !== null)
-                  .map((item) => `#${item.id} ${item.full_name}`)
-                  .join(", "),
-              })
-            : t("clients.duplicateText"),
-        );
         return;
       }
+      setCreateClientFor(null);
       setCrmLinkModal(null);
       setNotice(
         result.created
@@ -663,7 +666,6 @@ export function ConversationsPage() {
         queryClient.invalidateQueries({ queryKey: ["clients"] }),
       ]);
     },
-    onError: (error) => notifyError(error),
   });
 
   const {clientLinkPreview, setClientLinkPreview, clientLinkRefreshed, setClientLinkRefreshed, crmLinkModal, setCrmLinkModal, crmLinkSearch, setCrmLinkSearch, linkCandidates, linkClientMutation, linkLeadMutation, linkDealMutation, linkClientToConversation, linkLeadToConversation, linkDealToConversation} = useInboxLinking({user, selected, context, currentConversationRef, setPipelineReview, t, setNotice, invalidateInbox, notifyError});
@@ -789,7 +791,7 @@ export function ConversationsPage() {
   const threadLoading = selectedConversation.isLoading || messages.isLoading || Boolean(selectedId && !selected && !pageError);
   usePageLoading(!pageError && (
     summary.isLoading || conversations.isLoading ||
-    Boolean(items.length && !selectedId) ||
+    (desktopThread && Boolean(items.length && !selectedId)) ||
     ((desktopThread || mobileThreadOpen) && threadLoading) ||
     (desktopInspector && inspectorOpen && context.isLoading)
   ));
@@ -800,9 +802,11 @@ export function ConversationsPage() {
         connector.status,
       ),
   ).length;
+  const canBulkUpdate = hasPermission(user, businessId, "conversations", "update");
   const priorityActions = (summary.data?.next_actions || []).filter(
     (action) =>
       action.code !== "connect_channel" &&
+      (canBulkUpdate || !["assign_owners", "take_handoffs"].includes(action.code ?? "")) &&
       (canViewIntegrations || !isIntegrationsAction(action.href)),
   );
   const channelAgent = (bots.data || []).find(
@@ -958,6 +962,7 @@ export function ConversationsPage() {
     };
   }, []);
 
+  const sectionFailure = useSectionQueriesFailure([summary, conversations, ...(selectedId ? [selectedConversation, messages] : [])]);
   if (legacySelectedId) {
     return (
       <Navigate
@@ -967,9 +972,13 @@ export function ConversationsPage() {
     );
   }
 
+  const returnToList = mobileThreadOpen && <Button type="button" variant="secondary" className="m-3 lg:hidden"
+    onClick={closeMobileConversation}>{t("common.back")}</Button>;
+  if (sectionFailure) return <div data-testid="inbox-error-state">{returnToList}{sectionFailure}</div>;
   if (pageError) {
     return (
       <div data-testid="inbox-error-state">
+        {returnToList}
         <ErrorState
           error={pageError}
           message={getApiErrorMessage(pageError)}
@@ -1084,10 +1093,13 @@ export function ConversationsPage() {
       }}
       onLinkClient={() => openCrmLinkModal("client")}
       onCreateClient={() => {
-        if (selected && !createClientMutation.isPending) createClientMutation.mutate({ conversationId: selected.id });
+        if (selected && !createClientMutation.isPending) {
+          createClientMutation.reset();
+          setCreateClientFor(Number(selected.id));
+        }
       }}
       creatingClient={createClientMutation.isPending}
-      createClientError={createClientMutation.error}
+      createClientError={crmLinkModal === "client" ? null : createClientMutation.error}
       onCreateTask={() => createLinkedTask("inbox-unlinked-task")}
     />
   );
@@ -1095,16 +1107,16 @@ export function ConversationsPage() {
   return (
     <div
       data-testid="inbox-workspace-ready"
-      className="flex h-[calc(100dvh-var(--app-header-height)-var(--inbox-mobile-nav))] flex-col overflow-hidden"
+      className="flex h-[calc(100dvh-var(--app-header-height)-var(--inbox-mobile-nav)-var(--inbox-keyboard-inset))] min-w-0 flex-col overflow-hidden"
+      style={{ "--inbox-keyboard-inset": `${keyboardInset}px` } as CSSProperties}
     >
-      {refreshError && <StatusNotice compact tone="warning" data-testid="inbox-refresh-error"
-        className="shrink-0 rounded-none" title={getApiErrorMessage(refreshError)}
+      {refreshError && <ErrorState error={refreshError} testId="inbox-refresh-error"
         action={<Button variant="secondary" size="sm" onClick={() => { void Promise.all(failedQueries.map(query => query.refetch())); }}
           isLoading={failedQueries.some(query => query.isFetching)}>{t("common.retry")}</Button>} />}
       <WorkQueueLayout
         edgeToEdge
         className={cn(
-          "h-auto flex-1 lg:grid-cols-[288px_minmax(0,1fr)]",
+          "h-auto flex-1 grid-cols-[minmax(0,1fr)] lg:grid-cols-[288px_minmax(0,1fr)]",
           inspectorOpen
             ? "min-[90rem]:grid-cols-[288px_minmax(0,1fr)_320px]"
             : "min-[90rem]:grid-cols-[288px_minmax(0,1fr)]",
@@ -1113,9 +1125,12 @@ export function ConversationsPage() {
         <ConversationListPane
           connectChannelAction={connectChannelAction}
           mobileThreadOpen={mobileThreadOpen}
+          listViewportRef={listViewportRef}
+          search={searchInput}
+          onSearchChange={setSearchInput}
           filters={filters}
           sortBy={sortBy}
-          hasActiveFilters={hasActiveFilters}
+          hasActiveFilters={hasActiveFilters || Boolean(searchInput.trim())}
           activeFilterSummary={activeFilterSummary}
           queueFilterOptions={queueFilterOptions}
           ownerFilterOptions={ownerFilterOptions}
@@ -1131,9 +1146,10 @@ export function ConversationsPage() {
           onReset={resetConversationFilters}
           items={items}
           sortedItems={sortedItems}
-          selectedId={selected?.id}
+          selectedId={selected?.id ?? savedList?.id}
           loading={conversations.isLoading}
-          bulkMode={bulkMode}
+          canBulkUpdate={canBulkUpdate}
+          bulkMode={canBulkUpdate && bulkMode}
           selectedIds={selectedIds}
           onSelectVisible={selectVisibleConversations}
           onResetBulk={resetBulkSelection}
@@ -1147,11 +1163,11 @@ export function ConversationsPage() {
             canViewIntegrations && communicationConnectors.isLoading
           }
           connectorReadinessError={
-            canViewIntegrations && communicationConnectors.isError
+            canViewIntegrations ? communicationConnectors.error : null
           }
           connectorReadinessRetrying={communicationConnectors.isFetching}
           onRetryConnectorReadiness={() => communicationConnectors.refetch()}
-          canViewIntegrations={canViewIntegrations}
+          canOpenChannelSetup={canViewIntegrations && (!dental || hasPermission(user, businessId, "ai_automation"))}
           t={t}
         />
 
@@ -1180,7 +1196,7 @@ export function ConversationsPage() {
             </Button>
           }
           aiActions={
-            canSuggestAi ? (
+            canSuggestAi && canUpdate ? (
               <Tooltip label={t("conversations.prepareReply")} side="top">
                 <Button
                   ref={aiTriggerRef}
@@ -1193,7 +1209,6 @@ export function ConversationsPage() {
                     selected && suggestMutation.mutate(selected.id)
                   }
                   disabled={
-                    !canUpdate ||
                     selected?.status !== "open" ||
                     suggestMutation.isPending
                   }
@@ -1209,9 +1224,9 @@ export function ConversationsPage() {
             ) : null
           }
           aiPreview={
-            suggestedReply ||
+            canUpdate && (suggestedReply ||
             (suggestMutation.isError &&
-              suggestMutation.variables === selected?.id) ? (
+              suggestMutation.variables === selected?.id)) ? (
               <div
                 data-testid="inbox-ai-preview"
                 className="mb-3 rounded-card border border-platforma-border bg-surface-muted p-3"
@@ -1271,7 +1286,7 @@ export function ConversationsPage() {
           )}
           selected={selected}
           mobileThreadOpen={mobileThreadOpen}
-          onMobileClose={() => setMobileThreadOpen(false)}
+          onMobileClose={closeMobileConversation}
           messageScrollRef={messageScrollRef}
           messageEndRef={messageEndRef}
           messagesLoading={threadLoading}
@@ -1305,18 +1320,6 @@ export function ConversationsPage() {
             canSuggestAi &&
             hasPermission(user, selected?.business, "conversations", "update")
           }
-          onCloseConversation={() =>
-            selected &&
-            closeMutation.mutate({
-              conversationId: selected.id,
-              reason: "closed_from_inbox",
-            })
-          }
-          closePending={closeMutation.isPending}
-          onReopenConversation={() =>
-            selected && reopenMutation.mutate(selected.id)
-          }
-          reopenPending={reopenMutation.isPending}
           t={t}
         />
 
@@ -1345,6 +1348,19 @@ export function ConversationsPage() {
       >
         {customerContext}
       </Drawer>
+      {selected && createClientFor === Number(selected.id) && <InboxNewClientDialog key={selected.id} t={t}
+        canEditNotes={business?.business_type !== "dentistry" || hasPermission(user, business?.id, "clients", "edit_notes")}
+        phone={selected.channel === "whatsapp" && /^\+?[1-9]\d{7,14}$/.test(selected.external_user_id) ? selected.external_user_id : ""}
+        pending={createClientMutation.isPending} errors={createClientMutation.error}
+        duplicates={createClientMutation.data?.duplicates ?? []} onClose={() => setCreateClientFor(null)}
+        onCreate={(details, forceCreate) => createClientMutation.mutate({
+          ...details, conversationId: selected.id, ...(forceCreate ? { force_create: true } : {}),
+        })}
+        onLink={id => {
+          setCreateClientFor(null);
+          setCrmLinkModal("client");
+          linkClientToConversation(id);
+        }} />}
       <Dialog
         open={automationOpen}
         onClose={() => setAutomationOpen(false)}
@@ -1528,25 +1544,27 @@ export function ConversationsPage() {
                 <Button
                   variant="secondary"
                   className="mt-3"
-                  onClick={() =>
-                    selected &&
-                    createClientMutation.mutate({ conversationId: selected.id })
-                  }
+                  onClick={() => {
+                    if (!selected) return;
+                    createClientMutation.reset();
+                    setCrmLinkModal(null);
+                    setCreateClientFor(Number(selected.id));
+                  }}
                   isLoading={createClientMutation.isPending}
                 >
                   {t("conversations.createClient")}
                 </Button>
               ) : null}
-              {linkClientMutation.error ||
+              {createClientMutation.error ? (
+                <StatusNotice className="mt-3" tone="danger" title={getApiErrorMessage(createClientMutation.error)} />
+              ) : linkClientMutation.error ||
               linkLeadMutation.error ||
-              linkDealMutation.error ||
-              createClientMutation.error ? (
+              linkDealMutation.error ? (
                 <ErrorState
                   error={
                     linkClientMutation.error ||
                     linkLeadMutation.error ||
-                    linkDealMutation.error ||
-                    createClientMutation.error
+                    linkDealMutation.error
                   }
                 />
               ) : null}

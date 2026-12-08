@@ -14,6 +14,13 @@ define("open_support_incident", "The selected business/component/episode resolve
 define("create_support_case reply_support_case", "The permitted case/message is persisted once under its business or platform support scope; retry retains the request key and cannot expose another business's messages.");
 
 define("configure_appointment_messages", "The three existing scenarios persist allowed channel/template/timing settings under settings:update; validation and recovery retain inputs. Saving is not evidence of external delivery.");
+define("complete_google_signup", "The active signup flow completes only for its verified identity and accepted terms; an absent or expired flow does not establish a session.");
+define("retrieve_issued_document", "A valid code reaches only its eligible issued documents; invalid, expired or unrelated codes do not disclose document content.");
+define("view_clinic_documents", "The selected clinic document section shows only items permitted under the active business and medical access rules.");
+define("view_medical_queue", "The medical queue shows only items permitted for the active business, branch and role. Opening it does not change an appointment or clinical record.");
+define("view_payment_journal", "The journal reflects authorized payment records in the active business; filters do not change the underlying payments.");
+define("complete_google_connection", "Only an authorized callback with a valid code and matching state completes the Google connection. Cancellation leaves the existing connection unchanged.");
+define("view_appointment_message_settings", "The workspace shows the active business's configured scenarios to an authorized user. Opening it sends no messages.");
 define("manage_custom_fields", "Authorized definition changes preserve entity/type/options and existing values; the applicable full entity page can save and reload the configured field.");
 define("configure_role_permissions", "The employee's assigned role opens with its identity and return context; an unassigned or changed role must first be explicitly saved. Permission changes affect actual server access for assigned members only.");
 define("review_security", "Permitted audit, login and support records reflect the selected business and supported filters, without exposing credentials or claiming broader history.");
@@ -96,6 +103,7 @@ define("set_branch_state", "Branch pause, activation and confirmed archive persi
 define("configure_branch_offers", "Branch-specific service price, duration and availability persist and govern booking choices without changing another branch's offer.");
 define("configure_branch_assignments", "Eligible same-business specialists and their allowed services persist for the selected branch; invalid removals preserve affected future visits.");
 define("configure_branch_schedule", "Weekly intervals and date exceptions persist for the selected branch/specialist; invalid hours and cross-branch conflicts are rejected without partial changes.");
+define("configure_branch_shift", "An authorized editor saves the specialist's interval for the selected branch and date or weekly template. Choosing an active room in the same branch persists the assignment. A foreign room or overlapping shift leaves the previous schedule intact.");
 define("configure_branch_travel", "Validated travel minutes persist between the intended branches and constrain later specialist availability; missing travel is not treated as zero.");
 define("configure_week save_schedule", "All seven days, hours and target specialist/business are validated and persisted; reload shows the effective schedule and existing overlap rules remain.");
 define("copy_day", "Copy applies the chosen day's hours to the intended draft days; persistence occurs only on explicit save.");
@@ -120,6 +128,8 @@ define("cancel_action_confirmation", "Cancelling the assistant confirmation clos
 define("inspect_sources", "Source chips display only backend-validated entity/event identifiers supplied with the answer; they are not presented as clickable entity links when no such control exists.");
 define("open_source", "An AI citation opens the actual authorized source; unsupported or foreign citations are not offered as verified facts.");
 define("configure_agent configure_bot", "Saved agent/bot settings survive reload, draft preview remains distinct from saved configuration and missing prerequisites block activation honestly.");
+define("copy_agent_template", "Copy puts the selected localized template text on the clipboard and reports its outcome. The catalog opens from both routes without reading or changing an agent.");
+define("open_agent_template_category", "Selecting a localized category opens that section in the shared catalog and updates the URL fragment.");
 define("create_bot", "A bot configuration is persisted in the intended business without silently connecting an external provider or activating unsupported channels.");
 define("change_section", "The selected agent section is reachable and preserves declared dirty-form/navigation behavior without overwriting saved settings.");
 define("preview", "Preview validates the current draft and shows a clearly bounded result without executing live CRM/provider effects.");

@@ -14,7 +14,7 @@ from apps.ai_core.conversation_router import parse_route
 from apps.ai_core.crm_tools import read_entities
 from apps.ai_core.models import AgentProfile
 from apps.accounts.models import User
-from apps.businesses.models import BusinessMember, BusinessRole, RolePermission
+from apps.businesses.models import BusinessMember
 from apps.tasks.models import Task
 
 
@@ -66,9 +66,9 @@ class ArchivedReadTests(TestCase):
 
     def test_own_scope_excludes_other_owners_archive(self):
         user = User.objects.create_user(username="archive-reader", email="archive-reader@example.com")
-        role = BusinessRole.objects.create(business=self.business, name="Own archive")
-        RolePermission.objects.create(business_role=role, resource="tasks", action="view", scope="own", is_allowed=True)
-        BusinessMember.objects.create(business=self.business, user=user, role="manager", business_role=role)
+        BusinessMember.objects.create(business=self.business, user=user, role="manager", crm_access={
+            "ai_assistant": {"suggest": "business"}, "tasks": {"view": "own"},
+        })
         reply, provider = self.answer(user=user)
         provider.assert_not_called()
         self.assertEqual(reply["context"]["provider_state"], "no_data")

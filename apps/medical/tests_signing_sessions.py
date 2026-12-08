@@ -99,6 +99,15 @@ class SigningSessionTests(TestCase):
             with self.assertRaises(PermissionDenied):
                 self.start()
 
+    def test_configured_demo_business_limits_synthetic_signing(self):
+        other = Business.objects.create(name="Configured signing demo", owner=self.owner)
+        with override_settings(MEDICAL_SYNTHETIC_SIGNING_BUSINESS_ID=other.pk):
+            with self.assertRaises(PermissionDenied):
+                self.start()
+        self.assertFalse(MedicalSigningSession.objects.exists())
+        with override_settings(MEDICAL_SYNTHETIC_SIGNING_BUSINESS_ID=self.business.pk):
+            self.assertEqual(self.start()[0].state, "pending")
+
     def test_review_return_invalidates_pending_signing(self):
         session, _ = self.start()
         self.change(target="draft", expected_state_revision=3, reason="Correction after signing start", idempotency_key="return-signing")
@@ -138,7 +147,12 @@ class SigningSessionTests(TestCase):
         response = api.post(root + "start-signing/", payload, format="json", HTTP_IDEMPOTENCY_KEY="http-start")
         self.assertEqual(response.status_code, 200, response.data)
         session = response.data
-        response = api.post(root + "advance-signing/", scope | {"session_id": session["id"], "expected_revision": 1, "action": "sign"},
+        sign = scope | {"session_id": session["id"], "expected_revision": 1, "action": "sign"}
+        retired_drawing = api.post(root + "advance-signing/", sign | {"signature_strokes": [[[20, 20], [80, 80]]]},
+            format="json", HTTP_IDEMPOTENCY_KEY="http-sign")
+        self.assertEqual(retired_drawing.status_code, 400, retired_drawing.data)
+        self.assertEqual(MedicalSigningSession.objects.get(pk=session["id"]).revision, 1)
+        response = api.post(root + "advance-signing/", sign,
             format="json", HTTP_IDEMPOTENCY_KEY="http-sign")
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["revision"], 2)

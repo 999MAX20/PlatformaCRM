@@ -49,6 +49,20 @@ class DocumentHeadReadTests(TestCase):
         with self.assertRaises(PermissionDenied):
             read_document_for_treating_clinician(version_id=self.version.pk, **scope)
 
+    def test_source_appointment_filters_head_list_without_expanding_branch_access(self):
+        client = APIClient()
+        client.force_authenticate(self.head)
+        params = {key: value for key, value in self.scope().items() if key != "actor"}
+        url = "/api/medical/documents/"
+        response = client.get(url, {**params, "source_appointment_id": self.appointment.pk})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual([row["version_id"] for row in response.data["results"]], [self.version.pk])
+        response = client.get(url, {**params, "source_appointment_id": self.appointment.pk + 1})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["results"], [])
+        response = client.get(url, {**params, "source_appointment_id": self.appointment.pk, "head_branch_id": self.second.pk})
+        self.assertEqual(response.status_code, 403)
+
     def test_head_branch_grant_is_mandatory_and_cannot_be_combined_with_booking(self):
         with self.assertRaises(PermissionDenied):
             list_patient_documents(**self.scope(head_branch_id=self.second.pk))

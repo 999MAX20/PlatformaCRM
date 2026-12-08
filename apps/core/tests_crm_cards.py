@@ -10,6 +10,7 @@ from django.core.files.base import ContentFile
 from apps.activities.models import ActivityEvent, Note
 from apps.activities.taxonomy import ActivityEvents
 from apps.bots.models import Bot, BotConversation, BotMessage
+from apps.branches.models import Branch, BranchAccess
 from apps.businesses.models import Business, BusinessMember, BusinessRole, RolePermission
 from apps.clients.models import Client
 from apps.crm.models import Deal, Pipeline, PipelineStage
@@ -22,6 +23,31 @@ from apps.tasks.models import Task
 
 
 class CrmCardEndpointTests(TestCase):
+    def test_dental_appointment_reads_respect_branch_grants(self):
+        self.business.business_type = "dentistry"
+        self.business.save(update_fields=["business_type"])
+        visible = Branch.objects.create(business=self.business, name="Permitted clinic")
+        outside = Branch.objects.create(business=self.business, name="Other clinic")
+        member = BusinessMember.objects.get(business=self.business, user=self.support_user)
+        member.role = BusinessMember.Roles.MANAGER
+        member.save(update_fields=["role"])
+        BranchAccess.objects.create(member=member).branches.add(visible)
+        self.appointment.branch = outside
+        self.appointment.save(update_fields=["branch"])
+        own = Appointment.objects.create(
+            business=self.business, branch=visible, client=self.client, service=self.service,
+            start_at=self.appointment.start_at, end_at=self.appointment.end_at,
+        )
+        self.api.force_authenticate(self.support_user)
+        self.assertEqual(self.api.get(f"/api/appointments/{self.appointment.pk}/crm-card/").status_code, 404)
+        self.assertEqual(self.api.get(f"/api/appointments/{self.appointment.pk}/").status_code, 404)
+        self.assertEqual(self.api.get(f"/api/appointments/{own.pk}/crm-card/").status_code, 200)
+        client = self.api.get(f"/api/clients/{self.client.pk}/crm-card/")
+        self.assertEqual(client.status_code, 200, client.data)
+        self.assertEqual([item["id"] for item in client.data["appointments"]], [own.pk])
+        self.api.force_authenticate(self.owner)
+        self.assertEqual(self.api.get(f"/api/appointments/{self.appointment.pk}/crm-card/").status_code, 200)
+
     def setUp(self):
         self.api = APIClient()
         self.owner = User.objects.create_user(

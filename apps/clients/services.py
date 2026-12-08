@@ -10,6 +10,7 @@ from apps.bots.models import BotConversation
 from apps.clients.identity import normalize_client_identity, normalize_email, normalize_phone
 from apps.clients.models import Client, ClientMergeLog
 from apps.conversations.models import Conversation
+from apps.core.domain_errors import InvalidTransition
 from apps.crm.models import Deal
 from apps.core.models import CustomFieldValue, FileAttachment
 from apps.leads.models import Lead
@@ -99,7 +100,12 @@ def merge_clients(*, target_client, duplicate_client, actor=None):
     business = target_client.business
     # Same lock order as payment recording: a merge cannot race a ledger write.
     Business.objects.select_for_update().get(pk=business.pk)
-    list(Client.objects.select_for_update().filter(pk__in=[target_client.pk, duplicate_client.pk]).order_by("pk"))
+    locked = {client.pk: client for client in Client.objects.select_for_update().filter(
+        business=business, pk__in=[target_client.pk, duplicate_client.pk], is_archived=False).order_by("pk")}
+    if len(locked) != 2:
+        raise InvalidTransition("Both clients must be active to merge.")
+    target_client = locked[target_client.pk]
+    duplicate_client = locked[duplicate_client.pk]
     from apps.medical.client_guards import assert_client_merge_allowed
     assert_client_merge_allowed(target_client.pk, duplicate_client.pk)
     duplicate_snapshot = client_snapshot(duplicate_client)
@@ -169,6 +175,8 @@ def merge_clients_dry_run(*, target_client, duplicate_client):
         raise ValueError("Clients must belong to the same business.")
     if target_client.id == duplicate_client.id:
         raise ValueError("Cannot merge client into itself.")
+    if target_client.is_archived or duplicate_client.is_archived:
+        raise InvalidTransition("Both clients must be active to merge.")
 
     business = target_client.business
     from apps.medical.client_guards import assert_client_merge_allowed

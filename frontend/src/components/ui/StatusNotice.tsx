@@ -78,7 +78,7 @@ export function StatusNotice({
       aria-atomic="true"
       data-notice-tone={tone}
       className={cn(
-        "platforma-status-notice",
+        "platforma-status-notice w-full max-w-[380px]",
         className,
       )}
     >

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SetURLSearchParams } from "react-router";
 
-import { normalizeFilters, type InboxFilters } from "../../../api/inbox";
+import { inboxHandoffCategories, normalizeFilters, type InboxFilters } from "../../../api/inbox";
+import { useDebouncedValue } from "../../../hooks/useDebouncedValue";
 import { CONVERSATIONS_PRESET_STORAGE_KEY } from "../conversationConstants";
 import type { InboxPreset, InboxSort } from "../conversationTypes";
 import {
@@ -19,6 +21,7 @@ const FILTER_QUERY_KEYS = [
   "unread",
   "unanswered",
   "handoff_required",
+  "handoff_category",
   "bot_enabled",
   "search",
   "preset",
@@ -26,14 +29,25 @@ const FILTER_QUERY_KEYS = [
 ];
 
 type UseConversationFiltersArgs = {
+  businessId?: number;
   searchParams: URLSearchParams;
   setSearchParams: SetURLSearchParams;
 };
 
 export function useConversationFilters({
+  businessId,
   searchParams,
   setSearchParams,
 }: UseConversationFiltersArgs) {
+  const queryClient = useQueryClient();
+  const searchKey = ["inbox-search-input", businessId];
+  const urlSearch = searchParams.get("search");
+  const { data: searchInput = "" } = useQuery<string>({ queryKey: searchKey, enabled: false });
+  const setSearchInput = (value: string) => queryClient.setQueryData(searchKey, value);
+  useEffect(() => {
+    if (businessId && urlSearch !== null) queryClient.setQueryData(["inbox-search-input", businessId], urlSearch);
+  }, [businessId, queryClient, urlSearch]);
+  const search = useDebouncedValue(searchInput, 350);
   const savedState = getSavedConversationsFilterState();
   const isFilterUrlPresent = FILTER_QUERY_KEYS.some((key) =>
     searchParams.get(key),
@@ -74,8 +88,8 @@ export function useConversationFilters({
       unread: searchParams.get("unread") || undefined,
       unanswered: searchParams.get("unanswered") || undefined,
       handoff_required: searchParams.get("handoff_required") || undefined,
+      handoff_category: inboxHandoffCategories.find(category => category === searchParams.get("handoff_category")),
       bot_enabled: searchParams.get("bot_enabled") || undefined,
-      search: searchParams.get("search") || undefined,
     };
     const presetFromUrl = searchParams.get("preset");
     if (
@@ -102,7 +116,7 @@ export function useConversationFilters({
       JSON.stringify({
         preset,
         sortBy: nextSort || sortBy,
-        filters: nextFilters,
+        filters: { ...nextFilters, search: undefined },
       }),
     );
   }
@@ -126,7 +140,7 @@ export function useConversationFilters({
     }
 
     Object.entries(nextFilters).forEach(([key, value]) => {
-      if (value) params.set(key, String(value));
+      if (value && key !== "search") params.set(key, String(value));
     });
     params.set("sort", nextSortBy || sortBy);
     if (preset !== "custom") params.set("preset", preset);
@@ -149,8 +163,8 @@ export function useConversationFilters({
       unread: searchParams.get("unread") || undefined,
       unanswered: searchParams.get("unanswered") || undefined,
       handoff_required: searchParams.get("handoff_required") || undefined,
+      handoff_category: inboxHandoffCategories.find(category => category === searchParams.get("handoff_category")),
       bot_enabled: searchParams.get("bot_enabled") || undefined,
-      search: searchParams.get("search") || undefined,
     };
 
     const nextSort: InboxSort =
@@ -170,13 +184,15 @@ export function useConversationFilters({
     setFilters(nextFilters);
   }, [searchParams]);
 
-  const normalizedFilters = useMemo(() => normalizeFilters(filters), [filters]);
+  const normalizedFilters = useMemo(() => normalizeFilters({ ...filters, search: search || undefined }), [filters, search]);
 
   return {
     activePreset,
     applyFilters,
     filters,
     normalizedFilters,
+    searchInput,
+    setSearchInput,
     sortBy,
   };
 }

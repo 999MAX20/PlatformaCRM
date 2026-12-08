@@ -90,10 +90,10 @@ def process_whatsapp_webhook(payload, auth_context, headers=None):
     if account_updates:
         record_account_updates(account_updates)
         result["account_updates"] = len(account_updates)
-    for sync, field, value in business_app_events:
-        enqueue_event(sync, field, value)
     if business_app_events:
-        result["business_app_events"] = len(business_app_events)
+        result["business_app_events"] = sum(
+            enqueue_event(sync, field, value) is not None for sync, field, value in business_app_events
+        )
     if len(result["messages"]) == 1:
         result.update(result["messages"][0])
     return result

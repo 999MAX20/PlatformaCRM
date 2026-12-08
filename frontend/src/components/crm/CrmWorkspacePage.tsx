@@ -68,7 +68,7 @@ export function CrmWorkspaceGrid({
           <>
             <button
               type="button"
-              className="fixed inset-0 top-16 z-40 bg-black/20 2xl:hidden"
+              className="platforma-overlay-backdrop fixed inset-0 top-16 z-40 2xl:hidden"
               aria-label={t("common.close")}
               onClick={() => setInspectorVisible(false)}
             />

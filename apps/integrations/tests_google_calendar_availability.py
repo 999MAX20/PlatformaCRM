@@ -63,3 +63,10 @@ class GoogleBusyBookingTests(TestCase):
         with self.assertRaises(ScheduleConflict):
             validate_slot(self.business, self.resource, start, end)
         self.assertEqual(self.events_mock.call_args.args[2:], (start, end))
+
+    def test_preview_outside_coverage_does_not_fetch_from_google(self):
+        start, end = self.start + timedelta(days=120), self.start + timedelta(days=120, hours=1)
+        self.events_mock.reset_mock()
+        with self.assertRaises(TemporaryServiceFailure):
+            validate_slot(self.business, self.resource, start, end, allow_fetch=False)
+        self.events_mock.assert_not_called()

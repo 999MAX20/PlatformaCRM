@@ -3,7 +3,8 @@ from django.db.models.functions import Cast
 from rest_framework.exceptions import PermissionDenied
 
 from apps.activities.models import ActivityEvent, Note, TaggedObject
-from apps.activities.serializers import ActivityEventSerializer, NoteSerializer, TaggedObjectSerializer
+from apps.activities.serializers import ActivityEventSerializer, AttributedActivityEventSerializer, NoteSerializer, TaggedObjectSerializer
+from apps.activities.timeline_queries import with_timeline_actor_membership
 from apps.bots.models import BotConversation, BotMessage
 from apps.businesses.access import Actions, Resources, can
 from apps.businesses.models import RolePermission
@@ -77,8 +78,8 @@ ACTION_DEFINITIONS = {
     "appointment": {
         "add_note": (Resources.APPOINTMENTS, Actions.UPDATE),
         "confirm": (Resources.APPOINTMENTS, Actions.UPDATE),
-        "cancel": (Resources.APPOINTMENTS, Actions.UPDATE),
-        "reschedule": (Resources.APPOINTMENTS, Actions.UPDATE),
+        "cancel": (Resources.APPOINTMENTS, Actions.CANCEL),
+        "reschedule": (Resources.APPOINTMENTS, Actions.RESCHEDULE),
         "complete": (Resources.APPOINTMENTS, Actions.UPDATE),
         "no_show": (Resources.APPOINTMENTS, Actions.UPDATE),
         "repeat": (Resources.APPOINTMENTS, Actions.CREATE),
@@ -448,7 +449,10 @@ def build_crm_card_payload(*, business, actor=None, client=None, lead=None, deal
         .distinct()
         .order_by("-updated_at")
     )
-    appointments = Appointment.objects.filter(business=business).select_related("business", "client", "lead", "service", "resource", "responsible_user", "source_conversation").filter(_or_queries(appointment_filters)).distinct().order_by("-start_at")
+    appointments = Appointment.objects.filter(business=business).select_related(
+        "business", "client", "lead", "service", "resource", "responsible_user", "source_conversation",
+        "second_resource", "second_room", "booking_assistant__user",
+    ).filter(_or_queries(appointment_filters)).distinct().order_by("-start_at")
     tasks = (
         Task.objects.filter(business=business)
         .select_related(
@@ -524,6 +528,10 @@ def build_crm_card_payload(*, business, actor=None, client=None, lead=None, deal
     notes = Note.objects.filter(business=business).select_related("business", "client", "author").filter(_or_queries(notes_filters)).distinct().order_by("-created_at")
 
     timeline = scope_entity_records(timeline, actor=actor, business=business, visible=visible)
+    timeline_serializer = ActivityEventSerializer
+    if primary_type == "appointment" and business.business_type == "dentistry":
+        timeline = with_timeline_actor_membership(timeline.select_related("actor"))
+        timeline_serializer = AttributedActivityEventSerializer
     notes = scope_entity_records(notes, actor=actor, business=business, visible=visible)
     if client is not None:
         client = annotate_client_list_queryset(
@@ -549,6 +557,8 @@ def build_crm_card_payload(*, business, actor=None, client=None, lead=None, deal
     action_entity_type, action_entity = _primary_entity_context(client=client, lead=lead, deal=deal, appointment=appointment)
 
     projection_context = {"actor": actor, "client_projection_businesses": {business.pk: business}, "client_projection_visibility": {}}
+    if timeline_serializer is AttributedActivityEventSerializer:
+        projection_context["activity_actor_subject"] = ("Appointment", str(appointment.pk))
 
     def serialize(serializer, instances, *, many=False):
         rows = list(instances) if many else [instances]
@@ -593,7 +603,7 @@ def build_crm_card_payload(*, business, actor=None, client=None, lead=None, deal
         "appointments": serialize(AppointmentSerializer, appointments[:RELATED_LIMIT], many=True),
         "tasks": serialize(TaskSerializer, tasks[:RELATED_LIMIT], many=True),
         "conversations": serialize(CrmCardConversationSerializer, conversations[:RELATED_LIMIT], many=True),
-        "timeline": serialize(ActivityEventSerializer, timeline[:TIMELINE_LIMIT], many=True),
+        "timeline": serialize(timeline_serializer, timeline[:TIMELINE_LIMIT], many=True),
         "notes": serialize(NoteSerializer, notes[:NOTES_LIMIT], many=True),
         "tags": _tags_payload(business, related_entity_query),
         "attachments": _attachments_payload(business, related_entity_query),

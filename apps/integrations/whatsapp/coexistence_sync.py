@@ -19,7 +19,7 @@ def start_sync(sync_id):
                 sync.state = "obsolete"
                 sync.save(update_fields=["state"])
                 return
-            if getattr(sync, request_field):
+            if getattr(sync, request_field) or (kind == "smb_app_state_sync" and not sync.contacts_confirmed):
                 continue
             if sync.requesting:
                 # An interrupted request may have reached Meta. Never replay a once-only operation.

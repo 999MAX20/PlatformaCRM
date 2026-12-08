@@ -72,6 +72,6 @@ export const platformRoutes = [
         path: "settings",
         element: <Navigate to="/platform" replace />,
       },
-    ],
+    ].map(route => ({ ...route, errorElement: <RouteErrorBoundary /> })),
   }
 ];

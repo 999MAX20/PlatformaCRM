@@ -96,7 +96,7 @@ export function Overview({ data, onRecords }: ReportProps) {
   ];
   return <div className="space-y-4">
     <Card><dl className="grid grid-cols-2 divide-platforma-border lg:grid-cols-4">{stats.map((stat, index) => <div key={stat.label} className={`px-4 py-4 ${index ? "lg:border-l" : ""}`}><dt className="text-xs font-semibold text-platforma-subtle">{stat.label}</dt><dd className="mt-2 text-[26px] font-bold leading-8 tabular-nums"><RecordMetric data={data} onRecords={onRecords} label={stat.label} value={stat.value} previous={stat.previous} percent={stat.percent} filters={{ metric: stat.metric }} /></dd></div>)}</dl></Card>
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid items-start gap-4 lg:grid-cols-2">
       <Breakdown title={t("nav.appointments")} unavailable={!data.availability.appointments} rows={appointmentRows.map(row => ({ ...row, content: <RecordMetric data={data} onRecords={onRecords} label={row.label} value={row.value} previous={row.previous} filters={{ metric: row.metric }} /> }))} />
       <SourcesTable data={data} onRecords={onRecords} />
     </div>

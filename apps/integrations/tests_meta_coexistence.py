@@ -168,12 +168,21 @@ class MetaCoexistenceImportTests(TestCase):
     @patch("apps.integrations.whatsapp.coexistence_sync.graph_call")
     def test_sync_requests_contacts_then_history_once(self, graph, token):
         from apps.integrations.whatsapp.coexistence_sync import start_sync
+        self.sync.contacts_confirmed = True
+        self.sync.save(update_fields=["contacts_confirmed"])
         graph.side_effect = [{"request_id": "contacts"}, {"request_id": "history"}]
         start_sync(self.sync.pk)
         start_sync(self.sync.pk)
         self.assertEqual([call.kwargs["body"]["sync_type"] for call in graph.call_args_list], ["smb_app_state_sync", "history"])
         self.sync.refresh_from_db()
         self.assertEqual((self.sync.contacts_request_id, self.sync.history_request_id), ("contacts", "history"))
+
+    @patch("apps.integrations.whatsapp.coexistence_sync.get_whatsapp_access_token", return_value="synthetic")
+    @patch("apps.integrations.whatsapp.coexistence_sync.graph_call", return_value={"request_id": "history"})
+    def test_sync_skips_contacts_without_confirmation(self, graph, token):
+        from apps.integrations.whatsapp.coexistence_sync import start_sync
+        start_sync(self.sync.pk)
+        self.assertEqual([call.kwargs["body"]["sync_type"] for call in graph.call_args_list], ["history"])
 
     @patch("apps.integrations.whatsapp.coexistence_sync.get_whatsapp_access_token", return_value="synthetic")
     @patch("apps.integrations.whatsapp.coexistence_sync.graph_call", side_effect=ValueError("network failure"))

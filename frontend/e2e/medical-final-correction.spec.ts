@@ -1,3 +1,4 @@
+import { withCrmConfirmation } from "./crm-confirm";
 import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { ru } from "../src/lib/i18n/ru";
@@ -76,8 +77,8 @@ for (const language of ["ru", "kk"] as const) test(`correct finalized document $
     await save.click();
     await expect(save).toBeDisabled();
     await page.unroute("**/versions/*/correction/");
-    page.once("dialog", dialog => dialog.accept());
-    await correction.getByRole("button", { name: text["medical.clinical.reload"], exact: true }).click();
+
+    await withCrmConfirmation(page, "accept", () => correction.getByRole("button", { name: text["medical.clinical.reload"], exact: true }).click());
     await correction.getByRole("button", { name: text["medical.documents.correct"], exact: true }).click();
     await correction.getByRole("textbox", { name: text["medical.correctionAccess.document"], exact: true }).fill("Synthetic corrected content");
     await correction.getByRole("textbox", { name: text["medical.reason"], exact: true }).fill("Synthetic correction reason");

@@ -21,7 +21,7 @@ for (const role of ["head", "primary-head", "reception", "assistant"] as const) 
   await expect(screen).toBeVisible();
   if (role === "primary-head") {
     await expect(screen.getByLabel(ru["medical.clinical.complaints"], { exact: true })).toBeVisible();
-    await expect(screen.getByRole("button", { name: ru["medical.clinical.save"], exact: true })).toBeVisible();
+    await expect(screen.locator(".appointment-save-slot").getByRole("button", { name: ru["common.save"], exact: true })).toBeVisible();
   } else await expect(screen.getByTestId("clinical-appointment-entry")).toHaveCount(0);
 });
 
@@ -45,34 +45,69 @@ test("appointment page: clinical desktop and mobile", async ({ page }, info) => 
   await expect(guard).toBeVisible();
   await guard.getByRole("button", { name: ru["medical.clinical.continueEditing"], exact: true }).click();
   await expect(complaints).toHaveValue(`Page appointment ${fixture.appointment_id}`);
-  await screen.getByRole("button", { name: ru["medical.clinical.save"], exact: true }).click();
+  await screen.locator(".appointment-save-slot").getByRole("button", { name: ru["common.save"], exact: true }).click();
   await expect(screen.getByRole("status").filter({ hasText: ru["common.saved"] })).toBeVisible();
   await screen.getByRole("button", { name: /^Зуб 16:/ }).click();
-  const tooth = screen.getByTestId("tooth-inspector");
+  const details = screen.getByRole("button", { name: ru["medical.page.toothDetails"], exact: true });
+  await details.click();
+  const tooth = page.getByRole("dialog", { name: "Зуб 16", exact: true });
   await expect(tooth).toBeVisible();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
   await tooth.getByLabel(ru["medical.tooth.observation"], { exact: true }).fill(`Tooth observation ${fixture.appointment_id}`);
-  page.once("dialog", dialog => dialog.dismiss());
-  await screen.locator("#appointment-page-tab-history").click();
+  await page.keyboard.press("Escape");
+  await page.getByTestId("tooth-unsaved").getByRole("button", { name: ru["medical.clinical.continueEditing"], exact: true }).click();
   await expect(tooth.getByLabel(ru["medical.tooth.observation"], { exact: true })).toHaveValue(`Tooth observation ${fixture.appointment_id}`);
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: info.outputPath("appointment-tooth-desktop.png"), fullPage: true });
   await tooth.getByRole("button", { name: ru["medical.tooth.save"], exact: true }).click();
   await expect(tooth).toHaveCount(0);
   for (const width of [1536, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await details.click();
+    await expect(tooth).toBeVisible();
+    const observation = tooth.getByLabel(ru["medical.tooth.observation"], { exact: true });
+    await observation.fill("Unsaved tooth modal draft");
+    await page.keyboard.press("Escape");
+    const unsaved = page.getByTestId("tooth-unsaved");
+    await expect(unsaved).toBeVisible();
+    await unsaved.getByRole("button", { name: ru["medical.clinical.continueEditing"], exact: true }).click();
+    await expect(observation).toHaveValue("Unsaved tooth modal draft");
+    await page.screenshot({ path: info.outputPath(`tooth-modal-${width}.png`), animations: "disabled" });
+    await page.keyboard.press("Escape");
+    await unsaved.getByRole("button", { name: ru["medical.clinical.leaveUnsaved"], exact: true }).click();
+    await expect(tooth).toBeHidden();
+    await expect(details).toBeFocused();
+  }
+  for (const width of [1536, 390, 320]) {
     await page.setViewportSize({ width, height: 1024 });
     await page.evaluate(() => window.scrollTo(0, 0));
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const treatment = screen.getByRole("region", { name: ru["medical.page.treatment"] });
+    if (width === 1536) {
+      const exam = await screen.locator(".appointment-exam-card").boundingBox();
+      const visit = await screen.locator(".entity-context-panel").boundingBox();
+      expect(exam?.y).toBeCloseTo(visit!.y, 0);
+    } else {
+      // The application shell clips overflow, so checking document.scrollWidth alone misses this regression.
+      const rightEdges = await screen.locator(".appointment-visit-section-list textarea").evaluateAll(fields =>
+        fields.map(field => field.getBoundingClientRect().right));
+      expect(rightEdges.length).toBeGreaterThan(0);
+      for (const edge of rightEdges) expect(edge).toBeLessThanOrEqual(width);
+      expect(await treatment.evaluate(region => region.scrollWidth - region.clientWidth)).toBeGreaterThan(0);
+      const treatmentBounds = (await treatment.boundingBox())!;
+      expect(treatmentBounds.x + treatmentBounds.width).toBeLessThanOrEqual(width);
+    }
     await page.screenshot({ path: info.outputPath(`appointment-${width}.png`), fullPage: true });
   }
+  await page.setViewportSize({ width: 390, height: 1024 });
   await screen.getByRole("button", { name: ru["medical.completion.title"], exact: true }).click();
-  const completion = screen.getByTestId("encounter-completion");
+  const completion = page.getByTestId("encounter-completion");
   await expect(completion).toBeVisible();
-  await screen.locator("#appointment-page-tab-history").click();
-  await expect(completion).toBeVisible();
-  await screen.getByRole("link", { name: ru["common.back"], exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: ru["medical.completion.title"], exact: true });
+  await page.keyboard.press("Tab");
+  expect(await dialog.evaluate(element => element.contains(document.activeElement))).toBe(true);
   await expect(page).toHaveURL(new RegExp(`/app/appointments/${fixture.appointment_id}`));
   await completion.getByRole("button", { name: ru["medical.completion.back"], exact: true }).click();
+  await expect(dialog).toBeHidden();
   await screen.locator("#appointment-page-tab-documents").click();
   await expect(screen.getByTestId("medical-documents")).toBeVisible();
   await screen.locator("#appointment-page-tab-visit").click();

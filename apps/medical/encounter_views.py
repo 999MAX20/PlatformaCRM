@@ -1,3 +1,4 @@
+from django.http import HttpResponse
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
@@ -40,6 +41,17 @@ class EncounterReadSerializer(EncounterScopeSerializer):
     participation_id = serializers.IntegerField(min_value=1, required=False)
 
 
+class Form058PreviewSerializer(EncounterScopeSerializer):
+    appointment_id = serializers.IntegerField(min_value=1)
+    participation_id = serializers.IntegerField(min_value=1, required=False)
+
+
+class Form058SaveSerializer(Form058PreviewSerializer):
+    participation_id = serializers.IntegerField(min_value=1)
+    expected_source_version_id = serializers.IntegerField(min_value=1)
+    expected_patient_revision = serializers.IntegerField(min_value=1)
+
+
 class EncounterCompletionReadSerializer(EncounterScopeSerializer):
     participation_id = serializers.IntegerField(min_value=1, required=False)
 
@@ -77,6 +89,7 @@ class ClinicalRepresentativesSerializer(EncounterReadSerializer):
 
 
 class ClinicalHistoryWorkspaceSerializer(ClinicalWorkspaceSerializer):
+    history_appointment_id = serializers.IntegerField(min_value=1, required=False)
     branch_id = serializers.IntegerField(min_value=1, required=False)
     author_id = serializers.IntegerField(min_value=1, required=False)
     state = serializers.ChoiceField(choices=("draft", "finalized"), required=False)
@@ -136,6 +149,11 @@ class MedicalEncounterViewSet(viewsets.GenericViewSet):
     def get_serializer_class(self):
         return {"create": EncounterOpenSerializer, "draft": EncounterDraftSerializer,
                 "completion": EncounterCompletionReadSerializer, "complete": EncounterCompleteSerializer,
+                "form_058_preview": Form058PreviewSerializer,
+                "form_058_readiness": Form058PreviewSerializer,
+                "form_058_save": Form058SaveSerializer,
+                "completed_form_058_scope": AppointmentClinicalContextSerializer,
+                "completed_history_scope": AppointmentClinicalContextSerializer,
                 "actual_context": ActualVisitContextSerializer, "actual_visit": ActualVisitSerializer,
                 "version": EncounterReadSerializer, "workspace": ClinicalHistoryWorkspaceSerializer,
                 "overview": EncounterReadSerializer,
@@ -192,6 +210,70 @@ class MedicalEncounterViewSet(viewsets.GenericViewSet):
             from .file_audit import record_denied_file_access
             record_denied_file_access(actor=request.user, business_id=serializer.validated_data["business_id"])
             raise
+
+    @action(detail=False, methods=["get"], url_path="completed-form-058-scope")
+    def completed_form_058_scope(self, request):
+        from .file_audit import record_denied_file_access
+        from .form_058_preview import read_completed_form_058_scope
+
+        serializer = self.get_serializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        try:
+            return Response(read_completed_form_058_scope(actor=request.user, **serializer.validated_data))
+        except PermissionDenied:
+            record_denied_file_access(actor=request.user, business_id=serializer.validated_data["business_id"])
+            raise
+
+    @action(detail=False, methods=["get"], url_path="completed-history-scope")
+    def completed_history_scope(self, request):
+        from .form_058_preview import read_completed_encounter_scope
+
+        serializer = self.get_serializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        return Response(read_completed_encounter_scope(actor=request.user, **serializer.validated_data))
+
+    @action(detail=True, methods=["get"], url_path="form-058-preview")
+    def form_058_preview(self, request, pk=None):
+        from .file_audit import record_denied_file_access
+        from .form_058_preview import render_form_058_preview
+
+        serializer = self.get_serializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        try:
+            body = render_form_058_preview(actor=request.user, encounter_id=int(pk), **serializer.validated_data)
+        except PermissionDenied:
+            record_denied_file_access(actor=request.user, business_id=serializer.validated_data["business_id"])
+            raise
+        response = HttpResponse(body, content_type="application/pdf")
+        response["Content-Disposition"] = 'attachment; filename="058u-draft.pdf"'
+        return response
+
+    @action(detail=True, methods=["get"], url_path="form-058-readiness")
+    def form_058_readiness(self, request, pk=None):
+        from .file_audit import record_denied_file_access
+        from .form_058_preview import read_form_058_readiness
+
+        serializer = self.get_serializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        try:
+            return Response(read_form_058_readiness(actor=request.user, encounter_id=int(pk), **serializer.validated_data))
+        except PermissionDenied:
+            record_denied_file_access(actor=request.user, business_id=serializer.validated_data["business_id"])
+            raise
+
+    @action(detail=True, methods=["post"], url_path="form-058")
+    def form_058_save(self, request, pk=None):
+        from .file_audit import record_denied_file_access
+        from .form_058_versions import save_form_058_version
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            result = save_form_058_version(actor=request.user, encounter_id=int(pk), **serializer.validated_data)
+        except PermissionDenied:
+            record_denied_file_access(actor=request.user, business_id=serializer.validated_data["business_id"])
+            raise
+        return Response(result, status=200 if result["replayed"] else 201)
 
     @action(detail=True, methods=["get"])
     def completion(self, request, pk=None):
@@ -260,6 +342,27 @@ class MedicalEncounterViewSet(viewsets.GenericViewSet):
         serializer.is_valid(raise_exception=True)
         return Response(read_appointment_clinical_context(actor=request.user, **serializer.validated_data))
 
+    @action(detail=False, methods=["get"], url_path="local-appointment-overview")
+    def local_appointment_overview(self, request):
+        from .local_appointment_overview import read_local_appointment_overview
+        serializer = AppointmentClinicalContextSerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        return Response(read_local_appointment_overview(actor=request.user, **serializer.validated_data))
+
+    @action(detail=False, methods=["get"], url_path="appointment-preparation")
+    def appointment_preparation(self, request):
+        from .appointment_context import read_appointment_patient_preparation
+        serializer = AppointmentClinicalContextSerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        return Response(read_appointment_patient_preparation(actor=request.user, **serializer.validated_data))
+
+    @action(detail=False, methods=["get"], url_path="previsit-summary")
+    def previsit_summary(self, request):
+        from .previsit_summary import read_previsit_summary
+        serializer = AppointmentClinicalContextSerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        return Response(read_previsit_summary(actor=request.user, **serializer.validated_data))
+
     @action(detail=False, methods=["get"])
     def overview(self, request):
         from .clinical_overview import read_clinical_overview
@@ -283,6 +386,22 @@ class MedicalEncounterViewSet(viewsets.GenericViewSet):
     @action(detail=True, methods=["post"])
     def draft(self, request, pk=None):
         return self._command(request, save_primary_encounter_draft, encounter_id=int(pk))
+
+    @action(detail=True, methods=["get"], url_path="form-057-prevention-sources")
+    def form_057_prevention_sources(self, request, pk=None):
+        from .form_057_prevention import list_prevention_sources
+
+        serializer = self.get_serializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        return Response(list_prevention_sources(actor=request.user, encounter_id=int(pk), **serializer.validated_data))
+
+    @action(detail=True, methods=["get"], url_path="form-057-course-sources")
+    def form_057_course_sources(self, request, pk=None):
+        from .form_057_courses import list_course_sources
+
+        serializer = self.get_serializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        return Response(list_course_sources(actor=request.user, encounter_id=int(pk), **serializer.validated_data))
 
     @action(detail=True, methods=["get"])
     def revisions(self, request, pk=None):

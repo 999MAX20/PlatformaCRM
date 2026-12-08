@@ -1,5 +1,7 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
+import { calendarText } from "../../components/ui/calendarText";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Download, HelpCircle, History, RefreshCw } from "lucide-react";
+import { CalendarDays, Download, HelpCircle, History, RefreshCw } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
 import { analyticsApi } from "../../api/analytics";
@@ -81,6 +83,7 @@ function AnalyticsWorkspacePage({ business, userId }: { business: Business; user
     queryKey: ["analytics-workspace", userId, business.id, start, end],
     queryFn: () => analyticsApi.workspace(business.id, { start, end }), retry: false,
   });
+  const sectionFailure = useSectionQueryFailure(metrics);
   const maxDays = metrics.data?.period.max_days ?? 366;
   const validPeriod = (value: DateRangeValue) => isCalendarDate(value.from) && isCalendarDate(value.to)
     && value.from >= "0002-01-01" && value.to <= "9998-12-31" && value.from <= value.to
@@ -112,6 +115,7 @@ function AnalyticsWorkspacePage({ business, userId }: { business: Business; user
   const dateLabel = (day: string) => isCalendarDate(day)
     ? new Intl.DateTimeFormat(language, { day: "numeric", month: language === "kk" ? "numeric" : "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`)) : day;
 
+  if (sectionFailure) return sectionFailure;
   return <div className="space-y-4" data-testid="analytics-workspace">
     <h1 className="text-xl font-bold lg:sr-only">{t("analytics.title")}</h1>
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-platforma-border pb-3">
@@ -119,7 +123,7 @@ function AnalyticsWorkspacePage({ business, userId }: { business: Business; user
         {tabs.map(tab => <Button key={tab} variant={active === tab ? "secondary" : "ghost"} aria-current={active === tab ? "page" : undefined} onClick={() => changeTab(tab)} className="min-h-11 shrink-0 whitespace-nowrap px-3">{t(`analyticsWorkspace.${tab}`)}</Button>)}
       </nav>
       <div className="flex w-full flex-wrap items-center gap-2 xl:w-auto">
-        <Button ref={periodAnchor} data-calendar-trigger type="button" variant="secondary" onClick={openPeriod} className="min-h-11 w-full sm:w-auto" aria-haspopup="dialog" aria-expanded={periodOpen} aria-label={`${t("analyticsWorkspace.period")}: ${dateLabel(start)} — ${dateLabel(end)}`}>{dateLabel(start)} — {dateLabel(end)}</Button>
+        <Button ref={periodAnchor} data-calendar-trigger type="button" variant="secondary" onClick={openPeriod} className="min-h-11 w-[272px] max-w-full justify-between gap-2" aria-haspopup="dialog" aria-expanded={periodOpen} aria-label={`${t("analyticsWorkspace.period")}: ${dateLabel(start)} — ${dateLabel(end)}`}><span>{calendarText(start)} – {calendarText(end)}</span><CalendarDays size={18} className="shrink-0" /></Button>
         <Button variant="secondary" disabled={!canExport} isLoading={exportMutation.isPending} onClick={() => exportMutation.mutate()}><Download size={16} />CSV</Button>
         <Button variant="secondary" aria-label={t("exportHistory.title")} onClick={() => setHistoryOpen(true)}><History size={16} className="sm:hidden" aria-hidden="true" /><span className="hidden sm:inline">{t("exportHistory.title")}</span></Button>
         <Button variant="ghost" aria-label={t("analyticsWorkspace.refresh")} disabled={metrics.isFetching || !periodValid} onClick={() => void metrics.refetch()}><RefreshCw size={16} /></Button>
@@ -134,9 +138,9 @@ function AnalyticsWorkspacePage({ business, userId }: { business: Business; user
       {currentJob.status === "succeeded" ? <Button variant="secondary" isLoading={download.isPending} onClick={() => download.mutate()}>{t("analyticsWorkspace.download")}</Button> : null}
     </div> : null}
     {job.error ? <ErrorState error={job.error} action={<Button variant="secondary" onClick={() => void job.refetch()}>{t("analyticsWorkspace.refresh")}</Button>} /> : null}
-    {retainReport ? <StatusNotice tone="warning" title={t("analyticsWorkspace.refreshFailed")} action={<Button variant="secondary" disabled={metrics.isFetching || !periodValid} onClick={() => void metrics.refetch()}>{t("analyticsWorkspace.refresh")}</Button>} /> : null}
+    {retainReport ? <ErrorState error={metrics.error} title={t("analyticsWorkspace.refreshFailed")} action={<Button variant="secondary" disabled={metrics.isFetching || !periodValid} onClick={() => void metrics.refetch()}>{t("analyticsWorkspace.refresh")}</Button>} /> : null}
     {metrics.isPending ? <LoadingState scope="page" /> : metrics.error && !retainReport ? (periodValid ? <ErrorState error={metrics.error} action={errorCategory === "permission" || errorCategory === "authentication" ? undefined : <Button variant="secondary" onClick={() => void metrics.refetch()}>{t("analyticsWorkspace.refresh")}</Button>} /> : null) : metrics.data ? <>
-      {metrics.data.comparison ? <p className="text-xs text-platforma-subtle">{metrics.data.comparison.available ? t("analyticsWorkspace.comparedPeriod", { start: dateLabel(metrics.data.comparison.period.start), end: dateLabel(metrics.data.comparison.period.end) }) : t("analyticsWorkspace.comparisonUnavailable")}</p> : null}
+      {metrics.data.comparison ? <p className="text-xs text-platforma-subtle xl:text-right">{metrics.data.comparison.available ? t("analyticsWorkspace.comparedPeriod", { start: dateLabel(metrics.data.comparison.period.start), end: dateLabel(metrics.data.comparison.period.end) }) : t("analyticsWorkspace.comparisonUnavailable")}</p> : null}
       <div aria-busy={metrics.isFetching}>
         {active === "overview" ? <Overview data={metrics.data} onRecords={openRecords} /> : active === "sources" ? <SourcesTable data={metrics.data} onRecords={openRecords} /> : active === "services" ? <ServicesTable data={metrics.data} onRecords={openRecords} /> : active === "team" ? <TeamTable data={metrics.data} onRecords={openRecords} /> : <FinancialSummary report={metrics.data.financial} comparison={metrics.data.comparison} />}
       </div>

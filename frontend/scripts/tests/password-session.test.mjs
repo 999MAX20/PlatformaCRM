@@ -6,6 +6,9 @@ import ts from "typescript";
 
 const jwt = (user, sid) => `header.${Buffer.from(JSON.stringify({ user_id: user, sid, exp: Math.floor(Date.now() / 1000) + 600 })).toString("base64url")}.signature`;
 function fixture() {
+  const browserStorage = new Map();
+  const localStorage = { getItem: key => browserStorage.get(key) ?? null,
+    setItem: (key, value) => browserStorage.set(key, String(value)), removeItem: key => browserStorage.delete(key) };
   let generation = 0, access = jwt(1, "old"), response = async () => ({ data: { ok: true, access: jwt(1, "replacement") } });
   const storage = { getGeneration: () => generation, getAccess: () => access, getUserId: () => "1", setAccess: value => { access = value; }, clear: () => { generation++; access = null; } };
   const axios = { CanceledError: class extends Error {}, isAxiosError: value => value?.isAxiosError === true,
@@ -15,7 +18,7 @@ function fixture() {
     const exports = {};
     const source = fs.readFileSync(new URL(path, import.meta.url), "utf8").replace("import.meta.env.VITE_API_URL", '""');
     vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText,
-      { exports, require: name => { assert.ok(name in modules, name); return modules[name]; }, navigator: {}, atob: value => Buffer.from(value, "base64").toString(), Date });
+      { exports, require: name => { assert.ok(name in modules, name); return modules[name]; }, localStorage, navigator: {}, atob: value => Buffer.from(value, "base64").toString(), Date });
     modules[name] = exports;
     return exports;
   }

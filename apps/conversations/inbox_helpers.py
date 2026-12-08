@@ -2,7 +2,12 @@ from django.db.models import Count, Max, Q, Sum
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
-from apps.bots.models import BotConversation
+from apps.bots.models import Bot, BotConversation
+from apps.branches.access import accessible_branches
+from apps.branches.models import Branch
+from apps.businesses.access import Actions, Resources, can, scope_queryset
+from apps.businesses.capabilities import resource_is_enabled
+from apps.conversations.handoff_categories import REASONS, inbox_handoff_category
 
 
 QUALIFICATION_PREVIEW_META_KEY = "conversation_qualification_preview"
@@ -30,29 +35,47 @@ def _parse_id_list(params, key):
     return values
 
 
-def build_inbox_summary_payload(queryset, user):
-    now = timezone.now()
+def scope_inbox_conversations(queryset, user, business):
+    if (not resource_is_enabled(business, Resources.CONVERSATIONS)
+            or not can(user, business, Resources.CONVERSATIONS, Actions.VIEW).allowed):
+        return queryset.none()
+    queryset = scope_queryset(queryset.filter(business=business), user, business, Resources.CONVERSATIONS, Actions.VIEW)
+    if business.business_type != "dentistry":
+        return queryset
+    allowed = set(accessible_branches(user, business).values_list("pk", flat=True))
+    if not Branch.objects.filter(business=business).exclude(pk__in=allowed).exists():
+        return queryset
+
+    agent_ids = []
+    for agent_id, branch_ids in Bot.objects.filter(business=business).values_list("pk", "settings_json__branch_ids"):
+        # A customer's booking preference cannot establish staff read access to a dialogue.
+        if (isinstance(branch_ids, list) and branch_ids
+                and all(type(branch_id) is int and branch_id in allowed for branch_id in branch_ids)):
+            agent_ids.append(agent_id)
+    return queryset.filter(bot_id__in=agent_ids)
+
+
+def inbox_attention_filters(now):
+    opened = Q(status=BotConversation.Statuses.OPEN, is_archived=False)
+    unread = opened & Q(unread_count__gt=0)
+    handoff = opened & Q(handoff_required=True)
+    return {
+        "unread": unread,
+        "handoff_required": handoff,
+        "unread_sla_overdue": unread & Q(last_inbound_at__lt=now - timezone.timedelta(minutes=30)),
+        "handoff_sla_overdue": handoff & Q(last_inbound_at__lt=now - timezone.timedelta(minutes=15)),
+    }
+
+
+def inbox_attention_aggregates(filters):
+    return {f"attention_{metric}": Count("id", filter=condition, distinct=True) for metric, condition in filters.items()}
+
+
+def build_inbox_summary_payload(queryset, user, *, include_handoff_categories=False):
     aggregates = queryset.aggregate(
         total=Count("id"),
-        unread=Count("id", filter=Q(status=BotConversation.Statuses.OPEN, unread_count__gt=0)),
         unread_messages=Sum("unread_count"),
-        handoff_required_count=Count("id", filter=Q(status=BotConversation.Statuses.OPEN, handoff_required=True)),
-        unread_sla_overdue=Count(
-            "id",
-            filter=Q(
-                status=BotConversation.Statuses.OPEN,
-                unread_count__gt=0,
-                last_inbound_at__lt=now - timezone.timedelta(minutes=30),
-            ),
-        ),
-        handoff_sla_overdue=Count(
-            "id",
-            filter=Q(
-                status=BotConversation.Statuses.OPEN,
-                handoff_required=True,
-                last_inbound_at__lt=now - timezone.timedelta(minutes=15),
-            ),
-        ),
+        **inbox_attention_aggregates(inbox_attention_filters(timezone.now())),
         assigned_to_me=Count("id", filter=Q(assigned_to=user)),
         unassigned=Count("id", filter=Q(assigned_to__isnull=True)),
         urgent=Count("id", filter=Q(priority=BotConversation.Priorities.URGENT)),
@@ -63,11 +86,11 @@ def build_inbox_summary_payload(queryset, user):
         bot_paused=Count("id", filter=Q(bot_enabled=False)),
     )
     total = aggregates["total"] or 0
-    unread = aggregates["unread"] or 0
+    unread = aggregates["attention_unread"] or 0
     unread_messages = aggregates["unread_messages"] or 0
-    handoff_required = aggregates["handoff_required_count"] or 0
-    unread_sla_overdue = aggregates["unread_sla_overdue"] or 0
-    handoff_sla_overdue = aggregates["handoff_sla_overdue"] or 0
+    handoff_required = aggregates["attention_handoff_required"] or 0
+    unread_sla_overdue = aggregates["attention_unread_sla_overdue"] or 0
+    handoff_sla_overdue = aggregates["attention_handoff_sla_overdue"] or 0
     assigned_to_me = aggregates["assigned_to_me"] or 0
     unassigned = aggregates["unassigned"] or 0
     urgent = aggregates["urgent"] or 0
@@ -109,11 +132,18 @@ def build_inbox_summary_payload(queryset, user):
     if total == 0:
         next_actions.append({"code": "connect_channel", "label": "Connect a channel", "href": "/app/ai-agents", "priority": "normal"})
 
+    handoff_categories = {}
+    if include_handoff_categories and handoff_required:
+        grouped = queryset.filter(inbox_attention_filters(timezone.now())["handoff_required"]).order_by().annotate(
+            category=inbox_handoff_category(),
+        ).values("category").annotate(total=Count("id", distinct=True))
+        handoff_categories = {row["category"]: row["total"] for row in grouped}
     return {
         "total": total,
         "unread": unread,
         "unread_messages": unread_messages,
         "handoff_required": handoff_required,
+        **({"handoff_categories": handoff_categories} if include_handoff_categories else {}),
         "unread_sla_overdue": unread_sla_overdue,
         "handoff_sla_overdue": handoff_sla_overdue,
         "assigned_to_me": assigned_to_me,
@@ -161,9 +191,8 @@ def _channel_catalog():
 
 def apply_inbox_filters(queryset, params, user):
     if params.get("unanswered") == "true":
-        queryset = queryset.filter(is_archived=False, status="open").filter(
-            Q(unread_count__gt=0) | Q(handoff_required=True)
-        )
+        attention = inbox_attention_filters(timezone.now())
+        queryset = queryset.filter(attention["unread"] | attention["handoff_required"])
     for field in ["channel", "status", "priority"]:
         value = params.get(field)
         if value:
@@ -205,6 +234,12 @@ def apply_inbox_filters(queryset, params, user):
         queryset = queryset.filter(handoff_required=True)
     elif handoff_required == "false":
         queryset = queryset.filter(handoff_required=False)
+
+    category = params.get("handoff_category")
+    if category in (*REASONS, "other"):
+        queryset = queryset.filter(inbox_attention_filters(timezone.now())["handoff_required"]).alias(
+            inbox_handoff_category=inbox_handoff_category(),
+        ).filter(inbox_handoff_category=category)
 
     search = (params.get("search") or params.get("q") or "").strip()
     if search:

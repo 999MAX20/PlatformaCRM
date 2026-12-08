@@ -30,6 +30,12 @@ export const analyticsExports = {
     saveCsv(response.data, `${report}-${period.start}-${period.end}.csv`);
     return null;
   },
+  accrualRegister: async (business: Id, period: AnalyticsPeriod, revision: string) => {
+    const { data } = await apiClient.get<Blob>("/api/analytics/reports/accruals/", {
+      params: { business, ...period, export_revision: revision }, responseType: "blob",
+    });
+    saveCsv(data, `accruals-${period.start}-${period.end}.csv`);
+  },
   job: async (id: Id, business: Id) => {
     const { data } = await apiClient.get<AnalyticsExportJob>(`/api/export-jobs/${id}/`, { params: { business } });
     return data;

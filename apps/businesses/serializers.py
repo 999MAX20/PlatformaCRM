@@ -1,11 +1,14 @@
 from django.utils import timezone
+from django.conf import settings
 from django.db import transaction
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from rest_framework import serializers
 
 from apps.accounts.models import User
 from apps.accounts.passwords import enforce_password_policy
-from apps.businesses.access import Actions, PERMISSION_CATALOG, Resources, can
+from apps.businesses.access import Actions, DENTAL_DETAIL_PARENTS, PERMISSION_CATALOG, Resources, can
+from apps.businesses.individual_crm_access import EmployeeAccessCell, access_cells, validate_access_cells
+from .colleague_access import ColleagueAccessField
 from apps.businesses.invitation_errors import PendingInvitationExists
 from apps.businesses.profiles import (
     PROFILE_FIELDS, reject_profile_input, assert_business_type_change_allowed,
@@ -27,6 +30,7 @@ from apps.businesses.models import (
 
 
 class BusinessSerializer(serializers.ModelSerializer):
+    cash_shifts_enabled = serializers.SerializerMethodField()
     ai_booking_responsible_user = serializers.PrimaryKeyRelatedField(
         queryset=User.objects.all(), required=False, allow_null=True,
         error_messages={"does_not_exist": "Select an available member of this business.",
@@ -36,6 +40,10 @@ class BusinessSerializer(serializers.ModelSerializer):
         fields = "__all__"
         read_only_fields = ["owner", "created_at", "updated_at", *PROFILE_FIELDS]
     read_only_fields = ["owner", "created_at", "updated_at", *PROFILE_FIELDS]
+
+    def get_cash_shifts_enabled(self, business):
+        return (settings.DENTAL_FINANCIAL_EVENTS_ENABLED
+                and business.business_type == Business.BusinessTypes.DENTISTRY and business.currency == "KZT")
 
     def to_internal_value(self, data):
         reject_profile_input(data)
@@ -110,7 +118,7 @@ class RoutingPolicySerializer(serializers.ModelSerializer):
             "team",
             "team_name",
             "unavailable_strategy",
-            "eligible_roles",
+            "eligible_member_ids",
             "sla_minutes",
             "last_assigned_member",
             "last_assigned_user_id",
@@ -134,68 +142,45 @@ class RoutingPolicySerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"team": "Routing team must belong to the selected business."})
         if team and not team.is_active:
             raise serializers.ValidationError({"team": "Routing team must be active."})
-        resource = attrs.get("resource") or getattr(self.instance, "resource", None)
-        eligible_roles = attrs.get("eligible_roles")
-        if eligible_roles is not None:
-            if not isinstance(eligible_roles, list) or any(not isinstance(role, str) for role in eligible_roles):
-                raise serializers.ValidationError({"eligible_roles": "Eligible roles must be a list of role keys."})
-            valid_roles = set(BusinessMember.Roles.values)
-            invalid = sorted(set(eligible_roles) - valid_roles)
-            if invalid:
-                raise serializers.ValidationError({"eligible_roles": f"Unsupported roles: {', '.join(invalid)}."})
-            from apps.businesses.assignment_policy import ELIGIBLE_ROLES
-
-            resource_roles = ELIGIBLE_ROLES.get(resource, set())
-            ineligible = sorted(set(eligible_roles) - resource_roles)
-            if ineligible:
-                raise serializers.ValidationError(
-                    {"eligible_roles": f"Roles are not eligible for {resource}: {', '.join(ineligible)}."}
-                )
-            attrs["eligible_roles"] = list(dict.fromkeys(eligible_roles))
+        if "eligible_roles" in self.initial_data:
+            raise serializers.ValidationError({"eligible_member_ids": "Select employees instead of roles."})
+        if "eligible_member_ids" in attrs or "resource" in attrs or "team" in attrs:
+            attrs["eligible_roles"] = []
+        member_ids = attrs.get("eligible_member_ids")
+        if member_ids is not None:
+            if not isinstance(member_ids, list) or any(type(pk) is not int or pk < 1 for pk in member_ids):
+                raise serializers.ValidationError({"eligible_member_ids": "Use a list of employee IDs."})
+            ids = sorted(set(member_ids))
+            if BusinessMember.objects.filter(business=business, pk__in=ids).count() != len(ids):
+                raise serializers.ValidationError({"eligible_member_ids": "Select employees of this business."})
+            attrs["eligible_member_ids"] = ids
         return attrs
 
 
 class BusinessMemberSerializer(serializers.ModelSerializer):
     user_email = serializers.EmailField(source="user.email", read_only=True)
     user_full_name = serializers.CharField(source="user.full_name", read_only=True)
-    role_name = serializers.CharField(source="business_role.name", read_only=True)
 
     class Meta:
         model = BusinessMember
-        fields = "__all__"
-        read_only_fields = ["created_at", "updated_at"]
+        exclude = ["crm_access", "business_role", "colleague_access"]
+        read_only_fields = ["role", "staff_position", "created_at", "updated_at"]
 
     def validate(self, attrs):
+        retired = {"role", "business_role", "crm_access", "access_cells", "staff_position", "colleague_access"} & self.initial_data.keys()
+        if retired:
+            raise serializers.ValidationError("Use the individual access action to grant permissions.")
         business = attrs.get("business") or getattr(self.instance, "business", None)
         user = attrs.get("user") or getattr(self.instance, "user", None)
-        business_role = attrs.get("business_role") if "business_role" in attrs else getattr(self.instance, "business_role", None)
-        role = attrs.get("role") or getattr(self.instance, "role", BusinessMember.Roles.SPECIALIST)
-        fallback_member = attrs.get("fallback_member") if "fallback_member" in attrs else getattr(self.instance, "fallback_member", None)
-
-        if self.instance is not None:
-            if business and business.id != self.instance.business_id:
-                raise serializers.ValidationError({"business": "Membership business cannot be changed."})
-            if user and user.id != self.instance.user_id:
-                raise serializers.ValidationError({"user": "Membership user cannot be changed."})
-        if business_role and business and business_role.business_id != business.id:
-            raise serializers.ValidationError({"business_role": "Business role must belong to the selected business."})
-        if fallback_member and business and fallback_member.business_id != business.id:
-            raise serializers.ValidationError({"fallback_member": "Fallback member must belong to the selected business."})
-        if fallback_member and self.instance and fallback_member.id == self.instance.id:
-            raise serializers.ValidationError({"fallback_member": "A member cannot be their own fallback."})
-        if fallback_member and not fallback_member.is_active:
-            raise serializers.ValidationError({"fallback_member": "Fallback member must be active."})
-        if business_role and not business_role.is_active:
-            raise serializers.ValidationError({"business_role": "Business role must be active."})
-        if role == BusinessMember.Roles.OWNER and (
-            self.instance is None or self.instance.role != BusinessMember.Roles.OWNER
-        ):
-            raise serializers.ValidationError({"role": "Ownership transfer must be handled explicitly."})
-        if self.instance is not None and self.instance.role == BusinessMember.Roles.OWNER:
-            if role != BusinessMember.Roles.OWNER:
-                raise serializers.ValidationError({"role": "Business owner role cannot be changed here."})
-            if attrs.get("is_active") is False:
-                raise serializers.ValidationError({"is_active": "Business owner cannot be deactivated here."})
+        fallback = attrs.get("fallback_member") if "fallback_member" in attrs else getattr(self.instance, "fallback_member", None)
+        if self.instance:
+            if business.id != self.instance.business_id or user.id != self.instance.user_id:
+                raise serializers.ValidationError("Membership business and account cannot change.")
+            if self.instance.user_id == business.owner_id and attrs.get("is_active") is False:
+                raise serializers.ValidationError("The business owner cannot be deactivated.")
+        if fallback and (fallback.business_id != business.id or not fallback.is_active
+                         or self.instance and fallback.pk == self.instance.pk):
+            raise serializers.ValidationError({"fallback_member": "Choose another active member of this business."})
         return attrs
 
 
@@ -207,9 +192,17 @@ class TeamUserSerializer(serializers.ModelSerializer):
 
 class RolePermissionSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
+        existing_role = getattr(self.instance, "business_role", None)
+        proposed_role = attrs.get("business_role")
+        if any(role and role.preset_key == "settings-role" for role in (existing_role, proposed_role)):
+            raise serializers.ValidationError({"business_role": "Edit the role through settings."})
         resources = (attrs.get("resource", ""), getattr(self.instance, "resource", ""))
         if any(resource.startswith("medical_") for resource in resources):
             raise serializers.ValidationError({"resource": "Use the medical role assignment process."})
+        current = (getattr(self.instance, "resource", ""), getattr(self.instance, "action", ""))
+        proposed = (attrs.get("resource", current[0]), attrs.get("action", current[1]))
+        if current in DENTAL_DETAIL_PARENTS or proposed in DENTAL_DETAIL_PARENTS:
+            raise serializers.ValidationError({"action": "Use the individual access matrix or invitation."})
         return attrs
 
     @transaction.atomic
@@ -231,6 +224,13 @@ class BusinessRoleSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         presets = (attrs.get("preset_key", ""), getattr(self.instance, "preset_key", ""))
+        if "settings-role" in presets:
+            raise serializers.ValidationError({"preset_key": "Edit the role through settings."})
+        metadata = attrs.get("permissions_json")
+        current_metadata = getattr(self.instance, "permissions_json", {})
+        if "permissions_json" in attrs and any(isinstance(item, dict) and "invitation_source_role_id" in item
+                                                for item in (metadata, current_metadata)):
+            raise serializers.ValidationError({"permissions_json": "Invitation metadata is managed by the application."})
         if any(preset.startswith("medical_") for preset in presets):
             raise serializers.ValidationError({"preset_key": "Use the medical role assignment process."})
         return attrs
@@ -302,9 +302,11 @@ class TeamMemberSerializer(serializers.ModelSerializer):
 class TeamMemberManagementSerializer(serializers.ModelSerializer):
     user = TeamUserSerializer(read_only=True)
     user_id = serializers.PrimaryKeyRelatedField(source="user", queryset=User.objects.all(), write_only=True, required=False)
-    business_role_name = serializers.CharField(source="business_role.name", read_only=True)
+    access_cells = serializers.SerializerMethodField()
+    role = serializers.SerializerMethodField()
     teams = serializers.SerializerMethodField()
     branch_access = serializers.SerializerMethodField()
+    suggested_staff_position = serializers.SerializerMethodField()
 
     class Meta:
         model = BusinessMember
@@ -314,8 +316,10 @@ class TeamMemberManagementSerializer(serializers.ModelSerializer):
             "user",
             "user_id",
             "role",
-            "business_role",
-            "business_role_name",
+            "staff_position",
+            "colleague_access",
+            "suggested_staff_position",
+            "access_cells",
             "teams",
             "branch_access",
             "is_active",
@@ -325,13 +329,26 @@ class TeamMemberManagementSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["created_at", "updated_at"]
+        read_only_fields = ["role", "staff_position", "colleague_access", "created_at", "updated_at"]
+
+    def get_role(self, obj):
+        return "owner" if obj.user_id == obj.business.owner_id else "employee"
+
+    def get_suggested_staff_position(self, obj):
+        from apps.medical.role_access import suggested_staff_position
+
+        return suggested_staff_position(obj)
+
+    def get_access_cells(self, obj):
+        return list(access_cells(obj.crm_access))
 
     def get_branch_access(self, obj):
-        from apps.branches.models import BranchAccess
+        from apps.branches.models import Branch, BranchAccess
         grant = BranchAccess.objects.filter(member=obj).first()
-        return {"all_branches": obj.user_id == obj.business.owner_id or bool(grant and grant.all_branches),
-                "branch_ids": list(grant.branches.values_list("pk", flat=True)) if grant else []}
+        all_branches = obj.user_id == obj.business.owner_id or bool(grant and grant.all_branches)
+        branches = grant.branches.all() if grant else Branch.objects.filter(business_id=obj.business_id, uses_business_defaults=True)
+        return {"all_branches": all_branches,
+                "branch_ids": [] if all_branches else list(branches.values_list("pk", flat=True))}
 
     def get_teams(self, obj):
         return [
@@ -340,43 +357,43 @@ class TeamMemberManagementSerializer(serializers.ModelSerializer):
         ]
 
     def validate(self, attrs):
+        retired = {"role", "business_role", "crm_access", "access_cells", "staff_position", "colleague_access"} & self.initial_data.keys()
+        if retired:
+            raise serializers.ValidationError("Use the individual access action to grant permissions.")
         business = attrs.get("business") or getattr(self.instance, "business", None)
         user = attrs.get("user") or getattr(self.instance, "user", None)
-        business_role = attrs.get("business_role") if "business_role" in attrs else getattr(self.instance, "business_role", None)
-        fallback_member = attrs.get("fallback_member") if "fallback_member" in attrs else getattr(self.instance, "fallback_member", None)
-        role = attrs.get("role")
-        is_active = attrs.get("is_active")
-        current_role = getattr(self.instance, "role", None)
-        if self.instance is not None:
-            if business and business.id != self.instance.business_id:
-                raise serializers.ValidationError({"business": "Membership business cannot be changed."})
-            if user and user.id != self.instance.user_id:
-                raise serializers.ValidationError({"user_id": "Membership user cannot be changed."})
-        if business_role and business and business_role.business_id != business.id:
-            raise serializers.ValidationError({"business_role": "Business role must belong to the selected business."})
-        if fallback_member and business and fallback_member.business_id != business.id:
-            raise serializers.ValidationError({"fallback_member": "Fallback member must belong to the selected business."})
-        if fallback_member and self.instance and fallback_member.id == self.instance.id:
-            raise serializers.ValidationError({"fallback_member": "A member cannot be their own fallback."})
-        if fallback_member and not fallback_member.is_active:
-            raise serializers.ValidationError({"fallback_member": "Fallback member must be active."})
-        if business_role and not business_role.is_active:
-            raise serializers.ValidationError({"business_role": "Business role must be active."})
-        if role == BusinessMember.Roles.OWNER and current_role != BusinessMember.Roles.OWNER:
-            raise serializers.ValidationError("Ownership transfer must be handled explicitly.")
-        if current_role == BusinessMember.Roles.OWNER and role and role != BusinessMember.Roles.OWNER:
-            raise serializers.ValidationError("Business owner role cannot be changed from the team screen.")
-        if current_role == BusinessMember.Roles.OWNER and is_active is False:
-            raise serializers.ValidationError("Business owner cannot be deactivated from the team screen.")
+        fallback = attrs.get("fallback_member") if "fallback_member" in attrs else getattr(self.instance, "fallback_member", None)
+        if self.instance:
+            if business.id != self.instance.business_id or user.id != self.instance.user_id:
+                raise serializers.ValidationError("Membership business and account cannot change.")
+            if self.instance.user_id == business.owner_id and attrs.get("is_active") is False:
+                raise serializers.ValidationError("The business owner cannot be deactivated.")
+        if fallback and (fallback.business_id != business.id or not fallback.is_active
+                         or self.instance and fallback.pk == self.instance.pk):
+            raise serializers.ValidationError({"fallback_member": "Choose another active member of this business."})
+        return attrs
+
+
+class InvitationBranchAccessSerializer(serializers.Serializer):
+    all_branches = serializers.BooleanField()
+    branch_ids = serializers.ListField(child=serializers.IntegerField(min_value=1, max_value=2**63 - 1), max_length=500)
+
+    def validate(self, attrs):
+        ids = attrs["branch_ids"]
+        if len(ids) != len(set(ids)) or (attrs["all_branches"] and ids):
+            raise serializers.ValidationError("Use all branches or a list of distinct branches.")
         return attrs
 
 
 class BusinessInvitationSerializer(serializers.ModelSerializer):
     invited_by_email = serializers.EmailField(source="invited_by.email", read_only=True)
     business_name = serializers.CharField(source="business.name", read_only=True)
-    business_role_name = serializers.CharField(source="business_role.name", read_only=True)
     status = serializers.CharField(read_only=True)
+    access_cells = EmployeeAccessCell(many=True, write_only=True, max_length=200)
+    colleague_access = ColleagueAccessField(required=False)
+    branch_access = InvitationBranchAccessSerializer(required=False, allow_null=True)
     invite_path = serializers.SerializerMethodField()
+    granted_access = serializers.SerializerMethodField()
 
     class Meta:
         model = BusinessInvitation
@@ -388,9 +405,11 @@ class BusinessInvitationSerializer(serializers.ModelSerializer):
             "phone",
             "telegram",
             "full_name",
-            "role",
-            "business_role",
-            "business_role_name",
+            "staff_position",
+            "colleague_access",
+            "granted_access",
+            "access_cells",
+            "branch_access",
             "team",
             "invited_by",
             "invited_by_email",
@@ -409,8 +428,15 @@ class BusinessInvitationSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["delivery_status", "delivery_attempted_at", "delivery_error", "token", "invited_by", "expires_at", "accepted_at", "revoked_at", "created_at", "updated_at"]
 
+    def validate_access_cells(self, cells):
+        return validate_access_cells(cells)
+
     def get_invite_path(self, obj):
         return f"/invite/{obj.token}"
+
+    def get_granted_access(self, obj):
+        return list(access_cells(obj.crm_access))
+
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
@@ -428,8 +454,6 @@ class BusinessInvitationSerializer(serializers.ModelSerializer):
         phone = (attrs.get("phone") or getattr(self.instance, "phone", "") or "").strip()
         telegram = (attrs.get("telegram") or getattr(self.instance, "telegram", "") or "").strip()
         delivery_channel = attrs.get("delivery_channel") or getattr(self.instance, "delivery_channel", BusinessInvitation.DeliveryChannels.MANUAL)
-        role = attrs.get("role") or getattr(self.instance, "role", BusinessMember.Roles.SPECIALIST)
-        business_role = attrs.get("business_role") or getattr(self.instance, "business_role", None)
         team = attrs.get("team") if "team" in attrs else getattr(self.instance, "team", None)
         if email:
             attrs["email"] = email
@@ -439,8 +463,8 @@ class BusinessInvitationSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Phone is required for WhatsApp delivery.")
         if delivery_channel == BusinessInvitation.DeliveryChannels.TELEGRAM and not telegram:
             raise serializers.ValidationError("Telegram username or phone is required for Telegram delivery.")
-        if business_role and business and business_role.business_id != business.id:
-            raise serializers.ValidationError("Business role must belong to the selected business.")
+        if {"role", "business_role", "crm_access"} & self.initial_data.keys():
+            raise serializers.ValidationError("Invitations require individual access, without a role.")
         if team and business and team.business_id != business.id:
             raise serializers.ValidationError("Team must belong to the selected business.")
         if business and email and business.members.filter(user__email__iexact=email, is_active=True).exists():
@@ -452,14 +476,12 @@ class BusinessInvitationSerializer(serializers.ModelSerializer):
             expires_at__gt=timezone.now(),
         ).exclude(id=getattr(self.instance, "id", None)).exists():
             raise PendingInvitationExists()
-        if role == BusinessMember.Roles.OWNER:
-            raise serializers.ValidationError("Invite admins or staff from this screen. Ownership transfer must be explicit.")
         return attrs
 
 
 class BusinessInvitationAcceptSerializer(serializers.Serializer):
     token = serializers.UUIDField()
-    password = serializers.CharField(required=False, allow_blank=False, write_only=True)
+    password = serializers.CharField(required=False, allow_blank=False, write_only=True, trim_whitespace=False)
     full_name = serializers.CharField(required=False, allow_blank=True, max_length=255)
     phone = serializers.CharField(required=False, allow_blank=True, max_length=32)
 
@@ -472,7 +494,9 @@ class PermissionCatalogSerializer(serializers.Serializer):
     scopes = serializers.SerializerMethodField()
 
     def get_resources(self, obj):
-        return [{"resource": resource, "actions": actions} for resource, actions in PERMISSION_CATALOG.items()]
+        return [{"resource": resource, "actions": [*actions, *(
+            detail for area, detail in DENTAL_DETAIL_PARENTS if area == resource
+        )]} for resource, actions in PERMISSION_CATALOG.items()]
 
     def get_scopes(self, obj):
         return [{"value": value, "label": label} for value, label in RolePermission.Scopes.choices]
@@ -481,7 +505,7 @@ class PermissionCatalogSerializer(serializers.Serializer):
 class ActivateLandingBusinessSerializer(serializers.Serializer):
     landing_id = serializers.CharField(max_length=128)
     owner_email = serializers.EmailField()
-    owner_password = serializers.CharField(required=False, allow_blank=True, write_only=True, min_length=8)
+    owner_password = serializers.CharField(required=False, allow_blank=True, write_only=True, min_length=8, trim_whitespace=False)
     owner_full_name = serializers.CharField(required=False, allow_blank=True, max_length=255)
     business_name = serializers.CharField(max_length=255)
     business_type = serializers.ChoiceField(choices=Business.BusinessTypes.choices, required=False)

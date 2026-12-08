@@ -15,7 +15,6 @@ from apps.accounts.models import User
 from apps.accounts.csrf import AuthCookieCsrfMixin
 from apps.accounts.device_sessions import refresh_browser_session
 from apps.accounts.mfa import issue_session, requires_mfa, start_auth_challenge
-from apps.accounts.session_security import blacklist_refresh_token
 from apps.core.audit import get_client_ip, write_actor_audit_log
 from apps.core.models import AuditLog, LoginHistory
 from apps.core.permissions import accessible_businesses
@@ -135,7 +134,9 @@ class LogoutView(AuthCookieCsrfMixin, APIView):
     def post(self, request):
         body_token = request.data.get("refresh") if hasattr(request.data, "get") else None
         raw_token = request.COOKIES.get(settings.AUTH_REFRESH_COOKIE_NAME) or body_token
-        user, revoked_sessions = blacklist_refresh_token(raw_token)
+        from apps.accounts.refresh_recovery import logout_browser_session
+
+        user, revoked_sessions = logout_browser_session(request, raw_token)
         if user is not None and revoked_sessions:
             record_security_event(
                 request,

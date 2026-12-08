@@ -3,7 +3,7 @@ from django.utils import timezone
 from apps.clients.models import Client
 from apps.outreach.models import OutreachConsent
 from apps.notifications.models import Notification
-from apps.notifications.routing import MANAGER_ROLES, create_role_notification
+from apps.notifications.routing import OPERATIONS_GRANT, create_staff_notification
 
 
 OPT_OUT_WORDS = {"стоп", "stop", "unsubscribe", "отписаться", "не писать", "не отправлять", "отмена рассылки"}
@@ -68,7 +68,7 @@ def record_inbound_consent(*, business, channel, external_user_id, text, convers
                 "opted_out_at": now,
             },
         )
-        create_role_notification(
+        create_staff_notification(
             business=business,
             client=client,
             category=Notification.Categories.OUTREACH,
@@ -76,7 +76,7 @@ def record_inbound_consent(*, business, channel, external_user_id, text, convers
             text=f"Клиент отписался от {channel}: {client.full_name}",
             action_url=f"/app/clients?client={client.id}",
             action_label="Открыть клиента",
-            roles=MANAGER_ROLES,
+            grant=OPERATIONS_GRANT,
         )
         return {"status": "opted_out", "consent_id": consent.id}
 

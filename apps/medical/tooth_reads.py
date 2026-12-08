@@ -46,15 +46,18 @@ def _page_values(limit, cursor):
 
 @transaction.atomic
 def read_tooth_snapshot(*, actor, business_id, patient_id, appointment_id=None,
-                        participation_id=None, as_of=None, after_state_id=None, limit=50):
+                        participation_id=None, as_of=None, after_state_id=None, limit=50, completed_only=False):
     _page_values(limit, after_state_id)
     if as_of is not None and (not isinstance(as_of, datetime) or timezone.is_naive(as_of)):
         raise ValidationError({"as_of": "Provide a timestamp with timezone."})
     business, patient = _clinical_read_context(actor=actor, business_id=business_id, patient_id=patient_id,
         appointment_id=appointment_id, participation_id=participation_id)
     cutoff = as_of or timezone.now()
-    latest = DentalToothHistory.objects.filter(tooth_state_id=OuterRef("pk"), observed_at__lte=cutoff).order_by(
-        "-observed_at", "-revision")
+    latest = DentalToothHistory.objects.filter(tooth_state_id=OuterRef("pk"), observed_at__lte=cutoff)
+    if completed_only:
+        latest = latest.filter(created_at__lte=cutoff, encounter__finalized_at__lte=cutoff,
+            encounter__state="finalized")
+    latest = latest.order_by("-observed_at", "-revision")
     states = DentalToothState.objects.filter(business=business, patient=patient).annotate(
         selected_id=Subquery(latest.values("pk")[:1])).order_by("pk")
     if after_state_id is not None:

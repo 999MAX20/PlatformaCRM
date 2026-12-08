@@ -35,6 +35,6 @@ export function LegacyAssignment({ source, kind }: { source: Lead | Deal; kind: 
       options={[{ value: "", label: t("records.all") }, ...(members.data || []).filter(item => item.is_active).map(item => ({ value: item.user.id, label: item.user.full_name || item.user.email }))]} />
     <Button type="submit" variant="secondary" disabled={!assignee || members.isError} isLoading={save.isPending}>{t("common.save")}</Button>
     {save.error ? <ErrorState error={save.error} /> : null}
-    {members.error ? <ErrorState error={members.error} action={<Button type="button" onClick={() => void members.refetch()}>{t("common.retry")}</Button>} /> : null}
+    {members.error ? <ErrorState error={members.error} onReadRetry={() => members.refetch({ cancelRefetch: false })} retrying={members.isFetching} /> : null}
   </form>;
 }

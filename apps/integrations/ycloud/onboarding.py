@@ -8,6 +8,7 @@ from django.utils.dateparse import parse_datetime
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.businesses.access import Actions, Resources, assert_can
+from apps.branches.access import assert_all_branch_access
 from apps.bots.models import BotChannel
 from apps.integrations.channel_boundary import lock_channel_for_setup
 from apps.integrations.whatsapp_credentials import get_whatsapp_connector
@@ -29,11 +30,17 @@ def _current_actor(channel, actor):
 
 
 @transaction.atomic
-def start(channel, actor, *, onboarding_type=YCloudConnection.OnboardingTypes.PLATFORM, expected_phone_number=""):
+def start(channel, actor, *, onboarding_type=YCloudConnection.OnboardingTypes.PLATFORM, expected_phone_number="",
+          contacts_confirmed=False):
     channel = lock_channel_for_setup(channel)
     actor = _current_actor(channel, actor)
     if onboarding_type not in YCloudConnection.OnboardingTypes.values:
         raise ValidationError({"onboarding_type": "Choose a supported connection method."})
+    if not isinstance(contacts_confirmed, bool):
+        raise ValidationError({"contacts_confirmed": "Confirm contact synchronization with a boolean value."})
+    contacts_confirmed = onboarding_type == YCloudConnection.OnboardingTypes.APP and contacts_confirmed
+    if contacts_confirmed:
+        assert_all_branch_access(actor, channel.bot.business)
     if not isinstance(expected_phone_number, str):
         raise ValidationError({"expected_phone_number": "Use an international phone number."})
     expected_phone_number = expected_phone_number.strip()
@@ -56,6 +63,7 @@ def start(channel, actor, *, onboarding_type=YCloudConnection.OnboardingTypes.PL
         and onboarding_type == YCloudConnection.OnboardingTypes.APP
         and connection.onboarding_type == onboarding_type
         and connection.expected_phone_number == expected_phone_number
+        and connection.contacts_confirmed == contacts_confirmed
         and connection.initiated_by_id == actor.pk
         and connection.setup_revision == (channel.config_json or {}).get("setup_revision")
     )
@@ -79,6 +87,7 @@ def start(channel, actor, *, onboarding_type=YCloudConnection.OnboardingTypes.PL
         "customer_id": customer_id, "initiated_by": actor, "setup_revision": revision,
         "expires_at": expiry, "status": "pending", "last_error": "",
         "onboarding_type": onboarding_type, "expected_phone_number": expected_phone_number,
+        "contacts_confirmed": contacts_confirmed,
     })
     connector = get_whatsapp_connector(channel)
     connector.config_json = {"bot_channel_id": channel.id, "provider_mode": "ycloud"}
@@ -86,7 +95,8 @@ def start(channel, actor, *, onboarding_type=YCloudConnection.OnboardingTypes.PL
     connector.auth_type = BusinessConnector.AuthTypes.TOKEN
     connector.save(update_fields=["config_json", "status", "auth_type", "updated_at"])
     write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=channel,
-        business=channel.bot.business, metadata={"provider": "ycloud", "event": "signup_started"})
+        business=channel.bot.business, metadata={"provider": "ycloud", "event": "signup_started",
+                                                "contacts_confirmed": contacts_confirmed})
     # Never persist onboardingUrl: it contains a short-lived credential.
     return {"onboarding_url": result["onboardingUrl"], "expires_at": expiry}
 
@@ -104,6 +114,8 @@ def confirm(connection, account, *, event_time=None):
         return
     if connection.status != "pending":
         raise client.YCloudError("setup_changed")
+    if connection.contacts_confirmed:
+        assert_all_branch_access(actor, channel.bot.business)
     if connection.expires_at <= (event_time or timezone.now()):
         raise client.YCloudError("signup_expired")
     if account.get("paymentMethodAttached") is not True:

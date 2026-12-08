@@ -1,6 +1,7 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from "axios";
 
 import { getAppErrorMessage, normalizeAppError } from "./appError";
+export { normalizeAppError } from "./appError";
 import { assertCurrentSession, refreshToken } from "./token";
 import { SessionIdentityChangedError } from "./sessionIdentity";
 import { getCurrentLanguage, translate } from "../lib/i18n";

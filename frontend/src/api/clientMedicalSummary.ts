@@ -3,7 +3,7 @@ import { medicalClinicalApi, type ClinicalReadScope } from "./medicalClinical";
 import { medicalToothApi, type ToothObservation } from "./medicalTooth";
 import { normalizeAppError } from "./appError";
 
-export async function getClientMedicalSummary(businessId: number, clientId: number, signal: AbortSignal) {
+export async function resolveClientClinicalScope(businessId: number, clientId: number, signal: AbortSignal) {
   const branches = await branchesApi.listAll({ business: businessId });
   let scope: ClinicalReadScope | undefined;
   for (const branch of branches.filter(item => item.is_active && !item.archived_at && item.can_work)) {
@@ -22,6 +22,11 @@ export async function getClientMedicalSummary(businessId: number, clientId: numb
       if (![403, 404].includes(normalizeAppError(error).status ?? 0)) throw error;
     }
   }
+  return scope;
+}
+
+export async function getClientMedicalSummary(businessId: number, clientId: number, signal: AbortSignal) {
+  const scope = await resolveClientClinicalScope(businessId, clientId, signal);
   if (!scope) return null;
   const overview = await medicalClinicalApi.overview(scope, signal);
   const version = overview.latest_encounter ? await medicalClinicalApi.version(overview.latest_encounter.version_id, scope, signal) : null;

@@ -1,3 +1,4 @@
+import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -235,6 +236,7 @@ export function DealsPage() {
     showNotification({ message: actions.stageGuard, tone: "warning" });
   }, [actions.stageGuard, showNotification]);
 
+  const sectionFailure = useSectionQueryFailure(viewMode === "kanban" ? board : deals);
   const legacyDealId = Number(searchParams.get("deal") || "");
   if (Number.isFinite(legacyDealId) && legacyDealId > 0) {
     return <Navigate to={`/app/deals/${legacyDealId}`} replace />;
@@ -243,6 +245,7 @@ export function DealsPage() {
   if (!business) return <ErrorState message={t("deals.noBusiness")} />;
   if (createContext.error) return <ErrorState message={createContext.error} />;
   if (createContext.isLoading) return <LoadingState scope="page" />;
+  if (sectionFailure) return sectionFailure;
   if (isLoading) return <LoadingState scope="page" />;
 
   const dealWorkspaceError =

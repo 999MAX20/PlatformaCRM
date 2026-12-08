@@ -6,13 +6,14 @@ from .services import create_branch, update_branch
 
 class BranchSerializer(serializers.ModelSerializer):
     can_manage = serializers.SerializerMethodField()
+    can_edit_schedule = serializers.SerializerMethodField()
     can_book = serializers.SerializerMethodField()
     can_work = serializers.SerializerMethodField()
     setup_state = serializers.SerializerMethodField()
 
     class Meta:
         model = Branch
-        fields = ["id", "business", "name", "city", "address", "phone", "is_active", "archived_at", "uses_business_defaults", "setup_state", "can_manage", "can_book", "can_work", "created_at", "updated_at"]
+        fields = ["id", "business", "name", "city", "address", "phone", "is_active", "archived_at", "uses_business_defaults", "setup_state", "can_manage", "can_edit_schedule", "can_book", "can_work", "created_at", "updated_at"]
         read_only_fields = ["is_active", "archived_at", "uses_business_defaults", "created_at", "updated_at"]
 
     def get_can_manage(self, obj):
@@ -20,6 +21,12 @@ class BranchSerializer(serializers.ModelSerializer):
         from .access import accessible_branches
         actor = self.context["request"].user
         return can(actor, obj.business, Resources.SETTINGS, Actions.UPDATE).allowed and accessible_branches(actor, obj.business).filter(pk=obj.pk).exists()
+
+    def get_can_edit_schedule(self, obj):
+        from apps.businesses.access import Actions, Resources, can
+        from .access import accessible_branches
+        actor = self.context["request"].user
+        return can(actor, obj.business, Resources.CLINIC_SCHEDULE, Actions.UPDATE, obj=obj).allowed and accessible_branches(actor, obj.business).filter(pk=obj.pk).exists()
 
     def get_setup_state(self, obj):
         if not hasattr(obj, "_setup_services"):

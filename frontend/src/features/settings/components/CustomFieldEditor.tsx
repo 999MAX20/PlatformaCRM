@@ -1,7 +1,8 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
 import { useState } from "react";
 import { getApiFieldErrors } from "../../../api/client";
+import { teamApi } from "../../../api/team";
 import { customFieldsApi } from "../../../api/customFields";
 import { Button } from "../../../components/ui/Button";
 import { Input } from "../../../components/ui/Input";
@@ -9,7 +10,7 @@ import { Select } from "../../../components/ui/Select";
 import { customFieldOptions } from "../../../lib/customFields";
 import { useI18n } from "../../../lib/i18n";
 import type { CustomFieldEntityType, CustomFieldDefinition, Id } from "../../../types";
-import { CustomFieldAccessMatrix, type FieldAccess } from "./CustomFieldAccessMatrix";
+import { SettingsQueryState } from "./SettingsQueryState";
 import { SettingsDrawer, SettingsFeedback, SettingsSaveBar } from "./SettingsLayout";
 
 const types: CustomFieldDefinition["field_type"][] = ["text", "textarea", "number", "money", "date", "datetime", "select", "multiselect", "boolean", "phone", "email", "url"];
@@ -20,16 +21,16 @@ export function CustomFieldEditor({ initial, entity, businessId, open, onClose, 
   const cache = useQueryClient();
   const [draft, setDraft] = useState({ label: initial?.label || "", entity_type: initial?.entity_type || entity, field_type: initial?.field_type || "text", key: initial?.key || "", sort_order: initial?.sort_order || 0, is_active: initial?.is_active ?? true });
   const [options, setOptions] = useState(() => initial ? customFieldOptions(initial).map(option => option.value) : []);
-  const [access, setAccess] = useState<FieldAccess>(() => {
-    const view = initial?.permissions_json.view_roles || [];
-    const edit = initial?.permissions_json.edit_roles || [];
-    return { view, edit, allView: !view.length, allEdit: !edit.length };
-  });
+  const members = useQuery({ queryKey: ["team-members", businessId],
+    queryFn: () => teamApi.allMembers(businessId), enabled: open });
+  const [access, setAccess] = useState(() => ({
+    view: initial?.permissions_json.view_member_ids?.map(Number) ?? null,
+    edit: initial?.permissions_json.edit_member_ids?.map(Number) ?? null,
+  }));
   const [display, setDisplay] = useState(() => {
     const saved = initial?.options_json.display as { in_card?: boolean; in_table?: boolean; in_filters?: boolean; in_calendar?: boolean } | undefined;
     return { in_card: saved?.in_card ?? true, in_table: saved?.in_table ?? false, in_filters: saved?.in_filters ?? false, in_calendar: saved?.in_calendar ?? false };
   });
-  const [roleError, setRoleError] = useState("");
   const [optionsError, setOptionsError] = useState("");
   const save = useMutation({
     mutationFn: (payload: Partial<CustomFieldDefinition>) => initial ? customFieldsApi.update({ id: initial.id, payload }) : customFieldsApi.create({ ...payload, business: businessId }),
@@ -42,12 +43,7 @@ export function CustomFieldEditor({ initial, entity, businessId, open, onClose, 
   function change(values: Partial<typeof draft>) { setDraft(current => ({ ...current, ...values })); save.reset(); }
   function submit(event: React.FormEvent) {
     event.preventDefault();
-    setRoleError(""); setOptionsError("");
-    if ((!access.allView && !access.view.length) || (!access.allEdit && !access.edit.length)) {
-      setRoleError(t("settings.redesign.noRolesSelected"));
-      document.querySelector<HTMLElement>('[data-testid="field-access-matrix"]')?.focus();
-      return;
-    }
+    setOptionsError("");
     const cleanOptions = options.map(value => value.trim());
     if (hasOptions && (cleanOptions.some(value => !value) || new Set(cleanOptions).size !== cleanOptions.length)) {
       setOptionsError(t("settings.redesign.uniqueOptions")); return;
@@ -59,7 +55,7 @@ export function CustomFieldEditor({ initial, entity, businessId, open, onClose, 
     const payload: Partial<CustomFieldDefinition> = {
       ...definition,
       ...(initial ? { key } : {}),
-      permissions_json: { view_roles: access.allView ? [] : access.view, edit_roles: access.allEdit ? [] : access.edit },
+      permissions_json: { view_member_ids: access.view, edit_member_ids: access.edit },
       options_json: { ...initial?.options_json, ...(!initial || changedOptions && hasOptions ? { options: optionValues } : {}), display },
     };
     save.mutate(payload, { onError: () => window.requestAnimationFrame(() => document.querySelector<HTMLElement>('#settings-custom-field-form [aria-invalid="true"]')?.focus()) });
@@ -88,7 +84,30 @@ export function CustomFieldEditor({ initial, entity, businessId, open, onClose, 
           {(optionsError || errors.options_json) && <p role="alert" className="text-sm text-platforma-danger">{optionsError || errors.options_json?.join(" ")}</p>}
         </div>}
         <div className="flex flex-wrap gap-3">{(["in_card", "in_table", "in_filters", ...(draft.entity_type === "appointment" ? ["in_calendar"] : [])] as ("in_card" | "in_table" | "in_filters" | "in_calendar")[]).map(key => <label key={key} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={display[key]} onChange={event => { setDisplay({ ...display, [key]: event.target.checked }); save.reset(); }} />{t(`importWorkspace.${key}`)}</label>)}</div>
-        <div className="border-t border-platforma-border pt-4"><CustomFieldAccessMatrix value={access} onChange={next => { setAccess(next); setRoleError(""); save.reset(); }} error={roleError || errors.permissions_json?.join(" ")} /></div>
+        <div className="space-y-3 border-t border-platforma-border pt-4">
+          <h3 className="font-semibold">{t("settings.redesign.fieldAccess")}</h3>
+          <SettingsQueryState queries={[members]} />
+          {errors.permissions_json && <p role="alert" className="text-sm text-platforma-danger">{errors.permissions_json.join(" ")}</p>}
+          {(["view", "edit"] as const).map(action => <fieldset key={action}>
+            <legend className="text-sm font-semibold">{t(action === "view" ? "settings.redesign.action.view" : "settings.redesign.action.update")}</legend>
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              <input type="checkbox" checked={access[action] === null} onChange={event => {
+                setAccess(current => ({ ...current, [action]: event.target.checked ? null : [] })); save.reset();
+              }} />{t("settings.direct.allFieldMembers")}
+            </label>
+            {access[action] !== null && members.data?.filter(member => member.role !== "owner").map(member => <label key={member.id}
+              className="flex min-h-11 items-center gap-2 text-sm">
+              <input type="checkbox" checked={access[action]?.includes(Number(member.id))} onChange={event => {
+                const id = Number(member.id);
+                setAccess(current => {
+                  const ids = current[action] || [];
+                  return { ...current, [action]: event.target.checked ? [...ids, id] : ids.filter(item => item !== id) };
+                });
+                save.reset();
+              }} />{member.user.full_name || member.user.email}
+            </label>)}
+          </fieldset>)}
+        </div>
         {initial && <>
           <label className="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" className="h-5 w-5 accent-brand-500" checked={draft.is_active} onChange={event => change({ is_active: event.target.checked })} />{t("settings.customFieldActive")}</label>
           {errors.is_active && <p role="alert" className="text-sm text-platforma-danger">{errors.is_active.join(" ")}</p>}

@@ -36,6 +36,15 @@ class LiteralDocumentRenderingTests(SimpleTestCase):
                          "2026-01-02 SYNTHETIC <b>literal</b>")
         self.assertEqual(self.render("Unchanged text")["document_text"], "Unchanged text")
 
+    def test_preview_resolves_only_known_legacy_clinical_fields(self):
+        template = "{{diagnosis}} / {{complaints}} / {{unknown}}"
+        result = render_document_text(template, self.context,
+            started_at=datetime(2026, 1, 1, tzinfo=timezone.utc), legacy_clinical_fields=True)
+        self.assertEqual(result["document_text"], "Confirmed synthetic conclusion /  / {{unknown}}")
+        self.assertEqual(result["missing_fields"], ["clinical.complaints"])
+        self.assertEqual(result["unknown_fields"], ["unknown"])
+        self.assertIn("diagnosis", self.render(template)["unknown_fields"])
+
     def test_expansion_limit_stops_large_repeated_fields(self):
         self.context["clinical"]["plan"] = "x" * 32768
         with self.assertRaises(ValidationError):

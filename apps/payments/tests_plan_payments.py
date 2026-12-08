@@ -127,6 +127,31 @@ class PlanPaymentTests(TestCase):
         self.assertEqual(Payment.objects.count(), 1)
         self.assertEqual(refundable(receipt), Decimal(0))
 
+    def test_mixed_plan_advance_posts_all_tenders_with_one_revision_and_one_replay(self):
+        self.business.business_type = Business.BusinessTypes.DENTISTRY
+        self.business.save(update_fields=["business_type"])
+        plan = self.terms(self.plan(1), amount="100.00")
+        initial_revision = plan.revision
+        payload = {"business": self.business.pk, "client": self.customer.pk, "plan": plan.pk,
+            "expected_revision": initial_revision, "occurred_at": timezone.now().isoformat(), "currency": "KZT",
+            "submission_id": str(uuid4()), "payments": [{"amount": "30", "method": "cash"}, {"amount": "40", "method": "card"}]}
+        api = APIClient()
+        api.force_authenticate(self.owner)
+        endpoint = "/api/client-payments/mixed-receipt/"
+        result = api.post(endpoint, payload, format="json")
+        self.assertEqual(result.status_code, 201, result.data)
+        plan.refresh_from_db()
+        self.assertEqual(plan.revision, initial_revision + 1)
+        replay = api.post(endpoint, payload, format="json")
+        self.assertEqual(replay.status_code, 200, replay.data)
+        self.assertEqual(replay.data, result.data)
+        self.assertEqual(api.post(endpoint, payload | {"submission_id": str(uuid4())}, format="json").status_code, 409)
+        self.assertEqual(Payment.objects.filter(plan=plan).count(), 2)
+        self.assertFalse(PlanAllocation.objects.exists())
+        self.complete(self.schedule(plan, plan.steps.get()))
+        self.assertEqual(sorted(PlanAllocation.objects.values_list("amount", flat=True)), [Decimal("30"), Decimal("40")])
+        self.assertEqual(Decimal(plan_money_projection(plan, self.owner)["remaining"]), Decimal("30.00"))
+
     def test_completed_price_frozen_and_future_repriced(self):
         plan = self.terms(self.plan())
         self.complete(self.schedule(plan, plan.steps.first()))

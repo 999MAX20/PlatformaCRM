@@ -77,6 +77,19 @@ class PrimaryToothObservationTests(TestCase):
         with self.assertRaises(CRMCommandConflict):
             self.save(expected_tooth_revision=4, tooth_status="no_findings", observation="", idempotency_key="absent")
 
+    def test_treated_requires_existing_caries_and_preserves_its_revision(self):
+        with self.assertRaises(InvalidTransition):
+            self.save(tooth_status="treated", observation="")
+        finding, _ = self.save(tooth_status="caries", diagnosis="Synthetic finding")
+        treated, replayed = self.save(tooth_status="treated", diagnosis="", observation="",
+            expected_tooth_revision=1, idempotency_key="mark-treated")
+        self.assertFalse(replayed)
+        self.assertEqual(treated.previous_id, finding.pk)
+        self.assertEqual(read_tooth_history(finding)["tooth_status"], "caries")
+        self.assertEqual(read_tooth_history(treated)["tooth_status"], "treated")
+        with self.assertRaises(InvalidTransition):
+            self.save(tooth_status="treated", expected_tooth_revision=1, idempotency_key="stale")
+
     def test_state_validation_and_denied_role_leave_no_history(self):
         for values in ({"tooth_status": "healthy"}, {"tooth_status": True},
                        {"tooth_status": "observation", "observation": ""},
@@ -89,6 +102,22 @@ class PrimaryToothObservationTests(TestCase):
             with self.subTest(kind=kind), self.assertRaises(PermissionDenied):
                 self.save(tooth_status="absent", observation="")
         self.assertFalse(DentalToothHistory.objects.exists())
+
+    def test_coloured_marks_and_diagnosis_are_versioned_and_legacy_writes_preserve_diagnosis(self):
+        for revision, status in enumerate(("caries", "filling", "crown", "implant")):
+            row, _ = self.save(expected_tooth_revision=revision, tooth_status=status,
+                diagnosis="Synthetic diagnosis", observation="", idempotency_key=status)
+            self.assertEqual(read_tooth_history(row)["diagnosis"], "Synthetic diagnosis")
+            self.assertEqual(read_tooth_history(row)["tooth_status"], status)
+            self.assertNotIn("Synthetic diagnosis", row.content_encrypted)
+        preserved, _ = self.save(expected_tooth_revision=4, idempotency_key="legacy-diagnosis")
+        self.assertEqual(read_tooth_history(preserved)["diagnosis"], "Synthetic diagnosis")
+        cleared, _ = self.save(expected_tooth_revision=5, diagnosis="", idempotency_key="clear-diagnosis")
+        self.assertEqual(read_tooth_history(cleared)["diagnosis"], "")
+        self.assertEqual(read_tooth_history(row)["diagnosis"], "Synthetic diagnosis")
+        for diagnosis in (True, {}, "x" * 2001):
+            with self.subTest(diagnosis=type(diagnosis)), self.assertRaises(ValidationError):
+                self.save(diagnosis=diagnosis)
 
     def test_reused_key_changed_payload_is_rejected(self):
         self.save()

@@ -276,16 +276,16 @@ class VoiceScheduleConversationTests(TestCase):
 
     def test_no_client_create_permission_allows_existing_but_not_new(self):
         from apps.accounts.models import User
-        from apps.businesses.models import BusinessMember, BusinessRole, RolePermission
+        from apps.businesses.models import BusinessMember, BusinessRole
         from apps.ai_core.conversation_access import create_voice_conversation
         user = User.objects.create_user(username="scheduler", email="scheduler@example.test", password="pass", role="staff")
         role = BusinessRole.objects.create(business=self.business, name="Scheduler without client creation")
-        for resource, actions in {"ai_assistant": ["suggest"], "ai_pipeline": ["suggest", "approve", "execute"],
-                                  "clients": ["view"], "appointments": ["view", "create"]}.items():
-            for action in actions:
-                RolePermission.objects.create(business_role=role, resource=resource, action=action, scope="business", is_allowed=True)
-        RolePermission.objects.create(business_role=role, resource="clients", action="create", scope="none", is_allowed=False)
-        BusinessMember.objects.create(business=self.business, user=user, role="specialist", business_role=role)
+        grants = {resource: dict.fromkeys(actions, "business") for resource, actions in {
+            "ai_assistant": ["suggest"], "ai_pipeline": ["suggest", "approve", "execute"],
+            "clients": ["view"], "appointments": ["view", "create"],
+        }.items()}
+        BusinessMember.objects.create(business=self.business, user=user, role="specialist", business_role=role,
+            crm_access=grants)
         client = Client.objects.create(business=self.business, full_name="Иван Иванов")
         self.owner = user
         self.thread = create_voice_conversation(business=self.business, user=user)

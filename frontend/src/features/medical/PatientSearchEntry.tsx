@@ -1,3 +1,4 @@
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import axios from "axios";
@@ -15,12 +16,13 @@ import { usePatientRoute } from "./PatientWorkspaceScope";
 import type { RoleDraftState } from "./roles/MedicalRoleCommand";
 
 export function PatientSearchEntry({ businessId, userId }: { businessId: number; userId: number }) {
+  const confirmCrm = useCrmConfirm();
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [branch, setBranch] = useState("");
   const [creating, setCreating] = useState(false);
   const creationGuard = useRef<RoleDraftState>({ dirty: false, pending: false });
-  function canLeaveCreation() { return !creationGuard.current.pending && (!creationGuard.current.dirty || window.confirm(t("medical.clinical.discard"))); }
+  async function canLeaveCreation() { return !creationGuard.current.pending && (!creationGuard.current.dirty || (await confirmCrm(t("medical.clinical.discard")))); }
   const access = useQuery({ queryKey: ["medical-patient-search-access", businessId, userId],
     queryFn: ({ signal }) => medicalPatientsApi.searchAccess(businessId, signal), retry: false });
   const branches = access.data?.branches ?? [];
@@ -31,9 +33,9 @@ export function PatientSearchEntry({ businessId, userId }: { businessId: number;
   if (!branches.length) return null;
   return <div className="flex justify-end">
     <Button variant="secondary" size="lg" data-testid="patient-search-open" data-focus-return-id="patient-search-open" onClick={() => setOpen(true)}>{t("medical.search.title")}</Button>
-    <Modal title={t(creating ? "medical.registration.title" : "medical.search.title")} open={open} onClose={() => { if (canLeaveCreation()) { setOpen(false); setCreating(false); } }} size="lg" testId="patient-search" focusReturnId="patient-search-open">
+    <Modal title={t(creating ? "medical.registration.title" : "medical.search.title")} open={open} onClose={async () => { if (await canLeaveCreation()) { setOpen(false); setCreating(false); } }} size="lg" testId="patient-search" focusReturnId="patient-search-open">
       {open ? <div className="space-y-4">
-        <Select label={t("medical.branch")} value={selected} onChange={event => { if (canLeaveCreation()) { setBranch(event.target.value); setCreating(false); } }} options={[
+        <Select label={t("medical.branch")} value={selected} onChange={async event => { const next = event.target.value; if (await canLeaveCreation()) { setBranch(next); setCreating(false); } }} options={[
           { value: "", label: t("medical.selectBranch") }, ...branches.map(item => ({ value: item.id, label: item.name })),
         ]} />
         {valid ? <PatientSearchForm key={`${businessId}:${userId}:${selected}`} scope={{ business_id: businessId, branch_id: Number(selected) }}

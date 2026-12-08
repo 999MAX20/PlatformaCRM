@@ -16,9 +16,9 @@ export function formatDateTime(value?: string | null, timeZone = activeBusinessT
   }).format(new Date(value));
 }
 
-export function formatDate(value?: string | null, timeZone = activeBusinessTimeZone) {
+export function formatDate(value?: string | null, timeZone = activeBusinessTimeZone, locale = "ru-RU") {
   if (!value) return "-";
-  return new Intl.DateTimeFormat("ru-RU", {
+  return new Intl.DateTimeFormat(locale, {
     day: "2-digit",
     month: "short",
     year: "numeric",

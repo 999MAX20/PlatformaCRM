@@ -1,3 +1,4 @@
+import { withCrmConfirmation } from "./crm-confirm";
 import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { ru } from "../src/lib/i18n/ru";
@@ -69,7 +70,7 @@ test("open queue receives a fresh request and keeps a contact draft during polli
   await reason.fill("Synthetic unsaved contact");
   await page.clock.install();await page.clock.fastForward(7000);
   await expect(reason).toHaveValue("Synthetic unsaved contact");
-  page.once("dialog",dialog=>dialog.accept());await page.getByRole("button",{name:ru["common.back"],exact:true}).click();
+  await withCrmConfirmation(page, "accept", () => page.getByRole("button",{name:ru["common.back"],exact:true}).click());
   await page.route("**/api/reception/booking-requests/?*",route=>route.fulfill({status:403,json:{detail:"Synthetic revoked"}}));
   await page.clock.fastForward(4000);await expect(row).toHaveCount(0);
 });

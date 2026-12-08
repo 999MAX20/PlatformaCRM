@@ -18,7 +18,7 @@ from .tooth_policy import surface_evidence
 @transaction.atomic
 def save_primary_tooth_observation(*, actor, business_id, patient_id, encounter_id, tooth,
         expected_patient_revision, expected_encounter_revision, expected_tooth_revision,
-        observation, idempotency_key, surface="", surface_reference="", reason="", participation_id=None, tooth_status=None):
+        observation, idempotency_key, surface="", surface_reference="", reason="", participation_id=None, tooth_status=None, diagnosis=None):
     identifiers = [business_id, patient_id, encounter_id, expected_patient_revision, expected_encounter_revision]
     if participation_id is not None:
         identifiers.append(participation_id)
@@ -29,6 +29,8 @@ def save_primary_tooth_observation(*, actor, business_id, patient_id, encounter_
     if not isinstance(idempotency_key, str) or not idempotency_key.strip() or len(idempotency_key) > 128:
         raise ValidationError({"idempotency_key": "Provide an idempotency key of at most 128 characters."})
     content = {"observation": observation, "reason": reason}
+    if diagnosis is not None:
+        content["diagnosis"] = diagnosis
     if tooth_status is not None:
         if surface:
             raise ValidationError({"tooth_status": "Tooth state applies to the whole tooth."})
@@ -63,6 +65,7 @@ def save_primary_tooth_observation(*, actor, business_id, patient_id, encounter_
 
     def operation():
         effective_status = tooth_status
+        effective_diagnosis = diagnosis
         if (patient.revision != expected_patient_revision or encounter.revision != expected_encounter_revision
                 or encounter.state != "draft" or encounter.record.state != "active"):
             raise InvalidTransition("The patient or encounter changed; review the current draft.")
@@ -71,20 +74,28 @@ def save_primary_tooth_observation(*, actor, business_id, patient_id, encounter_
         if state is None:
             if expected_tooth_revision != 0:
                 raise InvalidTransition("The tooth state changed; reload its current revision.")
+            if tooth_status == "treated":
+                raise InvalidTransition("Select an existing caries finding before marking it treated.")
             state = DentalToothState(business=business, patient=patient, tooth=tooth, surface=surface)
             state.full_clean(); state.save()
         else:
             if state.revision != expected_tooth_revision:
                 raise InvalidTransition("The tooth state changed; reload its current revision.")
-            if effective_status is None and not surface:
+            if (not surface and effective_status in (None, "treated")) or effective_diagnosis is None:
                 previous = DentalToothHistory.objects.filter(tooth_state=state, revision=state.revision).first()
                 if previous is None:
                     raise MedicalDataUnavailable()
-                effective_status = read_tooth_history(previous).get("tooth_status")
+                previous_content = read_tooth_history(previous)
+                if tooth_status == "treated" and previous_content.get("tooth_status") not in ("caries", "treated"):
+                    raise InvalidTransition("Select an existing caries finding before marking it treated.")
+                if effective_status is None and not surface:
+                    effective_status = previous_content.get("tooth_status")
+                if effective_diagnosis is None:
+                    effective_diagnosis = previous_content.get("diagnosis")
             state.revision += 1
             state.save(update_fields=["revision", "updated_at"])
         history = append_tooth_history(tooth_state=state, encounter=encounter, author=actor,
-            observation=observation, reason=reason, surface_protocol=protocol, tooth_status=effective_status)
+            observation=observation, reason=reason, surface_protocol=protocol, tooth_status=effective_status, diagnosis=effective_diagnosis)
         write_patient_audit(actor=actor, business=business, patient=patient,
             action="tooth_observation_saved", tooth_history=history)
         return CRMCommandResult(data={}, resource=history)

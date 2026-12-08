@@ -9,14 +9,8 @@ from apps.integrations.sanitization import sanitize_config, sanitize_error_text
 class AIRequestLogSerializer(serializers.ModelSerializer):
     class Meta:
         model = AIRequestLog
-        fields = "__all__"
-        read_only_fields = [field.name for field in AIRequestLog._meta.fields]
-
-    def to_representation(self, instance):
-        data = super().to_representation(instance)
-        data["input_json"] = sanitize_config(data.get("input_json") or {})
-        data["output_text"] = sanitize_error_text(data.get("output_text"))
-        return data
+        fields = ("id", "business", "source", "prompt_type", "tokens_used", "created_at")
+        read_only_fields = fields
 
 
 class BusinessKnowledgeItemSerializer(serializers.ModelSerializer):
@@ -115,6 +109,18 @@ class AIAssistantChatSerializer(serializers.Serializer):
 
 
 class AIJobSerializer(serializers.ModelSerializer):
+    def to_representation(self, instance):
+        from apps.ai_core.job_access import job_result_for_user
+
+        data = super().to_representation(instance)
+        request = self.context.get("request")
+        view = self.context.get("view")
+        result = {} if getattr(view, "action", None) == "list" else job_result_for_user(instance, getattr(request, "user", None))
+        data["result_json"] = result
+        if not result and instance.status == AIJob.Statuses.SUCCEEDED and getattr(view, "action", None) != "list":
+            data.update(status=AIJob.Statuses.FAILED, error="AI result is no longer available. Submit a new request.")
+        return data
+
     class Meta:
         model = AIJob
         fields = ["id", "business", "status", "attempts", "max_attempts", "next_retry_at", "result_json", "error", "created_at", "completed_at"]

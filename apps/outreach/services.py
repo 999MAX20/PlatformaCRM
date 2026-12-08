@@ -19,7 +19,7 @@ from apps.core.models import AuditLog
 from apps.integrations.connectors import normalize_business_event
 from apps.integrations.sanitization import sanitize_error_payload, sanitize_error_text
 from apps.notifications.models import Notification
-from apps.notifications.routing import create_role_notification
+from apps.notifications.routing import MANAGEMENT_GRANT, create_staff_notification
 from apps.outreach.models import OutreachCampaign, OutreachConsent, OutreachRecipient
 from apps.scheduling.services import APPOINTMENT_CONFIRMATION_LABEL, APPOINTMENT_REMINDER_LABEL, APPOINTMENT_THANK_YOU_LABEL
 
@@ -59,15 +59,8 @@ ERROR_KEYWORDS = {
     "sms_not_configured": ("sms provider is not configured",),
 }
 RETRYABLE_ERROR_CODES = {"provider_error", "channel_not_connected", "provider_credentials"}
-OUTREACH_ROLES = {
-    BusinessMember.Roles.ADMIN,
-    BusinessMember.Roles.MANAGER,
-    BusinessMember.Roles.MARKETER,
-}
-OWNER_ADMIN_ROLES = {
-    BusinessMember.Roles.OWNER,
-    BusinessMember.Roles.ADMIN,
-}
+
+
 
 
 def channel_recipient_id(client, channel):
@@ -161,7 +154,11 @@ def validate_personalized_text(text):
 
 
 def template_variables(text):
-    return {field for _, field, _, _ in _template_parts(text) if field is not None}
+    return set(template_parameter_order(text))
+
+
+def template_parameter_order(text):
+    return [field for _, field, _, _ in _template_parts(text) if field is not None]
 
 
 def unsupported_template_variables(text):
@@ -354,6 +351,8 @@ def launch_campaign(campaign):
 
 @transaction.atomic
 def cancel_campaign(campaign, *, request=None, reason=""):
+    if campaign.workspace is not None:
+        campaign = OutreachCampaign.objects.select_for_update().get(pk=campaign.pk)
     if campaign.status == OutreachCampaign.Statuses.SENT:
         raise ValueError("Sent campaigns cannot be cancelled.")
 
@@ -634,6 +633,8 @@ def _check(key, label, ok):
 
 @transaction.atomic
 def refresh_campaign_status(campaign):
+    if campaign.workspace is not None:
+        campaign = OutreachCampaign.objects.select_for_update().get(pk=campaign.pk)
     for recipient in campaign.recipients.select_related("notification").filter(notification__isnull=False):
         notification_status = recipient.notification.status
         if notification_status == Notification.Statuses.SENT:
@@ -692,27 +693,27 @@ def _notify_outreach_blocked(campaign, reason):
 
 
 def _notify_outreach_team(campaign, *, text, priority):
-    return create_role_notification(
+    return create_staff_notification(
         business=campaign.business,
         category=Notification.Categories.OUTREACH,
         priority=priority,
         text=text,
         action_url=f"/app/outreach?campaign={campaign.id}",
         action_label="Открыть рассылку",
-        roles=OUTREACH_ROLES,
+        grant="receive_outreach",
         exclude_owner=False,
     )
 
 
 def _notify_owner_admin_service_recommendation(campaign, *, text):
-    return create_role_notification(
+    return create_staff_notification(
         business=campaign.business,
         category=Notification.Categories.AI_ALERTS,
         priority=Notification.Priorities.HIGH,
         text=text,
         action_url="/app/integrations",
         action_label="Подключить услугу",
-        roles=OWNER_ADMIN_ROLES,
+        grant=MANAGEMENT_GRANT,
         exclude_owner=False,
     )
 

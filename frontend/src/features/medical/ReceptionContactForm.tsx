@@ -1,3 +1,4 @@
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
 import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { medicalReceptionApi as api, type ReceptionRequest } from "../../api/medicalReception";
@@ -13,6 +14,7 @@ export function ReceptionContactForm({ businessId, row, timeZone, onDirty, onPen
   businessId: number; row: ReceptionRequest; timeZone: string; onDirty: (value: boolean) => void;
   onPending: (value: boolean) => void; onDenied: (cause: unknown) => void; onDone: () => void;
 }) {
+  const confirmCrm = useCrmConfirm();
   const { t } = useI18n();
   const [action, setAction] = useState(row.actions.reopen ? "reopen" : "no_answer");
   const [reason, setReason] = useState("");
@@ -51,7 +53,7 @@ export function ReceptionContactForm({ businessId, row, timeZone, onDirty, onPen
         <Textarea label={t("medical.reception.contactReason")} value={reason} maxLength={1000} required onChange={event => { setReason(event.target.value); onDirty(true); }} />
       </fieldset>
       {error ? <ErrorState message={conflict ? t("medical.clinical.conflict") : getApiErrorMessage(error)} /> : null}
-      {conflict ? <Button type="button" size="lg" variant="secondary" onClick={() => { if (window.confirm(t("medical.clinical.discard"))) { onDirty(false); onDone(); } }}>{t("medical.clinical.reload")}</Button> :
+      {conflict ? <Button type="button" size="lg" variant="secondary" onClick={async () => { if ((await confirmCrm(t("medical.clinical.discard")))) { onDirty(false); onDone(); } }}>{t("medical.clinical.reload")}</Button> :
         <Button type="submit" size="lg" isLoading={pending} disabled={!reason.trim()}>{t("medical.reception.saveOutcome")}</Button>}
     </form>
     <ReceptionHistory businessId={businessId} requestId={row.id} timeZone={timeZone} onDenied={onDenied} />

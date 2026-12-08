@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
 import { branchesApi } from "../../../api/branches";
-import { Button } from "../../../components/ui/Button";
 import { Select } from "../../../components/ui/Select";
 import { ErrorState } from "../../../components/ui/StateViews";
 import { useActiveBusiness } from "../../../hooks/useBusiness";
@@ -12,7 +11,7 @@ export function BusinessBranchFilter() {
   const { t } = useI18n();
   const [params, setParams] = useSearchParams();
   const query = useQuery({ queryKey: ["branches", business?.id], queryFn: () => branchesApi.listAll({ business: business!.id }), enabled: !!business });
-  if (query.error) return <ErrorState error={query.error} action={<Button onClick={() => void query.refetch()}>{t("common.retry")}</Button>} />;
+  if (query.error) return <ErrorState error={query.error} onReadRetry={() => query.refetch({ cancelRefetch: false })} retrying={query.isFetching} />;
   return <div className="mb-3 w-full sm:max-w-xs">
     <Select label={t("branches.branch")} value={params.get("branch") || ""} disabled={query.isPending}
       options={[{ value: "", label: t("business.allBranches") }, ...(query.data || []).filter(branch => !branch.archived_at && (branch.can_work || branch.can_manage)).map(branch => ({ value: branch.id, label: branch.name }))]}

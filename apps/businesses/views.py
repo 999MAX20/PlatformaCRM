@@ -11,20 +11,17 @@ from rest_framework.viewsets import ModelViewSet
 
 from apps.accounts.models import User
 from apps.billing.entitlements import EntitlementMetrics, assert_entitlement_allows
-from apps.businesses.access import Actions, Resources, assert_can, can, ensure_default_roles, scope_queryset
+from apps.businesses.access import employee_scope, Actions, Resources, assert_can, can, scope_queryset
 from apps.businesses.capabilities import assert_resource_enabled, ensure_business_capabilities, resource_is_enabled
-from apps.businesses.models import Business, BusinessCapability, BusinessInvitation, BusinessMember, BusinessRole, RolePermission, RoutingPolicy, Team, TeamMember
+from apps.businesses.models import Business, BusinessCapability, BusinessInvitation, BusinessMember, RoutingPolicy, Team, TeamMember
 from apps.businesses.member_writes import assert_member_deletable, lock_member
 from apps.businesses.serializers import (
     BusinessInvitationAcceptSerializer,
     BusinessInvitationSerializer,
     BusinessCapabilitySerializer,
     BusinessMemberSerializer,
-    BusinessRoleSerializer,
     BusinessSerializer,
     PermissionCatalogSerializer,
-    RolePermissionSerializer,
-    RoleVisibilitySerializer,
     RoutingPolicySerializer,
     TeamMemberManagementSerializer,
     TeamMemberSerializer,
@@ -74,7 +71,6 @@ class BusinessViewSet(ModelViewSet):
         from apps.crm.services import ensure_default_pipeline
 
         ensure_default_pipeline(business)
-        ensure_default_roles(business)
         write_audit_log(self.request, AuditLog.Actions.CREATE, business)
 
     @transaction.atomic
@@ -92,10 +88,14 @@ class BusinessMemberViewSet(TenantModelViewSet):
     serializer_class = BusinessMemberSerializer
     access_resource = Resources.TEAM
 
+    @transaction.atomic
     def perform_create(self, serializer):
-        business = serializer.validated_data["business"]
+        business = Business.objects.select_for_update().get(pk=serializer.validated_data["business"].pk)
+        locked = self.get_serializer(data=serializer.initial_data)
+        locked.is_valid(raise_exception=True)
         assert_entitlement_allows(business, EntitlementMetrics.USERS)
-        super().perform_create(serializer)
+        super().perform_create(locked)
+        serializer.instance = locked.instance
 
     @transaction.atomic
     def perform_update(self, serializer):
@@ -233,76 +233,32 @@ class TeamMemberManagementViewSet(TeamAccessMixin, ModelViewSet):
     )
 
     def get_queryset(self):
-        queryset = self.queryset.filter(business_id__in=self.accessible_business_ids(Actions.VIEW))
-        return self.filter_requested_business(queryset)
+        from apps.medical.role_access import with_current_medical_kind
 
+        queryset = self.queryset.filter(business_id__in=self.accessible_business_ids(Actions.VIEW))
+        return self.filter_requested_business(with_current_medical_kind(queryset))
+
+    @action(detail=True, methods=["post"], url_path="individual-access")
+    def individual_access(self, request, pk=None):
+        from .individual_crm_access import EmployeeAccessChange, change_employee_access
+
+        member = self.get_object()
+        change = EmployeeAccessChange(data=request.data)
+        change.is_valid(raise_exception=True)
+        updated = change_employee_access(request, member, **change.validated_data)
+        updated.current_medical_kind = member.current_medical_kind
+        return Response(self.get_serializer(updated).data)
+
+    @transaction.atomic
     def perform_create(self, serializer):
-        business = self.check_team_permission(Actions.MANAGE)
+        business = Business.objects.select_for_update().get(pk=self.check_team_permission(Actions.MANAGE).pk)
+        locked = self.get_serializer(data=serializer.initial_data)
+        locked.is_valid(raise_exception=True)
+        assert_can(self.request.user, business, Resources.TEAM, Actions.MANAGE)
         assert_entitlement_allows(business, EntitlementMetrics.USERS)
-        instance = serializer.save()
-        write_audit_log(self.request, AuditLog.Actions.CREATE, instance, business=business)
-
-
-class BusinessRoleViewSet(TeamAccessMixin, ModelViewSet):
-    serializer_class = BusinessRoleSerializer
-    queryset = BusinessRole.objects.prefetch_related("permissions")
-
-    def get_queryset(self):
-        queryset = self.queryset.filter(business_id__in=self.accessible_business_ids(Actions.VIEW))
-        return self.filter_requested_business(queryset)
-
-    @action(detail=True, methods=["post"])
-    def visibility(self, request, pk=None):
-        from apps.businesses.role_services import update_role_visibility
-
-        role = self.get_object()
-        serializer = RoleVisibilitySerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        role = update_role_visibility(request=request, role=role, **serializer.validated_data)
-        return Response(self.get_serializer(role).data)
-
-
-class RolePermissionViewSet(TeamAccessMixin, ModelViewSet):
-    serializer_class = RolePermissionSerializer
-    queryset = RolePermission.objects.select_related("business_role", "business_role__business")
-
-    def get_queryset(self):
-        queryset = self.queryset.filter(business_role__business_id__in=self.accessible_business_ids(Actions.VIEW))
-        return self.filter_requested_business(queryset, lookup="business_role__business_id")
-
-    def get_business_from_request(self):
-        business_role_id = self.request.data.get("business_role")
-        if business_role_id:
-            role = BusinessRole.objects.filter(id=business_role_id).select_related("business").first()
-            if not role:
-                raise PermissionDenied("Business role not found.")
-            return role.business
-        return super().get_business_from_request()
-
-    @transaction.atomic
-    def perform_create(self, serializer):
-        business = self.check_team_permission(Actions.MANAGE)
-        BusinessRole.objects.select_for_update().get(pk=serializer.validated_data["business_role"].pk)
-        instance = serializer.save()
-        write_audit_log(self.request, AuditLog.Actions.UPDATE, instance.business_role, business=business, metadata={"permission": str(instance)})
-
-    @transaction.atomic
-    def perform_update(self, serializer):
-        instance = self.get_object()
-        business = self.check_team_permission(Actions.MANAGE, instance=instance)
-        BusinessRole.objects.select_for_update().get(pk=instance.business_role_id)
-        instance = RolePermission.objects.select_for_update().get(pk=instance.pk)
+        instance = locked.save()
         serializer.instance = instance
-        assert_tenant_ownership_unchanged(serializer, business_lookup="business_role__business")
-        before = {"scope": instance.scope, "is_allowed": instance.is_allowed}
-        instance = serializer.save()
-        write_audit_log(
-            self.request,
-            AuditLog.Actions.UPDATE,
-            instance.business_role,
-            business=business,
-            metadata={"permission": str(instance), "before": before, "after": {"scope": instance.scope, "is_allowed": instance.is_allowed}},
-        )
+        write_audit_log(self.request, AuditLog.Actions.CREATE, instance, business=business)
 
 
 class TeamViewSet(TeamAccessMixin, ModelViewSet):
@@ -416,12 +372,12 @@ class BusinessInvitationViewSet(TeamAccessMixin, ModelViewSet):
         return Response(
             {
                 "business_name": invitation.business.name,
-                "role_name": invitation.business_role.name if invitation.business_role and invitation.business_role.business_id == invitation.business_id and not invitation.business_role.is_system else None,
+                "business_type": invitation.business.business_type,
+                "staff_position": invitation.staff_position if invitation.business.business_type == "dentistry" else "",
                 "access_summary": invitation_access_summary(invitation) if invitation.status == "pending" else [],
                 "business": invitation.business_id,
                 "email": invitation.email,
                 "full_name": invitation.full_name,
-                "role": invitation.role,
                 "status": invitation.status,
                 "expires_at": invitation.expires_at,
                 "requires_authentication": User.objects.filter(email__iexact=invitation.email).exists(),
@@ -478,24 +434,36 @@ class BusinessInvitationViewSet(TeamAccessMixin, ModelViewSet):
                 raise PermissionDenied("This invitation belongs to another account.")
         if not user.is_active:
             raise PermissionDenied("This account is inactive.")
-        from .invitations import assert_available
+        from .invitations import apply_invitation_branch_access, assert_available
         assert_available(invitation)
         assert_entitlement_allows(invitation.business, EntitlementMetrics.USERS)
+        from .colleague_access import available_colleague_access
+
+        colleagues = available_colleague_access(invitation.business, invitation.colleague_access)
         membership, _ = BusinessMember.objects.update_or_create(
             business=invitation.business,
             user=user,
             defaults={
-                "role": invitation.role,
-                "business_role": invitation.business_role,
+                "business_role": None,
+                "crm_access": {key: value for key, value in invitation.crm_access.items() if key != "_routing"},
+                "colleague_access": colleagues,
+                **({"staff_position": invitation.staff_position} if invitation.staff_position else {}),
                 "is_active": True,
             },
         )
         if invitation.team_id:
             TeamMember.objects.get_or_create(team=invitation.team, member=membership)
+        apply_invitation_branch_access(invitation, membership)
+        from apps.core.custom_fields import apply_invitation_custom_field_access
+        apply_invitation_custom_field_access(invitation, membership)
+        from .routing import apply_invitation_routing
+        apply_invitation_routing(invitation, membership)
         invitation.accepted_at = timezone.now()
         invitation.save(update_fields=["accepted_at", "updated_at"])
+        from apps.onboarding.formy_progress import queue_formy_welcome
+        queue_formy_welcome(invitation.business, user)
         write_audit_log(request, AuditLog.Actions.CREATE, membership, business=invitation.business, metadata={"source": "invitation"})
-        return Response({"ok": True, "business": invitation.business_id, "email": user.email, "role": membership.role})
+        return Response({"ok": True, "business": invitation.business_id, "email": user.email})
 
 
 def _user_role_for_business_member(role):
@@ -641,7 +609,7 @@ def team_performance(request):
     totals["lost_rate"] = _percent(totals["lost_leads"], totals["assigned_leads"])
     return Response({
         "business": business.id,
-        "scope": _performance_scope(membership),
+        "scope": _performance_scope(membership, owner=business.owner_id == request.user.pk),
         "totals": totals,
         "members": rows,
         "teams": team_rows,
@@ -666,27 +634,29 @@ def _resolve_team_business(request):
 
 def _visible_performance_members(user, business, membership):
     queryset = BusinessMember.objects.filter(business=business, is_active=True)
-    if is_platform_admin(user) or membership.role in {BusinessMember.Roles.OWNER, BusinessMember.Roles.ADMIN}:
+    if business.owner_id == user.pk or is_platform_admin(user) or employee_scope(membership, Resources.ANALYTICS, "team_performance") == "business":
         return queryset
-    lead_team_ids = list(membership.team_memberships.filter(is_lead=True).values_list("team_id", flat=True))
+    if membership is None:
+        return queryset.none()
+    teams = membership.team_memberships
+    if employee_scope(membership, Resources.ANALYTICS, "team_performance") != "team":
+        teams = teams.filter(is_lead=True)
+    lead_team_ids = list(teams.values_list("team_id", flat=True))
     if lead_team_ids:
         member_ids = TeamMember.objects.filter(team_id__in=lead_team_ids).values_list("member_id", flat=True)
         return queryset.filter(id__in=member_ids)
-    if can(user, business, Resources.ANALYTICS, Actions.VIEW).allowed and membership.role in {
-        BusinessMember.Roles.MANAGER,
-        BusinessMember.Roles.MARKETER,
-        BusinessMember.Roles.ACCOUNTANT,
-    }:
+    if can(user, business, Resources.ANALYTICS, Actions.VIEW).allowed and employee_scope(membership, Resources.ANALYTICS, "team_performance") == "own":
         return queryset.filter(id=membership.id)
     return queryset.none()
 
 
-def _performance_scope(membership):
-    if membership is None:
+def _performance_scope(membership, *, owner):
+    if owner or membership is None:
         return "business"
-    if membership.role in {BusinessMember.Roles.OWNER, BusinessMember.Roles.ADMIN}:
+    if employee_scope(membership, Resources.ANALYTICS, "team_performance") == "business":
         return "business"
-    if membership.team_memberships.filter(is_lead=True).exists():
+    if (employee_scope(membership, Resources.ANALYTICS, "team_performance") == "team"
+            or membership.team_memberships.filter(is_lead=True).exists()):
         return "team"
     return "own"
 

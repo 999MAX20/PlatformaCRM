@@ -2,7 +2,6 @@ import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../../src/lib/focusModality";
 import "../../src/styles.css";
-import "../../widget/src/index";
 import { I18nProvider } from "../../src/lib/i18n";
 import { Button } from "../../src/components/ui/Button";
 import { Input } from "../../src/components/ui/Input";
@@ -23,4 +22,3 @@ function Fixture() {
   </main>;
 }
 createRoot(document.getElementById("root")!).render(<I18nProvider><Fixture /></I18nProvider>);
-window.PlatformaCRMWidget?.init({ publicToken: "focus-fixture", apiUrl: "/api/widget-test" });

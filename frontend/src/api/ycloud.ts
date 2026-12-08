@@ -22,9 +22,11 @@ export const ycloudStatusKey = (channelId?: Id) => ["ycloud-status", channelId] 
 
 export const ycloudApi = {
   status: async (channelId: Id) => (await apiClient.get<YCloudStatus>(`/api/integrations/ycloud/channels/${channelId}/`)).data,
-  start: async (channelId: Id, onboardingType: YCloudOnboardingType = "WHATSAPP_BUSINESS_PLATFORM", expectedPhoneNumber = "") =>
+  start: async (channelId: Id, onboardingType: YCloudOnboardingType = "WHATSAPP_BUSINESS_PLATFORM", expectedPhoneNumber = "",
+    contactsConfirmed?: boolean) =>
     (await apiClient.post<{ onboarding_url: string; expires_at: string }>(`/api/integrations/ycloud/channels/${channelId}/`, {
       action: "start", onboarding_type: onboardingType, expected_phone_number: expectedPhoneNumber,
+      contacts_confirmed: contactsConfirmed,
     })).data,
   recover: async (channelId: Id, action: "cancel" | "retry_binding" | "retry_history") => {
     await apiClient.post(`/api/integrations/ycloud/channels/${channelId}/`, { action });
