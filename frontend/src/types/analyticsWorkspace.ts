@@ -2,6 +2,34 @@ import type { FinancialReport, Id } from "./index";
 
 export type AnalyticsPeriod = { start: string; end: string };
 
+export type ReconciliationFilters = AnalyticsPeriod & { branch?: number };
+export type ReconciliationIssueKind = "missing" | "conflict" | "source_conflict";
+export type ReconciliationIssue = {
+  section: string;
+  issue: ReconciliationIssueKind;
+  source_id: number | null;
+  fact_id: number | null;
+  branch: string | null;
+  occurred_at: string;
+  expected: string | null;
+  recorded: string | null;
+  difference: string | null;
+};
+type ReconciliationBranch = { id: number; name: string };
+export type FinancialReconciliation =
+  | { state: "too_many"; limit: number; branches: ReconciliationBranch[] }
+  | {
+    state: "ready";
+    currency: string;
+    timezone: string;
+    branches: ReconciliationBranch[];
+    sections: { key: string; checked_count: number; matched_count: number; conflicting_count: number; missing_count: number | null }[];
+    rows: ReconciliationIssue[];
+    issue_count: number;
+    other_currency_count: number;
+    revision: string;
+  };
+
 export type AccrualRow = {
   id: number;
   kind: "charge" | "booked_charge" | "plan_charge" | "plan_charge_reversal";

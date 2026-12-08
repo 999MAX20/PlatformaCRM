@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from django.db import IntegrityError, transaction
 from django.core.management import CommandError, call_command
@@ -246,6 +247,61 @@ class PaymentFlowTests(TestCase):
                 call_command("reconcile_dental_finance", *args, stdout=StringIO())
         self.assertEqual(Payment.objects.count(), 6)
         self.assertEqual(FinancialEvent.objects.count(), 3)
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_internal_reconciliation_filters_sources_and_exports_only_current_rows(self):
+        self.business.business_type = Business.BusinessTypes.DENTISTRY
+        self.business.financial_source_mode = "manual"
+        self.business.save(update_fields=["business_type", "financial_source_mode"])
+        branch = Branch.objects.create(business=self.business, name="=Historical branch")
+        outside = Branch.objects.create(business=self.foreign, name="Foreign branch")
+        visit = Appointment.objects.create(business=self.business, client=self.client, branch=branch,
+            start_at=self.received_at, end_at=self.received_at + timedelta(minutes=30))
+        with override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=False):
+            missing = self.receipt(amount="10.00", appointment=visit.pk)
+        conflict = self.receipt(amount="12.00", appointment=visit.pk)
+        event = FinancialEvent.objects.get(payment=conflict)
+        FinancialEvent.objects.filter(pk=event.pk).update(amount=Decimal("9.00"))
+        self.receipt(amount="15.00")
+        day = timezone.localtime(self.received_at, ZoneInfo(self.business.timezone)).date().isoformat()
+        url = "/api/analytics/reports/reconciliation/"
+        params = {"business": self.business.pk, "start": day, "end": day}
+        all_rows = self.api.get(url, params)
+        self.assertEqual(all_rows.status_code, 200, all_rows.data)
+        self.assertEqual(all_rows.data["sections"][0]["checked_count"], 3)
+        params["branch"] = branch.pk
+        report = self.api.get(url, params)
+        self.assertEqual(report.status_code, 200, report.data)
+        self.assertEqual(report["Cache-Control"], "private, no-store")
+        self.assertEqual(report.data["sections"][0]["checked_count"], 2)
+        self.assertEqual(report.data["issue_count"], 2)
+        self.assertEqual([(row["source_id"], row["expected"], row["recorded"], row["difference"])
+                          for row in report.data["rows"]],
+                         [(missing.pk, "10.00", None, None), (conflict.pk, "12.00", "9.00", "-3.00")])
+        self.assertNotIn("Foreign branch", str(report.data))
+        self.assertNotIn("Secret client", str(report.data))
+        self.assertEqual(self.api.get(url, params | {"branch": outside.pk}).status_code, 400)
+        download = params | {"export_revision": report.data["revision"]}
+        exported = self.api.get(url, download)
+        self.assertEqual(exported.status_code, 200)
+        self.assertIn(b"'=Historical branch", exported.content)
+        self.assertIn(b",12.00,9.00,-3.00", exported.content)
+        self.assertEqual(AuditLog.objects.filter(business=self.business, metadata__report="financial_reconciliation").count(), 1)
+        filtered = self.api.get(url, download | {"issue": "missing"})
+        self.assertEqual(filtered.status_code, 200)
+        self.assertEqual(len(filtered.content.splitlines()), 2)
+        self.assertIn(b",10.00,,", filtered.content)
+        self.assertNotIn(b",12.00,9.00,-3.00", filtered.content)
+        self.assertEqual(self.api.get(url, download | {"issue": "unknown"}).status_code, 400)
+        self.api.force_authenticate(self.manager)
+        self.assertEqual(self.api.get(url, download).status_code, 403)
+        self.api.force_authenticate(self.other)
+        self.assertEqual(self.api.get(url, params).status_code, 400)
+        self.api.force_authenticate(self.owner)
+        FinancialEvent.objects.filter(pk=event.pk).update(amount=Decimal("8.50"))
+        self.assertEqual(self.api.get(url, download).status_code, 409)
+        self.assertEqual(Payment.objects.count(), 3)
+        self.assertEqual(FinancialEvent.objects.count(), 2)
 
     def mixed_payload(self):
         self.business.business_type = Business.BusinessTypes.DENTISTRY

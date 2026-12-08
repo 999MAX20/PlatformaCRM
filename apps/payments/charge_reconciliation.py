@@ -11,6 +11,10 @@ PLAN = FinancialEvent.Kinds.PLAN_CHARGE
 REVERSAL = FinancialEvent.Kinds.PLAN_CHARGE_REVERSED
 
 
+class ReconciliationScanLimit(Exception):
+    pass
+
+
 def _snapshot_valid(event):
     try:
         zone = ZoneInfo(event.business_timezone)
@@ -65,17 +69,23 @@ def _roundtrip_amounts(totals):
             "matched_amount": format(totals["matched_amount"], ".2f")}
 
 
-def check_recorded_charges(business, *, start, end, issue_limit):
+def check_recorded_charges(business, *, start, end, issue_limit, branch_id=None, detailed=False, scan_limit=None):
     query = FinancialEvent.objects.filter(business=business, kind__in=(BOOKED, PLAN, REVERSAL),
         occurred_at__gte=start, occurred_at__lt=end).select_related(
         "branch", "booking_basis", "encounter_version__encounter", "plan_terms__plan", "plan_step",
         "reverses_charge", "completion_correction",
     ).defer("encounter_version__content_encrypted", "encounter_version__reason_encrypted",
             "plan_terms__reason", "plan_terms__composition", "completion_correction__reason").order_by("pk")
+    if branch_id is not None:
+        query = query.filter(branch_id=branch_id, branch__business=business)
+    if scan_limit is not None:
+        query = query[:scan_limit + 1]
     totals = {kind: _bucket() for kind in (BOOKED, PLAN, REVERSAL)}
     by_branch = defaultdict(_bucket)
     issues = []
-    for event in query.iterator(chunk_size=500):
+    for index, event in enumerate(query.iterator(chunk_size=500)):
+        if index == scan_limit:
+            raise ReconciliationScanLimit()
         branch = event.branch_id if event.branch and event.branch.business_id == business.pk else None
         matched = _snapshot_valid(event) and _matches_source(event)
         for row in (totals[event.kind], by_branch[(event.kind, branch)]):
@@ -87,7 +97,11 @@ def check_recorded_charges(business, *, start, end, issue_limit):
             else:
                 row["conflicting_count"] += 1
         if not matched and len(issues) < issue_limit:
-            issues.append({"fact_id": event.pk, "kind": event.kind, "issue": "source_conflict"})
+            issue = {"fact_id": event.pk, "kind": event.kind, "issue": "source_conflict"}
+            if detailed:
+                issue.update(branch=branch, source_at=event.occurred_at,
+                             fact_amount=event.amount if event.currency == "KZT" else None)
+            issues.append(issue)
     return {
         "coverage": "recorded_booked_and_plan_charges_only",
         "totals": {kind: _roundtrip_amounts(row) for kind, row in totals.items()},

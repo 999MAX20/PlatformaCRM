@@ -12,6 +12,7 @@ const VoiceHistoryPage = lazy(() => import("../features/voice/VoiceHistoryPage")
 const ManagementPage = lazy(() => import("../features/management/ManagementPage").then(module => ({ default: module.ManagementPage })));
 const CashShiftsPage = lazy(() => import("../features/payments/CashShiftsPage"));
 const FinancialPeriodsPage = lazy(() => import("../features/payments/FinancialPeriodsPage"));
+const FinancialReconciliationPage = lazy(() => import("../features/analytics/FinancialReconciliationPage"));
 const KpiPreviewPage = lazy(() => import("../features/payments/KpiPreviewPage"));
 import { RecordsPage, LegacyRecordsPage, ImportWorkspacePage } from "./routeLoaders";
 
@@ -77,6 +78,7 @@ export const merchantFeatureRoutes = [
 { path: routeMetadata.payments.segment, ...merchantRoutePermission("payments"), element: <PageLoader><PaymentsPage /></PageLoader> },
 { path: "finance/shifts", resource: "payments", element: <PageLoader><CashShiftsPage /></PageLoader> },
 { path: "finance/periods", resource: "analytics", element: <PageLoader><FinancialPeriodsPage /></PageLoader> },
+{ path: "finance/reconciliation", resource: "analytics", element: <PageLoader><FinancialReconciliationPage /></PageLoader> },
 { path: "finance/kpi-preview", resource: "analytics", element: <PageLoader><KpiPreviewPage /></PageLoader> },
 { path: routeMetadata.clients.segment, ...merchantRoutePermission("clients"), element: (
       <PageLoader>

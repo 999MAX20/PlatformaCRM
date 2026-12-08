@@ -1,3 +1,4 @@
+from datetime import timedelta
 from zoneinfo import ZoneInfo
 
 from django.db.models import Count, Sum
@@ -8,6 +9,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework import serializers
 
 from apps.analytics.crm_metrics import _scoped, build_crm_operational_metrics
 from apps.analytics.financial_metrics import financial_report
@@ -252,6 +254,51 @@ def report_accrual_register(request):
         write_audit_log(request, AuditLog.Actions.CREATE, business, business=business,
                         metadata={"kind": "export", "entity_type": "analytics_report",
                                   "report": "workspace_accruals", "count": len(register["rows"])})
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def report_financial_reconciliation(request):
+    from apps.analytics.manual_finance import can_view_manual_accruals
+    from apps.analytics.reconciliation import (
+        CHARGE_SCAN_LIMIT, ISSUE_TYPES, ReconciliationChanged, build_reconciliation, reconciliation_csv,
+    )
+    from apps.analytics.workspace import workspace_period
+    from apps.branches.access import accessible_branches
+    from apps.payments.charge_reconciliation import ReconciliationScanLimit
+
+    business = _resolve_business(request)
+    if not can_view_manual_accruals(business, request.user):
+        raise PermissionDenied()
+    start, end = workspace_period(business, request.query_params)
+    revision = request.query_params.get("export_revision")
+    issue_type = request.query_params.get("issue")
+    if issue_type is not None and (revision is None or issue_type not in ISSUE_TYPES):
+        raise ValidationError({"issue": "Select a valid discrepancy type for export."})
+    branch_id = request.query_params.get("branch")
+    branches = list(accessible_branches(request.user, business).order_by("name", "id").values("id", "name"))
+    if branch_id is not None:
+        branch_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807).run_validation(branch_id)
+        if not any(branch["id"] == branch_id for branch in branches):
+            raise ValidationError({"branch": "Select an available branch."})
+    try:
+        report = build_reconciliation(business, start=start, end_exclusive=end + timedelta(days=1),
+                                      branches=branches, branch_id=branch_id)
+    except ReconciliationScanLimit:
+        if revision is not None:
+            raise ReconciliationChanged() from None
+        response = Response({"state": "too_many", "limit": CHARGE_SCAN_LIMIT, "branches": branches})
+    else:
+        if revision is None:
+            response = Response({"state": "ready", **report})
+        else:
+            response, count = reconciliation_csv(report, revision=revision, start=start, end=end,
+                                                 branch_id=branch_id, issue_type=issue_type)
+            write_audit_log(request, AuditLog.Actions.CREATE, business, business=business,
+                            metadata={"kind": "export", "entity_type": "analytics_report",
+                                      "report": "financial_reconciliation", "count": count})
     response["Cache-Control"] = "private, no-store"
     return response
 

@@ -20,15 +20,16 @@ def _render_totals(summary):
     }
 
 
-def _source_report(queryset, *, amount, occurred_at, kind, business, issue_limit):
+def _source_report(queryset, *, amount, occurred_at, kind, business, issue_limit, detailed):
     has_fact = Q(financialevent__isnull=False)
     matches = Q(financialevent__business=business, financialevent__currency="KZT",
                 financialevent__kind=kind, financialevent__amount=F(amount),
                 financialevent__occurred_at=F(occurred_at))
-    groups = list(queryset.annotate(branch=Case(
+    queryset = queryset.annotate(branch=Case(
         When(appointment__branch__business=business, then=F("appointment__branch_id")),
         default=Value(None), output_field=BigIntegerField(),
-    )).values("branch").annotate(
+    ))
+    groups = list(queryset.values("branch").annotate(
         count=Count("pk"), source_total=Sum(amount),
         matched_count=Count("pk", filter=matches), matched_amount=Sum(amount, filter=matches),
         conflicting_count=Count("pk", filter=has_fact & ~matches),
@@ -37,11 +38,22 @@ def _source_report(queryset, *, amount, occurred_at, kind, business, issue_limit
                for column in ("count", "source_total", "matched_count", "matched_amount", "conflicting_count")}
     issues = queryset.exclude(matches).annotate(issue=Case(
         When(has_fact, then=Value("conflict")), default=Value("missing"), output_field=CharField(),
-    )).order_by("pk").values("id", "issue")[:issue_limit]
+    )).order_by("pk")
+    fields = ["id", "issue"]
+    if detailed:
+        own_fact = Q(financialevent__business=business, financialevent__currency="KZT")
+        issues = issues.annotate(
+            source_amount=F(amount), source_at=F(occurred_at),
+            fact_amount=Case(When(own_fact, then=F("financialevent__amount"))),
+            fact_id=Case(When(financialevent__business=business, then=F("financialevent__id"))),
+        )
+        fields += ["branch", "source_amount", "source_at", "fact_amount", "fact_id"]
+    issues = issues.values(*fields)[:issue_limit]
     return _render_totals(summary), [{"branch": row["branch"], **_render_totals(row)} for row in groups], list(issues)
 
 
-def reconcile_dental_history(business, *, start_date, end_date, issue_limit=10):
+def reconcile_dental_history(business, *, start_date, end_date, issue_limit=10,
+                             branch_id=None, detailed=False, charge_limit=None):
     """Use an immutable copy of the source when making a cutover decision."""
     zone = ZoneInfo(business.timezone)
     start = datetime.combine(start_date, time.min, tzinfo=zone)
@@ -51,6 +63,11 @@ def reconcile_dental_history(business, *, start_date, end_date, issue_limit=10):
         confirmed_at__gte=start, confirmed_at__lt=end)
     allocations = PlanAllocation.objects.filter(terms__plan__business=business, receipt__business=business,
         appointment__business=business, created_at__gte=start, created_at__lt=end)
+    if branch_id is not None:
+        location = {"appointment__branch_id": branch_id, "appointment__branch__business": business}
+        payments = payments.filter(**location)
+        calculations = calculations.filter(**location)
+        allocations = allocations.filter(**location)
     kzt_allocations = allocations.filter(terms__currency="KZT", receipt__currency="KZT")
     receipts, refunds = (payments.filter(currency="KZT", kind=kind) for kind in (Payment.Kinds.RECEIPT, Payment.Kinds.REFUND))
     sources = {
@@ -62,7 +79,7 @@ def reconcile_dental_history(business, *, start_date, end_date, issue_limit=10):
                                  FinancialEvent.Kinds.ALLOCATION_REVERSED),
     }
     reconciled = {key: _source_report(rows, amount=amount, occurred_at=occurred_at, kind=kind,
-                                   business=business, issue_limit=issue_limit)
+                                   business=business, issue_limit=issue_limit, detailed=detailed)
                   for key, (rows, amount, occurred_at, kind) in sources.items()}
     return {
         "business": business.pk,
@@ -77,5 +94,6 @@ def reconcile_dental_history(business, *, start_date, end_date, issue_limit=10):
         **{key: result[0] for key, result in reconciled.items()},
         "by_branch": {key: result[1] for key, result in reconciled.items()},
         "issue_sample": {key: result[2] for key, result in reconciled.items()},
-        "recorded_charge_checks": check_recorded_charges(business, start=start, end=end, issue_limit=issue_limit),
+        "recorded_charge_checks": check_recorded_charges(business, start=start, end=end, issue_limit=issue_limit,
+                                                        branch_id=branch_id, detailed=detailed, scan_limit=charge_limit),
     }

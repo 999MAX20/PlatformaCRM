@@ -89,6 +89,10 @@ export function FinancialSummary({ report, comparison }: { report: FinancialRepo
         </dd>}
         <dd><Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
           to="/app/finance/periods">{t("financePeriods.title")}</Link></dd>
+        <dd><Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+          to={`/app/finance/reconciliation?${new URLSearchParams({ start: report.period.start, end: report.period.end })}`}>
+          {t("financeReconciliation.title")}
+        </Link></dd>
         {hasPermission(user, business?.id, "payments", "manage") && hasPermission(user, business?.id, "team") &&
           <dd><Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
             to="/app/finance/kpi-preview">{t("kpiPreview.title")}</Link></dd>}

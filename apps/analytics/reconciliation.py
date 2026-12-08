@@ -1,0 +1,85 @@
+"""Present the internal ledger comparison without creating reconciliation decisions."""
+import csv
+from decimal import Decimal
+import io
+
+from django.http import HttpResponse
+from rest_framework.exceptions import APIException
+
+from apps.core.csv_safety import safe_csv_cell
+from apps.core.idempotency import canonical_request_hash
+from apps.payments.history_reconciliation import reconcile_dental_history
+
+
+ISSUE_LIMIT = 50
+CHARGE_SCAN_LIMIT = 2000
+SOURCES = ("receipts", "refunds", "charges", "allocations", "allocation_reversals")
+ISSUE_TYPES = ("missing", "conflict", "source_conflict")
+ISSUE_FIELDS = (
+    "section", "issue", "source_id", "fact_id", "branch", "occurred_at", "expected", "recorded", "difference",
+)
+
+
+class ReconciliationChanged(APIException):
+    status_code = 409
+    default_detail = "Refresh reconciliation before downloading."
+
+
+def _issue(section, row, names):
+    expected = row.get("source_amount")
+    recorded = row.get("fact_amount")
+    difference = recorded - expected if expected is not None and recorded is not None else None
+    return {
+        "section": section, "issue": row["issue"], "source_id": row.get("id"), "fact_id": row.get("fact_id"),
+        "branch": names.get(row["branch"]), "occurred_at": row["source_at"].isoformat(),
+        **{key: format(value, ".2f") if value is not None else None
+           for key, value in (("expected", expected), ("recorded", recorded), ("difference", difference))},
+    }
+
+
+def build_reconciliation(business, *, start, end_exclusive, branches, branch_id):
+    current = reconcile_dental_history(business, start_date=start, end_date=end_exclusive,
+                                      branch_id=branch_id, detailed=True, issue_limit=ISSUE_LIMIT,
+                                      charge_limit=CHARGE_SCAN_LIMIT)
+    names = {branch["id"]: branch["name"] for branch in branches}
+    charges = current["recorded_charge_checks"]
+    rows = [_issue(source, issue, names) for source in SOURCES for issue in current["issue_sample"][source]]
+    rows += [_issue(issue["kind"], issue, names) for issue in charges["issue_sample"]]
+    sections = [
+        {"key": source, "checked_count": current[source]["source_count"], **{
+            key: current[source][key] for key in ("matched_count", "conflicting_count", "missing_count")
+        }} for source in SOURCES
+    ]
+    sections += [
+        {"key": kind, "checked_count": row["recorded_count"], "matched_count": row["matched_count"],
+         "conflicting_count": row["conflicting_count"], "missing_count": None}
+        for kind, row in charges["totals"].items()
+    ]
+    result = {
+        "currency": current["currency"], "timezone": current["timezone"],
+        "branches": branches, "sections": sections, "rows": rows,
+        "other_currency_count": sum(current[key] for key in (
+            "other_currency_payments", "other_currency_calculations", "other_currency_allocations",
+        )),
+        "issue_count": sum(row["conflicting_count"] + (row["missing_count"] or 0) for row in sections),
+    }
+    return result | {"revision": canonical_request_hash([
+        business.pk, start.isoformat(), end_exclusive.isoformat(), branch_id, result,
+    ])}
+
+
+def reconciliation_csv(report, *, revision, start, end, branch_id, issue_type):
+    if revision != report["revision"] or report["issue_count"] != len(report["rows"]):
+        raise ReconciliationChanged()
+    rows = [row for row in report["rows"] if issue_type is None or row["issue"] == issue_type]
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(["period_start", "period_end", "branch_filter", "currency", *ISSUE_FIELDS])
+    for row in rows:
+        writer.writerow([start, end, branch_id, report["currency"], *(
+            Decimal(row[key]) if key in ("expected", "recorded", "difference") and row[key] is not None
+            else safe_csv_cell(row[key]) for key in ISSUE_FIELDS
+        )])
+    response = HttpResponse(buffer.getvalue(), content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = 'attachment; filename="crm-financial-reconciliation.csv"'
+    return response, len(rows)
