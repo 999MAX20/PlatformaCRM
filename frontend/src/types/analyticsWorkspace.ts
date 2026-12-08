@@ -21,12 +21,13 @@ export type MaterialCostFilters = AnalyticsPeriod & {
 export type MaterialCostPart = {
   movement: number; date: string; material: string; unit: "piece" | "pair" | "pack" | "ml" | "gram";
   quantity: string | null; lot: string | null; receipt: number | null; unit_cost: string | null; cost: string | null;
+  kind?: "consumption" | "return"; source_movement?: number | null;
 };
 export type MaterialCostReport = {
   start: string; end: string; currency: string; revision: string; branches: { id: number; name: string }[];
   specialists: { id: number; name: string }[]; services: { id: number; name: string }[]; rooms: { id: number; name: string }[];
 } & ({ state: "too_many"; limit: number } | {
-  state: "ready"; coverage: "issued_materials_only"; known_cost: string | null; incomplete_visits: number;
+  state: "ready"; coverage: "issued_materials_only" | "issued_and_returned_materials"; known_cost: string | null; incomplete_visits: number;
   rows: { visit: number; branch: number; status: MaterialCostStatus; known_cost: string | null; parts: MaterialCostPart[] }[];
 });
 

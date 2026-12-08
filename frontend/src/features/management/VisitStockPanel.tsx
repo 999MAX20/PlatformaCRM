@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { normalizeAppError } from "../../api/appError";
-import { stockApi, type StockMaterial } from "../../api/stock";
+import { stockApi, type StockMaterial, type StockMovement } from "../../api/stock";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import { ErrorState, LoadingState } from "../../components/ui/StateViews";
@@ -11,6 +11,7 @@ import { useI18n } from "../../lib/i18n";
 import type { Id } from "../../types";
 import { FormShell } from "./FormShell";
 import { CursorButtons, MovementList, quantityStep, stockAmount, useStockError, useStockKey } from "./StockForms";
+import { VisitStockReturnEditor } from "./VisitStockReturnEditor";
 
 type VisitProps = { business: Id; appointment: Id; timezone?: string };
 type DraftState = { onDirtyChange: (dirty: boolean) => void; onPendingChange: (pending: boolean) => void };
@@ -22,6 +23,7 @@ export function VisitStockPanel({ business, appointment, timezone, onDirtyChange
 }) {
   const { t, language } = useI18n();
   const [editor, setEditor] = useState<{ picked?: PickedStock; token?: string } | null>(null);
+  const [returning, setReturning] = useState<StockMovement>();
   const [cursors, setCursors] = useState([0]);
   const query = useQuery({ queryKey: ["stock", "visit", business, appointment, cursors.at(-1)],
     queryFn: ({ signal }) => stockApi.visit(business, appointment, cursors.at(-1) || undefined, signal), retry: false });
@@ -47,11 +49,14 @@ export function VisitStockPanel({ business, appointment, timezone, onDirtyChange
       {discardPreparation}
     </div>}
     {query.isPending ? <LoadingState /> : query.error ? <ErrorState error={query.error} onReadRetry={() => query.refetch()} /> : <>
-      <MovementList items={query.data?.items || []} timezone={timezone} visit />
+      <MovementList items={query.data?.items || []} timezone={timezone} visit
+        onReturn={query.data?.can_return ? setReturning : undefined} />
       <CursorButtons cursors={cursors} next={query.data?.next ?? null} previousPage={() => setCursors(current => current.slice(0, -1))} nextPage={cursor => setCursors(current => [...current, cursor])} />
     </>}
     {editor && <VisitStockEditor business={business} appointment={appointment} initialPicked={editor.picked} preparationToken={editor.token}
       onClose={() => { if (editor.token) onPreparationUsed?.(); setEditor(null); }} onDirtyChange={onDirtyChange} onPendingChange={onPendingChange} />}
+    {returning && <VisitStockReturnEditor business={business} appointment={appointment} movement={returning}
+      onClose={() => setReturning(undefined)} onDirtyChange={onDirtyChange} onPendingChange={onPendingChange} />}
   </section>;
 }
 

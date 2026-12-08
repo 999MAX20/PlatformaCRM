@@ -24,7 +24,7 @@ from .stock import assert_catalog
 from .visit_cost_report import material_visit_costs
 
 
-PART_FIELDS = ("movement", "date", "material", "unit", "quantity", "lot", "receipt", "unit_cost", "cost")
+PART_FIELDS = ("movement", "date", "material", "unit", "quantity", "lot", "receipt", "unit_cost", "cost", "kind", "source_movement")
 NUMERIC = {"quantity", "unit_cost", "cost"}
 FILTER_FIELDS = ("branch", "visit", "client", "specialist", "service", "room", "status")
 ROOM_TYPES = (Resource.ResourceTypes.ROOM, Resource.ResourceTypes.HALL, Resource.ResourceTypes.BOX)

@@ -1,14 +1,30 @@
 """Select usable received lots while the stock material row is locked."""
 from decimal import Decimal
 
-from django.db.models import F, Sum, Value
+from django.db.models import Case, F, Sum, Value, When
 from django.db.models.functions import Coalesce
 from rest_framework.exceptions import ValidationError
 
-from .stock_models import StockLotAllocation, StockMovement, StockReceiptDetails
+from .stock_models import StockLotAllocation, StockMovement, StockReceiptDetails, StockReturnSource
 
 
 ZERO = Decimal("0.000")
+
+
+def net_allocated_quantity(*, through_receipt=False):
+    prefix = "allocations__" if through_receipt else ""
+    quantity = F(f"{prefix}quantity")
+    return Sum(Case(
+        When(**{f"{prefix}movement__kind": StockMovement.Kinds.RETURN}, then=-quantity),
+        default=quantity,
+    ))
+
+
+def return_origins(movements):
+    selected = [row.pk for row in movements if row.kind == StockMovement.Kinds.RETURN]
+    if not selected:
+        return {}
+    return dict(StockReturnSource.objects.filter(movement_id__in=selected).values_list("movement_id", "source__movement_id"))
 
 
 def branch_remaining_lots(business, branch):
@@ -16,7 +32,7 @@ def branch_remaining_lots(business, branch):
         movement__material__business=business, movement__branch=branch,
         movement__kind=StockMovement.Kinds.RECEIPT, movement__lot_tracking=True,
     ).annotate(remaining=F("movement__quantity") - F("movement__previous") - Coalesce(
-        Sum("allocations__quantity"), Value(ZERO),
+        net_allocated_quantity(through_receipt=True), Value(ZERO),
     )).filter(remaining__gt=0)
 
 

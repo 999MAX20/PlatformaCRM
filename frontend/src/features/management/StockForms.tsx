@@ -151,7 +151,9 @@ function CountLotFields({ business, branch, material, counts, setCount }: {
   </fieldset>;
 }
 
-export function MovementList({ items, timezone, visit = false }: { items: StockMovement[]; timezone?: string; visit?: boolean }) {
+export function MovementList({ items, timezone, visit = false, onReturn }: {
+  items: StockMovement[]; timezone?: string; visit?: boolean; onReturn?: (item: StockMovement) => void;
+}) {
   const { t, language } = useI18n();
   if (!items.length) return <p className="text-sm text-platforma-subtle">{t(visit ? "stock.noVisit" : "stock.noHistory")}</p>;
   return <ul className="divide-y divide-platforma-border">
@@ -159,6 +161,11 @@ export function MovementList({ items, timezone, visit = false }: { items: StockM
       <div className="min-w-0 break-words">
         <p className="font-medium">{visit ? item.name : t(`stock.kind.${item.kind}`)}</p>
         <p className="text-platforma-subtle">{formatDateTime(item.created_at, timezone, true, language)}{item.actor && ` · ${item.actor}`}</p>
+        {item.kind === "return" && <p className="text-platforma-subtle">
+          {visit && t("stock.kind.return")}
+          {visit && item.source_movement && " · "}
+          {item.source_movement && t("stock.returnFrom", { id: item.source_movement })}
+        </p>}
         {item.reason && <p className="text-platforma-subtle">{item.reason}</p>}
         {item.receipt_details && <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-platforma-subtle">
           <dt>{t("stock.lotCode")}</dt><dd>{item.receipt_details.lot_code ?? t("stock.detailUnknown")}</dd>
@@ -183,7 +190,11 @@ export function MovementList({ items, timezone, visit = false }: { items: StockM
           </span>}
         </p>}
       </div>
-      <span className="tabular-nums">{!visit && Number(item.delta) > 0 ? "+" : ""}{stockAmount(visit ? String(Math.abs(Number(item.delta))) : item.delta, language)} {t(`stock.unit.${item.unit}`)}</span>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="tabular-nums">{(!visit || item.kind === "return") && Number(item.delta) > 0 ? "+" : ""}{stockAmount(visit ? String(Math.abs(Number(item.delta))) : item.delta, language)} {t(`stock.unit.${item.unit}`)}</span>
+        {onReturn && item.kind === "consumption" && item.lot_allocations?.some(lot => lot.receipt_id !== null) &&
+          <Button type="button" variant="secondary" onClick={() => onReturn(item)}>{t("stock.returnMaterial")}</Button>}
+      </div>
     </li>)}
   </ul>;
 }

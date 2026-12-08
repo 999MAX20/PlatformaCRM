@@ -9,10 +9,12 @@ export type StockLot = { lot_code: string | null; receipt_id: Id | null; expires
 export type StockLine = { material: Id; quantity: string; revision: number; receipt_details?: StockReceiptInput;
   lot_removals?: { receipt_id: Id; quantity: string }[] };
 export type StockKind = "count" | "receipt";
-export type StockMovement = { id: Id; name: string; kind: StockKind | "opening" | "consumption"; unit: StockUnit; quantity: string; delta: string; reason: string; actor: string; created_at: string;
+export type StockMovement = { id: Id; name: string; kind: StockKind | "opening" | "consumption" | "return"; unit: StockUnit; quantity: string; delta: string; reason: string; actor: string; created_at: string;
   receipt_details?: { lot_code: string | null; expires_on: string | null; unit_cost?: string | null; currency?: string | null };
   lot_allocations?: StockLot[];
-  cost_status?: "known" | "partial" | "unknown"; recorded_cost?: string | null };
+  cost_status?: "known" | "partial" | "unknown"; recorded_cost?: string | null; source_movement?: Id };
+type ReturnSource = { id: Id; lot_code: string | null; receipt_id: Id; expires_on: string | null; remaining: string };
+type StockReturn = { source: Id; quantity: string; reason: string; physically_confirmed: boolean };
 type StockPage<T> = { items: T[]; next: number | null };
 export const expiryStates = ["expired", "expiring", "later", "unknown"] as const;
 export type ExpiryState = typeof expiryStates[number];
@@ -45,7 +47,11 @@ export const stockApi = {
   move: async (business: Id, branch: Id, kind: StockKind, lines: StockLine[], reason: string, key: string) =>
     (await apiClient.post(`${root}movements/`, { business, branch, kind, lines, reason }, keyHeaders(key))).data,
   visit: async (business: Id, appointment: Id, before?: number, signal?: AbortSignal) =>
-    (await apiClient.get<StockPage<StockMovement> & { can_consume: boolean }>(`${root}visit/${appointment}/`, { params: { business, before }, signal })).data,
+    (await apiClient.get<StockPage<StockMovement> & { can_consume: boolean; can_return?: boolean }>(`${root}visit/${appointment}/`, { params: { business, before }, signal })).data,
+  returnSources: async (business: Id, appointment: Id, movement: Id, signal?: AbortSignal) =>
+    (await apiClient.get<{ items: ReturnSource[] }>(`${root}visit/${appointment}/return/`, { params: { business, movement }, signal })).data,
+  returnMaterial: async (business: Id, appointment: Id, data: StockReturn, key: string) =>
+    (await apiClient.post<StockMovement>(`${root}visit/${appointment}/return/`, { business, ...data }, keyHeaders(key))).data,
   available: async (business: Id, appointment: Id, search: string, after: number, signal?: AbortSignal) =>
     (await apiClient.get<StockPage<StockMaterial>>(`${root}visit/${appointment}/catalog/`, { params: { business, search, after }, signal })).data,
   consume: async (business: Id, appointment: Id, lines: StockLine[], key: string, preparationToken?: string) =>

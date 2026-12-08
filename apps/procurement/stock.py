@@ -21,7 +21,7 @@ from apps.core.permissions import accessible_businesses
 from apps.scheduling.models import Appointment
 
 from .stock_models import StockLotAllocation, StockMaterial, StockMovement, StockReceiptDetails
-from .stock_lots import plan_lot_allocations, remaining_lots
+from .stock_lots import net_allocated_quantity, plan_lot_allocations, remaining_lots, return_origins
 
 
 ZERO = Decimal("0.000")
@@ -125,14 +125,21 @@ def available_material_rows(business, branch, *, search="", after=0):
     expired_qty = expired.order_by().values("material").annotate(total=Sum(F("quantity") - F("previous"))).values("total")
     issued = StockLotAllocation.objects.filter(receipt__movement__material=OuterRef("pk"), receipt__movement__branch=branch,
         receipt__movement__lot_tracking=True, receipt__expires_on__lt=day)
-    issued_qty = issued.order_by().values("receipt__movement__material").annotate(total=Sum("quantity")).values("total")
+    issued_qty = issued.order_by().values("receipt__movement__material").annotate(total=net_allocated_quantity()).values("total")
     return materials.annotate(usable=F("balance") - Coalesce(Subquery(expired_qty), Value(ZERO))
                               + Coalesce(Subquery(issued_qty), Value(ZERO))).filter(usable__gt=0)
 
 
-def page(rows, render):
+def page(rows, render, *, with_return_origins=False):
     items = list(rows[:51])
-    return {"items": [render(item) for item in items[:50]], "next": items[49].pk if len(items) > 50 else None}
+    shown = items[:50]
+    rendered = [render(item) for item in shown]
+    if with_return_origins:
+        origins = return_origins(shown)
+        for row in rendered:
+            if row["id"] in origins:
+                row["source_movement"] = origins[row["id"]]
+    return {"items": rendered, "next": items[49].pk if len(items) > 50 else None}
 
 
 def movement_item(item):
@@ -178,11 +185,11 @@ def material_history(actor, business, branch, material_id, before):
             if can_see_cost:
                 item["receipt_details"]["unit_cost"] = str(details.unit_cost) if details and details.unit_cost is not None else None
                 item["receipt_details"]["currency"] = details.currency if details else None
-        elif row.kind in {StockMovement.Kinds.COUNT, StockMovement.Kinds.CONSUMPTION}:
+        elif row.kind in {StockMovement.Kinds.COUNT, StockMovement.Kinds.CONSUMPTION, StockMovement.Kinds.RETURN}:
             item["lot_allocations"] = lot_allocations_for_history(row)
         return item
 
-    return page(lot_history_rows(rows.select_related("receipt_details")), render)
+    return page(lot_history_rows(rows.select_related("receipt_details")), render, with_return_origins=True)
 
 
 def count_lots(business, branch, material_id, after):
@@ -256,10 +263,11 @@ def visit_history(actor, business, appointment, before):
             costs = [allocation for allocation in row.lot_allocations.all() if allocation.unit_cost is not None]
             item["cost_status"] = ("known" if costs and len(costs) == len(item["lot_allocations"])
                                    else "partial" if costs else "unknown")
-            item["recorded_cost"] = str(sum((allocation.quantity * allocation.unit_cost for allocation in costs), ZERO)) if costs else None
+            sign = -1 if row.kind == StockMovement.Kinds.RETURN else 1
+            item["recorded_cost"] = str(sign * sum((allocation.quantity * allocation.unit_cost for allocation in costs), ZERO)) if costs else None
         return item
 
-    return page(lot_history_rows(rows), render)
+    return page(lot_history_rows(rows), render, with_return_origins=True)
 
 
 @transaction.atomic

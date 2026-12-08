@@ -18,11 +18,14 @@ from rest_framework.test import APIClient
 from apps.branches.models import Branch, BranchAccess
 from apps.businesses.models import Business, BusinessMember
 from apps.clients.models import Client
+from apps.core.models import AuditLog
+from apps.payments.models import FinancialEvent, Payment
+from apps.payments.period_models import FinancialPeriod
 from apps.scheduling.models import Appointment, AppointmentBookingPreparation, AppointmentResource, Resource
 from apps.services.models import Service
 
 from . import stock
-from .stock_models import StockLotAllocation, StockMovement, StockReceiptDetails
+from .stock_models import StockLotAllocation, StockMovement, StockReceiptDetails, StockReturnSource
 
 
 class InternalStockTests(TestCase):
@@ -419,6 +422,105 @@ class InternalStockTests(TestCase):
         self.post(f"visit/{self.visit.pk}/", payload, expect=403)
 
 
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_confirmed_return_preserves_original_cost_and_makes_the_same_lot_available(self):
+        self.business.financial_source_mode = "manual"
+        self.business.save(update_fields=["financial_source_mode"])
+        material = self.add(initial="0")["id"]
+        zone = ZoneInfo(self.business.timezone)
+        today = timezone.localdate(timezone=zone)
+
+        def receipt(code, days, cost):
+            return self.post("movements/", self.scope | {"kind": "receipt", "lines": [self.line(material, "2") | {
+                "receipt_details": {"lot_code": code, "expires_on": str(today + timedelta(days=days)), "unit_cost": cost}
+            }]})["items"][0]["id"]
+
+        early, late = receipt("EARLY", 10, "7.50"), receipt("LATER", 20, "13.00")
+        visit_path = f"visit/{self.visit.pk}/"
+        scope = {"business": self.business.pk}
+        original = self.post(visit_path, scope | {"lines": [self.line(material, "3")]})["items"][0]["id"]
+        StockMovement.objects.filter(pk=original).update(created_at=timezone.now() - timedelta(days=1))
+        yesterday = today - timedelta(days=1)
+        cost_url = "/api/analytics/reports/material-costs/"
+        past = scope | {"start": str(yesterday), "end": str(yesterday)}
+        before = self.api.get(cost_url, past).data
+        self.assertEqual(Decimal(before["known_cost"]), Decimal("28.00"))
+        self.assertFalse(StockReturnSource.objects.exists())
+        path = f"{visit_path}return/"
+        options = self.api.get(f"/api/stock/{path}", scope | {"movement": original}).data["items"]
+        sources = {row["receipt_id"]: row for row in options}
+        self.assertEqual(set(sources), {early, late})
+        self.assertNotIn("unit_cost", sources[early])
+        request = scope | {"source": sources[early]["id"], "quantity": "1", "reason": "Unused material was inspected.",
+                           "physically_confirmed": True}
+        created = self.post(path, request, key="confirmed-return")
+        self.assertEqual(self.post(path, request, key="confirmed-return")["id"], created["id"])
+        self.post(path, request | {"quantity": "2"}, expect=409)
+        self.assertEqual(Decimal(self.row(material)["quantity"]), Decimal(2))
+        self.assertEqual(Decimal(self.row(material, branch=self.other_branch.pk)["quantity"]), 0)
+        history = self.api.get(f"/api/stock/{visit_path}", scope).data["items"]
+        self.assertEqual((history[0]["kind"], history[0]["source_movement"]), ("return", original))
+        self.assertEqual(Decimal(history[0]["recorded_cost"]), Decimal("-7.50"))
+        self.assertEqual(history[0]["lot_allocations"][0]["receipt_id"], early)
+        after = self.api.get(cost_url, past).data
+        self.assertEqual(after["revision"], before["revision"])
+        today_scope = scope | {"start": str(today), "end": str(today)}
+        costs = self.api.get(cost_url, today_scope).data
+        self.assertEqual(costs["coverage"], "issued_and_returned_materials")
+        self.assertEqual(Decimal(costs["known_cost"]), Decimal("-7.50"))
+        exported = self.api.get(cost_url, today_scope | {"export_revision": costs["revision"]})
+        self.assertEqual(exported.status_code, 200)
+        row = next(csv.DictReader(io.StringIO(exported.content.decode("utf-8"))))
+        self.assertEqual((row["kind"], row["source_movement"], Decimal(row["cost"])), ("return", str(original), Decimal("-7.50")))
+        reused = self.post(visit_path, scope | {"lines": [self.line(material, "1")]})["items"][0]["id"]
+        self.assertEqual(StockLotAllocation.objects.get(movement_id=reused).receipt.movement_id, early)
+        self.assertEqual(AuditLog.objects.filter(business=self.business, metadata__kind="stock_return").count(), 1)
+        self.assertFalse(Payment.objects.filter(business=self.business).exists())
+        self.assertFalse(FinancialEvent.objects.filter(business=self.business).exists())
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_return_requires_permissions_physical_confirmation_and_an_open_date(self):
+        material = self.add(initial="0")["id"]
+        receipt = self.post("movements/", self.scope | {"kind": "receipt", "lines": [
+            self.line(material, "2") | {"receipt_details": {"lot_code": "UNKNOWN-COST"}},
+        ]})["items"][0]["id"]
+        scope = {"business": self.business.pk}
+        visit_path = f"visit/{self.visit.pk}/"
+        original = self.post(visit_path, scope | {"lines": [self.line(material, "2")]})["items"][0]["id"]
+        source = StockLotAllocation.objects.get(movement_id=original)
+        path = f"{visit_path}return/"
+        request = scope | {"source": source.pk, "quantity": "1", "reason": "Inspected return", "physically_confirmed": True}
+        self.post(path, request | {"physically_confirmed": False}, expect=400)
+        self.post(path, request | {"quantity": "0.5"}, expect=400)
+        self.api.force_authenticate(self.doctor)
+        self.post(path, request, expect=403)
+        self.api.force_authenticate(self.foreign)
+        self.post(path, request, expect=404)
+        self.api.force_authenticate(self.owner)
+        other_visit = Appointment.objects.create(business=self.business, branch=self.other_branch, client=self.visit.client,
+            service=self.visit.service, status="completed", start_at=self.visit.start_at, end_at=self.visit.end_at)
+        self.post(f"visit/{other_visit.pk}/return/", request, expect=404)
+        today = timezone.localdate(timezone=ZoneInfo(self.business.timezone))
+        details = StockReceiptDetails.objects.filter(movement_id=receipt)
+        details.update(expires_on=today - timedelta(days=1))
+        self.post(path, request, expect=409)
+        details.update(expires_on=today)
+        period = FinancialPeriod.objects.create(business=self.business, start=today, end=today + timedelta(days=1),
+            business_timezone=self.business.timezone, created_by=self.owner, closed_at=timezone.now(), closed_by=self.owner,
+            closed_report={})
+        self.post(path, request, expect=409)
+        period.closed_at = None
+        period.closed_by = None
+        period.closed_report = None
+        period.save(update_fields=["closed_at", "closed_by", "closed_report"])
+        with patch("apps.procurement.stock_returns.write_actor_audit_log", side_effect=RuntimeError("Audit unavailable")):
+            self.post(path, request, key="recover-return", expect=500)
+        self.assertFalse(StockReturnSource.objects.exists())
+        self.assertEqual(Decimal(self.row(material)["quantity"]), 0)
+        self.post(path, request, key="recover-return")
+        self.assertIsNone(StockLotAllocation.objects.get(movement__kind=StockMovement.Kinds.RETURN).unit_cost)
+
+
 @skipUnless(connection.vendor == "postgresql", "Row locking requires PostgreSQL")
 class StockConcurrencyTests(TransactionTestCase):
     def test_only_one_write_from_the_same_version_can_change_stock(self):
@@ -474,3 +576,35 @@ class StockConcurrencyTests(TransactionTestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             self.assertCountEqual(pool.map(issue, (self.visit.pk, other.pk)), ["saved", "stale"])
         self.assertEqual(StockLotAllocation.objects.get().receipt.movement_id, received.pk)
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_a_return_cannot_restore_the_same_issued_quantity_twice(self):
+        InternalStockTests.setUpTestData.__func__(type(self))
+        material = stock.add_material(actor=self.owner, business=self.business, branch=self.branch,
+            fields={"name": "Returnable stock", "sku": "", "barcode": "", "category": "", "unit": "piece"}).resource
+        receipt = stock.post_movements(actor=self.owner, business=self.business, branch=self.branch,
+            kind=StockMovement.Kinds.RECEIPT, lines=[{"material": material.pk, "quantity": Decimal(1),
+                "revision": 0, "receipt_details": {"lot_code": "RETURN-ONE"}}]).resource
+        issue = stock.post_movements(actor=self.owner, business=self.business, branch=self.branch,
+            kind=StockMovement.Kinds.CONSUMPTION, appointment_id=self.visit.pk,
+            lines=[{"material": material.pk, "quantity": Decimal(1), "revision": receipt.pk}]).resource
+        source = StockLotAllocation.objects.get(movement=issue)
+        barrier = Barrier(2, timeout=10)
+
+        def return_one(key):
+            close_old_connections()
+            try:
+                client = APIClient()
+                client.force_authenticate(self.owner)
+                barrier.wait()
+                return client.post(f"/api/stock/visit/{self.visit.pk}/return/", {
+                    "business": self.business.pk, "source": source.pk, "quantity": "1", "reason": "Inspected and unused",
+                    "physically_confirmed": True,
+                }, format="json", HTTP_IDEMPOTENCY_KEY=key).status_code
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertCountEqual(pool.map(return_one, ("return-first", "return-second")), [201, 409])
+        self.assertEqual(StockReturnSource.objects.filter(source=source).count(), 1)
+        self.assertEqual(StockMovement.objects.filter(material=material).latest("pk").quantity, Decimal("1"))

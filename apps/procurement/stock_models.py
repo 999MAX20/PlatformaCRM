@@ -30,6 +30,7 @@ class StockMovement(models.Model):
         RECEIPT = "receipt", "Receipt"
         COUNT = "count", "Inventory count"
         CONSUMPTION = "consumption", "Appointment consumption"
+        RETURN = "return", "Appointment material return"
 
     material = models.ForeignKey(StockMaterial, on_delete=models.PROTECT)
     branch = models.ForeignKey("branches.Branch", on_delete=models.PROTECT)
@@ -81,3 +82,8 @@ class StockLotAllocation(models.Model):
                            currency="KZT", currency__isnull=False)
             )),
         ]
+
+
+class StockReturnSource(models.Model):
+    movement = models.OneToOneField(StockMovement, on_delete=models.PROTECT, related_name="return_source")
+    source = models.ForeignKey(StockLotAllocation, on_delete=models.PROTECT, related_name="returns")

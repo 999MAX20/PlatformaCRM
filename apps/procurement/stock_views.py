@@ -15,7 +15,7 @@ from apps.core.audit import write_audit_log
 from apps.core.csv_safety import safe_csv_cell
 from apps.core.models import AuditLog
 
-from . import stock
+from . import stock, stock_returns
 from .stock_expiry import EXPIRY_STATES, EXPIRY_WINDOWS, expiry_report
 from .stock_models import StockMaterial, StockMovement
 from .views import StrictSerializer
@@ -98,6 +98,17 @@ class VisitCatalogScope(BusinessScope):
 class VisitMovementInput(BusinessScope):
     lines = MovementLine(many=True, min_length=1, max_length=50)
     preparation_token = serializers.UUIDField(required=False)
+
+
+class ReturnOptionsScope(BusinessScope):
+    movement = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
+
+
+class ReturnInput(BusinessScope):
+    source = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
+    quantity = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=Decimal("0.001"))
+    reason = serializers.CharField(max_length=250)
+    physically_confirmed = serializers.BooleanField()
 
 
 def validated(serializer, data):
@@ -203,7 +214,13 @@ class StockViewSet(viewsets.GenericViewSet):
         appointment = stock.appointment_for(actor, business, appointment_id)
         allowed = stock.can_consume(actor, business, appointment)
         if request.method == "GET":
-            return Response(stock.visit_history(actor, business, appointment, data.get("before")) | {"can_consume": allowed},
+            history = stock.visit_history(actor, business, appointment, data.get("before"))
+            has_source_lot = any(item["kind"] == StockMovement.Kinds.CONSUMPTION and
+                                 any(part["receipt_id"] for part in item.get("lot_allocations", []))
+                                 for item in history["items"])
+            can_return = (has_source_lot and stock_returns.may_return(actor, business, appointment)
+                          and stock_returns.schema_available())
+            return Response(history | {"can_consume": allowed, "can_return": can_return},
                             headers={"Cache-Control": "private, no-store"})
         if not allowed:
             raise PermissionDenied()
@@ -211,6 +228,23 @@ class StockViewSet(viewsets.GenericViewSet):
             lambda: stock.post_movements(actor=actor, business=business, branch=appointment.branch,
                 kind=StockMovement.Kinds.CONSUMPTION, lines=data["lines"], appointment_id=appointment.pk,
                 preparation_token=data.get("preparation_token")))
+
+    @action(detail=False, methods=["get", "post"], url_path=r"visit/(?P<appointment_id>\d+)/return")
+    def visit_return(self, request, appointment_id=None):
+        reading = request.method == "GET"
+        data = validated(ReturnOptionsScope if reading else ReturnInput,
+                         request.query_params if reading else request.data)
+        actor = request.user
+        business = stock.stock_business(actor, data["business"])
+        appointment = stock.appointment_for(actor, business, appointment_id)
+        stock_returns.assert_return_access(actor, business, appointment)
+        if reading:
+            return Response(stock_returns.options(business, appointment, data["movement"]),
+                            headers={"Cache-Control": "private, no-store"})
+        return self.command(business, "return", data | {"appointment": appointment.pk, "branch": appointment.branch_id},
+            lambda: stock_returns.post_return(actor=actor, business=business, appointment_id=appointment.pk,
+                source_id=data["source"], quantity=data["quantity"], reason=data["reason"],
+                physically_confirmed=data["physically_confirmed"]))
 
     @action(detail=False, methods=["get"], url_path=r"visit/(?P<appointment_id>\d+)/catalog")
     def visit_catalog(self, request, appointment_id=None):

@@ -2,7 +2,9 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
-from .stock_models import StockLotAllocation, StockMaterial, StockMovement, StockReceiptDetails  # noqa: F401 — register stock models
+from .stock_models import (  # noqa: F401 — register stock models
+    StockLotAllocation, StockMaterial, StockMovement, StockReceiptDetails, StockReturnSource,
+)
 
 
 class PurchaseRequest(models.Model):

@@ -157,7 +157,9 @@ function MaterialCostsWorkspace({ business, userId }: { business: Business; user
                 {row.parts.map(part => <li key={`${part.movement}:${part.receipt}`}
                   className="min-w-0 space-y-1 break-words py-3 text-sm">
                   <p className="font-semibold">{part.material}{part.quantity && ` · ${exact(part.quantity)} ${t(`stock.unit.${part.unit}`)}`}</p>
-                  <p className="text-platforma-subtle">{formatDate(part.date, "UTC", language)} · {t("financeMaterialCosts.issue", { id: part.movement })}</p>
+                  <p className="text-platforma-subtle">{formatDate(part.date, "UTC", language)} · {t(
+                    part.kind === "return" ? "financeMaterialCosts.return" : "financeMaterialCosts.issue", { id: part.movement },
+                  )}{part.source_movement && ` · ${t("stock.returnFrom", { id: part.source_movement })}`}</p>
                   <p>{part.lot || t("financeMaterialCosts.untracked")}{part.receipt && ` · ${t("financeMaterialCosts.receipt", { id: part.receipt })}`}</p>
                   <p className="tabular-nums">{part.cost !== null && part.quantity !== null && part.unit_cost !== null
                     ? `${exact(part.quantity)} × ${cost(part.unit_cost)} = ${cost(part.cost)}`
