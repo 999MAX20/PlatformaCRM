@@ -16,6 +16,17 @@ export type StockMovement = { id: Id; name: string; kind: StockKind | "opening" 
 type ReturnSource = { id: Id; lot_code: string | null; receipt_id: Id; expires_on: string | null; remaining: string };
 type StockReturn = { source: Id; quantity: string; reason: string; physically_confirmed: boolean };
 type StockPage<T> = { items: T[]; next: number | null };
+export type StockCountScope = { business: Id; branch: Id; material: Id };
+export type StockCountSummary = {
+  id: Id; state: "draft"; receipt: Id; lot_code: string | null; snapshot_movement: Id;
+  snapshot_quantity: string; created_at: string; created_by: string;
+};
+export type StockCountDraft = StockCountSummary & {
+  current_movement: Id; current_quantity: string | null; movement_changed: boolean; lot_changed: boolean | null;
+  revision: number; next: number | null; export_revision: string;
+  observations: { revision: number; quantity: string; difference: string; note: string; created_by: string; created_at: string }[];
+};
+export type StockCountLot = { id: Id; receipt: Id; lot_code: string | null; quantity: string };
 export const expiryStates = ["expired", "expiring", "later", "unknown"] as const;
 export type ExpiryState = typeof expiryStates[number];
 type ExpiryLot = StockLot & { receipt_id: Id; material: string; sku: string; unit: StockUnit;
@@ -26,7 +37,27 @@ type Context = { branches: { id: Id; name: string }[]; categories: string[]; can
   can_add_receipt_details?: boolean; can_add_receipt_cost?: boolean; can_count_lots?: boolean };
 
 const root = "/api/stock/";
+const countRoot = "/api/stock-count-drafts/";
 const keyHeaders = (key: string) => ({ headers: { "Idempotency-Key": key } });
+
+export const stockCountApi = {
+  list: async (scope: StockCountScope, before?: number, signal?: AbortSignal) =>
+    (await apiClient.get<StockPage<StockCountSummary> & { state: "ready" | "setup_required"; can_manage: boolean }>(
+      countRoot, { params: { ...scope, before }, signal },
+    )).data,
+  lots: async (scope: StockCountScope, after: number, signal?: AbortSignal) =>
+    (await apiClient.get<StockPage<StockCountLot>>(`${countRoot}lots/`, { params: { ...scope, after }, signal })).data,
+  detail: async (scope: StockCountScope, draft: Id, before?: number, signal?: AbortSignal) =>
+    (await apiClient.get<StockCountDraft>(`${countRoot}${draft}/`, { params: { ...scope, before }, signal })).data,
+  create: async (scope: StockCountScope, lot: Id, key: string) =>
+    (await apiClient.post<StockCountSummary>(countRoot, { ...scope, lot }, keyHeaders(key))).data,
+  observe: async (scope: StockCountScope, draft: Id, expected_revision: number, quantity: string, note: string, key: string) =>
+    (await apiClient.post(`${countRoot}${draft}/observations/`, { ...scope, expected_revision, quantity, note }, keyHeaders(key))).data,
+  export: async (scope: StockCountScope, draft: Id, export_revision: string, before?: number) =>
+    (await apiClient.get<Blob>(`${countRoot}${draft}/export/`, {
+      params: { ...scope, export_revision, before }, responseType: "blob",
+    })).data,
+};
 
 export const stockApi = {
   context: async (business: Id, signal?: AbortSignal) => (await apiClient.get<Context>(root + "context/", { params: { business }, signal })).data,

@@ -27,13 +27,17 @@ def return_origins(movements):
     return dict(StockReturnSource.objects.filter(movement_id__in=selected).values_list("movement_id", "source__movement_id"))
 
 
-def branch_remaining_lots(business, branch):
+def branch_lots(business, branch):
     return StockReceiptDetails.objects.filter(
         movement__material__business=business, movement__branch=branch,
         movement__kind=StockMovement.Kinds.RECEIPT, movement__lot_tracking=True,
     ).annotate(remaining=F("movement__quantity") - F("movement__previous") - Coalesce(
         net_allocated_quantity(through_receipt=True), Value(ZERO),
-    )).filter(remaining__gt=0)
+    ))
+
+
+def branch_remaining_lots(business, branch):
+    return branch_lots(business, branch).filter(remaining__gt=0)
 
 
 def remaining_lots(material, branch):

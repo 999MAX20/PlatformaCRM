@@ -13,9 +13,10 @@ import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 import { useI18n } from "../../lib/i18n";
 import type { Id } from "../../types";
 import { StockExpiryReport } from "./StockExpiryReport";
+import { StockCountDraftsDialog } from "./StockCountDraftsDialog";
 import { CursorButtons, MaterialEditor, MovementList, StockCountEditor, stockAmount } from "./StockForms";
 
-type Editor = { kind: "add" | "count" } | { kind: "history" | "receipt"; material: StockMaterial };
+type Editor = { kind: "add" | "count" } | { kind: "history" | "receipt" | "count-drafts"; material: StockMaterial };
 
 export function InternalStockPage({ business, timezone }: { business: Id; timezone?: string }) {
   const { t } = useI18n();
@@ -87,6 +88,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
           <td data-label={t(headers[3])} className="management-number">{stockAmount(row.quantity, language)}</td>
           <td data-label={t(headers[4])}><ActionMenu label={`${t("management.actions")} · ${row.name}`} items={[
             { key: "history", label: t("stock.history"), icon: History, onSelect: () => setEditor({ kind: "history", material: row }) },
+            { key: "count-drafts", label: t("stockCount.title"), icon: ClipboardList,
+              onSelect: () => setEditor({ kind: "count-drafts", material: row }) },
             ...(canManage ? [{ key: "receipt", label: t("stock.receipt"), icon: PackagePlus, onSelect: () => setEditor({ kind: "receipt", material: row }) }] : []),
           ]} /></td>
         </tr>)}</tbody>
@@ -99,6 +102,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
     {editor?.kind === "receipt" && <StockCountEditor business={business} branch={branch} rows={[editor.material]} kind="receipt"
       canAddReceiptDetails={canAddReceiptDetails} canAddReceiptCost={canAddReceiptCost} onClose={close} />}
     {editor?.kind === "history" && <StockHistory business={business} branch={branch} timezone={timezone} material={editor.material} onClose={close} />}
+    {editor?.kind === "count-drafts" && <StockCountDraftsDialog business={business} branch={branch}
+      material={editor.material} timezone={timezone} onClose={close} />}
   </section>;
 }
 
