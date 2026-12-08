@@ -6,6 +6,7 @@ import { analyticsApi } from "../../api/analytics";
 import { analyticsExports } from "../../api/analyticsExports";
 import { normalizeAppError } from "../../api/appError";
 import { CrmPagination } from "../../components/crm/CrmPagination";
+import { ClientPicker } from "../../components/forms/ClientPicker";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
 import { Surface } from "../../components/ui/Card";
@@ -75,15 +76,16 @@ function BalanceWorkspace({ register, business, userId }: { register: BalanceReg
     </Link>
     <Surface as="section" padding="md" className="space-y-3">
       <p className="text-sm text-platforma-subtle">{t(isDebt ? "financeBalances.debtCoverage" : "financeBalances.advanceCoverage")}</p>
-      <form className={canFilterAging
-        ? "grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[repeat(3,minmax(0,1fr))_auto]"
+      <form className={isDebt
+        ? "grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[repeat(4,minmax(0,1fr))_auto]"
         : "grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"}
         onSubmit={event => {
           event.preventDefault();
           if (!valid) return;
           download.reset();
           setPage(1);
-          if (draft.as_of === filters.as_of && draft.branch === filters.branch && draft.aging === filters.aging) void result.refetch();
+          if (draft.as_of === filters.as_of && draft.branch === filters.branch
+            && draft.client === filters.client && draft.aging === filters.aging) void result.refetch();
           else setFilters(draft);
         }}>
         <Input label={t("financeBalances.asOf")} type="date" min="0002-01-01" max={today} required
@@ -93,6 +95,9 @@ function BalanceWorkspace({ register, business, userId }: { register: BalanceReg
             ...(result.data?.branches || []).map(branch => ({ value: branch.id, label: branch.name })),
             { value: "unassigned", label: t("financeReconciliation.noBranch") },
           ]} onChange={event => setDraft({ ...draft, branch: event.target.value || undefined })} />
+        {isDebt && <ClientPicker label={t("common.client")} businessId={business.id} value={draft.client ?? ""}
+          placeholder={t("common.all")} showClientNumber
+          onChange={client => setDraft({ ...draft, client: client || undefined })} />}
         {canFilterAging && <Select label={t("receivableAging.label")} value={draft.aging ?? ""}
           options={[{ value: "", label: t("common.all") },
             ...receivableAgingStates.map(value => ({ value, label: t(`receivableAging.${value}`) }))]}

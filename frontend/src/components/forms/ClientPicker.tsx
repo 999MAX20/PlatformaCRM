@@ -10,12 +10,17 @@ import { SearchableSelect } from "../ui/SearchableSelect";
 import { ErrorState } from "../ui/StateViews";
 import type { Client } from "../../types";
 
-const option = (client: Client) => ({ value: String(client.id), label: client.full_name, description: [client.phone, client.email].filter(Boolean).join(" · ") });
+const option = (client: Client, showClientNumber = false) => ({
+  value: String(client.id),
+  label: showClientNumber ? `№ ${client.id} · ${client.full_name}` : client.full_name,
+  description: [client.phone, client.email].filter(Boolean).join(" · "),
+});
 
-export function ClientPicker({ value, onChange, businessId, error, label, placeholder, createAction, bookingIdentifiers, disabled, excludeId }: {
+export function ClientPicker({ value, onChange, businessId, error, label, placeholder, createAction, bookingIdentifiers, showClientNumber, disabled, excludeId }: {
   value: string; onChange: (value: string) => void; businessId?: number;
   error?: string; label?: string; placeholder?: string; createAction?: ReactNode;
   bookingIdentifiers?: { medicalBranch?: number };
+  showClientNumber?: boolean;
   disabled?: boolean; excludeId?: number;
 }) {
   const { t } = useI18n();
@@ -54,15 +59,17 @@ export function ClientPicker({ value, onChange, businessId, error, label, placeh
   const selectedClient = search.allowed && !selected.isError && selected.data?.business === search.businessId ? selected.data : undefined;
   const found = identifierAllowed && identifier === query.trim() ? lookup.data || [] : [];
   const normalOptions = (kind === "iin" ? [] : search.clients).map(client => {
-    const row = option(client);
-    return bookingIdentifiers ? { ...row, description: [`№ ${client.id}`, row.description].filter(Boolean).join(" · ") } : row;
+    const row = option(client, showClientNumber);
+    return bookingIdentifiers && !showClientNumber
+      ? { ...row, description: [`№ ${client.id}`, row.description].filter(Boolean).join(" · ") }
+      : row;
   });
   const options = [...found, ...normalOptions.filter(row => !found.some(match => match.value === row.value))]
     .filter(row => Number(row.value) !== excludeId);
   return <div>
     <SearchableSelect emptyAction={createAction} error={error} label={label || t("common.client")} value={value} onChange={onChange}
       placeholder={placeholder || t("appointment.selectClient")} disabled={disabled || !search.allowed}
-      options={options} selectedOption={selectedClient ? option(selectedClient) : undefined}
+      options={options} selectedOption={selectedClient ? option(selectedClient, showClientNumber) : undefined}
       remote={{ onSearch: setQuery, onOpen: next => { setOpen(next); if (!next) setQuery(""); },
         loading: search.loading || (identifierAllowed && (lookup.isFetching || identifier !== query.trim())),
         error: (identifierAllowed ? lookup.error : null) || (kind !== "iin" ? search.error : null),

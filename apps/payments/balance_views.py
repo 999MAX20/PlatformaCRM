@@ -12,7 +12,10 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from apps.branches.access import accessible_branches
+from apps.businesses.access import Resources
+from apps.clients.models import Client
 from apps.core.audit import write_audit_log
+from apps.core.crm_read_scope import readable_queryset
 from apps.core.csv_safety import safe_csv_cell
 from apps.core.idempotency import canonical_request_hash
 from apps.core.models import AuditLog
@@ -30,6 +33,7 @@ AMOUNTS = {"principal", "applied", "reversed", "balance"}
 class BalanceScope(PeriodScope):
     as_of = serializers.DateField(required=False)
     branch = serializers.CharField(required=False, max_length=19)
+    client = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
     aging = serializers.ChoiceField(receivable_terms.AGING_STATES, required=False)
     export_revision = serializers.RegexField(r"^[0-9a-f]{64}$", required=False)
 
@@ -63,8 +67,11 @@ def balance_register(request, register):
     data = form.validated_data
     business = scoped_period_business(request.user, data["business"])
     aging = data.get("aging")
+    client = data.get("client")
     if aging is not None and register != "receivables":
         raise ValidationError({"aging": "Aging applies only to receivables."})
+    if client is not None and register != "receivables":
+        raise ValidationError({"client": "This client filter applies only to receivables."})
     today = timezone.localdate(timezone=ZoneInfo(business.timezone))
     day = data.get("as_of", today)
     if not 2 <= day.year <= 9998 or day > today:
@@ -75,7 +82,13 @@ def balance_register(request, register):
         branch = serializers.IntegerField(min_value=1, max_value=9223372036854775807).run_validation(branch)
         if not any(row["id"] == branch for row in branches):
             raise ValidationError({"branch": "Select an available branch."})
-    payload = confirmed_balances(business, day=day, branch=branch, register=register)
+    if client is not None:
+        allowed_clients = readable_queryset(Client.objects.all(), actor=request.user, business=business, resource=Resources.CLIENTS)
+        if not allowed_clients.filter(pk=client).exists():
+            raise ValidationError({"client": "Select a client available to this business."})
+    payload = confirmed_balances(business, day=day, branch=branch, register=register, client=client)
+    if client is not None:
+        payload["client"] = client
     if register == "receivables" and payload["state"] == "ready":
         payload["terms_state"] = receivable_terms.add_register_terms(business, day, payload["rows"])
         if aging is not None:

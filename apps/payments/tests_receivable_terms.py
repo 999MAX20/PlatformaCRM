@@ -10,9 +10,11 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.businesses.models import BusinessCapability
+from apps.branches.models import Branch
+from apps.businesses.models import Business, BusinessCapability
+from apps.clients.models import Client
 from apps.core.models import AuditLog
-from apps.medical.models import MedicalEncounter, MedicalEncounterRevision
+from apps.medical.models import DentalMedicalRecord, MedicalEncounter, MedicalEncounterRevision, PatientProfile
 from apps.medical.tests_patient_services import key
 from apps.scheduling.models import Appointment, VisitPlan
 
@@ -60,13 +62,19 @@ class ReceivableTermTests(TestCase):
     def register(self, day, **params):
         return self.client.get(self.register_url, self.scope | {"as_of": day.isoformat()} | params)
 
-    def booked_charge(self, amount):
+    def booked_charge(self, amount, *, client=None, branch=None):
         zone = ZoneInfo(self.business.timezone)
         ended = datetime.combine(self.yesterday, time(hour=11), tzinfo=zone)
-        appointment = Appointment.objects.create(business=self.business, branch=self.appointment.branch,
-            client=self.patient_client, service=self.service, status="completed", booked_price=amount,
+        person, patient, medical_record = self.patient_client, self.patient, self.record
+        if client is not None:
+            person = client
+            patient = PatientProfile.objects.create(business=self.business, client=client, created_by=self.owner)
+            medical_record = DentalMedicalRecord.objects.create(business=self.business, patient=patient,
+                number=f"QA-{client.pk}", opened_by=self.owner)
+        appointment = Appointment.objects.create(business=self.business, branch=branch or self.appointment.branch,
+            client=person, service=self.service, status="completed", booked_price=amount,
             start_at=ended - timedelta(minutes=30), end_at=ended)
-        encounter = MedicalEncounter.objects.create(business=self.business, patient=self.patient, record=self.record,
+        encounter = MedicalEncounter.objects.create(business=self.business, patient=patient, record=medical_record,
             appointment=appointment, branch=appointment.branch, primary_clinician=self.source.encounter.primary_clinician,
             started_at=appointment.start_at, ended_at=ended, finalized_at=ended, finalized_by=self.owner, state="finalized")
         revision = MedicalEncounterRevision.objects.create(encounter=encounter, revision=1, author=self.owner,
@@ -77,6 +85,62 @@ class ReceivableTermTests(TestCase):
         fact = FinancialEvent.objects.get(booking_basis=basis)
         FinancialEvent.objects.filter(pk=fact.pk).update(recorded_at=ended)
         return fact, appointment
+
+    def test_client_selection_is_exact_and_intersects_the_historical_filters_and_csv(self):
+        another_branch = Branch.objects.create(business=self.business, name="Другой филиал")
+        other_charge, _ = self.booked_charge(Decimal("40"), branch=another_branch)
+        namesake = Client.objects.create(business=self.business, full_name=self.patient_client.full_name)
+        namesake_charge, _ = self.booked_charge(Decimal("76"), client=namesake)
+        self.assertEqual(self.save_term().status_code, 201)
+        known_at = datetime.combine(self.yesterday, time(hour=16), tzinfo=ZoneInfo(self.business.timezone))
+        ReceivableTermRevision.objects.filter(event=self.event).update(recorded_at=known_at)
+
+        all_debts = self.register(self.today)
+        self.assertEqual(all_debts.status_code, 200, all_debts.data)
+        self.assertEqual(all_debts.data["total"], "266.03")
+        customer = self.register(self.today, client=self.patient_client.pk)
+        self.assertEqual({row["source_fact"] for row in customer.data["rows"]}, {self.event.pk, other_charge.pk})
+        self.assertEqual(customer.data["total"], "190.03")
+        filters = {"client": self.patient_client.pk, "branch": self.appointment.branch_id}
+        historical = self.register(self.yesterday, **filters, aging="on_time")
+        self.assertEqual([row["source_fact"] for row in historical.data["rows"]], [self.event.pk])
+        self.assertEqual(historical.data["total"], "150.03")
+        file_before = self.register(self.yesterday, **filters, aging="on_time", export_revision=historical.data["revision"])
+        self.assertEqual(file_before.status_code, 200)
+        exported = list(csv.DictReader(StringIO(file_before.content.decode("utf-8"))))
+        self.assertEqual([(row["client"], row["balance"]) for row in exported], [(str(self.patient_client.pk), "150.03")])
+
+        other = self.register(self.today, client=namesake.pk, branch=self.appointment.branch_id, aging="no_due_date")
+        self.assertEqual([row["source_fact"] for row in other.data["rows"]], [namesake_charge.pk])
+        self.assertEqual(other.data["total"], "76.00")
+        self.assertEqual(other.data["rows"][0]["client_name"], customer.data["rows"][0]["client_name"])
+        self.assertEqual(self.register(self.yesterday, **(filters | {"client": namesake.pk}), aging="on_time",
+                                       export_revision=historical.data["revision"]).status_code, 409)
+        empty = self.register(self.today, client=namesake.pk, branch=another_branch.pk)
+        self.assertEqual(empty.data["rows"], [])
+        empty_csv = self.register(self.today, client=namesake.pk, branch=another_branch.pk,
+                                  export_revision=empty.data["revision"])
+        self.assertEqual(empty_csv.status_code, 200)
+        self.assertEqual(list(csv.DictReader(StringIO(empty_csv.content.decode("utf-8")))), [])
+        with patch("apps.payments.balance_register.SCAN_LIMIT", 1):
+            self.assertEqual(self.register(self.today).data["state"], "too_many")
+            self.assertEqual(self.register(self.today, client=namesake.pk).data["total"], "76.00")
+
+        record_payment(actor=self.owner, data=self.scope | {"amount": Decimal("20"), "client": self.patient_client.pk,
+            "currency": "KZT", "appointment": self.appointment.pk, "method": "cash",
+            "occurred_at": timezone.now(), "submission_id": uuid4()})
+        self.assertEqual(self.register(self.today, **filters, aging="overdue").data["total"], "130.03")
+        self.assertEqual(self.register(self.yesterday, **filters, aging="on_time").data, historical.data)
+        self.assertEqual(self.register(self.yesterday, **filters, aging="on_time",
+                                       export_revision=historical.data["revision"]).content, file_before.content)
+        foreign = Business.objects.create(name="Foreign customer tenant", slug="foreign-customer-tenant", owner=self.owner)
+        external = Client.objects.create(business=foreign, full_name=self.patient_client.full_name)
+        for client_id in (external.pk, 9223372036854775807):
+            self.assertEqual(self.register(self.today, client=client_id).status_code, 400)
+        self.assertEqual(self.client.get("/api/analytics/reports/balances/advances/",
+                                        self.scope | {"client": namesake.pk}).status_code, 400)
+        self.client.force_authenticate(self.doctor)
+        self.assertEqual(self.register(self.today, client=namesake.pk).status_code, 403)
 
     def test_aging_splits_the_register_and_csv_without_reclassifying_unknowns_or_advances(self):
         due_now, _ = self.booked_charge(Decimal("80"))

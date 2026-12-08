@@ -133,7 +133,7 @@ def _advance_rows(events, business, cutoff, branch):
     return result
 
 
-def confirmed_balances(business, *, day, branch, register):
+def confirmed_balances(business, *, day, branch, register, client=None):
     query = posted_facts_until(business, day).filter(
         Q(branch__business=business) | Q(branch__isnull=True),
     ).annotate(visit=Case(
@@ -144,6 +144,10 @@ def confirmed_balances(business, *, day, branch, register):
     ))
     if register == "advances":
         query = query.filter(kind__in=(Kinds.RECEIPT, Kinds.REFUND, Kinds.ALLOCATION, Kinds.ALLOCATION_REVERSED))
+    elif client is not None:
+        visits = Appointment.objects.filter(business=business, client_id=client)
+        query = query.filter(Q(visit__in=visits) | Q(payment__appointment__in=visits)
+                             | Q(allocation__appointment__in=visits))
     facts = list(_event_rows(query))
     if len(facts) > SCAN_LIMIT:
         return {"state": "too_many", "limit": SCAN_LIMIT}
