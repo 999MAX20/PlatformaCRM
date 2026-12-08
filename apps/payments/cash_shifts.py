@@ -1,9 +1,11 @@
 """Reconcile existing confirmed cash payments into one physical drawer shift."""
+from datetime import datetime, time, timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import F, Q, Sum
+from django.db.models import Exists, F, OuterRef, Q, Sum
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -43,6 +45,11 @@ def shifts_for(actor, business):
     return CashShift.objects.filter(register__in=registers_for(actor, business)).select_related("register__branch")
 
 
+def registers_with_availability(actor, business):
+    unclosed = CashShift.objects.filter(register_id=OuterRef("pk"), closed_at__isnull=True)
+    return registers_for(actor, business).annotate(occupied=Exists(unclosed)).order_by("branch__name", "name", "pk")
+
+
 def _audit(actor, business, instance, action):
     write_actor_audit_log(actor=actor, business=business, action=AuditLog.Actions.UPDATE, instance=instance,
                           metadata={"kind": action})
@@ -77,8 +84,20 @@ def shift_data(shift):
     }
 
 
-def recent_shifts(actor, business):
-    return shifts_for(actor, business).annotate(
+def recent_shifts(actor, business, *, branch_id=None, register_id=None, state=None, opened_from=None, opened_to=None):
+    filters = {}
+    if branch_id is not None:
+        filters["register__branch_id"] = branch_id
+    if register_id is not None:
+        filters["register_id"] = register_id
+    if state is not None:
+        filters["state"] = state
+    zone = ZoneInfo(business.timezone)
+    if opened_from is not None:
+        filters["opened_at__gte"] = datetime.combine(opened_from, time.min, tzinfo=zone)
+    if opened_to is not None:
+        filters["opened_at__lt"] = datetime.combine(opened_to + timedelta(days=1), time.min, tzinfo=zone)
+    return shifts_for(actor, business).filter(**filters).annotate(
         receipts=Sum("payment_links__payment__amount", default=ZERO,
                      filter=Q(payment_links__payment__kind=Payment.Kinds.RECEIPT)),
         refunds=Sum("payment_links__payment__amount", default=ZERO,

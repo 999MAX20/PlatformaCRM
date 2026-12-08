@@ -20,6 +20,23 @@ class CashScope(StrictSerializer):
     business = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
 
 
+class CashListScope(CashScope):
+    branch_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
+    register_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
+    state = serializers.ChoiceField(CashShift.States.values, required=False)
+    opened_from = serializers.DateField(required=False)
+    opened_to = serializers.DateField(required=False)
+
+    def validate(self, data):
+        start, end = data.get("opened_from"), data.get("opened_to")
+        for field, day in (("opened_from", start), ("opened_to", end)):
+            if day is not None and not 2 <= day.year <= 9998:
+                raise ValidationError({field: "Use a year between 0002 and 9998."})
+        if start and end and start > end:
+            raise ValidationError({"opened_to": "Choose an end date on or after the start."})
+        return data
+
+
 class RegisterInput(CashScope):
     branch_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
     name = serializers.CharField(max_length=100)
@@ -63,14 +80,25 @@ class CashShiftViewSet(viewsets.GenericViewSet):
         return Response(result.data, status=result.status_code, headers={"Cache-Control": "private, no-store"})
 
     def list(self, request):
-        actor, business, _ = self.context()
-        registers = cash_shifts.registers_for(actor, business).order_by("branch__name", "name", "pk")
-        shifts = cash_shifts.recent_shifts(actor, business)
-        active_branches = accessible_branches(actor, business, active_only=True).order_by("name", "pk")
+        actor, business, filters = self.context(CashListScope)
+        branches = list(accessible_branches(actor, business).order_by("name", "pk"))
+        active_branches = {branch.pk for branch in branches if branch.is_active and branch.archived_at is None}
+        registers = list(cash_shifts.registers_with_availability(actor, business))
+        branch_id = filters.get("branch_id")
+        register_id = filters.get("register_id")
+        if branch_id is not None and not any(branch.pk == branch_id for branch in branches):
+            raise ValidationError({"branch_id": "Select an available branch."})
+        if register_id is not None and not any(register.pk == register_id
+                and branch_id in (None, register.branch_id) for register in registers):
+            raise ValidationError({"register_id": "Select a register available in this selection."})
+        shifts = cash_shifts.recent_shifts(actor, business, **filters)
         return Response({
             "registers": [cash_shifts.register_data(register) for register in registers],
             "shifts": [cash_shifts.shift_data(shift) for shift in shifts],
-            "branches": list(active_branches.values("id", "name")),
+            "branches": [{"id": branch.pk, "name": branch.name} for branch in branches if branch.pk in active_branches],
+            "history_branches": [{"id": branch.pk, "name": branch.name} for branch in branches],
+            "available_register_ids": [register.pk for register in registers
+                                       if register.branch_id in active_branches and not register.occupied],
             "can_operate": can(actor, business, Resources.PAYMENTS, Actions.CREATE).scope == "business",
             "can_manage": can(actor, business, Resources.PAYMENTS, Actions.MANAGE).scope == "business",
         }, headers={"Cache-Control": "private, no-store"})

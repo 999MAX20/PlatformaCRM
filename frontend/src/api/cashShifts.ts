@@ -8,8 +8,23 @@ export type CashShift = {
   expected_amount: string; counted_amount: string | null; difference: string | null; reason: string; currency: string;
 };
 type CashCandidate = { id: Id; kind: "receipt" | "refund"; amount: string; occurred_at: string };
-type CashWorkspace = { registers: CashRegister[]; shifts: CashShift[]; branches: { id: Id; name: string }[];
-  can_operate: boolean; can_manage: boolean };
+type CashBranch = { id: Id; name: string };
+export type CashShiftFilters = {
+  branch_id?: Id;
+  register_id?: Id;
+  state?: CashShift["state"];
+  opened_from?: string;
+  opened_to?: string;
+};
+type CashWorkspace = {
+  registers: CashRegister[];
+  shifts: CashShift[];
+  branches: CashBranch[];
+  history_branches: CashBranch[];
+  available_register_ids: Id[];
+  can_operate: boolean;
+  can_manage: boolean;
+};
 export type CashShiftCommand =
   | { action: "register"; branch_id: Id; name: string }
   | { action: "open"; register_id: Id; opening_amount: string }
@@ -20,8 +35,8 @@ export type CashShiftCommand =
 const root = "/api/cash-shifts/";
 
 export const cashShiftsApi = {
-  list: async (business: Id, signal?: AbortSignal) =>
-    (await apiClient.get<CashWorkspace>(root, { params: { business }, signal })).data,
+  list: async (business: Id, filters: CashShiftFilters, signal?: AbortSignal) =>
+    (await apiClient.get<CashWorkspace>(root, { params: { business, ...filters }, signal })).data,
   detail: async (business: Id, id: Id, signal?: AbortSignal) =>
     (await apiClient.get<CashShift & { candidate_payments: CashCandidate[] }>(`${root}${id}/`, { params: { business }, signal })).data,
   command: async (business: Id, command: CashShiftCommand, key: string) => {

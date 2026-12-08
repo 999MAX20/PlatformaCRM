@@ -331,6 +331,10 @@ export const commerce: Record<string, string> = {
   "pricing.emptyHistory":
     "Истории пока нет. Рассчитайте и примените рекомендацию, чтобы увидеть запись.",
   "cashShifts.title": "Кассовые смены",
+  "cashShifts.openedFrom": "Открыта с",
+  "cashShifts.openedTo": "Открыта по",
+  "cashShifts.statusFilter": "Статус смены",
+  "cashShifts.show": "Показать смены",
   "cashShifts.scope": "Смена учитывает привязанные наличные платежи и возвраты CRM.",
   "cashShifts.addRegister": "Добавить кассу",
   "cashShifts.registerName": "Название кассы",

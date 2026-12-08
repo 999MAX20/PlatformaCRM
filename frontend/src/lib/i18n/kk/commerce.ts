@@ -331,6 +331,10 @@ export const commerce: Record<string, string> = {
   "pricing.emptyHistory":
     "Тарих әзірге жоқ. Жазбаны көру үшін ұсынысты есептеп, қолданыңыз.",
   "cashShifts.title": "Касса ауысымдары",
+  "cashShifts.openedFrom": "Ашылған күннен бастап",
+  "cashShifts.openedTo": "Ашылған күнге дейін",
+  "cashShifts.statusFilter": "Ауысым күйі",
+  "cashShifts.show": "Ауысымдарды көрсету",
   "cashShifts.scope": "Ауысымда CRM жүйесіне байланыстырылған қолма-қол төлемдер мен қайтарымдар есептеледі.",
   "cashShifts.addRegister": "Касса қосу",
   "cashShifts.registerName": "Касса атауы",

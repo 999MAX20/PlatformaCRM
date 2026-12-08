@@ -1,11 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
-import { cashShiftsApi, type CashShift, type CashShiftCommand } from "../../api/cashShifts";
+import { cashShiftsApi, type CashShift, type CashShiftCommand, type CashShiftFilters } from "../../api/cashShifts";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
 import { Surface } from "../../components/ui/Card";
+import { isCalendarDate } from "../../components/ui/DateRangePicker";
 import { Input } from "../../components/ui/Input";
 import { Dialog } from "../../components/ui/Overlay";
 import { Select } from "../../components/ui/Select";
@@ -35,14 +36,18 @@ function CashShiftsWorkspace({ business, userId }: { business: Business; userId:
   const [branch, setBranch] = useState("");
   const [register, setRegister] = useState("");
   const [opening, setOpening] = useState("");
+  const [filters, setFilters] = useState<CashShiftFilters>({});
+  const [filterDraft, setFilterDraft] = useState<CashShiftFilters>({});
   const lastSubmission = useRef<{ payload: string; key: string } | null>(null);
   const queryKey = ["cash-shifts", userId, business.id];
   const list = useQuery({
-    queryKey, queryFn: ({ signal }) => cashShiftsApi.list(business.id, signal), retry: false,
+    queryKey: [...queryKey, "history", filters], queryFn: ({ signal }) => cashShiftsApi.list(business.id, filters, signal),
+    retry: false, placeholderData: keepPreviousData, gcTime: 0,
   });
-  const selected = selection ?? list.data?.shifts[0]?.id;
+  const displayedShifts = list.isPlaceholderData ? undefined : list.data?.shifts;
+  const selected = displayedShifts?.find(shift => shift.id === selection)?.id ?? displayedShifts?.[0]?.id;
   const detail = useQuery({
-    queryKey: [...queryKey, selected],
+    queryKey: [...queryKey, "detail", selected],
     queryFn: ({ signal }) => cashShiftsApi.detail(business.id, selected!, signal),
     enabled: selected !== undefined && !list.error, retry: false, gcTime: 0,
   });
@@ -52,7 +57,11 @@ function CashShiftsWorkspace({ business, userId }: { business: Business; userId:
       if (lastSubmission.current?.payload !== payload) lastSubmission.current = { payload, key: crypto.randomUUID() };
       return cashShiftsApi.command(business.id, command, lastSubmission.current.key);
     },
-    onSuccess: result => {
+    onSuccess: (result, command) => {
+      if (command.action === "open") {
+        setFilters({});
+        setFilterDraft({});
+      }
       if ("state" in result) setSelection(result.id);
       setSetup(null);
       return cache.invalidateQueries({ queryKey });
@@ -68,12 +77,26 @@ function CashShiftsWorkspace({ business, userId }: { business: Business; userId:
     setOpening("");
     setSetup(mode);
   }
+  function resetFilters() {
+    submit.reset();
+    setSelection(null);
+    setFilters({});
+    setFilterDraft({});
+  }
 
   if (list.isPending) return <LoadingState scope="page" />;
-  if (list.error) return <ErrorState error={list.error} onReadRetry={() => list.refetch()} />;
+  if (list.error) return <div className="space-y-3">
+    <ErrorState error={list.error} onReadRetry={() => list.refetch()} />
+    {Object.values(filters).some(Boolean) && <Button variant="secondary" onClick={resetFilters}>{t("common.reset")}</Button>}
+  </div>;
   const data = list.data;
-  const activeRegisters = new Set(data.shifts.filter(shift => shift.state !== "closed").map(shift => shift.register.id));
-  const availableRegisters = data.registers.filter(item => !activeRegisters.has(item.id));
+  const available = new Set(data.available_register_ids);
+  const availableRegisters = data.registers.filter(item => available.has(item.id));
+  const filterRegisters = data.registers.filter(item => !filterDraft.branch_id || item.branch === filterDraft.branch_id);
+  const { opened_from: from, opened_to: to } = filterDraft;
+  const validDate = (value?: string) => !value || (isCalendarDate(value) && value >= "0002-01-01" && value <= "9998-12-31");
+  const validFilters = validDate(from) && validDate(to) && (!from || !to || from <= to);
+  const emptyOption = { value: "", label: t("common.all") };
   const branchValue = branch || String(data.branches[0]?.id ?? "");
   const registerValue = register && availableRegisters.some(item => String(item.id) === register)
     ? register : String(availableRegisters[0]?.id ?? "");
@@ -84,16 +107,47 @@ function CashShiftsWorkspace({ business, userId }: { business: Business; userId:
       <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4" to="/app/payments">{t("payments.title")}</Link>
       <div className="flex flex-wrap gap-2">
         {data.can_manage && data.branches.length > 0 && <Button variant="secondary" onClick={() => openSetup("register")}>{t("cashShifts.addRegister")}</Button>}
-        {data.can_operate && <Button disabled={!availableRegisters.length} onClick={() => openSetup("open")}>{t("cashShifts.open")}</Button>}
+        {data.can_operate && <Button disabled={!availableRegisters.length || list.isPlaceholderData}
+          onClick={() => openSetup("open")}>{t("cashShifts.open")}</Button>}
       </div>
     </div>
-    {data.shifts.length === 0 ? <EmptyState title={t("cashShifts.empty")} description={t("cashShifts.scope")} /> :
+    <Surface padding="md" as="section">
+      <form className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-3" onSubmit={event => {
+        event.preventDefault();
+        if (!validFilters) return;
+        submit.reset();
+        setSelection(null);
+        if (JSON.stringify(filterDraft) === JSON.stringify(filters)) void list.refetch();
+        else setFilters(filterDraft);
+      }}>
+        <Input type="date" label={t("cashShifts.openedFrom")} min="0002-01-01" max={to || "9998-12-31"} value={from ?? ""}
+          onChange={event => setFilterDraft({ ...filterDraft, opened_from: event.target.value || undefined })} />
+        <Input type="date" label={t("cashShifts.openedTo")} min={from || "0002-01-01"} max="9998-12-31" value={to ?? ""}
+          onChange={event => setFilterDraft({ ...filterDraft, opened_to: event.target.value || undefined })} />
+        <Select label={t("branches.branch")} value={filterDraft.branch_id ?? ""}
+          options={[emptyOption, ...data.history_branches.map(item => ({ value: item.id, label: item.name }))]}
+          onChange={event => setFilterDraft({ ...filterDraft, branch_id: Number(event.target.value) || undefined, register_id: undefined })} />
+        <Select label={t("cashShifts.register")} value={filterDraft.register_id ?? ""}
+          options={[emptyOption, ...filterRegisters.map(item => ({ value: item.id, label: `${item.name} · ${item.branch_name}` }))]}
+          onChange={event => setFilterDraft({ ...filterDraft, register_id: Number(event.target.value) || undefined })} />
+        <Select label={t("cashShifts.statusFilter")} value={filterDraft.state ?? ""}
+          options={[emptyOption, ...(["open", "review", "closed"] as const).map(value => ({ value, label: t(`cashShifts.state.${value}`) }))]}
+          onChange={event => setFilterDraft({ ...filterDraft, state: (event.target.value || undefined) as CashShiftFilters["state"] })} />
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" variant="secondary" disabled={!validFilters} isLoading={list.isFetching}>{t("cashShifts.show")}</Button>
+          {Object.values(filterDraft).some(Boolean) || Object.values(filters).some(Boolean)
+            ? <Button variant="secondary" type="button" onClick={resetFilters}>{t("common.reset")}</Button> : null}
+        </div>
+      </form>
+    </Surface>
+    {!displayedShifts ? <LoadingState /> :
+      displayedShifts.length === 0 ? <EmptyState title={t("cashShifts.empty")} description={t("cashShifts.scope")} /> :
       <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(220px,1fr)_minmax(0,2fr)]">
         <Surface padding="md" as="section">
           <Select label={t("cashShifts.selectShift")} value={String(selected)} onChange={event => {
             submit.reset();
             setSelection(Number(event.target.value));
-          }} options={data.shifts.map(shift => ({ value: String(shift.id),
+          }} options={displayedShifts.map(shift => ({ value: String(shift.id),
             label: `${shift.register.name} · #${shift.id} · ${t(`cashShifts.state.${shift.state}`)}` }))} />
           <p className="mt-3 text-sm text-platforma-subtle">{t("cashShifts.scope")}</p>
         </Surface>

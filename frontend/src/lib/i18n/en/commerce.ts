@@ -332,6 +332,10 @@ export const commerce: Record<string, string> = {
   "pricing.emptyHistory":
     "No history yet. Calculate and apply a recommendation to see a record.",
   "cashShifts.title": "Cash shifts",
+  "cashShifts.openedFrom": "Opened from",
+  "cashShifts.openedTo": "Opened through",
+  "cashShifts.statusFilter": "Shift status",
+  "cashShifts.show": "Show shifts",
   "cashShifts.scope": "The shift covers linked manual cash receipts and refunds in CRM.",
   "cashShifts.addRegister": "Add cash register",
   "cashShifts.registerName": "Cash register name",
