@@ -2,6 +2,19 @@ import type { FinancialReport, Id } from "./index";
 
 export type AnalyticsPeriod = { start: string; end: string };
 
+export type MaterialCostStatus = "known" | "partial" | "unknown";
+export type MaterialCostFilters = AnalyticsPeriod & { branch?: string; visit?: string; status?: MaterialCostStatus };
+export type MaterialCostPart = {
+  movement: number; date: string; material: string; unit: "piece" | "pair" | "pack" | "ml" | "gram";
+  quantity: string | null; lot: string | null; receipt: number | null; unit_cost: string | null; cost: string | null;
+};
+export type MaterialCostReport = {
+  start: string; end: string; currency: string; revision: string; branches: { id: number; name: string }[];
+} & ({ state: "too_many"; limit: number } | {
+  state: "ready"; coverage: "issued_materials_only"; known_cost: string | null; incomplete_visits: number;
+  rows: { visit: number; branch: number; status: MaterialCostStatus; known_cost: string | null; parts: MaterialCostPart[] }[];
+});
+
 export type CashflowMethod = "cash" | "card" | "transfer" | "other";
 export type CashflowGroup = "day" | "week" | "month";
 export type CashflowFilters = AnalyticsPeriod & { branch?: string; method?: CashflowMethod; group_by: CashflowGroup };

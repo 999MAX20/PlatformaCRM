@@ -1,0 +1,76 @@
+"""Verified material cost by visit, preserving unknown lot prices."""
+from collections import defaultdict
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+from django.db.models import Prefetch
+
+from apps.analytics.manual_finance import business_period
+from .stock_models import StockLotAllocation, StockMovement
+
+
+MAX_MOVEMENTS = 1500
+ZERO = Decimal("0.00")
+
+
+def _parts(row):
+    quantity = row.previous - row.quantity
+    allocations = list(row.lot_allocations.all())
+    allocated = sum((lot.quantity for lot in allocations), ZERO)
+    if quantity <= ZERO or allocated > quantity:
+        return [{"quantity": None, "lot": None, "receipt": None, "unit_cost": None, "cost": None}]
+    parts = []
+    for lot in allocations:
+        # A corrupt reference never exposes a receipt from another location or item.
+        receipt = (lot.receipt if lot.receipt_id and lot.receipt.movement.kind == StockMovement.Kinds.RECEIPT
+                   and lot.receipt.movement.branch_id == row.branch_id
+                   and lot.receipt.movement.material_id == row.material_id else None)
+        cost = lot.unit_cost if receipt is not None and lot.currency == "KZT" else None
+        parts.append({"quantity": str(lot.quantity), "lot": receipt.lot_code if receipt else None,
+                      "receipt": receipt.movement_id if receipt else None,
+                      "unit_cost": str(cost) if cost is not None else None,
+                      "cost": format(cost * lot.quantity, "f") if cost is not None else None})
+    left = quantity - allocated
+    if left > ZERO:
+        parts.append({"quantity": str(left), "lot": None, "receipt": None, "unit_cost": None, "cost": None})
+    return parts
+
+
+def material_visit_costs(business, *, start, end, branch, visit, status):
+    start_at, end_at = business_period(business, start, end)
+    scope = StockMovement.objects.filter(
+        kind=StockMovement.Kinds.CONSUMPTION, created_at__gte=start_at, created_at__lt=end_at,
+        material__business=business, branch__business=business, appointment__business=business,
+    )
+    if branch is not None:
+        scope = scope.filter(branch_id=branch)
+    if visit is not None:
+        scope = scope.filter(appointment_id=visit)
+    lots = StockLotAllocation.objects.select_related("receipt__movement").order_by("pk")
+    movements = list(scope.select_related("material").prefetch_related(Prefetch("lot_allocations", queryset=lots))
+                     .order_by("-created_at", "-pk")[:MAX_MOVEMENTS + 1])
+    if len(movements) > MAX_MOVEMENTS:
+        return {"state": "too_many", "limit": MAX_MOVEMENTS}
+    zone = ZoneInfo(business.timezone)
+    visits = defaultdict(list)
+    for movement in movements:
+        day = movement.created_at.astimezone(zone).date().isoformat()
+        for part in _parts(movement):
+            visits[(movement.appointment_id, movement.branch_id)].append(part | {
+                "movement": movement.pk, "material": movement.material.name,
+                "unit": movement.material.unit, "date": day,
+            })
+    rows = []
+    for (appointment, location), parts in visits.items():
+        known = [Decimal(part["cost"]) for part in parts if part["cost"] is not None]
+        completeness = "known" if len(known) == len(parts) else "partial" if known else "unknown"
+        if status is not None and status != completeness:
+            continue
+        rows.append({"visit": appointment, "branch": location, "status": completeness, "parts": parts,
+                     "known_cost": format(sum(known, ZERO), "f") if known else None})
+    costs = [Decimal(row["known_cost"]) for row in rows if row["known_cost"] is not None]
+    return {
+        "state": "ready", "coverage": "issued_materials_only", "rows": rows,
+        "known_cost": format(sum(costs, ZERO), "f") if costs else None,
+        "incomplete_visits": len({row["visit"] for row in rows if row["status"] != "known"}),
+    }

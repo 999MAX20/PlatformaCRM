@@ -1,3 +1,5 @@
+import csv
+import io
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from decimal import Decimal
@@ -15,7 +17,7 @@ from rest_framework.test import APIClient
 from apps.branches.models import Branch, BranchAccess
 from apps.businesses.models import Business, BusinessMember
 from apps.clients.models import Client
-from apps.scheduling.models import Appointment, Resource
+from apps.scheduling.models import Appointment, AppointmentBookingPreparation, Resource
 from apps.services.models import Service
 
 from . import stock
@@ -83,8 +85,21 @@ class InternalStockTests(TestCase):
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_visit_chooses_usable_lots_by_expiration_then_falls_back_without_a_price(self):
+        self.business.financial_source_mode = "manual"
+        self.business.save(update_fields=["financial_source_mode"])
         material = self.add(initial="1")["id"]
         today = timezone.localdate()
+        cost_url = "/api/analytics/reports/material-costs/"
+        period = {"business": self.business.pk, "start": str(today), "end": str(today)}
+
+        def cost_report(**params):
+            return self.api.get(cost_url, period | params)
+
+        draft = Appointment.objects.create(business=self.business, branch=self.branch, client=self.visit.client,
+            start_at=timezone.now() + timedelta(days=1), end_at=timezone.now() + timedelta(days=1, minutes=30))
+        AppointmentBookingPreparation.objects.create(token=uuid4(), appointment=draft, prepared_by=self.owner,
+            kind=AppointmentBookingPreparation.Kind.MATERIALS,
+            payload={"branch": self.branch.pk, "lines": [{"material": material, "quantity": "1"}]})
 
         def receive(code, days, cost, quantity):
             return self.post("movements/", self.scope | {"kind": "receipt",
@@ -95,6 +110,10 @@ class InternalStockTests(TestCase):
         late = receive("LATER", 20, "5.00", "2")
         expired = receive("EXPIRED", -3, "1.00", "4")
         early = receive("EARLIER", 10, "7.50", "2")
+        empty = cost_report()
+        self.assertEqual(empty.status_code, 200, empty.data)
+        self.assertEqual(empty.data["rows"], [])
+        self.assertIsNone(empty.data["known_cost"])
         url = f"visit/{self.visit.pk}/"
         visit_scope = {"business": self.business.pk}
         available = self.api.get(f"/api/stock/{url}catalog/", visit_scope)
@@ -106,12 +125,40 @@ class InternalStockTests(TestCase):
         self.assertEqual(Decimal(self.row(material)["quantity"]), Decimal(9))
 
         first = visit_scope | {"lines": [self.line(material, "3")]}
-        self.post(url, first, key="issue-lots")
+        issue = self.post(url, first, key="issue-lots")["items"][0]["id"]
         self.post(url, first, key="issue-lots")
         self.assertEqual(list(StockLotAllocation.objects.order_by("pk").values_list(
             "receipt__movement_id", "quantity", "unit_cost")), [(early, Decimal(2), Decimal("7.50")),
                                                                   (late, Decimal(1), Decimal(5))])
+        priced = cost_report().data
+        self.assertEqual(Decimal(priced["known_cost"]), Decimal("20.00"))
+        self.assertEqual(priced["rows"][0]["status"], "known")
+        self.assertEqual([(part["movement"], part["receipt"], Decimal(part["cost"]))
+                          for part in priced["rows"][0]["parts"]],
+                         [(issue, early, Decimal("15.00")), (issue, late, Decimal("5.00"))])
         self.post(url, visit_scope | {"lines": [self.line(material, "2")]})
+        partial = cost_report()
+        self.assertEqual(partial["Cache-Control"], "private, no-store")
+        self.assertEqual(Decimal(partial.data["known_cost"]), Decimal("25.00"))
+        self.assertEqual(partial.data["incomplete_visits"], 1)
+        self.assertEqual(len(partial.data["rows"]), 1)
+        visit_cost = partial.data["rows"][0]
+        self.assertEqual((visit_cost["visit"], visit_cost["status"]), (self.visit.pk, "partial"))
+        unpriced = next(part for part in visit_cost["parts"] if part["cost"] is None)
+        self.assertEqual(Decimal(unpriced["quantity"]), Decimal(1))
+        self.assertIsNone(unpriced["unit_cost"])
+        self.assertEqual(cost_report(branch=self.other_branch.pk).data["rows"], [])
+        self.assertEqual(cost_report(visit=draft.pk).data["rows"], [])
+        self.assertEqual(cost_report(status="known").data["rows"], [])
+        self.assertEqual(len(cost_report(status="partial").data["rows"]), 1)
+        foreign_branch = Branch.objects.create(business=self.other_business, name="Foreign")
+        self.assertEqual(cost_report(branch=foreign_branch.pk).status_code, 400)
+        download = cost_report(export_revision=partial.data["revision"])
+        self.assertEqual(download.status_code, 200)
+        rows = list(csv.DictReader(io.StringIO(download.content.decode("utf-8"))))
+        self.assertEqual(sum(Decimal(row["cost"]) for row in rows if row["cost"]), Decimal(partial.data["known_cost"]))
+        self.assertEqual(sum(not row["cost"] for row in rows), 1)
+        self.assertEqual(cost_report(export_revision=priced["revision"]).status_code, 409)
         self.assertFalse(StockLotAllocation.objects.filter(receipt__movement_id=expired).exists())
         self.assertTrue(StockLotAllocation.objects.filter(receipt__isnull=True, unit_cost__isnull=True,
                                                           quantity=Decimal(1)).exists())
@@ -134,12 +181,51 @@ class InternalStockTests(TestCase):
             self.assertEqual(Decimal(self.row(material)["quantity"]), Decimal(3))
             self.assertEqual(StockLotAllocation.objects.get(receipt__movement_id=expired).movement.kind,
                              StockMovement.Kinds.COUNT)
+        self.assertEqual(cost_report().data["revision"], partial.data["revision"])
         self.api.force_authenticate(self.doctor)
         clinician = self.api.get(f"/api/stock/{url}", visit_scope)
         self.assertEqual(clinician.status_code, 200, clinician.data)
         self.assertNotIn("recorded_cost", clinician.data["items"][0])
         self.assertNotIn("unit_cost", clinician.data["items"][0]["lot_allocations"][0])
         self.assertEqual(self.api.get(f"/api/stock/{material}/lots/", self.scope).status_code, 403)
+        self.assertEqual(cost_report().status_code, 403)
+        self.api.force_authenticate(self.foreign)
+        self.assertEqual(cost_report().status_code, 403)
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_visit_cost_report_distinguishes_zero_from_unknown_across_branches(self):
+        self.business.financial_source_mode = "manual"
+        self.business.save(update_fields=["financial_source_mode"])
+        material = self.add(initial="1")["id"]
+        second_scope = self.scope | {"branch": self.other_branch.pk}
+        second = Appointment.objects.create(
+            business=self.business, branch=self.other_branch, client=self.visit.client,
+            start_at=self.visit.start_at, end_at=self.visit.end_at, status=Appointment.Statuses.COMPLETED,
+        )
+        second_line = {"material": material, "quantity": "1",
+                       "revision": self.row(material, branch=self.other_branch.pk)["revision"]}
+        self.post("movements/", second_scope | {"kind": "receipt", "lines": [
+            second_line | {"receipt_details": {"lot_code": "ZERO", "unit_cost": "0.00"}}]})
+        self.post(f"visit/{self.visit.pk}/", {"business": self.business.pk, "lines": [self.line(material, "1")]})
+        second_line["revision"] = self.row(material, branch=self.other_branch.pk)["revision"]
+        self.post(f"visit/{second.pk}/", {"business": self.business.pk, "lines": [second_line]})
+
+        url = "/api/analytics/reports/material-costs/"
+        response = self.api.get(url, {"business": self.business.pk})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(Decimal(response.data["known_cost"]), Decimal(0))
+        statuses = {row["branch"]: (row["visit"], row["status"]) for row in response.data["rows"]}
+        self.assertEqual(statuses, {self.branch.pk: (self.visit.pk, "unknown"),
+                                    self.other_branch.pk: (second.pk, "known")})
+        first = self.api.get(url, self.scope)
+        self.assertEqual(first.data["incomplete_visits"], 1)
+        self.assertIsNone(first.data["known_cost"])
+        self.assertEqual(len(first.data["rows"]), 1)
+        priced = self.api.get(url, second_scope)
+        self.assertEqual(priced.data["incomplete_visits"], 0)
+        self.assertEqual(Decimal(priced.data["rows"][0]["parts"][0]["cost"]), Decimal(0))
+        bad_range = self.api.get(url, {"business": self.business.pk, "start": "2026-12-02", "end": "2026-12-01"})
+        self.assertEqual(bad_range.status_code, 400)
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_untracked_stock_issued_without_attributing_historical_price(self):
