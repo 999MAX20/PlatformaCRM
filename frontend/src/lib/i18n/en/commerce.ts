@@ -733,6 +733,7 @@ export const commerce: Record<string, string> = {
   "bankTariff.add": "Add tariff",
   "bankTariff.draftScope": "Draft tariffs from bank agreements. The preview estimates the fee and settlement amount.",
   "bankTariff.empty": "No tariffs found",
+  "bankTariff.show": "Show tariffs",
   "bankTariff.exportChanged": "The tariff list has changed. Refresh it before downloading.",
   "bankTariff.bank": "Bank",
   "bankTariff.agreement": "Agreement number",

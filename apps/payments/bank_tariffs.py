@@ -92,25 +92,34 @@ def revise_tariff(actor, business, *, tariff_id, expected_revision, terms):
     return append_draft(actor, business, tariff, expected_revision + 1, terms)
 
 
-def latest_tariffs(business, *, branch=None, method=None, before=None):
+def latest_tariffs(business, *, branch=None, method=None, bank=None, agreement=None, installment_months=None, before=None):
     latest = BankTariffDraft.objects.filter(tariff_id=OuterRef("tariff_id")).values("pk")[:1]
     rows = tariff_rows(business).filter(pk=Subquery(latest))
     if branch is not None:
         rows = rows.filter(tariff__branch_id=branch)
     if method:
         rows = rows.filter(tariff__method=method)
+    if bank:
+        rows = rows.filter(tariff__bank__icontains=bank)
+    if agreement:
+        rows = rows.filter(tariff__agreement__iexact=agreement)
+    if installment_months is not None:
+        rows = rows.filter(tariff__installment_months=installment_months)
     if before is not None:
         rows = rows.filter(tariff_id__lt=before)
     return rows.order_by("-tariff_id")
 
 
-def export_snapshot(business, *, branch=None, method=None):
+def export_snapshot(business, *, branch=None, method=None, **filters):
     limit = settings.EXPORT_SYNC_MAX_ROWS
-    selected = list(latest_tariffs(business, branch=branch, method=method)[:limit + 1])
+    selected = list(latest_tariffs(business, branch=branch, method=method, **filters)[:limit + 1])
     if len(selected) > limit:
         return {"state": "too_many", "limit": limit}, []
     rows = [draft_data(row) for row in selected]
-    revision = canonical_request_hash([business.pk, branch, method, rows])
+    scope = [business.pk, branch, method]
+    if filters:
+        scope.append(filters)
+    revision = canonical_request_hash([*scope, rows])
     return {"state": "ready", "revision": revision}, rows
 
 

@@ -11,7 +11,13 @@ export type TariffTerms = { effective_from: string; effective_to: string | null;
 export type TariffDraft = TariffIdentity & TariffTerms & { id: Id; branch_name: string | null; revision: number; state: "draft" };
 export type TariffEstimate = { state: "estimate"; revision: number; gross: string; fee: string; net: string; currency: string };
 type TariffPage = { items: TariffDraft[]; next: number | null };
-type TariffFilter = { method?: BankTariffMethod; branch?: Id };
+export type TariffFilter = {
+  method?: BankTariffMethod;
+  branch?: Id;
+  bank?: string;
+  agreement?: string;
+  installment_months?: number;
+};
 type TariffList = TariffPage & { branches: { id: Id; name: string }[]; can_manage: boolean;
   export?: { state: "ready"; revision: string } | { state: "too_many"; limit: number } };
 

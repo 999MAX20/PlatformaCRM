@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { normalizeAppError } from "../../api/appError";
-import { bankTariffMethods, bankTariffsApi, type BankTariffMethod, type TariffDraft } from "../../api/bankTariffs";
+import { bankTariffMethods, bankTariffsApi, type BankTariffMethod, type TariffDraft, type TariffFilter } from "../../api/bankTariffs";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
 import { Surface } from "../../components/ui/Card";
@@ -31,20 +31,25 @@ export default function BankTariffsPage() {
 function BankTariffWorkspace({ business, user }: { business: Id; user: Id }) {
   const { t } = useI18n();
   const { setPageHeader } = usePageHeader();
-  const [method, setMethod] = useState<BankTariffMethod>();
-  const [branch, setBranch] = useState<Id>();
+  const [filters, setFilters] = useState<TariffFilter>({});
+  const [draft, setDraft] = useState({ bank: "", agreement: "", months: "" });
   const [cursors, setCursors] = useState([0]);
   const [editor, setEditor] = useState<"new" | TariffDraft | null>(null);
   const [history, setHistory] = useState<TariffDraft | null>(null);
   const [estimate, setEstimate] = useState<TariffDraft | null>(null);
   const before = cursors.at(-1) || undefined;
-  const report = useQuery({ queryKey: ["bank-tariffs", business, user, branch, method, before],
-    queryFn: ({ signal }) => bankTariffsApi.list(business, { branch, method, before, include_export: true }, signal),
+  const report = useQuery({ queryKey: ["bank-tariffs", business, user, filters, before],
+    queryFn: ({ signal }) => bankTariffsApi.list(business, { ...filters, before, include_export: true }, signal),
     retry: false, gcTime: 0 });
-  const download = useMutation({ mutationFn: (revision: string) => bankTariffsApi.download(business, { branch, method }, revision) });
+  const download = useMutation({ mutationFn: (revision: string) => bankTariffsApi.download(business, filters, revision) });
   const data = report.error ? undefined : report.data;
   const exportStatus = data?.export;
   const changed = download.error && normalizeAppError(download.error).status === 409;
+  const applyFilters = (next: TariffFilter) => {
+    download.reset();
+    setCursors([0]);
+    setFilters(next);
+  };
   useEffect(() => {
     setPageHeader({ title: t("bankTariff.title") });
     return () => setPageHeader(null);
@@ -63,14 +68,32 @@ function BankTariffWorkspace({ business, user }: { business: Id; user: Id }) {
       </div>
     </div>
     <p className="text-sm text-platforma-subtle">{t("bankTariff.draftScope")}</p>
-    <div className="grid gap-3 sm:grid-cols-2">
-      <Select label={t("branches.branch")} value={branch ?? ""} disabled={download.isPending} options={[{ value: "", label: t("branches.all") }, ...(data?.branches || []).map(row => ({
+    <form className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-3" onSubmit={event => {
+      event.preventDefault();
+      const next: TariffFilter = {
+        ...filters,
+        bank: draft.bank.trim() || undefined,
+        agreement: draft.agreement.trim() || undefined,
+        installment_months: Number(draft.months) || undefined,
+      };
+      applyFilters(next);
+      if (!before && next.bank === filters.bank
+        && next.agreement === filters.agreement && next.installment_months === filters.installment_months) void report.refetch();
+    }}>
+      <Select label={t("branches.branch")} value={filters.branch ?? ""} disabled={download.isPending} options={[{ value: "", label: t("branches.all") }, ...(data?.branches || []).map(row => ({
         value: row.id, label: row.name,
-      }))]} onChange={event => { setBranch(event.target.value ? Number(event.target.value) : undefined); setCursors([0]); download.reset(); }} />
-      <Select label={t("payments.method")} value={method ?? ""} disabled={download.isPending} options={[{ value: "", label: t("common.all") }, ...bankTariffMethods.map(value => ({
+      }))]} onChange={event => applyFilters({ ...filters, branch: Number(event.target.value) || undefined })} />
+      <Select label={t("payments.method")} value={filters.method ?? ""} disabled={download.isPending} options={[{ value: "", label: t("common.all") }, ...bankTariffMethods.map(value => ({
         value, label: t(`bankTariff.method.${value}`),
-      }))]} onChange={event => { setMethod((event.target.value || undefined) as BankTariffMethod | undefined); setCursors([0]); download.reset(); }} />
-    </div>
+      }))]} onChange={event => applyFilters({ ...filters, method: (event.target.value || undefined) as BankTariffMethod | undefined })} />
+      <Input label={t("bankTariff.installmentMonths")} type="number" min="1" max="32767" step="1" value={draft.months}
+        onChange={event => setDraft({ ...draft, months: event.target.value })} />
+      <Input label={t("bankTariff.bank")} maxLength={120} value={draft.bank}
+        onChange={event => setDraft({ ...draft, bank: event.target.value })} />
+      <Input label={t("bankTariff.agreement")} maxLength={120} value={draft.agreement}
+        onChange={event => setDraft({ ...draft, agreement: event.target.value })} />
+      <Button type="submit" disabled={download.isPending} isLoading={report.isFetching}>{t("bankTariff.show")}</Button>
+    </form>
     {report.isPending && <LoadingState />}
     {report.error && <ErrorState error={report.error} onReadRetry={() => report.refetch()} retrying={report.isFetching} />}
     {data && <>

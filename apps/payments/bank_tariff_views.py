@@ -34,6 +34,9 @@ class TariffHistoryScope(PeriodScope):
 class TariffFilter(PeriodScope):
     branch = serializers.IntegerField(min_value=1, max_value=MAX_ID, required=False)
     method = serializers.ChoiceField(BankTariff.Methods.values, required=False)
+    bank = serializers.CharField(max_length=120, required=False)
+    agreement = serializers.CharField(max_length=120, required=False)
+    installment_months = serializers.IntegerField(min_value=1, max_value=32767, required=False)
 
 
 class TariffListScope(TariffFilter):

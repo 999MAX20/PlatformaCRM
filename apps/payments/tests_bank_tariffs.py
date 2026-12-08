@@ -179,6 +179,43 @@ class BankTariffTests(SelectedFinancialSourceFixtures, TestCase):
         self.assertEqual(downloaded.status_code, 200, downloaded.content)
         self.assertEqual(len(downloaded.content.decode("utf-8-sig").splitlines()), 1)
 
+    @override_settings(EXPORT_SYNC_MAX_ROWS=1)
+    def test_bank_agreement_and_months_filter_the_same_drafts_and_csv(self):
+        chosen = self.post(self.root, self.payload | {"identity": self.identity | {
+            "bank": "Example West Bank", "agreement": "QA-12", "installment_months": 12,
+        }}).data
+        different_term = self.post(self.root, self.payload | {"identity": self.identity | {
+            "bank": "Example West Bank", "agreement": "QA-12", "installment_months": 24,
+        }}).data
+        self.post(self.root, self.payload | {"identity": self.identity | {
+            "bank": "Example West Bank", "agreement": "QA-120", "installment_months": 12,
+        }})
+        self.post(self.root, self.payload | {"identity": self.identity | {
+            "bank": "Example East Bank", "agreement": "QA-12", "installment_months": 12,
+        }})
+        params = self.scope | {"branch": self.branch.pk, "method": "installment",
+            "bank": "west bank", "agreement": "qa-12", "installment_months": 12}
+        request = params | {"include_export": "true"}
+        result = self.api.get(self.root, request)
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual([item["id"] for item in result.data["items"]], [chosen["id"]])
+        self.assertEqual(self.api.get(self.root, self.scope | {"include_export": "true"}).data["export"]["state"], "too_many")
+        self.assertEqual(self.api.get(self.root, request | {"installment_months": 24}).data["items"][0]["id"], different_term["id"])
+        self.assertEqual(self.api.get(self.root, request | {"installment_months": 0}).status_code, 400)
+        self.assertEqual(self.api.get(self.root, request | {"method": "card"}).data["items"], [])
+        csv_path = self.root + "csv/"
+        scope = params | {"revision": result.data["export"]["revision"]}
+        downloaded = self.api.get(csv_path, scope)
+        rows = list(csv.DictReader(StringIO(downloaded.content.decode("utf-8-sig"))))
+        self.assertEqual([(row["bank"], row["agreement"], row["installment_months"]) for row in rows],
+                         [("Example West Bank", "QA-12", "12")])
+        self.assertEqual(self.api.get(csv_path, scope | {"bank": "Example West Bank"}).status_code, 409)
+        revised = self.scope | {"expected_revision": 1, "terms": self.terms | {"percent": "13"}}
+        self.assertEqual(self.post(f"{self.root}{different_term['id']}/versions/", revised).status_code, 201)
+        self.assertEqual(self.api.get(csv_path, scope).content, downloaded.content)
+        self.assertEqual(self.post(f"{self.root}{chosen['id']}/versions/", revised).status_code, 201)
+        self.assertEqual(self.api.get(csv_path, scope).status_code, 409)
+
 
 @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL row locking")
 class BankTariffConcurrencyTests(TransactionTestCase):

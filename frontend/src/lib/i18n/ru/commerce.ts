@@ -732,6 +732,7 @@ export const commerce: Record<string, string> = {
   "bankTariff.add": "Добавить тариф",
   "bankTariff.draftScope": "Черновики по банковским договорам. Предварительный расчёт показывает ожидаемую комиссию и сумму перечисления.",
   "bankTariff.empty": "Тарифы не найдены",
+  "bankTariff.show": "Показать тарифы",
   "bankTariff.exportChanged": "Список тарифов изменился. Обновите его перед скачиванием.",
   "bankTariff.bank": "Банк",
   "bankTariff.agreement": "Номер договора",
