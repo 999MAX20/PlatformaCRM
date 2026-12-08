@@ -605,6 +605,7 @@ export const commerce: Record<string, string> = {
   "teamKpi.title": "KPI команды",
   "teamKpi.scope": "База по подтверждённым долям сотрудников. Вознаграждение ещё не рассчитано.",
   "teamKpi.show": "Показать базу",
+  "teamKpi.currentRole": "Текущая роль CRM",
   "teamKpi.setup": "KPI команды станет доступен после обновления базы стенда.",
   "teamKpi.empty": "В выбранном периоде нет долей сотрудников",
   "teamKpi.total": "Подтверждённая база",

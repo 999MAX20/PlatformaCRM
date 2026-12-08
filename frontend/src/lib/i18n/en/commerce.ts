@@ -683,6 +683,7 @@ export const commerce: Record<string, string> = {
   "teamKpi.title": "Team KPI",
   "teamKpi.scope": "Basis from confirmed staff shares. Rewards are pending calculation.",
   "teamKpi.show": "Show basis",
+  "teamKpi.currentRole": "Current CRM role",
   "teamKpi.setup": "Team KPI will be available after the database update.",
   "teamKpi.empty": "No staff shares in the selected period",
   "teamKpi.total": "Confirmed basis",

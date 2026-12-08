@@ -2,11 +2,12 @@ import { apiClient } from "./client";
 import type { PersonalKpiFilters } from "./personalKpi";
 import type { Id } from "../types";
 
-export type TeamKpiFilters = PersonalKpiFilters & { branch?: Id; member?: Id };
+export type TeamKpiFilters = PersonalKpiFilters & { branch?: Id; member?: Id; role?: string };
 type MemberBasis = { member: Id; name: string; basis_amount: string | null; confirmed_count: number; review_count: number };
 type TeamKpiReport = {
   revision: string;
   branches: { id: Id; name: string }[];
+  roles: { code: string; name: string | null }[];
   currency: "KZT";
 } & (
   { state: "ready"; basis_total: string | null; confirmed_count: number; review_count: number;

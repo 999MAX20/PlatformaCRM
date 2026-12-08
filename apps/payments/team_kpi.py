@@ -7,11 +7,11 @@ from .kpi_attribution_models import KPIAttributionRevision, KPIAttributionShare
 from .personal_kpi import ROW_LIMIT, attributed_fact_query
 
 
-def team_kpi(business, *, start, end, basis, branches, member=None):
+def team_kpi(business, *, start, end, basis, branches, members=None):
     facts = attributed_fact_query(business, start=start, end=end, basis=basis, branches=branches)
     shares = KPIAttributionShare.objects.filter(member__business=business)
-    if member is not None:
-        shares = shares.filter(member_id=member)
+    if members is not None:
+        shares = shares.filter(member__in=members)
         facts = facts.filter(Exists(shares.filter(attribution_id=OuterRef("attribution_id"))))
     selected = list(facts.order_by("pk").values("attribution_id", "amount")[:ROW_LIMIT + 1])
     if len(selected) > ROW_LIMIT:

@@ -74,13 +74,14 @@ function TeamKpiReport({ business, user }: { business: Business; user: Id }) {
     </Link>
     <Surface as="section" padding="md" className="space-y-3">
       <p className="text-sm text-platforma-subtle">{t("teamKpi.scope")}</p>
-      <form className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"
+      <form className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))_auto]"
         onSubmit={event => {
           event.preventDefault();
           if (!valid) return;
           download.reset();
           setPage(1);
-          if (draft.start === filters.start && draft.end === filters.end && draft.basis === filters.basis && draft.branch === filters.branch) {
+          if (draft.start === filters.start && draft.end === filters.end && draft.basis === filters.basis
+            && draft.branch === filters.branch && draft.role === filters.role) {
             void report.refetch();
           } else setFilters(draft);
         }}>
@@ -91,6 +92,10 @@ function TeamKpiReport({ business, user }: { business: Business; user: Id }) {
         ]} onChange={event => setDraft({ ...draft, branch: Number(event.target.value) || undefined })} />
         <Select label={t("kpiPreview.basis")} options={bases.map(value => ({ value, label: t(`kpiPreview.${value}`) }))}
           value={draft.basis} onChange={event => setDraft({ ...draft, basis: event.target.value as TeamKpiFilters["basis"] })} />
+        <Select label={t("teamKpi.currentRole")} value={draft.role ?? ""} options={[
+          { value: "", label: t("settings.company.allRoles") },
+          ...(report.data?.roles ?? []).map(role => ({ value: role.code, label: role.name ?? t(`settings.role.${role.code}`) })),
+        ]} onChange={event => setDraft({ ...draft, role: event.target.value || undefined })} />
         <Button type="submit" disabled={!valid || download.isPending} isLoading={report.isFetching}>{t("teamKpi.show")}</Button>
       </form>
       {filters.member != null && <div className="flex flex-wrap items-center gap-2">

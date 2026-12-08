@@ -682,6 +682,7 @@ export const commerce: Record<string, string> = {
   "teamKpi.title": "Команданың KPI көрсеткіші",
   "teamKpi.scope": "Қызметкерлердің расталған үлестеріне негізделген база. Сыйақы әлі есептелмеді.",
   "teamKpi.show": "Базаны көрсету",
+  "teamKpi.currentRole": "CRM-дегі ағымдағы рөл",
   "teamKpi.setup": "Дерекқор жаңартылғаннан кейін команданың KPI көрсеткіші қолжетімді болады.",
   "teamKpi.empty": "Таңдалған кезеңде қызметкерлердің үлестері жоқ",
   "teamKpi.total": "Расталған база",
