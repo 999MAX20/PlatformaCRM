@@ -6,6 +6,7 @@ import { analyticsApi } from "../../api/analytics";
 import { analyticsExports } from "../../api/analyticsExports";
 import { normalizeAppError } from "../../api/appError";
 import { CrmPagination } from "../../components/crm/CrmPagination";
+import { ClientPicker } from "../../components/forms/ClientPicker";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
 import { Surface } from "../../components/ui/Card";
@@ -75,6 +76,8 @@ function MaterialCostsWorkspace({ business, userId }: { business: Business; user
   const valid = isCalendarDate(draft.start) && isCalendarDate(draft.end) &&
     draft.start >= "0002-01-01" && draft.start <= draft.end && draft.end <= today;
   const data = report.isPlaceholderData || report.error ? undefined : report.data;
+  const catalog = { specialist: report.data?.specialists || [], service: report.data?.services || [],
+    room: report.data?.rooms || [] };
   const { number, decimal: exact, money: cost } = exactFinanceAmounts(language);
   const rows = data?.state === "ready" ? data.rows.slice((page - 1) * pageSize, page * pageSize) : [];
   return <section className="min-w-0 space-y-4" data-testid="finance-material-costs">
@@ -89,7 +92,8 @@ function MaterialCostsWorkspace({ business, userId }: { business: Business; user
           setPage(1);
           download.reset();
           if (draft.start === filters.start && draft.end === filters.end && draft.branch === filters.branch
-            && draft.status === filters.status) void report.refetch();
+            && draft.status === filters.status && draft.client === filters.client && draft.specialist === filters.specialist
+            && draft.service === filters.service && draft.room === filters.room) void report.refetch();
           else setFilters(draft);
         }}>
         <DateRangePicker label={t("analyticsWorkspace.period")} today={today} max={today} allowClear={false}
@@ -103,6 +107,19 @@ function MaterialCostsWorkspace({ business, userId }: { business: Business; user
             value, label: t(`financeMaterialCosts.${value}`),
           }))]} onChange={event => setDraft({ ...draft, status: (event.target.value || undefined) as MaterialCostStatus | undefined })} />
         <Button type="submit" isLoading={report.isFetching} disabled={!valid || download.isPending}>{t("financeCashflow.show")}</Button>
+        <details className="min-w-0 border-t border-platforma-border pt-2 md:col-span-2 xl:col-span-4">
+          <summary className="platforma-focus-ring min-h-11 cursor-pointer py-3 text-sm">{t("financeMaterialCosts.visitFilters")}</summary>
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+            <ClientPicker label={t("common.client")} businessId={business.id} value={draft.client || ""}
+              onChange={client => setDraft({ ...draft, client: client || undefined })} />
+            {(["specialist", "service", "room"] as const).map(key =>
+              <Select key={key} label={t(`financeMaterialCosts.${key}`)} value={draft[key] || ""}
+                options={[{ value: "", label: t("common.all") }, ...catalog[key].map(option => ({
+                  value: option.id, label: option.name,
+                }))]} onChange={event => setDraft({ ...draft, [key]: event.target.value || undefined })} />)}
+          </div>
+          <p className="mt-2 text-sm text-platforma-subtle">{t("financeMaterialCosts.visitFiltersScope")}</p>
+        </details>
       </form>
     </Surface>
     {report.isFetching && !data && <LoadingState />}

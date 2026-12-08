@@ -17,7 +17,7 @@ from rest_framework.test import APIClient
 from apps.branches.models import Branch, BranchAccess
 from apps.businesses.models import Business, BusinessMember
 from apps.clients.models import Client
-from apps.scheduling.models import Appointment, AppointmentBookingPreparation, Resource
+from apps.scheduling.models import Appointment, AppointmentBookingPreparation, AppointmentResource, Resource
 from apps.services.models import Service
 
 from . import stock
@@ -110,6 +110,14 @@ class InternalStockTests(TestCase):
         late = receive("LATER", 20, "5.00", "2")
         expired = receive("EXPIRED", -3, "1.00", "4")
         early = receive("EARLIER", 10, "7.50", "2")
+        second_doctor = Resource.objects.create(business=self.business, name="Second scheduled specialist",
+                                               resource_type=Resource.ResourceTypes.STAFF)
+        room = Resource.objects.create(business=self.business, branch=self.branch, name="Second treatment room",
+                                       resource_type=Resource.ResourceTypes.ROOM)
+        AppointmentResource.objects.create(appointment=self.visit, resource=room, resource_name=room.name)
+        self.visit.second_resource = second_doctor
+        self.visit.second_room = room
+        self.visit.save(update_fields=["second_resource", "second_room"])
         empty = cost_report()
         self.assertEqual(empty.status_code, 200, empty.data)
         self.assertEqual(empty.data["rows"], [])
@@ -151,6 +159,17 @@ class InternalStockTests(TestCase):
         self.assertEqual(cost_report(visit=draft.pk).data["rows"], [])
         self.assertEqual(cost_report(status="known").data["rows"], [])
         self.assertEqual(len(cost_report(status="partial").data["rows"]), 1)
+        filters = {"client": self.visit.client_id, "specialist": second_doctor.pk, "service": self.visit.service_id, "room": room.pk}
+        by_visit = cost_report(**filters)
+        self.assertEqual(by_visit.data["rows"], partial.data["rows"])
+        self.assertEqual(by_visit.data["known_cost"], partial.data["known_cost"])
+        self.assertEqual(by_visit.data["rooms"], [{"id": room.pk, "name": room.name}])
+        selected_export = cost_report(**filters, export_revision=by_visit.data["revision"])
+        selected_rows = list(csv.DictReader(io.StringIO(selected_export.content.decode("utf-8"))))
+        self.assertEqual({row["filter_specialist"] for row in selected_rows}, {str(second_doctor.pk)})
+        self.assertEqual(cost_report(**filters, export_revision=partial.data["revision"]).status_code, 409)
+        stranger = Resource.objects.create(business=self.other_business, name="Foreign room", resource_type="room")
+        self.assertEqual(cost_report(room=stranger.pk).status_code, 400)
         summary = self.api.get("/api/analytics/reports/finance-overview/", period)
         self.assertEqual(summary.status_code, 200, summary.data)
         self.assertEqual(summary.data["metrics"]["material_costs"],

@@ -3,9 +3,10 @@ from collections import defaultdict
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from django.db.models import Prefetch
+from django.db.models import Exists, OuterRef, Prefetch, Q
 
 from apps.analytics.manual_finance import business_period
+from apps.scheduling.models import AppointmentResource
 from .stock_models import StockLotAllocation, StockMovement
 
 
@@ -36,7 +37,8 @@ def _parts(row):
     return parts
 
 
-def material_visit_costs(business, *, start, end, branch, visit, status):
+def material_visit_costs(business, *, start, end, branch, visit, status, client=None, specialist=None,
+                         service=None, room=None):
     start_at, end_at = business_period(business, start, end)
     scope = StockMovement.objects.filter(
         kind=StockMovement.Kinds.CONSUMPTION, created_at__gte=start_at, created_at__lt=end_at,
@@ -46,6 +48,15 @@ def material_visit_costs(business, *, start, end, branch, visit, status):
         scope = scope.filter(branch_id=branch)
     if visit is not None:
         scope = scope.filter(appointment_id=visit)
+    if client is not None:
+        scope = scope.filter(appointment__client_id=client, appointment__client__business=business)
+    if specialist is not None:
+        scope = scope.filter(Q(appointment__resource_id=specialist) | Q(appointment__second_resource_id=specialist))
+    if service is not None:
+        scope = scope.filter(appointment__service_id=service)
+    if room is not None:
+        reservation = AppointmentResource.objects.filter(appointment_id=OuterRef("appointment_id"), resource_id=room)
+        scope = scope.filter(Q(appointment__second_room_id=room) | Exists(reservation))
     lots = StockLotAllocation.objects.select_related("receipt__movement").order_by("pk")
     movements = list(scope.select_related("material").prefetch_related(Prefetch("lot_allocations", queryset=lots))
                      .order_by("-created_at", "-pk")[:MAX_MOVEMENTS + 1])
