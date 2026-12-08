@@ -1,0 +1,91 @@
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { Link } from "react-router";
+import { expiryStates, stockApi, type ExpiryState } from "../../api/stock";
+import { Select } from "../../components/ui/Select";
+import { ErrorState, LoadingState } from "../../components/ui/StateViews";
+import { useI18n } from "../../lib/i18n";
+import type { Id } from "../../types";
+import { CursorButtons, stockAmount } from "./StockForms";
+
+const expiryWindows = [1, 7, 14, 30, 60, 90];
+
+export function StockExpiryReport({ business, branch, branches, setBranch }: {
+  business: Id;
+  branch: Id;
+  branches: { id: Id; name: string }[];
+  setBranch: (id: Id) => void;
+}) {
+  const { t, language } = useI18n();
+  const [window, setWindow] = useState(30);
+  const [state, setState] = useState<ExpiryState | "">("");
+  const [cursors, setCursors] = useState([0]);
+  const after = cursors.at(-1) ?? 0;
+  const report = useQuery({
+    queryKey: ["stock", "expiry", business, branch, window, state, after],
+    queryFn: ({ signal }) => stockApi.expiry(business, branch, window, state, after, signal),
+    retry: false,
+    gcTime: 0,
+  });
+  const date = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeZone: "UTC" });
+  const dateLabel = (day: string) => date.format(new Date(`${day}T00:00:00Z`));
+  const data = report.error ? undefined : report.data;
+  const money = data?.currency && new Intl.NumberFormat(language, { style: "currency", currency: data.currency, maximumFractionDigits: 4 });
+
+  return <section className="min-w-0 space-y-5">
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <h2 className="text-xl font-semibold">{t("stock.expiry.title")}</h2>
+      <Link to="/app/business/stock" className="platforma-focus-ring rounded text-sm font-semibold text-platforma-accent underline underline-offset-4">
+        {t("management.stock.title")}
+      </Link>
+    </header>
+    <p className="text-sm text-platforma-subtle">{t("stock.expiry.coverage")}</p>
+    <div className="grid min-w-0 gap-3 sm:grid-cols-3">
+      <Select label={t("branches.branch")} value={branch} options={branches.map(item => ({ value: item.id, label: item.name }))}
+        onChange={event => setBranch(Number(event.target.value))} />
+      <Select label={t("stock.expiry.window")} value={window} options={expiryWindows.map(value => ({ value, label: t("stock.expiry.days", { count: value }) }))}
+        onChange={event => { setWindow(Number(event.target.value)); setCursors([0]); }} />
+      <Select label={t("stock.expiry.state")} value={state} options={[{ value: "", label: t("management.all") },
+        ...expiryStates.map(value => ({ value, label: t(`stock.expiry.${value}`) }))]}
+        onChange={event => { setState(event.target.value as ExpiryState | ""); setCursors([0]); }} />
+    </div>
+    {report.isPending && <LoadingState />}
+    {report.error && <ErrorState error={report.error} onReadRetry={() => report.refetch()} retrying={report.isFetching} />}
+    {data && <>
+      <dl className="grid grid-cols-2 gap-3 rounded-xl border border-platforma-border p-4 sm:grid-cols-4">
+        {expiryStates.map(value => <div key={value}>
+          <dt className="text-sm text-platforma-subtle">{t(`stock.expiry.${value}`)}</dt>
+          <dd className="mt-1 text-lg font-semibold tabular-nums">{data.totals[value]}</dd>
+        </div>)}
+      </dl>
+      {money && (data.totals.expired + data.totals.expiring > 0) && <div className="rounded-xl border border-platforma-border p-4">
+        <p className="font-semibold">{t("stock.expiry.risk")}{" · "}{data.totals.known_risk_cost == null
+          ? t("stock.expiry.noCost") : money.format(Number(data.totals.known_risk_cost))}</p>
+        <p className="mt-1 text-sm text-platforma-subtle">{t("stock.expiry.priced", {
+          known: data.totals.priced_risk_lots ?? 0, count: data.totals.expired + data.totals.expiring,
+        })}</p>
+      </div>}
+      {data.items.length === 0 ? <p className="py-6 text-center text-sm text-platforma-subtle">{t("stock.expiry.empty")}</p> :
+        <ul className="divide-y divide-platforma-border border-y border-platforma-border">
+          {data.items.map(lot => <li key={lot.receipt_id} className="grid min-w-0 gap-2 py-4 text-sm sm:grid-cols-[minmax(0,1.5fr)_1fr_1fr]">
+            <div className="min-w-0">
+              <p className="break-words font-semibold">{lot.material}</p>
+              <p className="mt-1 break-words text-platforma-subtle">
+                {[lot.sku, lot.lot_code, t("stock.receiptReference", { id: lot.receipt_id })].filter(Boolean).join(" · ")}
+              </p>
+            </div>
+            <div>
+              <p className="font-medium">{t(`stock.expiry.${lot.state}`)}</p>
+              {lot.expires_on && <p className="mt-1 text-platforma-subtle">{dateLabel(lot.expires_on)}</p>}
+            </div>
+            <div className="sm:text-right">
+              <p className="font-medium tabular-nums">{stockAmount(lot.quantity, language)} {t(`stock.unit.${lot.unit}`)}</p>
+              {money && lot.unit_cost != null && <p className="mt-1 text-platforma-subtle">{t("stock.expiry.unitPrice", { amount: money.format(Number(lot.unit_cost)) })}</p>}
+            </div>
+          </li>)}
+        </ul>}
+      <CursorButtons cursors={cursors} next={data.next} previousPage={() => setCursors(current => current.slice(0, -1))}
+        nextPage={cursor => setCursors(current => [...current, cursor])} />
+    </>}
+  </section>;
+}

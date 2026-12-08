@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { ClipboardList, History, PackagePlus, Plus } from "lucide-react";
+import { CalendarClock, ClipboardList, History, PackagePlus, Plus } from "lucide-react";
 import { useState } from "react";
+import { Link, useSearchParams } from "react-router";
 import { stockApi, type StockMaterial } from "../../api/stock";
 import { ActionMenu } from "../../components/ui/ActionMenu";
 import { Button } from "../../components/ui/Button";
@@ -11,6 +12,7 @@ import { ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 import { useI18n } from "../../lib/i18n";
 import type { Id } from "../../types";
+import { StockExpiryReport } from "./StockExpiryReport";
 import { CursorButtons, MaterialEditor, MovementList, StockCountEditor, stockAmount } from "./StockForms";
 
 type Editor = { kind: "add" | "count" } | { kind: "history" | "receipt"; material: StockMaterial };
@@ -18,12 +20,16 @@ type Editor = { kind: "add" | "count" } | { kind: "history" | "receipt"; materia
 export function InternalStockPage({ business, timezone }: { business: Id; timezone?: string }) {
   const { t } = useI18n();
   const [selected, setSelected] = useState<Id>();
+  const [params] = useSearchParams();
   const context = useQuery({ queryKey: ["stock", "context", business], queryFn: ({ signal }) => stockApi.context(business, signal) });
   if (context.isPending) return <LoadingState />;
   if (context.error) return <ErrorState error={context.error} onReadRetry={() => context.refetch()} retrying={context.isFetching} />;
   if (!context.data) return null;
   const { branches, categories, can_manage: canManage } = context.data;
   const branch = branches.find(item => item.id === selected) || branches[0];
+  if (branch && params.get("view") === "expiry") {
+    return <StockExpiryReport key={branch.id} business={business} branch={branch.id} branches={branches} setBranch={setSelected} />;
+  }
   return <div className="space-y-5">
     {branch ? <StockCatalog key={branch.id} business={business} timezone={timezone} branch={branch.id} branches={branches} categories={categories}
       canManage={canManage} canAddReceiptDetails={context.data.can_add_receipt_details === true}
@@ -51,10 +57,15 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
   return <section className="min-w-0 space-y-5">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-xl font-semibold">{t("management.stock.title")}</h2>
-      {canManage && <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" disabled={!rows.length || query.isFetching} onClick={() => setEditor({ kind: "count" })}><ClipboardList size={17} aria-hidden />{t("stock.count")}</Button>
-        <Button onClick={() => setEditor({ kind: "add" })}><Plus size={17} aria-hidden />{t("stock.add")}</Button>
-      </div>}
+      <div className="flex flex-wrap items-center gap-2">
+        <Link to="?view=expiry" className="platforma-focus-ring inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-platforma-text underline-offset-4 hover:underline">
+          <CalendarClock size={17} aria-hidden />{t("stock.expiry.title")}
+        </Link>
+        {canManage && <>
+          <Button variant="secondary" disabled={!rows.length || query.isFetching} onClick={() => setEditor({ kind: "count" })}><ClipboardList size={17} aria-hidden />{t("stock.count")}</Button>
+          <Button onClick={() => setEditor({ kind: "add" })}><Plus size={17} aria-hidden />{t("stock.add")}</Button>
+        </>}
+      </div>
     </header>
     <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(180px,1fr)_repeat(2,minmax(130px,auto))_auto]">
       <Input label={t("stock.search")} maxLength={128} value={search} onChange={event => { setSearch(event.target.value); setCursors([0]); }} />

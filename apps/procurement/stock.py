@@ -71,6 +71,10 @@ def _receipt_cost_access(actor, business, action):
             and can_view_sensitive_field(actor, business, Resources.PAYMENTS, "amount"))
 
 
+def receipt_cost_visible(actor, business):
+    return _receipt_cost_access(actor, business, Actions.VIEW)
+
+
 def assert_receipt_details(actor, business, kind, lines):
     details = [line["receipt_details"] for line in lines if line.get("receipt_details")]
     if not details:
@@ -163,7 +167,7 @@ def material_history(actor, business, branch, material_id, before):
     rows = (rows.filter(pk__lt=before) if before else rows).order_by("-pk")
     if not lot_tracking_enabled(business):
         return page(rows, movement_item)
-    can_see_cost = _receipt_cost_access(actor, business, Actions.VIEW)
+    can_see_cost = receipt_cost_visible(actor, business)
 
     def render(row):
         item = movement_item(row)

@@ -7,6 +7,7 @@ from threading import Barrier
 from unittest import skipUnless
 from unittest.mock import patch
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
 from django.db import close_old_connections, connection, connections
@@ -82,6 +83,55 @@ class InternalStockTests(TestCase):
         history = self.api.get(f"/api/stock/{material}/history/", self.scope).data["items"]
         self.assertEqual([row["kind"] for row in history], ["receipt", "count", "opening"])
         self.assertTrue(history[1]["actor"])
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_expiry_report_uses_remaining_lots_and_hides_prices_from_stock_readers(self):
+        material = self.add(initial="5")["id"]
+        day = timezone.localdate(timezone=ZoneInfo(self.business.timezone))
+
+        def receive(code, expires, cost):
+            details = {"lot_code": code}
+            if expires is not None:
+                details["expires_on"] = str(day + timedelta(days=expires))
+            if cost is not None:
+                details["unit_cost"] = cost
+            line = self.line(material, "4") | {"receipt_details": details}
+            return self.post("movements/", self.scope | {"kind": "receipt", "lines": [line]})["items"][0]["id"]
+
+        expired = receive("PAST", -1, "2")
+        receive("TODAY", 0, "3")
+        receive("WEEK", 7, None)
+        receive("LATER", 8, "99")
+        receive("NO-DATE", None, None)
+        self.post(f"visit/{self.visit.pk}/", {"business": self.business.pk, "lines": [self.line(material, "2")]})
+        self.count([self.line(material, "22") | {"lot_removals": [{"receipt_id": expired, "quantity": "1"}]}])
+        url = "/api/stock/expiry/"
+        filters = self.scope | {"window": 7}
+        report = self.api.get(url, filters)
+        self.assertEqual(report.status_code, 200, report.data)
+        self.assertEqual(report.data["totals"], {"expired": 1, "expiring": 2, "later": 1, "unknown": 1,
+                                               "priced_risk_lots": 2, "known_risk_cost": "12.00"})
+        self.assertEqual([(row["lot_code"], row["state"], Decimal(row["quantity"])) for row in report.data["items"]],
+                         [("PAST", "expired", 3), ("TODAY", "expiring", 2), ("WEEK", "expiring", 4),
+                          ("LATER", "later", 4), ("NO-DATE", "unknown", 4)])
+        self.assertEqual([row["lot_code"] for row in self.api.get(url, filters | {"state": "unknown"}).data["items"]],
+                         ["NO-DATE"])
+        self.assertEqual(self.api.get(url, filters | {"branch": self.other_branch.pk}).data["items"], [])
+        self.assertEqual(self.api.get(url, filters | {"window": 9}).status_code, 400)
+
+        reader = get_user_model().objects.create_user(username="expiry-stock-reader", email="expiry-reader@example.test")
+        member = BusinessMember.objects.create(business=self.business, user=reader, role="specialist",
+            crm_access={"clinic_services": {"view": "business"}})
+        BranchAccess.objects.create(member=member).branches.add(self.branch)
+        self.api.force_authenticate(reader)
+        reader_report = self.api.get(url, filters)
+        self.assertEqual(reader_report.status_code, 200, reader_report.data)
+        self.assertNotIn("unit_cost", reader_report.data["items"][0])
+        self.assertNotIn("known_risk_cost", reader_report.data["totals"])
+        self.assertEqual(self.api.get(url, filters | {"branch": self.other_branch.pk}).status_code, 404)
+        self.assertEqual(self.api.get(url, filters | {"business": self.other_business.pk}).status_code, 404)
+        self.api.force_authenticate(self.doctor)
+        self.assertEqual(self.api.get(url, filters).status_code, 403)
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_visit_chooses_usable_lots_by_expiration_then_falls_back_without_a_price(self):

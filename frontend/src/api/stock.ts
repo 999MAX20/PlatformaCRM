@@ -14,6 +14,12 @@ export type StockMovement = { id: Id; name: string; kind: StockKind | "opening" 
   lot_allocations?: StockLot[];
   cost_status?: "known" | "partial" | "unknown"; recorded_cost?: string | null };
 type StockPage<T> = { items: T[]; next: number | null };
+export const expiryStates = ["expired", "expiring", "later", "unknown"] as const;
+export type ExpiryState = typeof expiryStates[number];
+type ExpiryLot = StockLot & { receipt_id: Id; material: string; sku: string; unit: StockUnit;
+  state: ExpiryState; unit_cost?: string | null };
+type ExpiryReport = StockPage<ExpiryLot> & { today: string; cutoff: string; currency: string | null;
+  totals: Record<ExpiryState, number> & { priced_risk_lots?: number; known_risk_cost?: string | null } };
 type Context = { branches: { id: Id; name: string }[]; categories: string[]; can_manage: boolean;
   can_add_receipt_details?: boolean; can_add_receipt_cost?: boolean; can_count_lots?: boolean };
 
@@ -30,6 +36,8 @@ export const stockApi = {
     (await apiClient.get<StockPage<StockMovement>>(`${root}${material}/history/`, { params: { business, branch, before }, signal })).data,
   countLots: async (business: Id, branch: Id, material: Id, after: number, signal?: AbortSignal) =>
     (await apiClient.get<StockPage<StockLot & { receipt_id: Id }>>(`${root}${material}/lots/`, { params: { business, branch, after }, signal })).data,
+  expiry: async (business: Id, branch: Id, window: number, state: ExpiryState | "", after: number, signal?: AbortSignal) =>
+    (await apiClient.get<ExpiryReport>(`${root}expiry/`, { params: { business, branch, window, state, after }, signal })).data,
   move: async (business: Id, branch: Id, kind: StockKind, lines: StockLine[], reason: string, key: string) =>
     (await apiClient.post(`${root}movements/`, { business, branch, kind, lines, reason }, keyHeaders(key))).data,
   visit: async (business: Id, appointment: Id, before?: number, signal?: AbortSignal) =>

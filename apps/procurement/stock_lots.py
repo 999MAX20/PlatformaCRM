@@ -11,13 +11,17 @@ from .stock_models import StockLotAllocation, StockMovement, StockReceiptDetails
 ZERO = Decimal("0.000")
 
 
-def remaining_lots(material, branch):
+def branch_remaining_lots(business, branch):
     return StockReceiptDetails.objects.filter(
-        movement__material=material, movement__branch=branch,
+        movement__material__business=business, movement__branch=branch,
         movement__kind=StockMovement.Kinds.RECEIPT, movement__lot_tracking=True,
     ).annotate(remaining=F("movement__quantity") - F("movement__previous") - Coalesce(
         Sum("allocations__quantity"), Value(ZERO),
     )).filter(remaining__gt=0)
+
+
+def remaining_lots(material, branch):
+    return branch_remaining_lots(material.business_id, branch).filter(movement__material=material)
 
 
 def plan_lot_allocations(movement, day, selected=()):

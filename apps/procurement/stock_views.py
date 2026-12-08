@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from apps.businesses.access import Actions
 
 from . import stock
+from .stock_expiry import EXPIRY_STATES, EXPIRY_WINDOWS, expiry_report
 from .stock_models import StockMaterial, StockMovement
 from .views import StrictSerializer
 
@@ -33,6 +34,11 @@ class HistoryScope(BranchScope):
 
 class LotsScope(BranchScope):
     after = serializers.IntegerField(min_value=0, default=0)
+
+
+class ExpiryScope(LotsScope):
+    window = serializers.ChoiceField(choices=EXPIRY_WINDOWS, default=30)
+    state = serializers.ChoiceField(choices=EXPIRY_STATES, allow_blank=True, default="")
 
 
 class MaterialInput(BranchScope):
@@ -118,6 +124,13 @@ class StockViewSet(viewsets.GenericViewSet):
         stock.assert_catalog(actor, business, Actions.VIEW)
         return Response(stock.page(stock.material_rows(business, branch, search=data["search"],
             category=data["category"], after=data["after"]), stock.material_item))
+
+    @action(detail=False, methods=["get"])
+    def expiry(self, request):
+        data = validated(ExpiryScope, request.query_params)
+        actor, business, branch = self.scoped(data)
+        return Response(expiry_report(actor, business, branch, window=data["window"], state=data["state"],
+                                      after=data["after"]), headers={"Cache-Control": "private, no-store"})
 
     def create(self, request):
         data = validated(MaterialInput, request.data)
