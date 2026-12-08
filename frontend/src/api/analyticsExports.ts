@@ -26,11 +26,11 @@ export const analyticsExports = {
     });
     saveCsv(data, `material-costs-${filters.start}-${filters.end}.csv`);
   },
-  cashflow: async (business: Id, filters: CashflowFilters, revision: string) => {
+  cashflow: async (business: Id, filters: CashflowFilters, revision: string, group?: string) => {
     const { data } = await apiClient.get<Blob>("/api/analytics/reports/cashflow/", {
-      params: { business, ...filters, export_revision: revision }, responseType: "blob",
+      params: { business, ...filters, export_revision: revision, export_group: group }, responseType: "blob",
     });
-    saveCsv(data, `cashflow-${filters.start}-${filters.end}.csv`);
+    saveCsv(data, group ? `cashflow-${filters.group_by}-${group}.csv` : `cashflow-${filters.start}-${filters.end}.csv`);
   },
   balances: async (business: Id, register: BalanceRegister, filters: BalanceFilters, revision: string) => {
     const { data } = await apiClient.get<Blob>(`/api/analytics/reports/balances/${register}/`, {

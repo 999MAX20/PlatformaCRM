@@ -1,4 +1,5 @@
 import csv
+from collections import defaultdict
 from decimal import Decimal
 import io
 from zoneinfo import ZoneInfo
@@ -33,11 +34,28 @@ class CashflowScope(PeriodScope):
     method = serializers.ChoiceField(Payment.Methods.values, required=False)
     group_by = serializers.ChoiceField(("day", "week", "month"), default="day")
     export_revision = serializers.RegexField(r"^[0-9a-f]{64}$", required=False)
+    export_group = serializers.DateField(required=False)
+
+    def validate(self, data):
+        if "export_group" in data and "export_revision" not in data:
+            raise ValidationError({"export_group": "A report version is required to download a group."})
+        return data
 
 
 class CashflowChanged(APIException):
     status_code = 409
     default_detail = "Refresh the cash flow report before downloading."
+
+
+def _group_exports(payload, scope):
+    rows = defaultdict(list)
+    for row in payload["rows"]:
+        rows[row["group"]].append(row)
+    context = [payload[key] for key in ("start", "end", "group_by", "coverage", "currency")]
+    return {
+        group: (canonical_request_hash([*scope, context, group, group_rows]), group_rows)
+        for group, group_rows in rows.items()
+    }
 
 
 def _csv(payload):
@@ -73,15 +91,30 @@ def cashflow_report(request):
     payload = confirmed_cashflow(business, start=start, end=end, branch=branch, method=method, group_by=group_by)
     payload.update({"branches": branches, "start": start.isoformat(), "end": end.isoformat(),
                     "group_by": group_by, "currency": business.currency})
-    payload["revision"] = canonical_request_hash([business.pk, branch, method, payload])
+    scope = (business.pk, branch, method)
+    payload["revision"] = canonical_request_hash([*scope, payload])
+    groups = _group_exports(payload, scope) if payload["state"] == "ready" else {}
     if "export_revision" in data:
-        if payload["state"] != "ready" or payload["revision"] != data["export_revision"]:
+        if payload["state"] != "ready":
             raise CashflowChanged()
+        if group := data.get("export_group"):
+            entry = groups.get(group.isoformat())
+            if entry is None:
+                raise CashflowChanged()
+            revision, rows = entry
+        else:
+            revision, rows = payload["revision"], payload["rows"]
+        if revision != data["export_revision"]:
+            raise CashflowChanged()
+        payload["rows"] = rows
         response = _csv(payload)
         write_audit_log(request, AuditLog.Actions.CREATE, business, business=business, metadata={
-            "kind": "export", "entity_type": "analytics_report", "report": "cashflow", "count": len(payload["rows"]),
+            "kind": "export", "entity_type": "analytics_report", "report": "cashflow", "count": len(rows),
+            **({"group": group.isoformat()} if group is not None else {}),
         })
     else:
+        for group in payload.get("groups", []):
+            group["revision"] = groups[group["date"]][0]
         response = Response(payload)
     response["Cache-Control"] = "private, no-store"
     return response

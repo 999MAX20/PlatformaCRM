@@ -1,10 +1,13 @@
+import csv
 from datetime import date, datetime, UTC, timedelta
 from decimal import Decimal
+from io import StringIO
 
 from django.test import TestCase, override_settings
 
 from apps.analytics.tests_manual_finance import SelectedFinancialSourceFixtures
 from apps.branches.models import Branch
+from apps.core.models import AuditLog
 from apps.scheduling.models import Appointment, VisitPlan
 from .financial_events import record_manual_payment_event, record_plan_allocation_event
 from .models import FinancialEvent, Payment, PlanAllocation, PlanTerms
@@ -79,3 +82,36 @@ class CashflowReportTests(SelectedFinancialSourceFixtures, TestCase):
         self.assertEqual(self.report(branch=foreign.pk).status_code, 400)
         self.api.force_authenticate(self.other_owner)
         self.assertEqual(self.report().status_code, 403)
+
+    def test_group_download_matches_exact_visible_movements_and_validates_version(self):
+        december = self.add_movement("60.00", at=self.previous, branch=self.first)
+        january = self.add_movement("40.00", at=self.next_month, branch=self.first)
+        refund = self.add_movement("10.00", at=self.next_month, branch=self.first, kind="refund", original=january)
+        self.add_movement("20.00", at=self.next_month, branch=self.second)
+        filters = {"group_by": "month", "branch": self.first.pk, "method": "cash"}
+        report = self.report(**filters).data
+        january_group = report["groups"][1]
+        self.assertEqual((january_group["date"], january_group["net"]), ("2026-01-01", "30.00"))
+        self.assertEqual((january_group["opening"], january_group["closing"]), (None, None))
+        params = filters | {"export_group": january_group["date"], "export_revision": january_group["revision"]}
+        downloaded = self.report(**params)
+        self.assertEqual(downloaded.status_code, 200, downloaded.content)
+        rows = list(csv.DictReader(StringIO(downloaded.content.decode("utf-8"))))
+        self.assertEqual([(row["payment"], row["kind"], row["amount"]) for row in rows],
+                         [(str(january.pk), "receipt", "40.00"), (str(refund.pk), "refund", "10.00")])
+        self.assertEqual({row["group"] for row in rows}, {"2026-01-01"})
+        self.assertTrue(AuditLog.objects.filter(business=self.business, metadata__report="cashflow",
+                                                metadata__group="2026-01-01", metadata__count=2).exists())
+        self.assertEqual(self.report(**(params | {"export_group": "2025-12-01"})).status_code, 409)
+        self.assertEqual(self.report(**(params | {"export_revision": report["revision"]})).status_code, 409)
+        self.assertEqual(self.report(**(params | {"group_by": "week"})).status_code, 409)
+        self.assertEqual(self.report(**filters, export_group=january_group["date"]).status_code, 400)
+        week = self.report(**(filters | {"group_by": "week"})).data["groups"][0]
+        self.assertEqual((week["date"], week["net"]), ("2025-12-29", "90.00"))
+        FinancialEvent.objects.filter(payment=december).update(amount=Decimal("61.00"))
+        self.assertEqual(self.report(**params).content, downloaded.content)
+        self.assertEqual(self.report(**filters, export_revision=report["revision"]).status_code, 409)
+        FinancialEvent.objects.filter(payment=refund).update(amount=Decimal("11.00"))
+        self.assertEqual(self.report(**params).status_code, 409)
+        self.api.force_authenticate(self.other_owner)
+        self.assertEqual(self.report(**params).status_code, 403)

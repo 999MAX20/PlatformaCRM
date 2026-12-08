@@ -59,7 +59,7 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
     retry: false, gcTime: 0, refetchOnWindowFocus: false, placeholderData: keepPreviousData,
   });
   const download = useMutation({
-    mutationFn: (value: string) => analyticsExports.cashflow(business.id, filters, value),
+    mutationFn: ({ revision, group }: { revision: string; group?: string }) => analyticsExports.cashflow(business.id, filters, revision, group),
   });
   useEffect(() => {
     setPageHeader({ title: t("financeCashflow.title") });
@@ -129,16 +129,24 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
         <Surface as="section" padding="md" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold">{t("financeCashflow.movements")}</h2>
-            <Button variant="secondary" isLoading={download.isPending} disabled={report.isFetching || Boolean(download.error)}
-              onClick={() => download.mutate(data.revision)}>{t("financeCashflow.export")}</Button>
+            <Button variant="secondary" isLoading={download.isPending && !download.variables?.group}
+              disabled={download.isPending || report.isFetching || Boolean(download.error)}
+              onClick={() => download.mutate({ revision: data.revision })}>{t("financeCashflow.export")}</Button>
           </div>
           {download.error && (normalizeAppError(download.error).status === 409
             ? <StatusNotice tone="warning" title={t("financeBalances.changed")} />
             : <ErrorState error={download.error} />)}
-          <Select label={t("financeCashflow.detailsGroup")} value={group}
+          <Select label={t("financeCashflow.detailsGroup")} value={group} disabled={download.isPending}
             options={[{ value: "", label: t("common.all") }, ...data.groups.map(item => ({ value: item.date, label: date(item.date) }))]}
-            onChange={event => { setGroup(event.target.value); setPage(1); }} />
-          {selectedGroup && totals(selectedGroup, ["receipts", "refunds", "net"])}
+            onChange={event => { setGroup(event.target.value); setPage(1); download.reset(); }} />
+          {selectedGroup && <div className="space-y-3">
+            {totals(selectedGroup, ["receipts", "refunds", "net"])}
+            <Button variant="secondary" isLoading={download.isPending && Boolean(download.variables?.group)}
+              disabled={download.isPending || report.isFetching || Boolean(download.error)}
+              onClick={() => download.mutate({ revision: selectedGroup.revision, group: selectedGroup.date })}>
+              {t("financeCashflow.exportGroup")}
+            </Button>
+          </div>}
           <ul className="divide-y divide-platforma-border border-t border-platforma-border">
             {rows.map(row => <li key={row.id} className="grid gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto]">
               <div className="min-w-0 break-words">

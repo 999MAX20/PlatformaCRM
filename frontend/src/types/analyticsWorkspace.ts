@@ -44,7 +44,7 @@ export type CashflowReport = {
   branches: { id: number; name: string }[];
 } & ({ state: "too_many"; limit: number } | {
   state: "ready"; coverage: "confirmed_crm_movements"; totals: CashflowTotals;
-  groups: (CashflowTotals & { date: string })[]; rows: CashflowMovement[];
+  groups: (CashflowTotals & { date: string; revision: string })[]; rows: CashflowMovement[];
 });
 
 export type BalanceRegister = "receivables" | "advances";

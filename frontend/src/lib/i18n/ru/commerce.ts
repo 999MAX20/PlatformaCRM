@@ -451,6 +451,7 @@ export const commerce: Record<string, string> = {
   "financeCashflow.empty": "За выбранный период нет движений в подтверждённом журнале.",
   "financeCashflow.movements": "Денежные операции",
   "financeCashflow.export": "Скачать CSV отчёта",
+  "financeCashflow.exportGroup": "Скачать CSV группы",
   "financeCashflow.detailsGroup": "Детализация по дате группы",
   "financeCashflow.receipt": "Поступление",
   "financeCashflow.refund": "Возврат",
