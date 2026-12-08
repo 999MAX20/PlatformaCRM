@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { CalendarClock, ClipboardList, History, PackagePlus, Plus } from "lucide-react";
+import { CalendarClock, ClipboardList, FileUp, History, PackagePlus, Plus } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { stockApi, type StockMaterial } from "../../api/stock";
@@ -14,9 +14,10 @@ import { useI18n } from "../../lib/i18n";
 import type { Id } from "../../types";
 import { StockExpiryReport } from "./StockExpiryReport";
 import { StockCountDraftsDialog } from "./StockCountDraftsDialog";
+import { StockReceiptPreviewDialog } from "./StockReceiptPreviewDialog";
 import { CursorButtons, MaterialEditor, MovementList, StockCountEditor, stockAmount } from "./StockForms";
 
-type Editor = { kind: "add" | "count" } | { kind: "history" | "receipt" | "count-drafts"; material: StockMaterial };
+type Editor = { kind: "add" | "count" | "receipt-preview" } | { kind: "history" | "receipt" | "count-drafts"; material: StockMaterial };
 
 export function InternalStockPage({ business, timezone }: { business: Id; timezone?: string }) {
   const { t } = useI18n();
@@ -63,6 +64,9 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
           <CalendarClock size={17} aria-hidden />{t("stock.expiry.title")}
         </Link>
         {canManage && <>
+          <Button variant="secondary" onClick={() => setEditor({ kind: "receipt-preview" })}>
+            <FileUp size={17} aria-hidden />{t("stockReceiptPreview.title")}
+          </Button>
           <Button variant="secondary" disabled={!rows.length || query.isFetching} onClick={() => setEditor({ kind: "count" })}><ClipboardList size={17} aria-hidden />{t("stock.count")}</Button>
           <Button onClick={() => setEditor({ kind: "add" })}><Plus size={17} aria-hidden />{t("stock.add")}</Button>
         </>}
@@ -104,6 +108,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
     {editor?.kind === "history" && <StockHistory business={business} branch={branch} timezone={timezone} material={editor.material} onClose={close} />}
     {editor?.kind === "count-drafts" && <StockCountDraftsDialog business={business} branch={branch}
       material={editor.material} timezone={timezone} onClose={close} />}
+    {editor?.kind === "receipt-preview" && <StockReceiptPreviewDialog business={business} branch={branch}
+      timezone={timezone} onClose={close} />}
   </section>;
 }
 

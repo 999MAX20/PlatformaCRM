@@ -1,0 +1,144 @@
+import { useMutation } from "@tanstack/react-query";
+import { useState } from "react";
+
+import { saveCsv } from "../../api/analyticsExports";
+import { normalizeAppError } from "../../api/appError";
+import { stockReceiptPreviewApi, type ReceiptPreview, type ReceiptPreviewInput } from "../../api/stockReceiptPreview";
+import { CrmPagination } from "../../components/crm/CrmPagination";
+import { Button } from "../../components/ui/Button";
+import { Input } from "../../components/ui/Input";
+import { Modal } from "../../components/ui/Modal";
+import { ErrorState } from "../../components/ui/StateViews";
+import { StatusNotice } from "../../components/ui/StatusNotice";
+import { dateInTimeZone, formatDate } from "../../lib/format";
+import { useI18n } from "../../lib/i18n";
+import type { Id } from "../../types";
+import { exactFinanceAmounts } from "../analytics/financeAmounts";
+import { stockAmount } from "./StockForms";
+
+const maxBytes = 512 * 1024;
+const template = "row_id,sku,unit,quantity,lot,expires_on,unit_cost\n";
+type Result = { report: ReceiptPreview; input: ReceiptPreviewInput };
+
+export function StockReceiptPreviewDialog({ business, branch, timezone, onClose }: {
+  business: Id; branch: Id; timezone?: string; onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const [fields, setFields] = useState({
+    supplier: "", document_number: "", issued_on: timezone ? dateInTimeZone(new Date(), timezone) : "",
+  });
+  const [file, setFile] = useState<File>();
+  const [fileError, setFileError] = useState<"size" | "format">();
+  const check = useMutation({
+    gcTime: 0,
+    mutationFn: async (source: File): Promise<Result | null> => {
+      const bytes = await source.arrayBuffer();
+      let csv: string;
+      try {
+        csv = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+      } catch {
+        setFileError("format");
+        return null;
+      }
+      const input = { business, branch, ...fields, csv };
+      return { report: await stockReceiptPreviewApi.preview(input), input };
+    },
+  });
+  const download = useMutation({
+    gcTime: 0,
+    mutationFn: async (result: Result) => saveCsv(
+      await stockReceiptPreviewApi.export(result.input, result.report.export_revision), "stock-receipt-preview.csv",
+    ),
+  });
+  const busy = check.isPending || download.isPending;
+  const ready = file && !fileError && fields.supplier.trim() && fields.document_number.trim() && fields.issued_on;
+  const update = (field: keyof typeof fields, value: string) => {
+    setFields({ ...fields, [field]: value });
+    check.reset();
+    download.reset();
+  };
+  return <Modal open title={t("stockReceiptPreview.title")} onClose={() => { if (!busy) onClose(); }}
+    closeOnBackdrop={!busy} size="lg">
+    <div className="min-w-0 space-y-4">
+      <p className="text-sm text-platforma-subtle">{t("stockReceiptPreview.scope")}</p>
+      <Button variant="secondary" onClick={() => saveCsv(
+        new Blob([template], { type: "text/csv;charset=utf-8" }), "stock-receipt-template.csv",
+      )}>{t("stockReceiptPreview.template")}</Button>
+      <form className="space-y-3" onSubmit={event => {
+        event.preventDefault();
+        if (!ready || !file || busy) return;
+        download.reset();
+        check.mutate(file);
+      }}>
+        <fieldset className="min-w-0 space-y-3" disabled={busy}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Input label={t("stockReceiptPreview.supplier")} value={fields.supplier} required maxLength={80}
+              onChange={event => update("supplier", event.target.value)} />
+            <Input label={t("stockReceiptPreview.documentNumber")} value={fields.document_number} required maxLength={80}
+              onChange={event => update("document_number", event.target.value)} />
+            <Input label={t("stockReceiptPreview.issuedOn")} type="date" value={fields.issued_on} required
+              onChange={event => update("issued_on", event.target.value)} />
+            <label className="flex min-w-0 flex-col gap-1 text-sm">
+              {t("stockReceiptPreview.file")}
+              <input className="platforma-focus-ring min-h-11 w-full min-w-0 rounded-control border border-platforma-border p-2"
+                type="file" accept=".csv,text/csv" required onChange={event => {
+                  const next = event.target.files?.[0];
+                  setFile(next);
+                  check.reset();
+                  download.reset();
+                  setFileError(!next ? undefined : next.size > maxBytes ? "size" : !/\.csv$/i.test(next.name) ? "format" : undefined);
+                }} />
+            </label>
+          </div>
+        </fieldset>
+        {fileError && <StatusNotice tone="warning" title={t(`financeMigration.fileError.${fileError}`)} />}
+        <Button type="submit" isLoading={check.isPending} disabled={!ready || busy}>{t("stockReceiptPreview.check")}</Button>
+      </form>
+      {check.error && <ErrorState error={check.error} />}
+      {check.data && <>
+        <ReceiptPreviewResults report={check.data.report} key={check.data.report.export_revision} />
+        {check.data.report.document && <Button variant="secondary" disabled={busy} isLoading={download.isPending}
+          onClick={() => { if (check.data) download.mutate(check.data); }}>{t("financeCashflow.export")}</Button>}
+      </>}
+      {download.error && (normalizeAppError(download.error).status === 409 ?
+        <StatusNotice tone="warning" title={t("stockReceiptPreview.exportChanged")} /> : <ErrorState error={download.error} />)}
+    </div>
+  </Modal>;
+}
+
+function ReceiptPreviewResults({ report }: { report: ReceiptPreview }) {
+  const { t, language } = useI18n();
+  const { money } = exactFinanceAmounts(language);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const rows = report.rows.slice((page - 1) * pageSize, page * pageSize);
+  const document = report.document;
+  const status = report.state === "empty" ? t("stockReceiptPreview.empty") :
+    t("stockReceiptPreview.validCount", { count: report.matched, total: report.rows.length });
+  return <section className="min-w-0 space-y-3" aria-label={t("stockReceiptPreview.results")}>
+    {document && <StatusNotice tone={document.requires_review ? "warning" : "info"}
+      title={t(`stockReceiptPreview.${document.state}`, { version: document.version })}
+      description={document.latest_version > document.version ?
+        t("stockReceiptPreview.newerVersion", { version: document.latest_version }) : undefined} />}
+    <p className="text-sm font-semibold">{status}</p>
+    <ul className="divide-y divide-platforma-border">{rows.map(row => <li key={row.row} className="min-w-0 space-y-1 py-3">
+      <p className="break-words text-sm font-semibold">
+        {t("stockReceiptPreview.row", { row: row.row })}{row.sku && ` · ${row.sku}`}
+      </p>
+      {row.material && <p className="break-words text-sm">{row.material.name}</p>}
+      <p className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-platforma-subtle">
+        {row.quantity !== null && <span>{stockAmount(row.quantity, language)} {row.unit ? t(`stock.unit.${row.unit}`) : ""}</span>}
+        {row.lot !== null && <span className="break-all">{t("stock.lotCode")} · {row.lot}</span>}
+        {row.expires_on !== null && <span>{t("stock.expiresOn")} · {formatDate(row.expires_on, "UTC", language)}</span>}
+        {row.unit_cost !== null && <span>{t("stock.unitCost")} · {money(row.unit_cost)}</span>}
+      </p>
+      {row.state === "matched" ? <p className="text-sm">{t("stockReceiptPreview.matched")}</p> :
+        <ul className="space-y-1 text-sm text-platforma-subtle">{row.issues.map(issue =>
+          <li key={issue}>{t(`stockReceiptPreview.issue.${issue}`)}</li>,
+        )}</ul>}
+    </li>)}</ul>
+    {report.rows.length > 10 && <CrmPagination compact shown={rows.length} total={report.rows.length} page={page}
+      pageSize={pageSize} onPageChange={setPage} onPageSizeChange={size => { setPageSize(size); setPage(1); }}
+      previousLabel={t("pagination.previous")} nextLabel={t("pagination.next")} />}
+  </section>;
+}

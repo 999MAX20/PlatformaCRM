@@ -75,6 +75,10 @@ def receipt_cost_visible(actor, business):
     return _receipt_cost_access(actor, business, Actions.VIEW)
 
 
+def receipt_cost_manageable(actor, business):
+    return _receipt_cost_access(actor, business, Actions.MANAGE)
+
+
 def assert_receipt_details(actor, business, kind, lines):
     details = [line["receipt_details"] for line in lines if line.get("receipt_details")]
     if not details:
@@ -82,7 +86,7 @@ def assert_receipt_details(actor, business, kind, lines):
     if kind != StockMovement.Kinds.RECEIPT or not receipt_details_enabled(business):
         raise ValidationError({"lines": "stock_receipt_details_unavailable"})
     if (any(row.get("unit_cost") is not None for row in details)
-            and not _receipt_cost_access(actor, business, Actions.MANAGE)):
+            and not receipt_cost_manageable(actor, business)):
         raise PermissionDenied("Financial management access is required for prices.")
 
 
@@ -93,7 +97,7 @@ def inventory_context(actor, business):
     return {"branches": list(accessible_branches(actor, business, active_only=True).order_by("name", "id").values("id", "name")),
             "can_manage": can_manage, "can_add_receipt_details": can_add_details,
             "can_count_lots": can_manage and lot_tracking_enabled(business),
-            "can_add_receipt_cost": can_add_details and _receipt_cost_access(actor, business, Actions.MANAGE),
+            "can_add_receipt_cost": can_add_details and receipt_cost_manageable(actor, business),
             "categories": list(StockMaterial.objects.filter(business=business).exclude(category="")
                                .order_by("category").values_list("category", flat=True).distinct())}
 
