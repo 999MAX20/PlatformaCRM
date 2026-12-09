@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { History, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { branchesApi } from "../../../api/branches";
 import { teamApi, type AccessCell } from "../../../api/team";
 import { DraftGuard } from "../../../components/actions/DraftGuard";
@@ -12,9 +12,11 @@ import { Dialog } from "../../../components/ui/Overlay";
 import { Select } from "../../../components/ui/Select";
 import { ErrorState } from "../../../components/ui/StateViews";
 import { useI18n } from "../../../lib/i18n";
+import { getPermissionScope } from "../../../lib/permissions";
 import { memberPosition, staffPositions } from "../../../lib/staffPosition";
 import type { BranchAccessSelection, Business, BusinessInvitation, Id, StaffPosition, TeamMember } from "../../../types";
 import type { ColleagueGrant } from "../../../types/identity";
+import { useAuth } from "../../auth/AuthProvider";
 import { IndividualAccessSummary, IndividualPermissions } from "../components/IndividualPermissions";
 import { SettingsSection } from "../components/SettingsLayout";
 import { SettingsQueryState } from "../components/SettingsQueryState";
@@ -171,6 +173,7 @@ function PersonAccessDialog({ business, member, employees = [], canManage, canGr
   business: Business; member?: TeamMember; employees?: TeamMember[]; canManage: boolean; canGrant: boolean; matrixDetails?: boolean; close: () => void;
 }) {
   const { t } = useI18n();
+  const { user } = useAuth();
   const cache = useQueryClient();
   const confirm = useActionConfirm();
   const editing = canGrant && (!member || member.is_active);
@@ -193,6 +196,8 @@ function PersonAccessDialog({ business, member, employees = [], canManage, canGr
   const cells = [...baseline.filter(cell => !changes.some(change => sameAction(cell, change))), ...changes];
   const dirty = changes.length > 0 || positionChanged || colleagueAccess !== undefined || !member && Boolean(email || name || phone || telegram || delivery !== "email" ||
     branches.all_branches || branches.branch_ids.length);
+  const canOpenPayroll = canGrant && business.currency === "KZT" &&
+    getPermissionScope(user, business.id, "payments", "manage") === "business";
   const save = useMutation({
     mutationFn: async () => member && revision
       ? teamApi.updateIndividualAccess({ id: member.id, updatedAt: revision, cells: changes,
@@ -242,6 +247,9 @@ function PersonAccessDialog({ business, member, employees = [], canManage, canGr
           {delivery === "whatsapp" && <Input label={t("invite.phone")} type="tel" required value={phone} onChange={event => setPhone(event.target.value)} />}
           {delivery === "telegram" && <Input label="Telegram" required value={telegram} onChange={event => setTelegram(event.target.value)} />}
         </fieldset>}
+      {member && canOpenPayroll && !dirty && !save.isPending &&
+        <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+          to={`/app/finance/payroll/terms?member=${member.id}`}>{t("payrollFixedTerms.title")}</Link>}
       {!member && canGrant && <fieldset disabled={save.isPending}>
         <legend className="text-base font-semibold">{t("branches.access")}</legend>
         <SettingsQueryState queries={[branchQuery]} />
