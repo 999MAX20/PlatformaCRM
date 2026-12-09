@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { normalizeAppError } from "../../api/appError";
-import { audiences, loyaltyProgramsApi, type Audience, type LoyaltyDraft, type LoyaltyTerms } from "../../api/loyaltyPrograms";
+import { audiences, loyaltyProgramsApi, type Audience, type LoyaltyDraft, type LoyaltyExpiry, type LoyaltyTerms } from "../../api/loyaltyPrograms";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
 import { Surface } from "../../components/ui/Card";
@@ -17,6 +17,7 @@ import { dateInTimeZone, formatDate } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import type { Business, Id } from "../../types";
 import { useAuth } from "../auth/AuthProvider";
+import { LoyaltyExpiryPreview } from "./LoyaltyExpiryPreview";
 
 const linkStyle = "platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4";
 const audienceLabels = { b2c: "B2C", b2b: "B2B", b2b2c: "B2B2C" };
@@ -106,6 +107,7 @@ function LoyaltyWorkspace({ business, user }: { business: Business; user: Id }) 
         <Button variant="secondary" disabled={!data.next} onClick={() => setCursors(current => [...current, data.next ?? undefined])}>{t("pagination.next")}</Button>
       </div>}
       {editor && data.can_edit && <DraftEditor business={business.id} initial={editor === "new" ? undefined : editor}
+        canConfigureExpiry={data.can_configure_expiry === true}
         onClose={() => setEditor(undefined)} onSave={row => {
           setEditor(undefined);
           setAudience(row.audience);
@@ -126,23 +128,29 @@ function DraftSummary({ draft }: { draft: LoyaltyDraft }) {
     <span>{t(`loyaltyPrograms.${draft.method}Value`, { value: draft.value })}</span>
     {(draft.starts_on || draft.ends_on) && <span>{format(draft.starts_on)} – {format(draft.ends_on)}</span>}
     <span>{t("loyaltyPrograms.budget", { value: draft.budget_points ?? "—" })}</span>
+    {draft.expiry?.mode === "days" && <span>{t("loyaltyExpiry.duration", { days: draft.expiry.days })}</span>}
+    {draft.expiry?.mode === "never" && <span>{t("loyaltyExpiry.never")}</span>}
   </div>;
 }
 
-function DraftEditor({ business, initial, onClose, onSave }: {
-  business: Id; initial?: LoyaltyDraft; onClose: () => void; onSave: (row: LoyaltyDraft) => void;
+function DraftEditor({ business, initial, canConfigureExpiry, onClose, onSave }: {
+  business: Id; initial?: LoyaltyDraft; canConfigureExpiry: boolean; onClose: () => void; onSave: (row: LoyaltyDraft) => void;
 }) {
   const { t } = useI18n();
   const [audience, setAudience] = useState<Audience | "">(initial?.audience ?? "");
   const [terms, setTerms] = useState<LoyaltyTerms>(initial ?? {
     name: "", method: "fixed", value: "", starts_on: null, ends_on: null, budget_points: null, evidence: "",
   });
+  const [expiryMode, setExpiryMode] = useState<LoyaltyExpiry["mode"] | "">(initial?.expiry?.mode ?? "");
+  const [expiryDays, setExpiryDays] = useState(initial?.expiry?.days?.toString() ?? "");
+  const expiry: LoyaltyExpiry | null = expiryMode === "never" ? { mode: "never", days: null } :
+    expiryMode === "days" ? { mode: "days", days: Number(expiryDays) } : null;
   const attempt = useRef<{ payload: string; key: string }>(null);
   const save = useMutation({
     mutationFn: (target: Audience) => {
       const { name, method, starts_on, ends_on, evidence } = terms;
       const body = { name, method, starts_on, ends_on, evidence, value: terms.value.replace(",", "."),
-        budget_points: terms.budget_points?.replace(",", ".") || null };
+        budget_points: terms.budget_points?.replace(",", ".") || null, ...(canConfigureExpiry ? { expiry } : {}) };
       const payload = JSON.stringify({ target, ...body });
       if (attempt.current?.payload !== payload) attempt.current = { payload, key: crypto.randomUUID() };
       return initial ? loyaltyProgramsApi.revise(business, initial, body, attempt.current.key)
@@ -150,7 +158,8 @@ function DraftEditor({ business, initial, onClose, onSave }: {
     }, onSuccess: onSave,
   });
   const close = () => { if (!save.isPending) onClose(); };
-  const valid = Boolean(audience) && !(terms.starts_on && terms.ends_on && terms.starts_on > terms.ends_on);
+  const valid = Boolean(audience) && !(terms.starts_on && terms.ends_on && terms.starts_on > terms.ends_on) &&
+    (!canConfigureExpiry || expiry?.mode !== "days" || (Number.isInteger(expiry.days) && expiry.days >= 1 && expiry.days <= 3652058));
   return <Modal open title={t(initial ? "loyaltyPrograms.revise" : "loyaltyPrograms.create")} onClose={close}>
     <form className="space-y-3" onSubmit={event => {
       event.preventDefault(); if (audience && valid && !save.isPending) save.mutate(audience);
@@ -174,6 +183,16 @@ function DraftEditor({ business, initial, onClose, onSave }: {
           <Input type="date" label={t("kpiRules.ends")} min={terms.starts_on ?? undefined} value={terms.ends_on ?? ""}
             onChange={event => setTerms({ ...terms, ends_on: event.target.value || null })} />
         </div>
+        {canConfigureExpiry && <div className="grid gap-3 sm:grid-cols-2">
+          <Select label={t("loyaltyExpiry.label")} value={expiryMode}
+            options={[{ value: "", label: t("loyaltyExpiry.unspecified") },
+              { value: "days", label: t("loyaltyExpiry.afterDays") }, { value: "never", label: t("loyaltyExpiry.never") }]}
+            onChange={event => {
+              setExpiryMode(event.target.value === "days" || event.target.value === "never" ? event.target.value : "");
+            }} />
+          {expiryMode === "days" && <Input type="number" inputMode="numeric" min={1} max={3652058} step={1} required
+            label={t("loyaltyExpiry.days")} value={expiryDays} onChange={event => setExpiryDays(event.target.value)} />}
+        </div>}
         <Input required label={t("kpiRules.reason")} maxLength={300} value={terms.evidence}
           onChange={event => setTerms({ ...terms, evidence: event.target.value })} />
       </fieldset>
@@ -228,9 +247,11 @@ function DraftHistory({ business, user, draft, currency, onClose }: {
           <Button type="submit" isLoading={preview.isPending}>{t("loyaltyPrograms.calculate")}</Button>
           {preview.error && <ErrorState error={preview.error} />}
           {preview.data?.state === "outside_period" && <StatusNotice tone="info" title={t("loyaltyPrograms.outsidePeriod")} />}
-          {preview.data?.state === "estimate" && <StatusNotice tone="info"
-            title={t("loyaltyPrograms.points", { value: preview.data.points ?? "—" })}
-            description={t(`loyaltyPrograms.budget.${preview.data.budget}`)} />}
+          {preview.data?.state === "estimate" && <>
+            <StatusNotice tone="info" title={t("loyaltyPrograms.points", { value: preview.data.points ?? "—" })}
+              description={t(`loyaltyPrograms.budget.${preview.data.budget}`)} />
+            <LoyaltyExpiryPreview expiry={preview.data.expiry} />
+          </>}
         </form>
       </>}
     </div>

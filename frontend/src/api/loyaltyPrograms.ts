@@ -4,18 +4,21 @@ import type { Id } from "../types";
 
 export const audiences = ["b2c", "b2b", "b2b2c"] as const;
 export type Audience = typeof audiences[number];
+export type LoyaltyExpiry = { mode: "never"; days: null } | { mode: "days"; days: number };
 export type LoyaltyTerms = {
   name: string; method: "fixed" | "percent"; value: string;
   starts_on: string | null; ends_on: string | null; budget_points: string | null; evidence: string;
+  expiry?: LoyaltyExpiry | null;
 };
 export type LoyaltyDraft = LoyaltyTerms & { id: Id; revision: number; audience: Audience };
 type LoyaltyExport = { state: "ready"; revision: string } | { state: "too_many"; limit: number };
 type LoyaltyPage = { items: LoyaltyDraft[]; next: Id | null; can_edit: boolean; currency: string; can_open_customer_accounts?: boolean;
+  can_configure_expiry?: boolean;
   export?: LoyaltyExport };
 export type LoyaltyFilters = { audience?: Audience; start?: string; end?: string };
 type LoyaltyHistory = { items: LoyaltyDraft[]; next: number | null };
-type LoyaltyPreview = { revision: number; points: string | null; state: "estimate" | "outside_period";
-  budget: "unknown" | "exceeded" | "within" | "not_applicable" };
+export type LoyaltyPreview = { revision: number; points: string | null; state: "estimate" | "outside_period";
+  budget: "unknown" | "exceeded" | "within" | "not_applicable"; expiry?: LoyaltyExpiry & { expires_on: string | null } };
 type CustomerBonusAccount = { id: Id; client: Id; client_name: string; prepared_in_revision: number; created_at: string; state: "prepared" };
 type CustomerAccountPage = {
   state: "ready"; program: Id; program_name: string | null; current_revision: number | null;

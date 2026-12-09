@@ -47,6 +47,21 @@ class LoyaltyProgramDraft(models.Model):
         ]
 
 
+class LoyaltyProgramDraftExpiry(models.Model):
+    class Modes(models.TextChoices):
+        DAYS = "days", "Days after eligible event"
+        NEVER = "never", "No expiration"
+
+    draft = models.OneToOneField(LoyaltyProgramDraft, on_delete=models.PROTECT, related_name="expiry_policy")
+    mode = models.CharField(max_length=5, choices=Modes.choices)
+    days = models.PositiveIntegerField(null=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=(
+            Q(mode="days", days__isnull=False, days__gte=1) | Q(mode="never", days__isnull=True)
+        ), name="loyalty_expiry_valid_policy")]
+
+
 class CustomerBonusAccount(models.Model):
     program = models.ForeignKey(LoyaltyProgram, on_delete=models.PROTECT, related_name="customer_accounts")
     client = models.ForeignKey("clients.Client", on_delete=models.CASCADE, related_name="bonus_accounts")

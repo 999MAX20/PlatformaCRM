@@ -1,4 +1,5 @@
 import csv
+from datetime import date
 from decimal import Decimal
 from io import StringIO
 
@@ -22,7 +23,7 @@ from apps.core.idempotency import run_idempotent_crm_command
 from apps.core.models import AuditLog
 
 from . import account_exports, accounts, programs, receipt_preview
-from .models import CustomerBonusAccount, LoyaltyProgram, LoyaltyProgramDraft
+from .models import CustomerBonusAccount, LoyaltyProgram, LoyaltyProgramDraft, LoyaltyProgramDraftExpiry
 
 
 NO_STORE = {"Cache-Control": "private, no-store"}
@@ -104,6 +105,16 @@ class AccountReceiptInput(BusinessInput):
     before = serializers.IntegerField(min_value=1, max_value=MAX_ID, required=False)
 
 
+class DraftExpiryInput(serializers.Serializer):
+    mode = serializers.ChoiceField(LoyaltyProgramDraftExpiry.Modes.choices)
+    days = serializers.IntegerField(min_value=1, max_value=(date.max - date.min).days, allow_null=True, default=None)
+
+    def validate(self, data):
+        if (data["mode"] == LoyaltyProgramDraftExpiry.Modes.DAYS) != (data["days"] is not None):
+            raise ValidationError({"days": "Specify days only for a duration-based expiry."})
+        return data
+
+
 class TermsInput(serializers.Serializer):
     name = serializers.CharField(max_length=120)
     method = serializers.ChoiceField(LoyaltyProgramDraft.Methods.choices)
@@ -113,6 +124,7 @@ class TermsInput(serializers.Serializer):
     budget_points = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"),
                                              required=False, allow_null=True)
     evidence = serializers.CharField(max_length=300)
+    expiry = DraftExpiryInput(required=False, allow_null=True)
 
     def validate(self, data):
         start, end = data.get("starts_on"), data.get("ends_on")
@@ -183,6 +195,7 @@ class LoyaltyProgramViewSet(viewsets.GenericViewSet):
         return Response(metadata | {"items": rows[:50],
                          "next": rows[49]["id"] if len(rows) > 50 else None,
                          "can_edit": can_write, "can_open_customer_accounts": _may_view_customers(actor, business),
+                         "can_configure_expiry": programs.expiry_available(),
                          "currency": business.currency}, headers=NO_STORE)
 
     @action(detail=False, methods=["get"], url_path="csv")
@@ -195,8 +208,10 @@ class LoyaltyProgramViewSet(viewsets.GenericViewSet):
         columns = ("name", "audience", "state", "revision", "method", "value", "starts_on", "ends_on", "budget_points")
         output = StringIO()
         writer = csv.writer(output)
-        writer.writerow(columns)
-        writer.writerows([safe_csv_cell(row[column]) for column in columns] for row in rows)
+        writer.writerow((*columns, "expiry_mode", "expiry_days"))
+        for row in rows:
+            expiry = row.get("expiry", {})
+            writer.writerow([*[safe_csv_cell(row[column]) for column in columns], expiry.get("mode"), expiry.get("days")])
         response = HttpResponse(("\ufeff" + output.getvalue()).encode("utf-8"), content_type="text/csv; charset=utf-8", headers=NO_STORE)
         response["Content-Disposition"] = 'attachment; filename="loyalty-program-drafts.csv"'
         write_audit_log(request, AuditLog.Actions.CREATE, business, business=business,

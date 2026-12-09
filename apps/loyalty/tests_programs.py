@@ -5,6 +5,7 @@ from decimal import Decimal
 from io import StringIO
 from threading import Barrier
 from unittest import skipUnless
+from unittest.mock import patch
 from uuid import uuid4
 
 from django.db import close_old_connections, connection, connections
@@ -40,6 +41,50 @@ class ProgramFixture(SelectedFinancialSourceFixtures):
 
 
 class LoyaltyProgramTests(ProgramFixture, TestCase):
+    def test_expiry_follows_exact_draft_version_and_export(self):
+        first = self.create(expiry={"mode": "days", "days": 30})
+        self.assertEqual(first.status_code, 201, first.data)
+        program = first.data["id"]
+        self.assertEqual(first.data["expiry"], {"mode": "days", "days": 30})
+        self.assertEqual(self.preview(program).data["expiry"],
+                         {"mode": "days", "days": 30, "expires_on": date(2027, 1, 7)})
+        listing = self.api.get(self.url, self.scope | {"include_export": True}).data
+        snapshot = listing["export"]["revision"]
+        export = self.api.get(self.url + "csv/", self.scope | {"revision": snapshot})
+        row = next(csv.DictReader(StringIO(export.content.decode("utf-8-sig"))))
+        self.assertEqual((row["expiry_mode"], row["expiry_days"]), ("days", "30"))
+
+        def revise(revision, **terms):
+            return self.api.post(f"{self.url}{program}/drafts/", self.scope | {
+                "expected_revision": revision, "terms": self.terms | terms,
+            }, format="json", HTTP_IDEMPOTENCY_KEY=uuid4().hex)
+
+        inherited = revise(1, value="10")
+        self.assertEqual(inherited.data["expiry"], first.data["expiry"])
+        replacement = revise(2, expiry={"mode": "never"})
+        self.assertEqual(replacement.status_code, 201, replacement.data)
+        self.assertEqual(self.preview(program, revision=3).data["expiry"], {"mode": "never", "days": None, "expires_on": None})
+        self.assertEqual(self.preview(program, revision=1).data["expiry"]["expires_on"], date(2027, 1, 7))
+        self.assertEqual(self.api.get(self.url + "csv/", self.scope | {"revision": snapshot}).status_code, 409)
+        cleared = revise(3, expiry=None)
+        self.assertEqual(cleared.status_code, 201, cleared.data)
+        self.assertNotIn("expiry", self.preview(program, revision=4).data)
+        self.assertFalse(FinancialEvent.objects.exists())
+
+    def test_invalid_or_missing_expiry_configuration_preserves_legacy_programs(self):
+        for expiry in ({"mode": "days"}, {"mode": "days", "days": 0}, {"mode": "never", "days": 1}):
+            with self.subTest(expiry=expiry):
+                self.assertEqual(self.create(expiry=expiry).status_code, 400)
+        self.assertFalse(LoyaltyProgram.objects.exists())
+        legacy = self.create()
+        with patch("apps.loyalty.programs.expiry_available", return_value=False):
+            self.assertFalse(self.api.get(self.url, self.scope).data["can_configure_expiry"])
+            self.assertNotIn("expiry", self.preview(legacy.data["id"]).data)
+            self.assertEqual(self.create(expiry={"mode": "never"}).status_code, 503)
+            self.assertEqual(self.create().status_code, 201)
+        edge = self.create(starts_on=None, ends_on=None, expiry={"mode": "days", "days": 1})
+        self.assertIsNone(self.preview(edge.data["id"], day="9999-12-31").data["expiry"]["expires_on"])
+
     def test_dates_and_audience_restrict_latest_draft_and_export_together(self):
         early = self.create(name="=December draft").data
         self.create(name="January", starts_on="2027-01-01", ends_on="2027-01-31")

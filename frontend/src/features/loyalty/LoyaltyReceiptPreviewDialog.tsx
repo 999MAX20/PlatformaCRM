@@ -11,6 +11,7 @@ import { formatDate } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import type { Id } from "../../types";
 import { exactFinanceAmounts } from "../analytics/financeAmounts";
+import { LoyaltyExpiryPreview } from "./LoyaltyExpiryPreview";
 
 export function LoyaltyReceiptPreviewDialog({ business, program, user, account, client, close }: {
   business: Id; program: Id; user: Id; account: Id; client: Id; close: () => void;
@@ -55,9 +56,11 @@ export function LoyaltyReceiptPreviewDialog({ business, program, user, account, 
           {t("loyaltyReceipt.open", { id: result.receipt.payment })}
         </Link>
         <p className="text-sm text-platforma-subtle">{t("loyaltyReceipt.posting", { date: date(result.receipt.posting_date) })}</p>
-        {result.state === "estimate" && <StatusNotice tone="info"
-          title={t("loyaltyPrograms.points", { value: result.points === null ? "—" : decimal(result.points) })}
-          description={t(`loyaltyPrograms.budget.${result.budget}`)} />}
+        {result.state === "estimate" && <>
+          <StatusNotice tone="info" title={t("loyaltyPrograms.points", { value: result.points === null ? "—" : decimal(result.points) })}
+            description={t(`loyaltyPrograms.budget.${result.budget}`)} />
+          <LoyaltyExpiryPreview expiry={result.expiry} />
+        </>}
         {result.state === "outside_period" && <StatusNotice tone="info" title={t("loyaltyPrograms.outsidePeriod")} />}
         {result.state === "review_required" && <StatusNotice tone="warning" title={t(`loyaltyReceipt.review.${result.reason}`)} />}
       </div>}

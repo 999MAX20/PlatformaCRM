@@ -83,6 +83,26 @@ class LoyaltyReceiptPreviewTests(AccountFixture, TestCase):
                 self.assertEqual((preview["state"], preview["reason"], preview["points"]), ("review_required", reason, None))
         self.assertEqual(self.result(old).data["state"], "outside_period")
 
+    def test_receipt_expiry_estimate_uses_source_day_and_prepared_version(self):
+        own_terms = self.terms | {"starts_on": str(self.today), "ends_on": str(self.today)}
+        created = self.create(**own_terms, expiry={"mode": "days", "days": 45})
+        self.assertEqual(created.status_code, 201, created.data)
+        program = created.data["id"]
+        account = self.prepare(program, self.person)
+        self.assertEqual(account.status_code, 201, account.data)
+        payment = self.make_payment("100.50")
+        revised = self.api.post(f"{self.url}{program}/drafts/", self.scope | {
+            "expected_revision": 1, "terms": own_terms | {"expiry": {"mode": "never"}},
+        }, format="json", HTTP_IDEMPOTENCY_KEY="synthetic-expiry-replacement")
+        self.assertEqual(revised.status_code, 201, revised.data)
+        response = self.api.get(f"{self.url}{program}/customer-receipt-preview/", self.scope | {
+            "account": account.data["id"], "fact_id": FinancialEvent.objects.get(payment=payment).pk,
+        })
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["expiry"], {"mode": "days", "days": 45,
+                                                   "expires_on": self.today + timedelta(days=45)})
+        self.assertEqual(response.data["revision"], 1)
+
     def test_client_settings_access_does_not_reveal_receipt_without_network_finance(self):
         self.api.force_authenticate(self.other_owner)
         self.assertEqual(self.api.get(self.preview_url, self.params).status_code, 403)
