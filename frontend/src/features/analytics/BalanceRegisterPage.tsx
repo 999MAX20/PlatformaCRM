@@ -1,10 +1,12 @@
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { ChevronLeft } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 
 import { analyticsApi } from "../../api/analytics";
 import { analyticsExports } from "../../api/analyticsExports";
 import { normalizeAppError } from "../../api/appError";
+import { CrmListToolbar, CrmListWorkspace } from "../../components/crm/CrmListWorkspace";
 import { CrmPagination } from "../../components/crm/CrmPagination";
 import { ClientPicker } from "../../components/forms/ClientPicker";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
@@ -75,17 +77,13 @@ function BalanceWorkspace({ register, business, userId, canPickPlan }: {
   const money = (amount: string | null) => amount === null ? "—" : formatMoney(amount, data?.currency, language);
   const isDebt = register === "receivables";
   const canFilterAging = isDebt && result.data?.state === "ready" && result.data.terms_state === "ready";
-  return <section className="min-w-0 space-y-4" data-testid={`finance-${register}`}>
-    <h1 className="sr-only">{title}</h1>
-    <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4" to="/app/analytics?tab=finance">
-      {t("analyticsWorkspace.finance")}
+  return <CrmListWorkspace title={title} testId={`finance-${register}`} busy={result.isFetching} backLink={
+    <Link className="platforma-focus-ring inline-flex min-h-11 shrink-0 items-center gap-1 text-sm font-medium text-brand-700 hover:underline lg:min-h-8"
+      to="/app/analytics?tab=finance">
+      <ChevronLeft size={16} aria-hidden="true" />{t("analyticsWorkspace.finance")}
     </Link>
-    <Surface as="section" padding="md" className="space-y-3">
-      <p className="text-sm text-platforma-subtle">{t(isDebt ? "financeBalances.debtCoverage" : "financeBalances.advanceCoverage")}</p>
-      <form className={isDebt
-        ? "grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[repeat(4,minmax(0,1fr))_auto]"
-        : "grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[repeat(5,minmax(0,1fr))_auto]"}
-        onSubmit={event => {
+  }>
+    <CrmListToolbar testId="balance-register-toolbar" onSubmit={event => {
           event.preventDefault();
           if (!valid) return;
           download.reset();
@@ -97,7 +95,7 @@ function BalanceWorkspace({ register, business, userId, canPickPlan }: {
         }}>
         <Input label={t("financeBalances.asOf")} type="date" min="0002-01-01" max={today} required
           value={draft.as_of} onChange={event => setDraft({ ...draft, as_of: event.target.value })} />
-        <Select label={t("financeReconciliation.branch")} value={draft.branch || ""}
+        <Select portal label={t("financeReconciliation.branch")} value={draft.branch || ""}
           options={[{ value: "", label: t("branches.all") },
             ...(result.data?.branches || []).map(branch => ({ value: branch.id, label: branch.name })),
             { value: "unassigned", label: t("financeReconciliation.noBranch") },
@@ -105,20 +103,20 @@ function BalanceWorkspace({ register, business, userId, canPickPlan }: {
         <ClientPicker label={t("common.client")} businessId={business.id} value={draft.client ?? ""}
           placeholder={t("common.all")} showClientNumber
           onChange={client => setDraft({ ...draft, client: client || undefined, plan: undefined })} />
-        {!isDebt && canPickPlan && <Button type="button" variant="secondary" className="justify-start"
+        {!isDebt && canPickPlan && <Button type="button" variant="secondary" className="min-h-11 justify-start text-start"
           onClick={() => setChoosingPlan(true)}>{draft.plan
             ? `${t("plans.plan")} № ${draft.plan}` : t("financeBalances.choosePlan")}</Button>}
-        {canFilterAging && <Select label={t("receivableAging.label")} value={draft.aging ?? ""}
+        {canFilterAging && <Select portal label={t("receivableAging.label")} value={draft.aging ?? ""}
           options={[{ value: "", label: t("common.all") },
             ...receivableAgingStates.map(value => ({ value, label: t(`receivableAging.${value}`) }))]}
           onChange={event => setDraft({ ...draft, aging: (event.target.value || undefined) as BalanceFilters["aging"] })} />}
-        {!isDebt && <Select label={t("financeBalances.balanceState")} value={draft.balance_state ?? ""}
+        {!isDebt && <Select portal label={t("financeBalances.balanceState")} value={draft.balance_state ?? ""}
           options={[{ value: "", label: t("common.all") },
             ...advanceBalanceStates.map(value => ({ value, label: t(`financeBalances.balanceStates.${value}`) }))]}
           onChange={event => setDraft({ ...draft, balance_state: (event.target.value || undefined) as BalanceFilters["balance_state"] })} />}
-        <Button type="submit" isLoading={result.isFetching} disabled={!valid || download.isPending}>{t("financeBalances.show")}</Button>
-      </form>
-    </Surface>
+        <Button type="submit" className="min-h-11" isLoading={result.isFetching} disabled={!valid || download.isPending}>{t("financeBalances.show")}</Button>
+    </CrmListToolbar>
+    <p className="text-sm text-platforma-subtle">{t(isDebt ? "financeBalances.debtCoverage" : "financeBalances.advanceCoverage")}</p>
     {result.isFetching && !data && <LoadingState />}
     {result.error && <ErrorState error={result.error} />}
     {data?.state === "too_many" && <StatusNotice tone="info" title={t("financeBalances.tooMany", { limit: data.limit })} />}
@@ -126,21 +124,24 @@ function BalanceWorkspace({ register, business, userId, canPickPlan }: {
       {isDebt && data.terms_state === "setup_required" &&
         <StatusNotice tone="info" title={t("receivableTerms.setup")} />}
       {data.rows.length === 0 ? <EmptyState title={t("financeBalances.empty")} /> :
-        <Surface as="section" padding="md" className="space-y-3">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <dl><dt className="text-sm text-platforma-subtle">{t("financeBalances.total")}</dt>
+        <Surface as="section" padding="none" data-testid="balance-register-results">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-3 sm:px-4">
+            <dl className="min-w-0"><dt className="text-sm text-platforma-subtle">
+              {t("financeBalances.total")}
+              <time dateTime={filters.as_of} className="block text-xs sm:ms-2 sm:inline">{formatDate(filters.as_of, "UTC", language)}</time>
+            </dt>
               <dd className="text-xl font-semibold tabular-nums">{money(data.total)}</dd></dl>
-            <Button variant="secondary" isLoading={download.isPending} disabled={result.isFetching || Boolean(download.error)}
+            <Button variant="secondary" className="min-h-11" isLoading={download.isPending} disabled={result.isFetching || Boolean(download.error)}
               onClick={() => download.mutate(data.revision)}>{t("analyticsWorkspace.download")}</Button>
           </div>
-          {data.unknown_count > 0 && <p className="text-sm text-platforma-subtle">
+          {data.unknown_count > 0 && <p className="px-3 pb-3 text-sm text-platforma-subtle sm:px-4">
             {t("financeBalances.unknownCount", { count: data.unknown_count })}
           </p>}
-          {download.error && (normalizeAppError(download.error).status === 409
+          {download.error && <div className="px-3 pb-3 sm:px-4">{normalizeAppError(download.error).status === 409
             ? <StatusNotice tone="warning" title={t("financeBalances.changed")} />
-            : <ErrorState error={download.error} />)}
+            : <ErrorState error={download.error} />}</div>}
           <ul className="divide-y divide-platforma-border border-t border-platforma-border">
-            {rows.map(row => <li key={row.id} className="grid min-w-0 gap-3 py-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+            {rows.map(row => <li key={row.id} className="grid min-w-0 gap-3 px-3 py-3 sm:px-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
               <div className="min-w-0 space-y-1 break-words">
                 <p className="font-semibold">{row.client_name}</p>
                 <p className="text-sm text-platforma-subtle">{data.branches.find(branch => branch.id === row.branch)?.name ??
@@ -193,5 +194,5 @@ function BalanceWorkspace({ register, business, userId, canPickPlan }: {
         download.reset();
         void result.refetch();
       }} key={`${termsFact}:${filters.as_of}`} />}
-  </section>;
+  </CrmListWorkspace>;
 }

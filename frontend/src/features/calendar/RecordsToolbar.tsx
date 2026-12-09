@@ -2,6 +2,7 @@ import { calendarText } from "../../components/ui/calendarText";
 import { ArrowDownWideNarrow, ArrowUpWideNarrow, CalendarDays, SlidersHorizontal, X } from "lucide-react";
 import { useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { SetURLSearchParams } from "react-router";
+import { CrmListToolbar } from "../../components/crm/CrmListWorkspace";
 import { Button } from "../../components/ui/Button";
 import { RecordsPeriodPanel } from "./RecordsPeriodPanel";
 import { RecordsSearch } from "./RecordsSearch";
@@ -56,20 +57,20 @@ export function RecordsToolbar({ today, dental, params, setParams, filters, summ
   };
   const total = summary ? recordWorkflows.reduce((sum, state) => sum + (summary[state] || 0), 0) : undefined;
   return <div className="min-w-0" data-testid="records-toolbar">
-    <div className="flex min-w-0 flex-wrap items-center gap-2 lg:flex-nowrap lg:overflow-x-auto" data-testid="records-toolbar-row">
+    <CrmListToolbar testId="records-toolbar-row">
       <RecordsSearch params={params} setParams={setParams} />
       {dental && <Button type="button" variant={filters.my_practice ? "primary" : "secondary"} aria-pressed={!!filters.my_practice}
         className="h-11 shrink-0 lg:h-10" onClick={() => update(filters.my_practice ? { my_practice: "" }
           : { my_practice: "1", from: today, to: today, resource: "", responsible_user: "" })}>{t("records.myToday")}</Button>}
-      <Button ref={periodTrigger} data-calendar-trigger variant="secondary" className="h-11 w-[272px] max-w-full shrink-0 justify-between gap-2 lg:h-10" title={period} aria-label={`${t("analyticsWorkspace.period")}: ${period}`} aria-expanded={periodOpen} aria-controls={periodOpen ? "records-period-panel" : undefined} data-focus-return-id="records-period" onClick={() => setPeriodOpen(current => !current)}><span className="min-w-0 whitespace-normal">{period}</span><CalendarDays size={16} className="shrink-0" /></Button>
-      <div className="w-48 shrink-0"><Select portal aria-label={t("records.pipeline")} density="compact" className="h-11 lg:h-10" value={filters.workflow || ""} onChange={event => update({ workflow: event.target.value })} options={[
+      <Button ref={periodTrigger} data-calendar-trigger variant="secondary" className="min-h-11 w-56 max-w-full shrink-0 justify-between gap-2 lg:min-h-10 lg:w-[272px]" title={period} aria-label={`${t("analyticsWorkspace.period")}: ${period}`} aria-expanded={periodOpen} aria-controls={periodOpen ? "records-period-panel" : undefined} data-focus-return-id="records-period" onClick={() => setPeriodOpen(current => !current)}><span className="min-w-0 whitespace-normal">{period}</span><CalendarDays size={16} className="shrink-0" /></Button>
+      <div className="w-40 shrink-0 lg:w-48"><Select portal aria-label={t("records.pipeline")} density="compact" className="h-11 lg:h-10" value={filters.workflow || ""} onChange={event => update({ workflow: event.target.value })} options={[
         { value: "", label: `${t("crmFilters.allStatuses")}${total !== undefined ? ` · ${total}` : ""}` },
         { value: "not_cancelled", label: `${t("records.notCancelled")}${summary && total !== undefined ? ` · ${total - (summary.cancelled || 0)}` : ""}` },
         ...recordWorkflows.map(state => ({ value: state, label: `${t(`records.${state}`)}${summary ? ` · ${summary[state] ?? 0}` : ""}` })),
       ]} /></div>
       <Button ref={filterTrigger} variant="secondary" className="h-11 shrink-0 gap-2 lg:h-10" title={chips.map(chip => `${chip.label}: ${chip.value}`).join("; ") || undefined} aria-haspopup="dialog" aria-expanded={dialog !== null} aria-controls={dialog ? "records-filter-panel" : undefined} data-focus-return-id="records-filters" onClick={() => dialog ? closeFilters() : openFilters()}><SlidersHorizontal size={16} />{t("crmFilters.filters")}{chips.length ? ` (${chips.length})` : ""}</Button>
       <Button variant="ghost" size="icon" className="h-11 w-11 shrink-0 lg:h-10 lg:w-10" aria-label={`${t("records.ordering")}: ${t(filters.ordering === "start_at" ? "records.ascending" : "records.descending")}`} onClick={() => update({ ordering: filters.ordering === "start_at" ? "-start_at" : "start_at" })}>{filters.ordering === "start_at" ? <ArrowDownWideNarrow size={18} /> : <ArrowUpWideNarrow size={18} />}</Button>
-    </div>
+    </CrmListToolbar>
     {periodOpen && <RecordsPeriodPanel anchor={periodTrigger} from={from} to={to} today={today} onClose={closePeriod} onApply={range => { update(range); closePeriod(); }} />}
     {dialog && <CalendarPopover anchor={filterTrigger} id="records-filter-panel" label={t("crmFilters.filters")} onClose={closeFilters}>
       <form className="space-y-4" onSubmit={event => { event.preventDefault(); setParams(current => patchRecordFilters(current, draft)); closeFilters(); }}>

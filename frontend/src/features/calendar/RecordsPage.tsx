@@ -9,6 +9,7 @@ import { clientsApi } from "../../api/clients";
 import { teamApi } from "../../api/team";
 import { DraftGuard } from "../../components/actions/DraftGuard";
 import { useActionFeedback } from "../../components/actions/useActionFeedback";
+import { CrmListWorkspace } from "../../components/crm/CrmListWorkspace";
 import { CrmPagination } from "../../components/crm/CrmPagination";
 import { AppointmentForm } from "../../components/forms/AppointmentForm";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
@@ -182,7 +183,7 @@ function RecordsListPage() {
   const savedBooking = savedDentalBooking?.scope === scope && savedDentalBooking.fromCreate === createOpen
     ? savedDentalBooking.appointment : undefined;
   const recordReturnTo = `/app/appointments${dentalReturn ? `?${dentalReturn}` : ""}`;
-  return <div className="flex min-h-[calc(100dvh-var(--app-header-height)-8.5rem)] flex-col gap-4 pt-2 sm:min-h-[calc(100dvh-var(--app-header-height)-9rem)] lg:min-h-[calc(100dvh-var(--app-header-height)-2rem)]" data-testid="records-workspace" aria-busy={records.isFetching}>
+  return <CrmListWorkspace title={t("appointments.title")} testId="records-workspace" busy={records.isFetching}>
     {!isEmptyWorkspace && <RecordsToolbar params={params} setParams={setParams} today={today} dental={dental} filters={filters} summary={records.data?.summary} periodOpen={periodOpen} setPeriodOpen={setPeriodOpen}
       resources={(catalog.resources.data || []).filter(item => item.resource_type === "staff").map(item => ({ value: item.id, label: item.name }))}
       physicalResources={(catalog.resources.data || []).filter(item => item.resource_type === "room" || item.resource_type === "equipment").map(item => ({ value: item.id, label: item.name }))}
@@ -220,5 +221,5 @@ function RecordsListPage() {
           prefill={prefill}
           onSubmit={payload => create.mutateAsync(payload)} />}
     </Modal>
-  </div>;
+  </CrmListWorkspace>;
 }
