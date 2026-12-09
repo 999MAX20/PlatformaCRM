@@ -20,7 +20,7 @@ import { dateInTimeZone, formatDate, formatMoney } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import { canViewVisitPlans } from "../../lib/permissions";
 import type { Business, Id } from "../../types";
-import { receivableAgingStates, type BalanceFilters, type BalanceRegister } from "../../types/analyticsWorkspace";
+import { advanceBalanceStates, receivableAgingStates, type BalanceFilters, type BalanceRegister } from "../../types/analyticsWorkspace";
 import { useAuth } from "../auth/AuthProvider";
 import { ReceivableTermsDialog } from "../payments/ReceivableTermsDialog";
 import { AdvancePlanFilterDialog } from "./AdvancePlanFilterDialog";
@@ -82,14 +82,17 @@ function BalanceWorkspace({ register, business, userId, canPickPlan }: {
     </Link>
     <Surface as="section" padding="md" className="space-y-3">
       <p className="text-sm text-platforma-subtle">{t(isDebt ? "financeBalances.debtCoverage" : "financeBalances.advanceCoverage")}</p>
-      <form className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[repeat(4,minmax(0,1fr))_auto]"
+      <form className={isDebt
+        ? "grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[repeat(4,minmax(0,1fr))_auto]"
+        : "grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[repeat(5,minmax(0,1fr))_auto]"}
         onSubmit={event => {
           event.preventDefault();
           if (!valid) return;
           download.reset();
           setPage(1);
           if (draft.as_of === filters.as_of && draft.branch === filters.branch
-            && draft.client === filters.client && draft.plan === filters.plan && draft.aging === filters.aging) void result.refetch();
+            && draft.client === filters.client && draft.plan === filters.plan && draft.aging === filters.aging
+            && draft.balance_state === filters.balance_state) void result.refetch();
           else setFilters(draft);
         }}>
         <Input label={t("financeBalances.asOf")} type="date" min="0002-01-01" max={today} required
@@ -109,6 +112,10 @@ function BalanceWorkspace({ register, business, userId, canPickPlan }: {
           options={[{ value: "", label: t("common.all") },
             ...receivableAgingStates.map(value => ({ value, label: t(`receivableAging.${value}`) }))]}
           onChange={event => setDraft({ ...draft, aging: (event.target.value || undefined) as BalanceFilters["aging"] })} />}
+        {!isDebt && <Select label={t("financeBalances.balanceState")} value={draft.balance_state ?? ""}
+          options={[{ value: "", label: t("common.all") },
+            ...advanceBalanceStates.map(value => ({ value, label: t(`financeBalances.balanceStates.${value}`) }))]}
+          onChange={event => setDraft({ ...draft, balance_state: (event.target.value || undefined) as BalanceFilters["balance_state"] })} />}
         <Button type="submit" isLoading={result.isFetching} disabled={!valid || download.isPending}>{t("financeBalances.show")}</Button>
       </form>
     </Surface>

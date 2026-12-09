@@ -209,6 +209,31 @@ class ReceivableTermTests(TestCase):
         self.assertEqual(self.client.get(url, filters | {"export_revision": revision}).content, previous_export.content)
         self.assertEqual(Payment.objects.filter(business=self.business, kind=Payment.Kinds.RECEIPT).count(), 3)
 
+        settled = Payment.objects.create(business=self.business, client=namesake, original=namesake_receipt,
+            kind=Payment.Kinds.REFUND, amount=Decimal("75.00"), currency="KZT", method="cash", occurred_at=timezone.now(),
+            submission_id=uuid4(), request_hash="synthetic full refund", created_by=self.owner)
+        record_manual_payment_event(settled)
+        Payment.objects.create(business=self.business, client=self.patient_client, original=other_receipt,
+            kind=Payment.Kinds.REFUND, amount=Decimal("10.00"), currency="KZT", method="cash", occurred_at=timezone.now(),
+            submission_id=uuid4(), request_hash="synthetic unconfirmed refund", created_by=self.owner)
+        for balance_state, item, total, unknown_count in (
+            ("available", receipt, "140.00", 0), ("zero", namesake_receipt, "0.00", 0),
+            ("unverified", other_receipt, None, 1),
+        ):
+            selection = self.scope | {"as_of": self.today.isoformat(), "balance_state": balance_state}
+            result = self.client.get(url, selection).data
+            self.assertEqual(([row["id"] for row in result["rows"]], result["total"], result["unknown_count"]),
+                             ([item.pk], total, unknown_count))
+            exported = self.client.get(url, selection | {"export_revision": result["revision"]})
+            exported_rows = list(csv.DictReader(StringIO(exported.content.decode("utf-8"))))
+            self.assertEqual([(row["id"], row["balance"]) for row in exported_rows], [(str(item.pk), total or "")])
+            self.assertEqual(self.client.get(url, self.scope | {"as_of": self.today.isoformat(),
+                "export_revision": result["revision"]}).status_code, 409)
+        previous = self.client.get(url, self.scope | {"as_of": day, "balance_state": "available"}).data
+        self.assertEqual(previous["total"], "315.00")
+        self.assertEqual(self.client.get(url, filters | {"balance_state": "unverified"}).data["rows"], [])
+        self.assertEqual(self.register(self.today, balance_state="zero").status_code, 400)
+
         foreign = Business.objects.create(name="External plan business", slug="external-plan-business", owner=self.owner)
         external = Client.objects.create(business=foreign, full_name=namesake.full_name)
         external_plan = VisitPlan.objects.create(business=foreign, client=external, responsible_user=self.owner,

@@ -22,7 +22,7 @@ from apps.core.models import AuditLog
 from apps.scheduling.plan_selectors import readable_plans
 
 from . import receivable_terms
-from .balance_register import UNASSIGNED, balance_totals, confirmed_balances
+from .balance_register import ADVANCE_STATES, UNASSIGNED, advance_state, balance_totals, confirmed_balances
 from .financial_periods import scoped_period_business
 from .period_views import PeriodScope
 
@@ -38,6 +38,7 @@ class BalanceScope(PeriodScope):
     client = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
     plan = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
     aging = serializers.ChoiceField(receivable_terms.AGING_STATES, required=False)
+    balance_state = serializers.ChoiceField(ADVANCE_STATES, required=False)
     export_revision = serializers.RegexField(r"^[0-9a-f]{64}$", required=False)
 
 
@@ -72,10 +73,13 @@ def balance_register(request, register):
     aging = data.get("aging")
     client = data.get("client")
     plan = data.get("plan")
+    balance_state = data.get("balance_state")
     if aging is not None and register != "receivables":
         raise ValidationError({"aging": "Aging applies only to receivables."})
     if plan is not None and register != "advances":
         raise ValidationError({"plan": "The plan filter applies only to advances."})
+    if balance_state is not None and register != "advances":
+        raise ValidationError({"balance_state": "The balance state filter applies only to advances."})
     today = timezone.localdate(timezone=ZoneInfo(business.timezone))
     day = data.get("as_of", today)
     if not 2 <= day.year <= 9998 or day > today:
@@ -101,6 +105,11 @@ def balance_register(request, register):
         payload["client"] = client
     if plan is not None:
         payload["plan"] = plan
+    if balance_state is not None:
+        payload["balance_state"] = balance_state
+        if payload["state"] == "ready":
+            rows = [row for row in payload["rows"] if advance_state(row) == balance_state]
+            payload.update(rows=rows, **balance_totals(rows))
     if register == "receivables" and payload["state"] == "ready":
         payload["terms_state"] = receivable_terms.add_register_terms(business, day, payload["rows"])
         if aging is not None:

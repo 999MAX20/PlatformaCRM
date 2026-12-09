@@ -16,6 +16,7 @@ Kinds = FinancialEvent.Kinds
 ZERO = Decimal("0.00")
 SCAN_LIMIT = 5000
 UNASSIGNED = "unassigned"
+ADVANCE_STATES = ("available", "zero", "unverified")
 
 
 @dataclass
@@ -171,3 +172,10 @@ def balance_totals(rows):
     known = [Decimal(row["balance"]) for row in rows if row["balance"] is not None]
     return {"total": format(sum(known, ZERO), ".2f") if known else None,
             "unknown_count": len(rows) - len(known)}
+
+
+def advance_state(row):
+    amount = row["balance"]
+    if amount is None:
+        return "unverified"
+    return "available" if Decimal(amount) > ZERO else "zero"
