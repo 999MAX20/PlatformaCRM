@@ -1,30 +1,33 @@
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, NotFound, ValidationError
 from rest_framework.test import APIClient
 
+from apps.branches.models import ScheduleDay, SpecialistBranch
 from apps.businesses.models import Business, BusinessCapability, RolePermission
 from apps.core.domain_errors import InvalidTransition
 from apps.payments.models import BookingPriceBasis, FinancialEvent, Payment, PlanTerms
 from apps.payments.history_reconciliation import reconcile_dental_history
+from apps.payments.kpi_preview import eligible_events
 from apps.payments.plan_balances import composition, plan_money_projection
 from apps.payments.plan_corrections import preview_correction
 from apps.payments.services import record_payment
 from apps.procurement import stock
 from apps.procurement.stock_models import StockMovement
-from apps.scheduling.models import VisitPlan, VisitPlanStep
+from apps.scheduling.models import Appointment, Resource, VisitPlan, VisitPlanStep
 from apps.scheduling.plan_services import change_plan
 from apps.scheduling.services import complete_appointment, handle_appointment_created
 from . import tests_encounter_services as fixtures
 from .audit import MedicalAuditUnavailable
 from .encounter_completion import complete_primary_encounter, read_encounter_completion
 from .encounter_content import CLINICAL_FIELDS, read_encounter_revision
-from .encounter_services import save_primary_encounter_draft
+from .encounter_services import open_primary_encounter, save_primary_encounter_draft
 from .models import MedicalAuditEvent
 from .tests_patient_services import key
 
@@ -78,6 +81,87 @@ class EncounterCompletionTests(TestCase):
         with self.assertRaises(InvalidTransition):
             complete_appointment(appointment=self.appointment, actor=self.owner, reason="Synthetic")
         self.unchanged()
+
+    @override_settings(DENTAL_MEDICAL_RELEASE_ENABLED=True, DENTAL_FINANCIAL_EVENTS_ENABLED=True,
+                       GOOGLE_CALENDAR_ENABLED=False)
+    def test_prepared_visit_requires_clinical_completion_and_stays_unpaid(self):
+        for module in ("payments", "clinic_services"):
+            BusinessCapability.objects.update_or_create(business=self.business, module_key=module,
+                defaults={"is_enabled": True})
+        RolePermission.objects.create(business_role=self.role, resource="medical_records",
+                                      action="create", scope="own", is_allowed=True)
+        zone = ZoneInfo(self.business.timezone)
+        day = timezone.localdate(timezone=zone) + timedelta(days=2)
+        start = datetime.combine(day, time(10), tzinfo=zone)
+        room = Resource.objects.create(business=self.business, branch=self.first,
+                                       name="Synthetic preparation room", resource_type="room")
+        SpecialistBranch.objects.create(business=self.business, branch=self.first, resource=self.staff)
+        ScheduleDay.objects.create(business=self.business, branch=self.first, date=day,
+                                   intervals=[{"start": "09:00", "end": "18:00"}])
+        ScheduleDay.objects.create(business=self.business, branch=self.first, resource=self.staff, date=day,
+                                   intervals=[{"start": "09:00", "end": "18:00", "room": room.pk}])
+        material = stock.add_material(actor=self.owner, business=self.business, branch=self.first,
+            fields={"name": "Synthetic supply", "unit": "piece", "sku": "DF-01", "category": "", "barcode": ""}).resource
+
+        api = APIClient()
+        api.force_authenticate(self.owner)
+        response = api.post("/api/appointments/create-record-with-preparation/", {
+            "business": self.business.pk, "client": self.patient.client_id, "branch": self.first.pk,
+            "resource": self.staff.pk, "booking_reason": "Synthetic preparation",
+            "start_at": start.isoformat(),
+            "calendar_booking": {"room": room.pk, "end_at": (start + timedelta(minutes=30)).isoformat()},
+            "booking_preparation": {
+                "payment": {"amount": "24000.00", "method": "cash", "note": ""},
+                "materials": {"branch": self.first.pk, "lines": [{"material": material.pk, "quantity": "2"}]},
+            },
+        }, format="json", HTTP_IDEMPOTENCY_KEY="df-01-book")
+        self.assertEqual(response.status_code, 201, response.data)
+        visit = Appointment.objects.get(pk=response.data["id"])
+        preparation_url = f"/api/appointments/{visit.pk}/booking-preparation/"
+        preparation = api.get(preparation_url)
+        self.assertEqual(preparation.status_code, 200, preparation.data)
+        self.assertEqual(set(preparation.data), {"payment", "materials"})
+
+        def assert_no_postings():
+            self.assertFalse(Payment.objects.filter(business=self.business).exists())
+            self.assertFalse(FinancialEvent.objects.filter(business=self.business).exists())
+            self.assertFalse(StockMovement.objects.filter(material=material).exists())
+            for basis in ("rendered", "allocated"):
+                self.assertFalse(eligible_events(self.business, basis).exists())
+
+        assert_no_postings()
+        clinical_scope = {"actor": self.doctor, "business_id": self.business.pk, "patient_id": self.patient.pk}
+        draft, _ = open_primary_encounter(**clinical_scope, record_id=self.record.pk,
+            appointment_id=visit.pk, expected_patient_revision=self.patient.revision,
+            expected_appointment_updated_at=visit.updated_at, idempotency_key="df-01-open")
+        visit.refresh_from_db()
+        bypass = api.post(f"/api/appointments/{visit.pk}/complete/", {
+            "expected_updated_at": visit.updated_at.isoformat(), "reason": "Synthetic bypass",
+        }, format="json")
+        self.assertEqual(bypass.status_code, 409, bypass.data)
+        self.assertEqual(bypass.data["errors"]["medical_encounter"], "clinical_completion_required")
+        route = f"/api/medical/encounters/{draft.encounter_id}/complete/"
+        command = {"business_id": self.business.pk, "patient_id": self.patient.pk,
+                   "expected_appointment_updated_at": visit.updated_at.isoformat(), "reason": "Synthetic completion"}
+        api.force_authenticate(self.doctor)
+        incomplete = api.post(route, command | {"expected_revision": draft.revision},
+                              format="json", HTTP_IDEMPOTENCY_KEY="df-01-incomplete")
+        self.assertEqual(incomplete.status_code, 409, incomplete.data)
+        self.assertIn("diagnosis", incomplete.data["errors"]["missing_fields"])
+        visit.refresh_from_db()
+        self.assertEqual(visit.status, "created")
+        assert_no_postings()
+        final, _ = save_primary_encounter_draft(**clinical_scope, encounter_id=draft.encounter_id,
+            expected_revision=draft.revision, idempotency_key="df-01-fill",
+            content={field: "Synthetic clinical content" for field in CLINICAL_FIELDS})
+        completed = api.post(route, command | {"expected_revision": final.revision},
+                             format="json", HTTP_IDEMPOTENCY_KEY="df-01-complete")
+        self.assertEqual(completed.status_code, 200, completed.data)
+        visit.refresh_from_db()
+        self.assertEqual(visit.status, "completed")
+        assert_no_postings()
+        api.force_authenticate(self.owner)
+        self.assertEqual(api.get(preparation_url).data, preparation.data)
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_completed_exact_booked_service_recognizes_original_price(self):
@@ -181,7 +265,6 @@ class EncounterCompletionTests(TestCase):
         self.assertEqual(debt["total"], "40.00")
         self.assertEqual(debt["rows"][0]["applied"], "60.00")
         self.assertEqual(api.get(advances_url, params).data, first.data)
-        from apps.payments.kpi_preview import eligible_events
         self.assertEqual(list(eligible_events(self.business, "allocated").values_list("pk", flat=True)), [allocated.pk])
 
         command = "annul-completion"
@@ -363,7 +446,6 @@ class EncounterCompletionTests(TestCase):
         self.unchanged()
 
     def test_medical_business_requires_an_encounter_before_calendar_completion(self):
-        from apps.scheduling.models import Appointment
         other = Appointment.objects.create(business=self.business, client=self.patient.client,
             service=self.appointment.service, resource=self.appointment.resource, branch=self.first,
             start_at=self.appointment.start_at, end_at=self.appointment.end_at)

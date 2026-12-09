@@ -226,6 +226,55 @@ class InternalStockTests(TestCase):
         self.assertEqual(self.api.get(url, filters).status_code, 403)
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_visit_cost_preserves_known_lot_value_and_unknown_cost_after_request_replay(self):
+        self.business.financial_source_mode = "manual"
+        self.business.save(update_fields=["financial_source_mode"])
+        priced = self.add(name="Synthetic priced material", sku="DF06-KNOWN", initial="0")["id"]
+        unpriced = self.add(name="Synthetic unpriced material", sku="DF06-UNKNOWN", initial="1")["id"]
+        receipt_line = self.line(priced, "2") | {
+            "receipt_details": {"lot_code": "DF06-LOT", "unit_cost": "4500.00"},
+        }
+        receipt = self.post("movements/", self.scope | {
+            "kind": "receipt", "lines": [receipt_line],
+        })["items"][0]["id"]
+
+        visit_route = f"visit/{self.visit.pk}/"
+        consumption = {"business": self.business.pk,
+                       "lines": [self.line(priced, "2"), self.line(unpriced, "1")]}
+        issued = self.post(visit_route, consumption, key="df06-issue")
+        self.assertEqual(self.post(visit_route, consumption, key="df06-issue"), issued)
+        movements = StockMovement.objects.filter(appointment=self.visit)
+        self.assertEqual(movements.count(), 2)
+        self.assertEqual(set(movements.values_list("pk", flat=True)), {row["id"] for row in issued["items"]})
+        allocations = StockLotAllocation.objects.filter(movement__in=movements)
+        self.assertEqual(allocations.count(), 2)
+        known_part = allocations.get(movement__material_id=priced)
+        self.assertEqual((known_part.receipt.movement_id, known_part.quantity, known_part.unit_cost),
+                         (receipt, Decimal("2"), Decimal("4500.00")))
+        unknown_part = allocations.get(movement__material_id=unpriced)
+        self.assertIsNone(unknown_part.unit_cost)
+
+        date = str(timezone.localdate(timezone=ZoneInfo(self.business.timezone)))
+        params = self.scope | {"start": date, "end": date, "visit": self.visit.pk}
+        url = "/api/analytics/reports/material-costs/"
+        report = self.api.get(url, params)
+        self.assertEqual(report.status_code, 200, report.data)
+        self.assertEqual(Decimal(report.data["known_cost"]), Decimal("9000.00"))
+        self.assertEqual(report.data["incomplete_visits"], 1)
+        row, = report.data["rows"]
+        self.assertEqual(row["status"], "partial")
+        parts = {part["movement"]: part for part in row["parts"]}
+        self.assertEqual(Decimal(parts[known_part.movement_id]["cost"]), Decimal("9000.00"))
+        self.assertEqual(parts[known_part.movement_id]["receipt"], receipt)
+        self.assertIsNone(parts[unknown_part.movement_id]["cost"])
+        download = self.api.get(url, params | {"export_revision": report.data["revision"]})
+        self.assertEqual(download.status_code, 200)
+        costs = [line["cost"] for line in csv.DictReader(io.StringIO(download.content.decode("utf-8")))]
+        self.assertEqual(len(costs), 2)
+        self.assertIn("", costs)
+        self.assertEqual(sum(Decimal(cost) for cost in costs if cost), Decimal("9000.00"))
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_visit_chooses_usable_lots_by_expiration_then_falls_back_without_a_price(self):
         self.business.financial_source_mode = "manual"
         self.business.save(update_fields=["financial_source_mode"])
