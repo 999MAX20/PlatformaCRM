@@ -112,6 +112,56 @@ class InternalStockTests(TestCase):
         self.assertFalse(Payment.objects.exists())
         self.assertFalse(FinancialEvent.objects.exists())
 
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_required_lot_allows_physical_receipt_but_requires_explicit_usable_visit_lot(self):
+        created = self.post("", self.scope | {"name": "Tracked implant", "unit": "piece",
+            "requires_receipt_lot": True, "first_receipt_quantity": "2"})
+        material, unnumbered = created["id"], created["receipt_id"]
+        path = f"visit/{self.visit.pk}/"
+        scope = {"business": self.business.pk}
+        query = scope | {"material": material}
+        row = self.row(material)
+        self.assertTrue(row["requires_receipt_lot"])
+        self.assertEqual((Decimal(row["quantity"]), Decimal(row["numbered_quantity"])), (2, 0))
+        self.assertEqual(self.api.get(f"/api/stock/{path}catalog/", scope).data["items"], [])
+        self.assertEqual(self.api.get(f"/api/stock/{path}receipt-lots/", query).data["items"], [])
+
+        def receive(lot, *, branch=None, expires=None):
+            location = self.scope | ({"branch": branch.pk} if branch else {})
+            line = {"material": material, "quantity": "1", "revision": self.row(material, **location)["revision"],
+                    "receipt_details": {"lot_code": lot}}
+            if expires:
+                line["receipt_details"]["expires_on"] = expires.isoformat()
+            return self.post("movements/", location | {"kind": "receipt", "lines": [line]})["items"][0]["id"]
+
+        today = timezone.localdate(timezone=ZoneInfo(self.business.timezone))
+        expired = receive("EXPIRED", expires=today - timedelta(days=1))
+        outside = receive("WRONG-BRANCH", branch=self.other_branch)
+        numbered = receive("CONFIRMED", expires=today + timedelta(days=1))
+        amount = self.line(material, "1")
+
+        self.api.force_authenticate(self.doctor)
+        options = self.api.get(f"/api/stock/{path}receipt-lots/", query)
+        self.assertEqual(options.status_code, 200)
+        self.assertEqual([(lot["receipt_id"], lot["lot_code"]) for lot in options.data["items"]],
+                         [(numbered, "CONFIRMED")])
+        self.assertNotIn("unit_cost", options.data["items"][0])
+        for receipt in (None, unnumbered, expired, outside):
+            line = amount if receipt is None else amount | {"confirmed_receipt": receipt}
+            self.post(path, scope | {"lines": [line]}, expect=400)
+        self.assertFalse(StockMovement.objects.filter(appointment=self.visit).exists())
+
+        payload = scope | {"lines": [amount | {"confirmed_receipt": numbered}]}
+        issued = self.post(path, payload, key="tracked-implant")
+        self.assertEqual(self.post(path, payload, key="tracked-implant"), issued)
+        movement = StockMovement.objects.get(appointment=self.visit)
+        self.assertEqual(movement.lot_allocations.get().receipt.movement_id, numbered)
+        self.assertEqual(self.api.get(f"/api/stock/{path}catalog/", scope).data["items"], [])
+        self.assertFalse(Payment.objects.filter(appointment=self.visit).exists())
+        self.assertFalse(FinancialEvent.objects.filter(business=self.business).exists())
+        self.api.force_authenticate(self.foreign)
+        self.assertEqual(self.api.get(f"/api/stock/{path}receipt-lots/", query).status_code, 404)
+
     def test_first_receipt_validation_and_failure_leave_no_new_material(self):
         fields = self.scope | {"name": "Rejected first receipt", "unit": "piece", "first_receipt_quantity": "2"}
         self.post("", fields | {"first_receipt_quantity": "0"}, expect=400)

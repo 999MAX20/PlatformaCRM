@@ -24,6 +24,10 @@ class StockMaterial(models.Model):
         indexes = [models.Index(fields=["business", "name", "id"], name="stock_material_catalog")]
 
 
+class StockMaterialLotRequirement(models.Model):
+    material = models.OneToOneField(StockMaterial, on_delete=models.PROTECT, related_name="lot_requirement")
+
+
 class StockMovement(models.Model):
     class Kinds(models.TextChoices):
         OPENING = "opening", "Opening balance"

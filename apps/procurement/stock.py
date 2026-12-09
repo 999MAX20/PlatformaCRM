@@ -4,8 +4,8 @@ from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.db import IntegrityError, connection, transaction
-from django.db.models import F, OuterRef, Prefetch, Q, Subquery, Sum, Value
-from django.db.models.functions import Coalesce
+from django.db.models import Case, Exists, F, OuterRef, Prefetch, Q, Subquery, Sum, Value, When
+from django.db.models.functions import Coalesce, Greatest, Least
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -22,8 +22,11 @@ from apps.core.permissions import accessible_businesses
 from apps.scheduling.models import Appointment
 
 from .stock_consumption_outbox import record_consumption_delivery
-from .stock_models import LOT_STOCK_IN, StockLotAllocation, StockMaterial, StockMovement, StockReceiptDetails, StockReceiptSupplier
-from .stock_lots import net_allocated_quantity, plan_lot_allocations, remaining_lots, return_origins
+from .stock_models import (
+    LOT_STOCK_IN, StockLotAllocation, StockMaterial, StockMaterialLotRequirement, StockMovement, StockReceiptDetails,
+    StockReceiptSupplier,
+)
+from .stock_lots import net_allocated_quantity, numbered_usable_lot, plan_lot_allocations, remaining_lots, return_origins
 
 
 ZERO = Decimal("0.000")
@@ -65,6 +68,10 @@ def receipt_suppliers_available():
     return StockReceiptSupplier._meta.db_table in connection.introspection.table_names()
 
 
+def lot_requirements_available():
+    return StockMaterialLotRequirement._meta.db_table in connection.introspection.table_names()
+
+
 def lot_tracking_enabled(business):
     if settings.DENTAL_FINANCIAL_EVENTS_ENABLED and business.business_type == Business.BusinessTypes.DENTISTRY:
         return True
@@ -104,6 +111,7 @@ def inventory_context(actor, business):
     can_add_details = can_manage and receipt_details_enabled(business)
     return {"branches": list(accessible_branches(actor, business, active_only=True).order_by("name", "id").values("id", "name")),
             "can_manage": can_manage, "can_add_receipt_details": can_add_details,
+            "can_require_receipt_lot": can_add_details and lot_requirements_available(),
             "can_add_receipt_supplier": can_add_details and receipt_suppliers_available(),
             "can_view_receipt_files": receipt_cost_visible(actor, business),
             "can_count_lots": can_manage and lot_tracking_enabled(business),
@@ -116,6 +124,9 @@ def material_rows(business, branch, *, search="", category="", after=0):
     latest = StockMovement.objects.filter(branch=branch, material_id=OuterRef("pk")).order_by("-pk")
     materials = StockMaterial.objects.filter(business=business, pk__gt=after).annotate(
         balance=Subquery(latest.values("quantity")[:1]), revision=Subquery(latest.values("pk")[:1]))
+    requirement = (Exists(StockMaterialLotRequirement.objects.filter(material_id=OuterRef("pk")))
+                   if lot_requirements_available() else Value(False))
+    materials = materials.annotate(requires_receipt_lot=requirement)
     if search:
         materials = materials.filter(Q(name__icontains=search) | Q(sku_key__contains=search.casefold()) | Q(barcode__icontains=search))
     if category:
@@ -124,9 +135,12 @@ def material_rows(business, branch, *, search="", category="", after=0):
 
 
 def material_item(material):
-    return {"id": material.pk, "name": material.name, "category": material.category, "sku": material.sku,
+    item = {"id": material.pk, "name": material.name, "category": material.category, "sku": material.sku,
             "barcode": material.barcode, "unit": material.unit, "quantity": str(getattr(material, "usable", material.balance) or ZERO),
             "revision": material.revision or 0}
+    if getattr(material, "requires_receipt_lot", False):
+        item["requires_receipt_lot"] = True
+    return item
 
 
 def catalog_material_item(material):
@@ -134,14 +148,48 @@ def catalog_material_item(material):
     if hasattr(material, "usable"):
         item["quantity_without_expired_lots"] = str(max(material.usable or ZERO, ZERO))
         item["quantity"] = str(material.balance or ZERO)
+    if item.get("requires_receipt_lot"):
+        item["numbered_quantity"] = str(material.numbered_quantity or ZERO)
+    return item
+
+
+def visit_material_item(material):
+    item = material_item(material)
+    if item.get("requires_receipt_lot"):
+        item["quantity"] = str(material.numbered_quantity or ZERO)
     return item
 
 
 def available_material_rows(business, branch, *, search="", after=0):
     materials = material_rows(business, branch, search=search, after=after)
-    if not lot_tracking_enabled(business):
-        return materials.filter(balance__gt=0)
-    return with_usable_quantity(materials, business, branch).filter(usable__gt=0)
+    tracked = lot_tracking_enabled(business)
+    if tracked:
+        materials = with_usable_quantity(materials, business, branch)
+    usable_lookup = "usable__gt" if tracked else "balance__gt"
+    return with_numbered_quantity(materials, business, branch).filter(
+        Q(requires_receipt_lot=True, numbered_quantity__gt=0)
+        | Q(requires_receipt_lot=False, **{usable_lookup: 0})
+    )
+
+
+def with_numbered_quantity(materials, business, branch):
+    day = timezone.localdate(timezone=ZoneInfo(business.timezone))
+    received = StockMovement.objects.filter(
+        material_id=OuterRef("pk"), branch=branch, lot_tracking=True, kind__in=LOT_STOCK_IN,
+    ).filter(numbered_usable_lot(day, "receipt_details__")).order_by().values("material_id").annotate(
+        total=Sum(F("quantity") - F("previous"))
+    ).values("total")
+    allocated = StockLotAllocation.objects.filter(
+        receipt__movement__material_id=OuterRef("pk"), receipt__movement__branch=branch,
+        receipt__movement__lot_tracking=True,
+    ).filter(numbered_usable_lot(day, "receipt__")).order_by().values("receipt__movement__material_id").annotate(
+        total=net_allocated_quantity()
+    ).values("total")
+    quantity = Coalesce(Subquery(received), Value(ZERO)) - Coalesce(Subquery(allocated), Value(ZERO))
+    return materials.annotate(numbered_quantity=Case(
+        When(requires_receipt_lot=True, then=Greatest(Value(ZERO), Least(F("balance"), quantity))),
+        default=Value(ZERO),
+    ))
 
 
 def with_usable_quantity(materials, business, branch):
@@ -260,15 +308,19 @@ def quantity_valid(material, quantity):
         raise ValidationError({"quantity": "stock_whole_quantity"})
 
 
-def add_material(*, actor, business, branch, fields, initial=None, first_receipt_quantity=None):
+def add_material(*, actor, business, branch, fields, initial=None, first_receipt_quantity=None, requires_receipt_lot=False):
     assert_catalog(actor, business, Actions.UPDATE)
     assert_branch_access(actor, business, branch, active=True)
     if initial is not None and first_receipt_quantity is not None:
         raise ValidationError({"first_receipt_quantity": "Select either an opening balance or a first receipt."})
+    if requires_receipt_lot and not (receipt_details_enabled(business) and lot_requirements_available()):
+        raise ValidationError({"requires_receipt_lot": "stock_lot_requirement_unavailable"})
     sku_key = fields["sku"].casefold()
     try:
         with transaction.atomic():
             material = StockMaterial.objects.create(business=business, sku_key=sku_key, **fields)
+            if requires_receipt_lot:
+                StockMaterialLotRequirement.objects.create(material=material)
             result = {"id": material.pk}
             if initial is not None:
                 quantity_valid(material, initial)
@@ -303,6 +355,17 @@ def can_consume(actor, business, appointment):
             and appointment.status not in {Appointment.Statuses.CANCELLED, Appointment.Statuses.NO_SHOW}
             and (appointment.status == Appointment.Statuses.COMPLETED or appointment.start_at <= timezone.now())
             and can(actor, business, Resources.APPOINTMENTS, Actions.UPDATE, appointment).allowed)
+
+
+def visit_receipt_lots(business, appointment, material_id, after):
+    if not lot_requirements_available():
+        return {"items": [], "next": None}
+    requirement = get_object_or_404(StockMaterialLotRequirement.objects.select_related("material"),
+                                    material_id=material_id, material__business=business)
+    day = timezone.localdate(timezone=ZoneInfo(business.timezone))
+    lots = remaining_lots(requirement.material, appointment.branch).filter(numbered_usable_lot(day), pk__gt=after)
+    return page(lots.order_by("pk"), lambda lot: {"id": lot.pk, "receipt_id": lot.movement_id,
+                "lot_code": lot.lot_code, "expires_on": lot.expires_on, "quantity": str(lot.remaining)})
 
 
 def visit_history(actor, business, appointment, before):
@@ -356,10 +419,19 @@ def post_movements(*, actor, business, branch, kind, lines, reason="", appointme
     materials = {item.pk: item for item in StockMaterial.objects.select_for_update().filter(business=business, pk__in=ids).order_by("pk")}
     if len(materials) != len(ids):
         raise ValidationError({"lines": "stock_invalid_material"})
+    required_lots = set()
+    if lot_requirements_available():
+        required_lots = set(StockMaterialLotRequirement.objects.filter(material_id__in=ids).values_list("material_id", flat=True))
     movements = []
     tracked = lot_tracking_enabled(business)
     for line in lines:
         material = materials[line["material"]]
+        track_movement = tracked or material.pk in required_lots
+        if kind == StockMovement.Kinds.CONSUMPTION:
+            if material.pk in required_lots and line.get("confirmed_receipt") is None:
+                raise ValidationError({"lines": "stock_confirmed_lot_required"})
+            if material.pk not in required_lots and line.get("confirmed_receipt") is not None:
+                raise ValidationError({"lines": "stock_confirmed_lot_unavailable"})
         last = StockMovement.objects.filter(branch=branch, material=material).order_by("-pk").first()
         if (last.pk if last else 0) != line["revision"]:
             raise StaleStock()
@@ -378,12 +450,12 @@ def post_movements(*, actor, business, branch, kind, lines, reason="", appointme
             quantity = previous - entered
         quantity_valid(material, quantity)
         if line.get("lot_removals"):
-            if not tracked or kind != StockMovement.Kinds.COUNT or previous <= quantity or not reason.strip():
+            if not track_movement or kind != StockMovement.Kinds.COUNT or previous <= quantity or not reason.strip():
                 raise ValidationError({"lines": "stock_invalid_lot_count"})
             for removal in line["lot_removals"]:
                 quantity_valid(material, removal["quantity"])
         movements.append(StockMovement(material=material, branch=branch, appointment_id=appointment_id, actor=actor,
-            kind=kind, previous=previous, quantity=quantity, reason=reason, lot_tracking=tracked))
+            kind=kind, previous=previous, quantity=quantity, reason=reason, lot_tracking=track_movement))
     items = StockMovement.objects.bulk_create(movements)
     details = []
     suppliers = []
@@ -400,10 +472,12 @@ def post_movements(*, actor, business, branch, kind, lines, reason="", appointme
         StockReceiptSupplier.objects.bulk_create(suppliers)
     if details:
         StockReceiptDetails.objects.bulk_create(details)
-    if tracked and any(item.previous > item.quantity for item in items):
+    if any(item.lot_tracking and item.previous > item.quantity for item in items):
         day = timezone.localdate(timezone=ZoneInfo(business.timezone))
-        allocations = [allocation for item, line in zip(items, lines, strict=True) if item.previous > item.quantity
-                       for allocation in plan_lot_allocations(item, day, line.get("lot_removals", ()))]
+        allocations = [allocation for item, line in zip(items, lines, strict=True)
+                       if item.lot_tracking and item.previous > item.quantity
+                       for allocation in plan_lot_allocations(item, day, line.get("lot_removals", ()),
+                           requires_lot=item.material_id in required_lots, confirmed_receipt=line.get("confirmed_receipt"))]
         if allocations:
             StockLotAllocation.objects.bulk_create(allocations)
     audit = write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=items[0], business=business,

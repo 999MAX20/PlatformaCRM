@@ -55,13 +55,15 @@ function subscribeToConnection(refresh: () => void) {
   };
 }
 
-export function MaterialEditor({ business, branch, categories, onClose, onExisting }: {
-  business: Id; branch: Id; categories: string[]; onClose: () => void; onExisting: (material: StockMaterial) => void;
+export function MaterialEditor({ business, branch, categories, canRequireReceiptLot, onClose, onExisting }: {
+  business: Id; branch: Id; categories: string[]; canRequireReceiptLot: boolean;
+  onClose: () => void; onExisting: (material: StockMaterial) => void;
 }) {
   const { t } = useI18n();
   const [fields, setFields] = useState({ name: "", category: "", sku: "", barcode: "", unit: "" as StockUnit | "" });
   const [initial, setInitial] = useState("");
   const [firstReceipt, setFirstReceipt] = useState(false);
+  const [lotRequired, setLotRequired] = useState(false);
   const categoryId = useId();
   const key = useStockKey();
   const message = useStockError();
@@ -86,7 +88,7 @@ export function MaterialEditor({ business, branch, categories, onClose, onExisti
     canSubmit={Boolean(fields.unit) && (!firstReceipt || Number(initial) > 0)} queryKeys={["stock"]} onClose={onClose} errorMessage={message} save={() => {
     if (!fields.unit) throw new Error(t("stock.chooseUnit"));
     const quantity = firstReceipt ? { first_receipt_quantity: initial } : initial !== "" ? { initial } : {};
-    const body = { ...fields, unit: fields.unit, ...quantity };
+    const body = { ...fields, unit: fields.unit, ...quantity, ...(lotRequired ? { requires_receipt_lot: true } : {}) };
     return stockApi.add(business, branch, body, key(body));
   }}>
     <Input label={t("management.name")} required maxLength={180} value={fields.name} onChange={event => setFields({ ...fields, name: event.target.value })} />
@@ -99,6 +101,14 @@ export function MaterialEditor({ business, branch, categories, onClose, onExisti
       <Input label={t("stock.sku")} maxLength={80} value={fields.sku} onChange={event => setFields({ ...fields, sku: event.target.value })} />
       <Input label={t("stock.barcode")} maxLength={80} value={fields.barcode} onChange={event => setFields({ ...fields, barcode: event.target.value })} />
     </div>
+    {(canRequireReceiptLot || lotRequired) && <div className="space-y-1">
+      <label className="flex min-h-11 items-center gap-2 text-sm">
+        <input type="checkbox" className="size-4 accent-brand-600" checked={lotRequired}
+          onChange={event => setLotRequired(event.target.checked)} />
+        {t("stock.requireReceiptLot")}
+      </label>
+      {lotRequired && <p className="text-sm text-platforma-subtle">{t("stock.requireReceiptLotHelp")}</p>}
+    </div>}
     {similar.length > 0 && <div className="space-y-2 rounded-control border border-platforma-border p-3" aria-live="polite">
       <p className="font-medium">{t("stock.materialMatches")}</p>
       <ul className="max-h-48 space-y-2 overflow-y-auto">{similar.map(row => <li className="flex flex-wrap items-center justify-between gap-2" key={row.id}>
@@ -284,6 +294,7 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
       }
     }}>
     {kind === "count" && <p className="text-sm text-platforma-subtle">{t("stock.countHelp")}</p>}
+    {material?.requires_receipt_lot && <p className="text-sm text-platforma-subtle">{t("stock.requireReceiptLotHelp")}</p>}
     {material && <div className="space-y-2 text-sm text-platforma-subtle" role="status">
       {!online && <p>{t("stock.receiptOffline")}</p>}
       {awaitingReceipt ? <p>{t(expiredRetry ? "stock.receiptRetryExpired" : "stock.receiptUnconfirmed")}</p> :

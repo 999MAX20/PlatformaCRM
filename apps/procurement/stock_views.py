@@ -58,6 +58,7 @@ class MaterialInput(BranchScope):
     category = serializers.CharField(max_length=80, allow_blank=True, default="")
     sku = serializers.CharField(max_length=80, allow_blank=True, default="")
     barcode = serializers.CharField(max_length=80, allow_blank=True, default="")
+    requires_receipt_lot = serializers.BooleanField(required=False)
     unit = serializers.ChoiceField(choices=StockMaterial.Units.choices)
     initial = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=Decimal(0), required=False)
     first_receipt_quantity = serializers.DecimalField(max_digits=12, decimal_places=3,
@@ -107,8 +108,17 @@ class VisitCatalogScope(BusinessScope):
     after = serializers.IntegerField(min_value=0, default=0)
 
 
+class VisitReceiptLotsScope(BusinessScope):
+    material = serializers.IntegerField(min_value=1)
+    after = serializers.IntegerField(min_value=0, default=0)
+
+
+class VisitMovementLine(MovementLine):
+    confirmed_receipt = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
+
+
 class VisitMovementInput(BusinessScope):
-    lines = MovementLine(many=True, min_length=1, max_length=50)
+    lines = VisitMovementLine(many=True, min_length=1, max_length=50)
     preparation_token = serializers.UUIDField(required=False)
 
 
@@ -176,6 +186,7 @@ class StockViewSet(viewsets.GenericViewSet):
         rows = stock.material_rows(business, branch, search=data["search"], category=data["category"], after=data["after"])
         if stock.lot_tracking_enabled(business):
             rows = stock.with_usable_quantity(rows, business, branch)
+        rows = stock.with_numbered_quantity(rows, business, branch)
         return Response(stock.page(rows, stock.catalog_material_item))
 
     @action(detail=False, methods=["get"])
@@ -196,7 +207,8 @@ class StockViewSet(viewsets.GenericViewSet):
         fields = {field: data[field] for field in ("name", "category", "sku", "barcode", "unit")}
         return self.command(business, "create", data,
             lambda: stock.add_material(actor=actor, business=business, branch=branch, fields=fields,
-                initial=data.get("initial"), first_receipt_quantity=data.get("first_receipt_quantity")))
+                initial=data.get("initial"), first_receipt_quantity=data.get("first_receipt_quantity"),
+                requires_receipt_lot=data.get("requires_receipt_lot", False)))
 
     @action(detail=True, methods=["get"], url_path="history", url_name="history")
     def history(self, request, pk=None):
@@ -274,4 +286,15 @@ class StockViewSet(viewsets.GenericViewSet):
         if not stock.can_consume(actor, business, appointment):
             raise PermissionDenied()
         rows = stock.available_material_rows(business, appointment.branch, search=data["search"], after=data["after"])
-        return Response(stock.page(rows, stock.material_item))
+        return Response(stock.page(rows, stock.visit_material_item))
+
+    @action(detail=False, methods=["get"], url_path=r"visit/(?P<appointment_id>\d+)/receipt-lots")
+    def visit_receipt_lots(self, request, appointment_id=None):
+        data = validated(VisitReceiptLotsScope, request.query_params)
+        actor = request.user
+        business = stock.stock_business(actor, data["business"])
+        appointment = stock.appointment_for(actor, business, appointment_id)
+        if not stock.can_consume(actor, business, appointment):
+            raise PermissionDenied()
+        return Response(stock.visit_receipt_lots(business, appointment, data["material"], data["after"]),
+                        headers={"Cache-Control": "private, no-store"})

@@ -63,6 +63,7 @@ export function InternalStockPage({ business, timezone }: { business: Id; timezo
     {branch ? <StockCatalog key={`${business}:${branch.id}`} business={business} timezone={timezone} branch={branch.id} branches={branches} categories={categories}
       canManage={canManage} canViewFiles={canViewFiles} canAddReceiptDetails={context.data.can_add_receipt_details === true}
       canAddReceiptCost={context.data.can_add_receipt_cost === true} canAddReceiptSupplier={context.data.can_add_receipt_supplier === true}
+      canRequireReceiptLot={context.data.can_require_receipt_lot === true}
       canCountLots={context.data.can_count_lots === true}
       setBranch={id => { setSelected(id); setParams({ branch: String(id) }); }} /> : <section className="space-y-3"><h2 className="text-xl font-semibold">{t("management.stock.title")}</h2>
       <p className="text-sm text-platforma-subtle">{t("stock.noBranch")}</p></section>}
@@ -70,10 +71,10 @@ export function InternalStockPage({ business, timezone }: { business: Id; timezo
 }
 
 function StockCatalog({ business, timezone, branch, branches, categories, canManage, canViewFiles, canAddReceiptDetails,
-  canAddReceiptCost, canAddReceiptSupplier, canCountLots, setBranch }: {
+  canAddReceiptCost, canAddReceiptSupplier, canRequireReceiptLot, canCountLots, setBranch }: {
   business: Id; timezone?: string; branch: Id; branches: { id: Id; name: string }[]; categories: string[]; canManage: boolean;
   canViewFiles?: boolean; canAddReceiptDetails: boolean; canAddReceiptCost: boolean; canAddReceiptSupplier: boolean;
-  canCountLots: boolean; setBranch: (id: Id) => void;
+  canRequireReceiptLot: boolean; canCountLots: boolean; setBranch: (id: Id) => void;
 }) {
   const { t, language } = useI18n();
   const [search, setSearch] = useState("");
@@ -136,6 +137,9 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
               <span className="block text-xs font-medium text-platforma-subtle">{t("stock.quantityWithoutExpiredLots", {
                 quantity: stockAmount(row.quantity_without_expired_lots, language),
               })}</span>}
+            {row.numbered_quantity !== undefined && <span className="block text-xs font-medium text-platforma-subtle">
+              {t("stock.numberedQuantity", { quantity: stockAmount(row.numbered_quantity, language) })}
+            </span>}
           </td>
           <td data-label={t(headers[4])}><ActionMenu label={`${t("management.actions")} · ${row.name}`} items={[
             { key: "history", label: t("stock.history"), icon: History, onSelect: () => setEditor({ kind: "history", material: row }) },
@@ -150,7 +154,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
       </table>
       <CursorButtons cursors={cursors} next={query.data?.next ?? null} previousPage={() => setCursors(current => current.slice(0, -1))} nextPage={cursor => setCursors(current => [...current, cursor])} />
     </> : <div className="border-t border-platforma-border py-12 text-center text-sm text-platforma-subtle">{t(term || category ? "management.noResults" : "stock.empty")}</div>}
-    {editor?.kind === "add" && <MaterialEditor business={business} branch={branch} categories={categories} onClose={close}
+    {editor?.kind === "add" && <MaterialEditor business={business} branch={branch} categories={categories}
+      canRequireReceiptLot={canRequireReceiptLot} onClose={close}
       onExisting={material => setEditor({ kind: "receipt", material })} />}
     {editor?.kind === "count" && <StockCountEditor business={business} branch={branch} rows={rows} kind="count"
       canCountLots={canCountLots} onClose={close} />}

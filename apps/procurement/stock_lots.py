@@ -1,7 +1,7 @@
 """Select usable received lots while the stock material row is locked."""
 from decimal import Decimal
 
-from django.db.models import Case, F, Sum, Value, When
+from django.db.models import Case, F, Q, Sum, Value, When
 from django.db.models.functions import Coalesce
 from rest_framework.exceptions import ValidationError
 
@@ -44,6 +44,12 @@ def remaining_lots(material, branch):
     return branch_remaining_lots(material.business_id, branch).filter(movement__material=material)
 
 
+def numbered_usable_lot(day, prefix=""):
+    return (Q(**{f"{prefix}expires_on__isnull": True}) | Q(**{f"{prefix}expires_on__gte": day})) & (
+        Q(**{f"{prefix}lot_code__isnull": False}) & ~Q(**{f"{prefix}lot_code": ""})
+    )
+
+
 def reconciled_lots(material, branch, balance):
     lots = list(remaining_lots(material, branch)
                 .order_by(F("expires_on").asc(nulls_last=True), "movement_id"))
@@ -56,11 +62,18 @@ def reconciled_lots(material, branch, balance):
     return lots, untracked
 
 
-def plan_lot_allocations(movement, day, selected=()):
+def plan_lot_allocations(movement, day, selected=(), *, requires_lot=False, confirmed_receipt=None):
     lots, untracked = reconciled_lots(movement.material, movement.branch, movement.previous)
     required = movement.previous - movement.quantity
     if movement.kind == StockMovement.Kinds.COUNT:
         return count_allocations(movement, lots, selected, required, untracked)
+    if requires_lot:
+        lot = next((lot for lot in lots if lot.movement_id == confirmed_receipt and lot.lot_code
+                    and (lot.expires_on is None or lot.expires_on >= day)), None)
+        if lot is None or required > lot.remaining:
+            raise ValidationError({"lines": "stock_confirmed_lot_unavailable"})
+        return [StockLotAllocation(movement=movement, receipt=lot, quantity=required,
+                                   unit_cost=lot.unit_cost, currency=lot.currency)]
     allocations = []
     for lot in lots:
         if required == ZERO:
