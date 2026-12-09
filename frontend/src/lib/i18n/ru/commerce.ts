@@ -935,6 +935,7 @@ export const commerce: Record<string, string> = {
   "payablesPreview.requested_quantity": "Запрошено из остатка поставки",
   "payablesPreview.pending_quantity": "Осталось поставить",
   "payablesPreview.unrequested_quantity": "Остаток без запроса",
+  "payablesPreview.fulfilled_percent": "Исполнение поставки",
   "payablesPreview.contract_amount": "Сумма договора",
   "payablesPreview.accepted_amount": "Сумма принятых счетов",
   "payablesPreview.paid_amount": "Оплачено с учётом возвратов",

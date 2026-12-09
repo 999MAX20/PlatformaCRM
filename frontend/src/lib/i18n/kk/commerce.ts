@@ -726,6 +726,7 @@ export const commerce: Record<string, string> = {
   "payablesPreview.requested_quantity": "Қалған көлемнен сұратылған саны",
   "payablesPreview.pending_quantity": "Жеткізілмегені",
   "payablesPreview.unrequested_quantity": "Сұратылмаған қалдық",
+  "payablesPreview.fulfilled_percent": "Жеткізудің орындалуы",
   "payablesPreview.contract_amount": "Шарт сомасы",
   "payablesPreview.accepted_amount": "Қабылданған шоттар сомасы",
   "payablesPreview.paid_amount": "Қайтарымдарды есептегендегі төлемдер",

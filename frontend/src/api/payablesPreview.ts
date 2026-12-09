@@ -16,6 +16,7 @@ type PayablesResult = PayablesInputs & {
   currency: "KZT";
   pending_quantity: string | null;
   unrequested_quantity: string | null;
+  fulfilled_percent: string | null;
   unapplied_advance: string | null;
   payable_amount: string | null;
 };

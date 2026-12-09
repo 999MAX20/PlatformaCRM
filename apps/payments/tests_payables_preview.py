@@ -31,6 +31,7 @@ class SupplierPayablesPreviewTests(SelectedFinancialSourceFixtures, TestCase):
         self.assertEqual(result, {
             "state": "preview", "currency": "KZT", "ordered_quantity": "100.000", "received_quantity": "35.000",
             "pending_quantity": "65.000", "requested_quantity": "10.000", "unrequested_quantity": "55.000",
+            "fulfilled_percent": "35.00",
             "contract_amount": "4000000.00", "accepted_amount": "1400000.00", "paid_amount": "4000000.00",
             "applied_amount": "1400000.00", "unapplied_advance": "2600000.00", "payable_amount": "0.00",
         })
@@ -50,6 +51,7 @@ class SupplierPayablesPreviewTests(SelectedFinancialSourceFixtures, TestCase):
         response = self.preview(scenario)
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["pending_quantity"], "4.050")
+        self.assertEqual(response.data["fulfilled_percent"], "20.19")
         self.assertIsNone(response.data["accepted_amount"])
         self.assertIsNone(response.data["unapplied_advance"])
         self.assertIsNone(response.data["payable_amount"])
@@ -57,6 +59,19 @@ class SupplierPayablesPreviewTests(SelectedFinancialSourceFixtures, TestCase):
         self.assertEqual(next(csv.DictReader(StringIO(csv_response.content.decode("utf-8"))))["payable_amount"], "")
         zero = self.preview(scenario | {"accepted_amount": "50", "applied_amount": "0"}).data
         self.assertEqual((zero["unapplied_advance"], zero["payable_amount"]), ("123.45", "50.00"))
+
+    def test_delivery_progress_preserves_missing_and_complete_boundaries(self):
+        scenario = {"ordered_quantity": "100", "requested_quantity": "0"}
+        for received, expected in ((None, None), ("0", "0.00"), ("99.999", "99.99"), ("100", "100.00")):
+            with self.subTest(received=received):
+                fields = scenario | {"received_quantity": received}
+                preview = self.preview(fields)
+                self.assertEqual(preview.status_code, 200)
+                self.assertEqual(preview.data["fulfilled_percent"], expected)
+                attachment = self.preview(fields, csv_export=True)
+                self.assertEqual(attachment.status_code, 200)
+                row = next(csv.DictReader(StringIO(attachment.content.decode("utf-8"))))
+                self.assertEqual(row["fulfilled_percent"], expected or "")
 
     def test_validation_and_finance_access_apply_to_both_routes(self):
         scenario = {"ordered_quantity": "100", "received_quantity": "35", "accepted_amount": "10", "paid_amount": "50"}

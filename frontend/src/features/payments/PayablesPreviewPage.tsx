@@ -106,6 +106,11 @@ function PayablesForm({ business }: { business: Id }) {
           <dt className="text-sm text-platforma-subtle">{t(`payablesPreview.${name}`)}</dt>
           <dd className="font-semibold">{result[name] === null ? t("payablesPreview.unknown") : decimal(result[name])}</dd>
         </div>)}
+        <div>
+          <dt className="text-sm text-platforma-subtle">{t("payablesPreview.fulfilled_percent")}</dt>
+          <dd className="font-semibold">{result.fulfilled_percent == null
+            ? t("payablesPreview.unknown") : `${decimal(result.fulfilled_percent)} %`}</dd>
+        </div>
         {exposure.map(name => <div key={name}>
           <dt className="text-sm text-platforma-subtle">{t(`payablesPreview.${name}`)}</dt>
           <dd className="font-semibold">{result[name] === null ? t("payablesPreview.unknown") : money(result[name])}</dd>

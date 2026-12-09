@@ -727,6 +727,7 @@ export const commerce: Record<string, string> = {
   "payablesPreview.requested_quantity": "Called off from remaining quantity",
   "payablesPreview.pending_quantity": "Remaining delivery",
   "payablesPreview.unrequested_quantity": "Remaining quantity not called off",
+  "payablesPreview.fulfilled_percent": "Delivery progress",
   "payablesPreview.contract_amount": "Contract amount",
   "payablesPreview.accepted_amount": "Accepted invoice amount",
   "payablesPreview.paid_amount": "Supplier payments net of refunds",

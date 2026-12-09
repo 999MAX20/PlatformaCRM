@@ -1,5 +1,7 @@
 """Calculate supplier exposure from explicitly supplied quantities and amounts."""
 
+from decimal import Decimal, ROUND_DOWN
+
 
 def supplier_exposure(
     *, ordered_quantity, received_quantity=None, requested_quantity=None,
@@ -13,6 +15,8 @@ def supplier_exposure(
         "requested_quantity": requested_quantity,
         "unrequested_quantity": None if pending_quantity is None or requested_quantity is None
         else pending_quantity - requested_quantity,
+        "fulfilled_percent": None if received_quantity is None else
+        (received_quantity * 100 / ordered_quantity).quantize(Decimal("0.01"), rounding=ROUND_DOWN),
         "contract_amount": contract_amount,
         "accepted_amount": accepted_amount,
         "paid_amount": paid_amount,
