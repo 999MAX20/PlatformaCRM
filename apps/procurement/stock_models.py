@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 from django.conf import settings
 from django.db import models
 
@@ -22,6 +24,11 @@ class StockMaterial(models.Model):
         constraints = [models.UniqueConstraint(fields=["business", "sku_key"],
             condition=~models.Q(sku_key=""), name="stock_unique_sku")]
         indexes = [models.Index(fields=["business", "name", "id"], name="stock_material_catalog")]
+
+
+class StockMaterialLabel(models.Model):
+    material = models.OneToOneField(StockMaterial, on_delete=models.PROTECT, related_name="internal_label")
+    code = models.UUIDField(default=uuid4, unique=True, editable=False)
 
 
 class StockMaterialLotRequirement(models.Model):

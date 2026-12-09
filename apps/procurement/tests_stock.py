@@ -6,7 +6,7 @@ from decimal import Decimal
 from threading import Barrier
 from unittest import skipUnless
 from unittest.mock import patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
@@ -34,7 +34,10 @@ from apps.services.models import Service
 
 from . import stock, stock_receipt_expiry
 from .stock_consumption_outbox import EVENT_TYPE, replay_consumption_audit
-from .stock_models import StockExternalAuthority, StockLotAllocation, StockMovement, StockReceiptDetails, StockReceiptSupplier, StockReturnSource
+from .stock_models import (
+    StockExternalAuthority, StockLotAllocation, StockMaterialLabel, StockMovement, StockReceiptDetails,
+    StockReceiptSupplier, StockReturnSource,
+)
 
 
 class InternalStockTests(TestCase):
@@ -81,6 +84,67 @@ class InternalStockTests(TestCase):
 
     def line(self, material, quantity):
         return {"material": material, "quantity": quantity, "revision": self.row(material)["revision"]}
+
+    def test_internal_label_resolves_only_the_exact_material_with_current_catalog_and_branch_access(self):
+        material = self.add(name="Same material", sku="FIRST")["id"]
+        other = self.add(name="Same material", sku="SECOND")["id"]
+        path = f"{material}/label/"
+        url = f"/api/stock/{path}"
+        self.assertEqual(self.api.get(url, self.scope).data, {"code": None})
+        with patch("apps.procurement.stock.write_actor_audit_log", side_effect=RuntimeError("Audit unavailable")):
+            self.post(path, self.scope, expect=500)
+        self.assertFalse(StockMaterialLabel.objects.exists())
+
+        issued = self.post(path, self.scope, expect=200)
+        self.assertEqual(set(issued), {"code"})
+        self.assertEqual(UUID(issued["code"]).version, 4)
+        self.assertEqual(self.post(path, self.scope, expect=200), issued)
+        self.assertEqual(self.post(path, self.scope | {"branch": self.other_branch.pk}, expect=200), issued)
+        scan = self.scope | {"label": issued["code"]}
+        same_names = self.api.get("/api/stock/", self.scope | {"search": "Same material"})
+        self.assertEqual([item["id"] for item in same_names.data["items"]], [material, other])
+        response = self.api.get("/api/stock/", scan)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        row, = response.data["items"]
+        self.assertEqual(row["id"], material)
+        self.assertEqual(Decimal(row["quantity"]), 10)
+        self.assertTrue({"code", "unit_cost", "appointment"}.isdisjoint(row))
+        other_branch = self.api.get("/api/stock/", scan | {"branch": self.other_branch.pk})
+        self.assertEqual(Decimal(other_branch.data["items"][0]["quantity"]), 0)
+        self.assertEqual(self.api.get("/api/stock/", scan | {"label": "bad"}).status_code, 400)
+
+        member = BusinessMember.objects.get(business=self.business, user=self.doctor)
+        member.crm_access = {"clinic_services": {"view": "business"}}
+        member.save(update_fields=["crm_access"])
+        self.api.force_authenticate(self.doctor)
+        self.assertEqual(self.api.get(url, self.scope).data, issued)
+        self.post(path, self.scope, expect=403)
+        self.assertEqual(self.api.get("/api/stock/", scan | {"branch": self.other_branch.pk}).status_code, 404)
+        member.crm_access = {"clinic_services": {"view": "none"}}
+        member.save(update_fields=["crm_access"])
+        self.assertEqual(self.api.get(url, self.scope).status_code, 403)
+        self.assertEqual(self.api.get("/api/stock/", scan).status_code, 403)
+
+        other_tenant_branch = Branch.objects.create(business=self.other_business, name="Outside")
+        other_scope = {"business": self.other_business.pk, "branch": other_tenant_branch.pk}
+        self.api.force_authenticate(self.foreign)
+        self.assertEqual(self.api.get(url, other_scope).status_code, 404)
+        self.assertEqual(self.api.get("/api/stock/", other_scope | {"label": issued["code"]}).data["items"], [])
+
+        self.api.force_authenticate(self.owner)
+        with patch("apps.procurement.stock.material_labels_available", return_value=False):
+            self.assertEqual(self.api.get("/api/stock/", self.scope).status_code, 200)
+            self.assertEqual(self.api.get(url, self.scope).status_code, 409)
+        StockExternalAuthority.objects.create(business=self.business)
+        self.assertFalse(self.api.get("/api/stock/context/", {"business": self.business.pk}).data["can_use_material_labels"])
+        self.post(path, self.scope, expect=409)
+        self.assertEqual(self.api.get("/api/stock/", scan).data["items"], [])
+        self.assertEqual(StockMaterialLabel.objects.count(), 1)
+        self.assertEqual(AuditLog.objects.filter(metadata__kind="stock_material_label_issued").count(), 1)
+        self.assertEqual(StockMovement.objects.count(), 2)
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
 
     def test_opening_count_receipt_history_branch_and_idempotency(self):
         material = self.add(key="same-create")["id"]
@@ -1709,6 +1773,32 @@ class InternalStockTests(TestCase):
 
 @skipUnless(connection.vendor == "postgresql", "Row locking requires PostgreSQL")
 class StockConcurrencyTests(TransactionTestCase):
+    def test_parallel_issue_returns_one_label_and_records_one_audit(self):
+        InternalStockTests.setUpTestData.__func__(type(self))
+        material = stock.add_material(actor=self.owner, business=self.business, branch=self.branch,
+            fields={"name": "Synthetic material label", "sku": "", "barcode": "", "category": "", "unit": "piece"}).resource
+        barrier = Barrier(2, timeout=10)
+
+        def issue():
+            close_old_connections()
+            try:
+                api = APIClient()
+                api.force_authenticate(self.owner)
+                barrier.wait()
+                response = api.post(f"/api/stock/{material.pk}/label/", {"business": self.business.pk,
+                    "branch": self.branch.pk}, format="json")
+                return response.status_code, response.data
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            commands = [pool.submit(issue) for _ in range(2)]
+            results = [command.result(timeout=20) for command in commands]
+        code = str(StockMaterialLabel.objects.get(material=material).code)
+        self.assertEqual(results, [(200, {"code": code}), (200, {"code": code})])
+        self.assertEqual(AuditLog.objects.filter(metadata__kind="stock_material_label_issued").count(), 1)
+        self.assertFalse(StockMovement.objects.exists())
+
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_recording_expired_opening_and_using_receipt_cannot_both_succeed(self):
         InternalStockTests.setUpTestData.__func__(type(self))

@@ -23,7 +23,7 @@ from apps.scheduling.models import Appointment
 
 from .stock_consumption_outbox import record_consumption_delivery
 from .stock_models import (
-    LOT_STOCK_IN, StockExternalAuthority, StockLotAllocation, StockMaterial, StockMaterialLotRequirement,
+    LOT_STOCK_IN, StockExternalAuthority, StockLotAllocation, StockMaterial, StockMaterialLabel, StockMaterialLotRequirement,
     StockMaterialPurchasePackaging, StockMovement, StockReceiptDetails, StockReceiptSupplier,
 )
 from .stock_lots import (
@@ -101,6 +101,15 @@ def purchase_packaging_available():
     return StockMaterialPurchasePackaging._meta.db_table in connection.introspection.table_names()
 
 
+def material_labels_available():
+    return StockMaterialLabel._meta.db_table in connection.introspection.table_names()
+
+
+def assert_material_labels_available():
+    if not material_labels_available():
+        raise InvalidTransition("Stock labels are unavailable until their migration is applied.")
+
+
 def lot_tracking_enabled(business):
     if settings.DENTAL_FINANCIAL_EVENTS_ENABLED and business.business_type == Business.BusinessTypes.DENTISTRY:
         return True
@@ -145,6 +154,7 @@ def inventory_context(actor, business):
             "external_authority": external_authority, "can_prepare_receipt": can_prepare,
             "can_require_receipt_lot": can_add_details and lot_requirements_available(),
             "can_manage_purchase_packaging": can_manage and purchase_packaging_available() and has_all_branch_access(actor, business),
+            "can_use_material_labels": not external_authority and material_labels_available(),
             "can_add_receipt_supplier": can_add_details and receipt_suppliers_available(),
             "can_view_receipt_files": receipt_cost_visible(actor, business),
             "can_count_lots": can_manage and lot_tracking_enabled(business),
@@ -153,13 +163,16 @@ def inventory_context(actor, business):
                                .order_by("category").values_list("category", flat=True).distinct())}
 
 
-def material_rows(business, branch, *, search="", category="", after=0):
+def material_rows(business, branch, *, search="", category="", after=0, label=None):
     latest = StockMovement.objects.filter(branch=branch, material_id=OuterRef("pk")).order_by("-pk")
     materials = StockMaterial.objects.filter(business=business, pk__gt=after).annotate(
         balance=Subquery(latest.values("quantity")[:1]), revision=Subquery(latest.values("pk")[:1]))
     requirement = (Exists(StockMaterialLotRequirement.objects.filter(material_id=OuterRef("pk")))
                    if lot_requirements_available() else Value(False))
     materials = materials.annotate(requires_receipt_lot=requirement)
+    if label is not None:
+        assert_material_labels_available()
+        materials = materials.filter(internal_label__code=label)
     if search:
         materials = materials.filter(Q(name__icontains=search) | Q(sku_key__contains=search.casefold()) | Q(barcode__icontains=search))
     if category:
@@ -170,6 +183,28 @@ def material_rows(business, branch, *, search="", category="", after=0):
 def material_identity(material):
     return {"id": material.pk, "name": material.name, "category": material.category, "sku": material.sku,
             "barcode": material.barcode, "unit": material.unit}
+
+
+def material_label(business, material_id):
+    assert_internal_authority(business)
+    assert_material_labels_available()
+    material = get_object_or_404(StockMaterial, business=business, pk=material_id)
+    code = StockMaterialLabel.objects.filter(material=material).values_list("code", flat=True).first()
+    return {"code": str(code) if code is not None else None}
+
+
+@transaction.atomic
+def issue_material_label(*, actor, business, branch, material_id):
+    assert_catalog(actor, business, Actions.UPDATE)
+    assert_branch_access(actor, business, branch, active=True)
+    assert_internal_authority(business)
+    assert_material_labels_available()
+    material = get_object_or_404(StockMaterial.objects.select_for_update(), business=business, pk=material_id)
+    label, created = StockMaterialLabel.objects.get_or_create(material=material)
+    if created:
+        write_actor_audit_log(actor=actor, action=AuditLog.Actions.CREATE, instance=material, business=business,
+            metadata={"kind": "stock_material_label_issued", "branch_id": branch.pk})
+    return {"code": str(label.code)}
 
 
 def material_item(material):

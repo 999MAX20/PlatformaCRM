@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRightLeft, CalendarClock, ClipboardList, FileUp, History, Package, PackagePlus, Plus } from "lucide-react";
+import { ArrowRightLeft, CalendarClock, ClipboardList, FileUp, History, Package, PackagePlus, Plus, QrCode } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { stockApi, stockExpiryPath, type StockMaterial } from "../../api/stock";
@@ -14,6 +14,7 @@ import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 import { useI18n } from "../../lib/i18n";
 import type { Id } from "../../types";
 import { StockExpiryReport } from "./StockExpiryReport";
+import { StockMaterialLabelDialog } from "./StockMaterialLabelDialog";
 import { StockCountDraftsDialog } from "./StockCountDraftsDialog";
 import { StockReceiptPreviewDialog } from "./StockReceiptPreviewDialog";
 import { StockReceiptFiles } from "./StockReceiptFiles";
@@ -23,7 +24,7 @@ import { CursorButtons, MaterialEditor, MovementList, PurchasePackagingEditor, S
 
 type Editor = { kind: "add" | "count" | "receipt-preview" | "transfers" } |
   ({ kind: "receipt-document" } & ReceiptDocumentDraft) |
-  { kind: "history" | "receipt" | "count-drafts" | "transfer" | "purchase-packaging"; material: StockMaterial };
+  { kind: "history" | "receipt" | "count-drafts" | "transfer" | "purchase-packaging" | "label"; material: StockMaterial };
 
 function stockId(value: string | null) {
   const id = Number(value);
@@ -41,6 +42,10 @@ export function InternalStockPage({ business, timezone }: { business: Id; timezo
   const { branches, categories, can_manage: canManage, can_view_receipt_files: canViewFiles } = context.data;
   const requestedBranch = stockId(params.get("branch"));
   const branch = branches.find(item => item.id === (requestedBranch ?? selected)) || branches[0];
+  const label = params.get("label") ?? undefined;
+  if (label !== undefined && params.has("branch") && !branches.some(item => item.id === requestedBranch)) {
+    return <ForbiddenState />;
+  }
   if (params.get("view") === "movement") {
     const branchId = stockId(params.get("branch"));
     const materialId = stockId(params.get("material"));
@@ -70,13 +75,18 @@ export function InternalStockPage({ business, timezone }: { business: Id; timezo
       setBranch={id => { setSelected(id); setParams({ view: "expiry", branch: String(id) }); }} />;
   }
   return <div className="space-y-5">
-    {branch ? <StockCatalog key={`${business}:${branch.id}`} business={business} timezone={timezone} branch={branch.id} branches={branches} categories={categories}
+    {branch ? <StockCatalog key={`${business}:${branch.id}:${label ?? ""}`} business={business} timezone={timezone} branch={branch.id} branches={branches} categories={categories}
       canManage={canManage} canViewFiles={canViewFiles} canAddReceiptDetails={context.data.can_add_receipt_details === true}
       canAddReceiptCost={context.data.can_add_receipt_cost === true} canAddReceiptSupplier={context.data.can_add_receipt_supplier === true}
       canRequireReceiptLot={context.data.can_require_receipt_lot === true}
       canManagePurchasePackaging={context.data.can_manage_purchase_packaging === true}
       canCountLots={context.data.can_count_lots === true}
-      setBranch={id => { setSelected(id); setParams({ branch: String(id) }); }} /> : <section className="space-y-3"><h2 className="text-xl font-semibold">{t("management.stock.title")}</h2>
+      label={label} canUseLabels={context.data.can_use_material_labels === true}
+      clearLabel={() => setParams({ branch: String(branch.id) }, { replace: true })}
+      setBranch={id => {
+        setSelected(id);
+        setParams(label === undefined ? { branch: String(id) } : { branch: String(id), label });
+      }} /> : <section className="space-y-3"><h2 className="text-xl font-semibold">{t("management.stock.title")}</h2>
       <p className="text-sm text-platforma-subtle">{t("stock.noBranch")}</p></section>}
   </div>;
 }
@@ -102,10 +112,12 @@ function StockExternalReceiptWorkspace({ business, branch, branches, timezone, c
 }
 
 function StockCatalog({ business, timezone, branch, branches, categories, canManage, canViewFiles, canAddReceiptDetails,
-  canAddReceiptCost, canAddReceiptSupplier, canRequireReceiptLot, canManagePurchasePackaging, canCountLots, setBranch }: {
+  canAddReceiptCost, canAddReceiptSupplier, canRequireReceiptLot, canManagePurchasePackaging, canCountLots,
+  label, clearLabel, canUseLabels, setBranch }: {
   business: Id; timezone?: string; branch: Id; branches: { id: Id; name: string }[]; categories: string[]; canManage: boolean;
   canViewFiles?: boolean; canAddReceiptDetails: boolean; canAddReceiptCost: boolean; canAddReceiptSupplier: boolean;
   canRequireReceiptLot: boolean; canManagePurchasePackaging: boolean; canCountLots: boolean; setBranch: (id: Id) => void;
+  label?: string; clearLabel: () => void; canUseLabels: boolean;
 }) {
   const { t, language } = useI18n();
   const [search, setSearch] = useState("");
@@ -114,8 +126,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
   const [editor, setEditor] = useState<Editor | null>(null);
   const [dispatched, setDispatched] = useState<Id>();
   const term = useDebouncedValue(search.trim(), 300);
-  const query = useQuery({ queryKey: ["stock", "catalog", business, branch, term, category, cursors.at(-1)],
-    queryFn: ({ signal }) => stockApi.list(business, branch, term, category, cursors.at(-1) ?? 0, signal) });
+  const query = useQuery({ queryKey: ["stock", "catalog", business, branch, term, category, cursors.at(-1), label],
+    queryFn: ({ signal }) => stockApi.list(business, branch, term, category, cursors.at(-1) ?? 0, signal, label) });
   const rows = query.data?.items || [];
   const close = () => setEditor(null);
   const headers = ["management.name", "stock.category", "stock.unit", "management.stock.quantity", "management.actions"];
@@ -139,6 +151,10 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
       </div>
     </header>
     {dispatched !== undefined && <StatusNotice tone="success" title={t("stockTransfer.dispatchedNotice", { id: dispatched })} />}
+    {label !== undefined && <div className="flex flex-wrap items-center gap-2">
+      <p className="text-sm text-platforma-subtle">{t("stock.label.filter")}</p>
+      <Button type="button" variant="ghost" onClick={clearLabel}>{t("stock.label.clear")}</Button>
+    </div>}
     <div className="management-toolbar">
       <div className="management-toolbar-search">
         <Input label={t("stock.search")} maxLength={128} value={search} onChange={event => { setSearch(event.target.value); setCursors([0]); }} />
@@ -178,6 +194,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
           </td>
           <td data-label={t(headers[4])}><ActionMenu label={`${t("management.actions")} · ${row.name}`} items={[
             { key: "history", label: t("stock.history"), icon: History, onSelect: () => setEditor({ kind: "history", material: row }) },
+            ...(canUseLabels ? [{ key: "label", label: t("stock.label.title"), icon: QrCode,
+              onSelect: () => setEditor({ kind: "label", material: row }) }] : []),
             { key: "count-drafts", label: t("stockCount.title"), icon: ClipboardList,
               onSelect: () => setEditor({ kind: "count-drafts", material: row }) },
             ...(canManagePurchasePackaging ? [{ key: "purchase-packaging", label: t("stock.purchasePackaging"), icon: Package,
@@ -190,7 +208,9 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
         </tr>)}</tbody>
       </table>
       <CursorButtons cursors={cursors} next={query.data?.next ?? null} previousPage={() => setCursors(current => current.slice(0, -1))} nextPage={cursor => setCursors(current => [...current, cursor])} />
-    </> : <div className="border-t border-platforma-border py-12 text-center text-sm text-platforma-subtle">{t(term || category ? "management.noResults" : "stock.empty")}</div>}
+    </> : <div className="border-t border-platforma-border py-12 text-center text-sm text-platforma-subtle">{t(label !== undefined || term || category ? "management.noResults" : "stock.empty")}</div>}
+    {editor?.kind === "label" && <StockMaterialLabelDialog business={business} branch={branch} material={editor.material}
+      canIssue={canManage} onClose={close} />}
     {editor?.kind === "add" && <MaterialEditor business={business} branch={branch} categories={categories}
       canRequireReceiptLot={canRequireReceiptLot} onClose={close}
       onExisting={material => setEditor({ kind: "receipt", material })} />}

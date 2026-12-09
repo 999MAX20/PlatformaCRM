@@ -34,6 +34,7 @@ class CatalogScope(BranchScope):
     category = serializers.CharField(max_length=80, allow_blank=True, default="")
     after = serializers.IntegerField(min_value=0, default=0)
     purpose = serializers.ChoiceField(choices=("receipt_match",), required=False)
+    label = serializers.UUIDField(required=False)
 
 
 class HistoryScope(BranchScope):
@@ -277,20 +278,35 @@ class StockViewSet(viewsets.GenericViewSet):
         data = validated(CatalogScope, request.query_params)
         actor, business, branch = self.scoped(data)
         stock.assert_catalog(actor, business, Actions.VIEW)
-        rows = stock.material_rows(business, branch, search=data["search"], category=data["category"], after=data["after"])
-        if data.get("purpose") == "receipt_match":
+        receipt_matching = data.get("purpose") == "receipt_match"
+        if receipt_matching:
             stock.assert_catalog(actor, business, Actions.UPDATE)
-            return Response(stock.page(rows, stock.material_identity), headers={"Cache-Control": "private, no-store"})
-        if stock.external_authority_enabled(business):
+        elif stock.external_authority_enabled(business):
             return Response({"items": [], "next": None, "state": "erp_authoritative"},
                             headers={"Cache-Control": "private, no-store"})
+        rows = stock.material_rows(business, branch, search=data["search"], category=data["category"],
+                                  after=data["after"], label=data.get("label"))
+        if receipt_matching:
+            return Response(stock.page(rows, stock.material_identity), headers={"Cache-Control": "private, no-store"})
         if stock.lot_tracking_enabled(business):
             rows = stock.with_usable_quantity(rows, business, branch)
         rows = stock.with_numbered_quantity(rows, business, branch)
         include_packaging = stock.purchase_packaging_available()
         if include_packaging:
             rows = rows.select_related("purchase_packaging")
-        return Response(stock.page(rows, lambda row: stock.catalog_material_item(row, include_purchase_packaging=include_packaging)))
+        return Response(stock.page(rows, lambda row: stock.catalog_material_item(row, include_purchase_packaging=include_packaging)),
+                        headers={"Cache-Control": "private, no-store"} if "label" in data else None)
+
+    @action(detail=True, methods=["get", "post"], url_path="label")
+    def material_label(self, request, pk=None):
+        query = request.query_params if request.method == "GET" else request.data
+        actor, business, branch = self.scoped(validated(BranchScope, query))
+        stock.assert_catalog(actor, business, Actions.VIEW)
+        if request.method == "POST":
+            payload = stock.issue_material_label(actor=actor, business=business, branch=branch, material_id=pk)
+        else:
+            payload = stock.material_label(business, pk)
+        return Response(payload, headers={"Cache-Control": "private, no-store"})
 
     @action(detail=False, methods=["get"])
     def expiry(self, request):
