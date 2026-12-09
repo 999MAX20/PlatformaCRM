@@ -665,6 +665,80 @@ class InternalStockTests(TestCase):
         }).status_code, 409)
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_lot_code_batch_confirms_each_receipt_value_without_rewriting_movements_or_dates(self):
+        materials = [self.post("", self.scope | {"name": name, "unit": "piece", "requires_receipt_lot": True})["id"]
+                     for name in ("Fresh implant", "Expired implant", "Separate implant")]
+        fresh, expired, separate = materials
+        day = timezone.localdate(timezone=ZoneInfo(self.business.timezone))
+        past = day - timedelta(days=1)
+        original_details = [
+            {"expires_on": value.isoformat(), "unit_cost": price}
+            for value, price in ((day, "10"), (past, "20"), (day, "30"))
+        ]
+        fresh_receipt, expired_receipt, separate_receipt = [
+            self.post("movements/", self.scope | {"kind": "receipt",
+                "lines": [self.line(material, "3") | {"receipt_details": details}]})["items"][0]["id"]
+            for material, details in zip(materials, original_details, strict=True)
+        ]
+        previous = self.add(name="Issued without lot number", sku="ALREADY-USED", initial="0")["id"]
+        used_receipt = self.post("movements/", self.scope | {"kind": "receipt",
+            "lines": [self.line(previous, "3") | {"receipt_details": {"unit_cost": "1"}}]})["items"][0]["id"]
+        self.post(f"visit/{self.visit.pk}/", {"business": self.business.pk, "lines": [self.line(previous, "1")]})
+
+        preview_path = "receipt-lot-codes-preview/"
+        confirm_path = "receipt-lot-codes-confirm/"
+        lines = [{"receipt": fresh_receipt, "lot_code": "FRESH-100"}, {"receipt": expired_receipt, "lot_code": "PAST-200"}]
+        payload = self.scope | {"lot_codes": lines, "reason": "Checked markings"}
+        report_url = "/api/stock/expiry/"
+        lot_filter = self.scope | {"lot_missing": "true"}
+        before = self.api.get(report_url, lot_filter).data
+        self.assertEqual([row["receipt_id"] for row in before["items"]],
+                         [fresh_receipt, expired_receipt, separate_receipt, used_receipt])
+        self.assertEqual(self.api.get(report_url, self.scope | {"export_revision": before["revision"]}).status_code, 409)
+        self.post(preview_path, payload | {"lot_codes": [lines[0], lines[0]]}, expect=400)
+        self.post(preview_path, payload | {"branch": self.other_branch.pk}, expect=404)
+        used_scope = payload | {"lot_codes": [lines[0], {"receipt": used_receipt, "lot_code": "USED"}]}
+        used = self.post(preview_path, used_scope, expect=200)
+        self.assertIsNone(used["confirmation"])
+        self.assertTrue(used["items"][1]["used"])
+
+        overlap = payload | {"lot_codes": [lines[0], {"receipt": separate_receipt, "lot_code": "SEPARATE"}]}
+        earlier = self.post(preview_path, overlap, expect=200)
+        self.post(f"{separate}/receipt-lot-code/", self.scope | {
+            "receipt": separate_receipt, "lot_code": "SEPARATE-SINGLE", "reason": "Individual confirmation",
+        }, expect=200)
+        self.post(confirm_path, overlap | {"confirmation": earlier["confirmation"]}, expect=409)
+        self.assertIsNone(StockReceiptDetails.objects.get(movement_id=fresh_receipt).lot_code)
+
+        planned = self.post(preview_path, payload, expect=200)
+        self.assertEqual(planned["lot_codes"], lines)
+        self.assertNotIn("unit_cost", planned["items"][0])
+        confirmation = payload | {"confirmation": planned["confirmation"]}
+        self.post(confirm_path, confirmation | {"lot_codes": [
+            {"receipt": fresh_receipt, "lot_code": "PAST-200"}, {"receipt": expired_receipt, "lot_code": "FRESH-100"},
+        ]}, expect=409)
+        self.api.force_authenticate(self.doctor)
+        self.post(confirm_path, confirmation, expect=403)
+        self.api.force_authenticate(self.owner)
+        prior = list(StockMovement.objects.values())
+        confirmed = self.post(confirm_path, confirmation, key="lot-code-batch", expect=200)
+        self.assertEqual(confirmed, {"receipts": [fresh_receipt, expired_receipt], "lot_codes": lines})
+        self.assertEqual(self.post(confirm_path, confirmation, key="lot-code-batch", expect=200), confirmed)
+        self.post(confirm_path, confirmation, expect=409)
+        self.assertEqual(Decimal(self.row(fresh)["numbered_quantity"]), 3)
+        self.assertEqual(Decimal(self.row(expired)["numbered_quantity"]), 0)
+        self.assertEqual(list(StockMovement.objects.values()), prior)
+        self.assertEqual([row["receipt_id"] for row in self.api.get(report_url, lot_filter).data["items"]], [used_receipt])
+        current = self.api.get(report_url, self.scope).data
+        exported = self.api.get(report_url, self.scope | {"export_revision": current["revision"]})
+        rows = list(csv.DictReader(io.StringIO(exported.content.decode("utf-8"))))[:2]
+        self.assertEqual([(row["lot_code"], row["expires_on"], Decimal(row["unit_cost"])) for row in rows],
+                         [("FRESH-100", day.isoformat(), 10), ("PAST-200", past.isoformat(), 20)])
+        self.assertEqual(AuditLog.objects.filter(metadata__kind=stock.RECEIPT_LOT_CODE_AUDIT_KIND).count(), 3)
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_external_authority_blocks_new_local_movements_but_keeps_visit_history(self):
         material = self.add(initial="0")["id"]
         line = self.line(material, "3") | {"receipt_details": {"lot_code": "BEFORE-ERP"}}

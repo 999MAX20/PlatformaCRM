@@ -102,6 +102,13 @@ def clarify_receipt_lot_code(*, actor, business, branch, material_id, receipt_id
     if previous or receipt_has_use(receipt, details):
         raise ReceiptLotCodeReviewRequired()
 
+    set_receipt_lot_code(actor, business, branch, receipt, details, lot_code, reason)
+    return CRMCommandResult(data={"receipt_id": receipt.pk, "lot_code": lot_code}, status_code=200, resource=receipt)
+
+
+def set_receipt_lot_code(actor, business, branch, receipt, details, lot_code, reason):
+    """Store a checked, previously unknown lot number while the material is locked."""
+    previous = details.lot_code if details is not None else None
     if details is None:
         StockReceiptDetails.objects.create(movement=receipt, lot_code=lot_code)
     else:
@@ -110,7 +117,6 @@ def clarify_receipt_lot_code(*, actor, business, branch, material_id, receipt_id
     write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=receipt, business=business,
         metadata={"kind": stock.RECEIPT_LOT_CODE_AUDIT_KIND, "branch_id": branch.pk, "previous_lot_code": previous,
                   "lot_code": lot_code, "reason": reason})
-    return CRMCommandResult(data={"receipt_id": receipt.pk, "lot_code": lot_code}, status_code=200, resource=receipt)
 
 
 @transaction.atomic

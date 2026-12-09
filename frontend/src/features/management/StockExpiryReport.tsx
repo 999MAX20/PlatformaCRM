@@ -31,20 +31,21 @@ export function StockExpiryReport({ business, branch, branches, canAddReceiptSup
   const [price, setPrice] = useState<LotPriceState | "">("");
   const [supplier, setSupplier] = useState<"missing" | "">("");
   const [restricted, setRestricted] = useState(false);
+  const [lotMissing, setLotMissing] = useState(false);
   const [cursors, setCursors] = useState([0]);
   const [selectedReceipts, setSelectedReceipts] = useState<Id[]>([]);
-  const [batch, setBatch] = useState<{ field: StockReceiptBatchField; receipts: Id[] }>();
+  const [batch, setBatch] = useState<{ field: StockReceiptBatchField; receipts: { id: Id; material: string }[] }>();
   const [saved, setSaved] = useState<{ field: StockReceiptBatchField; count: number }>();
   const after = cursors.at(-1) ?? 0;
   const report = useQuery({
-    queryKey: ["stock", "expiry", business, branch, window, state, price, supplier, restricted, after],
-    queryFn: ({ signal }) => stockApi.expiry(business, branch, window, state, price, supplier, after, signal, restricted),
+    queryKey: ["stock", "expiry", business, branch, window, state, price, supplier, restricted, lotMissing, after],
+    queryFn: ({ signal }) => stockApi.expiry(business, branch, window, state, price, supplier, after, signal, restricted, lotMissing),
     retry: false,
     gcTime: 0,
     placeholderData: keepPreviousData,
   });
   const download = useMutation({ mutationFn: async (revision: string) => {
-    const file = await stockApi.exportExpiry(business, branch, window, state, price, supplier, revision, restricted);
+    const file = await stockApi.exportExpiry(business, branch, window, state, price, supplier, revision, restricted, lotMissing);
     saveCsv(file, `stock-expiry-${branch}.csv`);
   }});
   const changed = normalizeAppError(download.error).status === 409;
@@ -54,14 +55,17 @@ export function StockExpiryReport({ business, branch, branches, canAddReceiptSup
   const data = report.error || report.isPlaceholderData ? undefined : report.data;
   const canSelectSuppliers = canAddReceiptSupplier && supplier === "missing";
   const canSelectExpiries = canAddReceiptDetails && state === "unknown";
+  const canSelectLotCodes = canAddReceiptDetails && lotMissing;
   const selectable = (data?.items ?? []).filter(row =>
-    (canSelectSuppliers && row.supplier_status === "missing") || (canSelectExpiries && row.is_receipt && !row.expires_on));
+    (canSelectSuppliers && row.supplier_status === "missing") ||
+    (row.is_receipt && ((canSelectExpiries && !row.expires_on) || (canSelectLotCodes && !row.lot_code))));
   const currentSelection = selectable.filter(row => selectedReceipts.includes(row.receipt_id));
-  const supplierReceipts = currentSelection.filter(row => row.supplier_status === "missing").map(row => row.receipt_id);
-  const expiryReceipts = currentSelection.filter(row => row.is_receipt && !row.expires_on).map(row => row.receipt_id);
-  const openBatch = (field: StockReceiptBatchField, receipts: Id[]) => {
+  const supplierReceipts = currentSelection.filter(row => row.supplier_status === "missing");
+  const expiryReceipts = currentSelection.filter(row => row.is_receipt && !row.expires_on);
+  const lotReceipts = currentSelection.filter(row => row.is_receipt && !row.lot_code);
+  const openBatch = (field: StockReceiptBatchField, rows: typeof currentSelection) => {
     setSaved(undefined);
-    setBatch({ field, receipts });
+    setBatch({ field, receipts: rows.map(row => ({ id: row.receipt_id, material: row.material })) });
   };
   const canFilterPrice = !report.error && report.data?.cost_coverage != null;
   const money = data?.currency && new Intl.NumberFormat(language, { style: "currency", currency: data.currency, maximumFractionDigits: 4 });
@@ -95,6 +99,10 @@ export function StockExpiryReport({ business, branch, branches, canAddReceiptSup
         options={[{ value: "", label: t("management.all") },
           { value: "restricted", label: t("stock.expiry.restricted") }]}
         onChange={event => { setRestricted(event.target.value === "restricted"); resetReportPage(); }} />
+      <Select label={t("stock.expiry.quality.lot_code")} value={lotMissing ? "missing" : ""} disabled={download.isPending}
+        options={[{ value: "", label: t("management.all") },
+          { value: "missing", label: t("stock.expiry.lotNumberMissing") }]}
+        onChange={event => { setLotMissing(event.target.value === "missing"); resetReportPage(); }} />
     </div>
     {report.isFetching && !data && <LoadingState />}
     {report.error && <ErrorState error={report.error} onReadRetry={() => {
@@ -105,7 +113,8 @@ export function StockExpiryReport({ business, branch, branches, canAddReceiptSup
         void report.refetch();
       }
     }} retrying={report.isFetching} />}
-    {saved && <StatusNotice tone="success" title={t(saved.field === "expires_on" ? "stock.expiryBatch.saved" : "stock.supplierBatch.saved",
+    {saved && <StatusNotice tone="success" title={t(saved.field === "lot_code" ? "stock.lotBatch.saved"
+      : saved.field === "expires_on" ? "stock.expiryBatch.saved" : "stock.supplierBatch.saved",
       { count: saved.count })} />}
     {data && <>
       {selectable.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3">
@@ -114,6 +123,8 @@ export function StockExpiryReport({ business, branch, branches, canAddReceiptSup
           onClick={() => openBatch("supplier_name", supplierReceipts)}>{t("stock.supplierBatch.action")}</Button>}
         {canSelectExpiries && <Button variant="secondary" disabled={expiryReceipts.length < 2 || report.isFetching}
           onClick={() => openBatch("expires_on", expiryReceipts)}>{t("stock.expiryBatch.action")}</Button>}
+        {canSelectLotCodes && <Button variant="secondary" disabled={lotReceipts.length < 2 || report.isFetching}
+          onClick={() => openBatch("lot_code", lotReceipts)}>{t("stock.lotBatch.action")}</Button>}
       </div>}
       {data.export_available ? <div className="flex justify-end">
         <Button variant="secondary" isLoading={download.isPending} disabled={changed || report.isFetching}

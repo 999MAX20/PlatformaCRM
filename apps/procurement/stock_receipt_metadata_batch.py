@@ -11,22 +11,23 @@ from apps.core.idempotency import CRMCommandResult, canonical_request_hash
 from .stock_lots import branch_remaining_lots
 from .stock_models import StockLotAllocation, StockMaterial, StockMovement
 from .stock_receipt_expiry import (
-    assert_receipt_metadata_access, assert_receipt_supplier_access, set_receipt_expiry, set_receipt_supplier,
-    unattributed_receipt_decreases,
+    assert_receipt_metadata_access, assert_receipt_supplier_access, set_receipt_expiry, set_receipt_lot_code,
+    set_receipt_supplier, unattributed_receipt_decreases,
 )
 
 
 MAX_RECEIPTS = 50
 SUPPLIER = "supplier_name"
 EXPIRY = "expires_on"
-TOKEN_SALTS = {SUPPLIER: "stock-supplier-batch", EXPIRY: "stock-expiry-batch"}
+LOT_CODE = "lot_code"
+TOKEN_SALTS = {SUPPLIER: "stock-supplier-batch", EXPIRY: "stock-expiry-batch", LOT_CODE: "stock-lot-code-batch"}
 
 
 def assert_update_access(actor, business, branch, field):
     if field == SUPPLIER:
         assert_receipt_supplier_access(actor, business, branch)
     else:
-        assert_receipt_metadata_access(actor, business, branch)
+        assert_receipt_metadata_access(actor, business, branch, field=field)
 
 
 def _lots(business, branch, receipts, field):
@@ -57,8 +58,11 @@ def _rows(lots, field):
             supplier = getattr(lot.movement, "receipt_supplier", None)
             row[SUPPLIER] = supplier.name if supplier and supplier.name else None
         else:
-            row[EXPIRY] = lot.expires_on.isoformat() if lot.expires_on else None
             row["used"] = lot.batch_used
+            if field == EXPIRY:
+                row[EXPIRY] = lot.expires_on.isoformat() if lot.expires_on else None
+            else:
+                row[LOT_CODE] = lot.lot_code or None
         rows.append(row)
     return rows
 
@@ -79,7 +83,13 @@ def preview(actor, business, branch, *, receipts, field, value, reason):
     confirmation = None
     if _eligible(rows, field):
         confirmation = signing.Signer(salt=TOKEN_SALTS[field]).sign(_claim(actor, business, branch, rows, value, reason))
-    return {"items": rows, field: value, "confirmation": confirmation}
+    return {"items": rows, **_result_value(field, value), "confirmation": confirmation}
+
+
+def _result_value(field, value):
+    if field == LOT_CODE:
+        return {"lot_codes": [{"receipt": receipt, LOT_CODE: code} for receipt, code in sorted(value.items())]}
+    return {field: value.isoformat() if field == EXPIRY else value}
 
 
 @transaction.atomic
@@ -103,8 +113,9 @@ def confirm(actor, business, branch, *, receipts, field, value, reason, confirma
     for lot in lots:
         if field == SUPPLIER:
             set_receipt_supplier(actor, business, branch, lot.movement, value, reason)
-        else:
+        elif field == EXPIRY:
             set_receipt_expiry(actor, business, branch, lot.movement, lot, value, reason)
-    confirmed_value = value.isoformat() if field == EXPIRY else value
-    return CRMCommandResult(data={"receipts": [lot.movement_id for lot in lots], field: confirmed_value},
+        else:
+            set_receipt_lot_code(actor, business, branch, lot.movement, lot, value[lot.movement_id], reason)
+    return CRMCommandResult(data={"receipts": [lot.movement_id for lot in lots], **_result_value(field, value)},
                             status_code=200, resource=lots[0].movement)

@@ -54,13 +54,23 @@ type ExpiryLot = StockLot & { receipt_id: Id; material: string; sku: string; uni
   is_receipt: boolean;
   restriction?: "expired" | "required_lot_missing";
   supplier_status?: "known" | "missing" | "not_applicable" };
-export type StockReceiptBatchField = "supplier_name" | "expires_on";
-export type StockReceiptBatchInput = { receipts: Id[]; field: StockReceiptBatchField; value: string; reason: string };
+export type StockReceiptBatchField = "supplier_name" | "expires_on" | "lot_code";
+export type StockReceiptBatchInput = { reason: string } & (
+  { field: "supplier_name" | "expires_on"; receipts: Id[]; value: string } |
+  { field: "lot_code"; lot_codes: { receipt: Id; lot_code: string }[] }
+);
 type StockReceiptBatchPreview = { confirmation: string | null;
   items: { receipt: Id; material: string; sku: string; lot_code: string | null; unit: StockUnit;
     remaining: string; supplier_name?: string | null; expires_on?: string | null; used?: boolean }[];
 };
-const receiptBatchRoutes = { supplier_name: "receipt-suppliers", expires_on: "receipt-expiries" } as const;
+const receiptBatchRoutes = { supplier_name: "receipt-suppliers", expires_on: "receipt-expiries",
+  lot_code: "receipt-lot-codes" } as const;
+
+function receiptBatchPayload(data: StockReceiptBatchInput) {
+  const { field, reason } = data;
+  if (field === "lot_code") return { lot_codes: data.lot_codes, reason };
+  return { receipts: data.receipts, [field]: data.value, reason };
+}
 type LotFieldCoverage = { known: number; applicable: number };
 type ExpiryReport = StockPage<ExpiryLot> & { today: string; cutoff: string; currency: string | null; revision: string; export_available: boolean;
   totals: Record<ExpiryState, number> & { priced_risk_lots?: number; known_risk_cost?: string | null };
@@ -143,14 +153,15 @@ export const stockApi = {
   countLots: async (business: Id, branch: Id, material: Id, after: number, signal?: AbortSignal) =>
     (await apiClient.get<StockPage<StockLot & { receipt_id: Id }>>(`${root}${material}/lots/`, { params: { business, branch, after }, signal })).data,
   expiry: async (business: Id, branch: Id, window: number, state: ExpiryState | "", price: LotPriceState | "",
-    supplier: "missing" | "", after: number, signal?: AbortSignal, restricted?: boolean) =>
+    supplier: "missing" | "", after: number, signal?: AbortSignal, restricted?: boolean, lotMissing?: boolean) =>
     (await apiClient.get<ExpiryReport>(`${root}expiry/`, {
-      params: { business, branch, window, state, price, supplier, after, restricted }, signal,
+      params: { business, branch, window, state, price, supplier, after, restricted, lot_missing: lotMissing }, signal,
     })).data,
   exportExpiry: async (business: Id, branch: Id, window: number, state: ExpiryState | "", price: LotPriceState | "",
-    supplier: "missing" | "", revision: string, restricted?: boolean) =>
+    supplier: "missing" | "", revision: string, restricted?: boolean, lotMissing?: boolean) =>
     (await apiClient.get<Blob>(`${root}expiry/`, {
-      params: { business, branch, window, state, price, supplier, restricted, export_revision: revision }, responseType: "blob",
+      params: { business, branch, window, state, price, supplier, restricted, lot_missing: lotMissing,
+        export_revision: revision }, responseType: "blob",
     })).data,
   move: async (business: Id, branch: Id, kind: StockKind, lines: StockLine[], reason: string, key: string) =>
     (await apiClient.post<{ items: StockMovement[] }>(`${root}movements/`, { business, branch, kind, lines, reason }, keyHeaders(key))).data,
@@ -163,13 +174,12 @@ export const stockApi = {
   clarifySupplier: async (scope: StockCountScope, data: { receipt: Id; supplier_name: string; reason: string }, key: string) =>
     (await apiClient.post(`${root}${scope.material}/receipt-supplier/`,
       { business: scope.business, branch: scope.branch, ...data }, keyHeaders(key))).data,
-  previewReceiptMetadata: async (business: Id, branch: Id, { field, value, ...data }: StockReceiptBatchInput) =>
-    (await apiClient.post<StockReceiptBatchPreview>(`${root}${receiptBatchRoutes[field]}-preview/`,
-      { business, branch, ...data, [field]: value })).data,
-  confirmReceiptMetadata: async (business: Id, branch: Id,
-    { field, value, ...data }: StockReceiptBatchInput & { confirmation: string }, key: string) =>
-    (await apiClient.post(`${root}${receiptBatchRoutes[field]}-confirm/`,
-      { business, branch, ...data, [field]: value }, keyHeaders(key))).data,
+  previewReceiptMetadata: async (business: Id, branch: Id, data: StockReceiptBatchInput) =>
+    (await apiClient.post<StockReceiptBatchPreview>(`${root}${receiptBatchRoutes[data.field]}-preview/`,
+      { business, branch, ...receiptBatchPayload(data) })).data,
+  confirmReceiptMetadata: async (business: Id, branch: Id, data: StockReceiptBatchInput & { confirmation: string }, key: string) =>
+    (await apiClient.post(`${root}${receiptBatchRoutes[data.field]}-confirm/`,
+      { business, branch, ...receiptBatchPayload(data), confirmation: data.confirmation }, keyHeaders(key))).data,
   recordReceiptOpening: async (scope: StockCountScope, data: {
     receipt: Id; opened_on: string; usable_through: string; source: string; whole_receipt_confirmed: boolean;
   }, key: string) => (await apiClient.post<{ receipt_id: Id; receipt_opening: StockReceiptOpening; expires_on: string }>(

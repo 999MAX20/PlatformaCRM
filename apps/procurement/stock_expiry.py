@@ -27,7 +27,7 @@ class ExpiryChanged(APIException):
     default_detail = "Refresh the expiry report before downloading."
 
 
-def _revision(business, branch, window, state, price, supplier, restricted, today, can_see_cost, totals):
+def _revision(business, branch, window, state, price, supplier, restricted, lot_missing, today, can_see_cost, totals):
     movements = StockMovement.objects.filter(branch=branch, material__business=business).aggregate(
         latest=Max("id"), count=Count("id"),
     )
@@ -45,11 +45,13 @@ def _revision(business, branch, window, state, price, supplier, restricted, toda
         scope.append({"supplier": supplier})
     if restricted:
         scope.append({"restricted": True})
+    if lot_missing:
+        scope.append({"lot_missing": True})
     return canonical_request_hash(scope)
 
 
 def expiry_report(actor, business, branch, *, window, state, after, price="", supplier="",
-                  restricted=False, export_revision=None):
+                  restricted=False, lot_missing=False, export_revision=None):
     stock.assert_catalog(actor, business, Actions.VIEW)
     stock.assert_internal_authority(business)
     can_see_cost = stock.receipt_cost_visible(actor, business)
@@ -64,6 +66,9 @@ def expiry_report(actor, business, branch, *, window, state, after, price="", su
         "unknown": Q(expires_on__isnull=True),
     }
     rows = branch_remaining_lots(business, branch)
+    lot_known = Q(lot_code__isnull=False) & ~Q(lot_code="")
+    if lot_missing:
+        rows = rows.filter(~lot_known)
     supplier_available = stock.receipt_suppliers_available()
     supplier_applies = Q(movement__kind=StockMovement.Kinds.RECEIPT)
     supplier_known = Q(movement__receipt_supplier__name__isnull=False) & ~Q(movement__receipt_supplier__name="")
@@ -82,7 +87,7 @@ def expiry_report(actor, business, branch, *, window, state, after, price="", su
     price_scope = conditions[state] if state else Q()
     quality_scope = price_scope & Q(unit_cost__isnull=price == "missing") if price else price_scope
     known_fields = {
-        "lot_code": Q(lot_code__isnull=False) & ~Q(lot_code=""),
+        "lot_code": lot_known,
         "expiry": Q(expires_on__isnull=False),
     }
     if can_see_cost:
@@ -113,7 +118,8 @@ def expiry_report(actor, business, branch, *, window, state, after, price="", su
     quality = {"fields": quality_fields, "known": sum(field["known"] for field in quality_fields.values()),
                "applicable": sum(field["applicable"] for field in quality_fields.values())}
     snapshot = totals | {"quality": quality}
-    version = _revision(business, branch, window, state, price, supplier, restricted, today, can_see_cost, snapshot)
+    version = _revision(business, branch, window, state, price, supplier, restricted, lot_missing,
+                        today, can_see_cost, snapshot)
     available = selected_count <= MAX_EXPORT_ROWS
     selected = rows.filter(quality_scope)
     ordered = selected.annotate(expiry_state=Case(
@@ -158,7 +164,7 @@ def expiry_report(actor, business, branch, *, window, state, after, price="", su
         items = [render(row) for row in ordered[:MAX_EXPORT_ROWS + 1]]
         latest_cost_access = stock.receipt_cost_visible(actor, business)
         if len(items) > MAX_EXPORT_ROWS or _revision(business, branch, window, state, price, supplier,
-                                                     restricted, today, latest_cost_access, snapshot) != version:
+                                                     restricted, lot_missing, today, latest_cost_access, snapshot) != version:
             raise ExpiryChanged()
         stock.assert_catalog(actor, business, Actions.VIEW)
         stock.branch_for(actor, business, branch.pk)
