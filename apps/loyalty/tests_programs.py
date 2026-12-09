@@ -1,12 +1,14 @@
+import csv
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from decimal import Decimal
+from io import StringIO
 from threading import Barrier
 from unittest import skipUnless
 from uuid import uuid4
 
 from django.db import close_old_connections, connection, connections
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase, TransactionTestCase, override_settings
 
 from apps.analytics.tests_manual_finance import SelectedFinancialSourceFixtures
 from apps.branches.models import Branch, BranchAccess
@@ -38,6 +40,82 @@ class ProgramFixture(SelectedFinancialSourceFixtures):
 
 
 class LoyaltyProgramTests(ProgramFixture, TestCase):
+    def test_dates_and_audience_restrict_latest_draft_and_export_together(self):
+        early = self.create(name="=December draft").data
+        self.create(name="January", starts_on="2027-01-01", ends_on="2027-01-31")
+        undated = self.create(name="No dates", starts_on=None, ends_on=None).data
+        self.create(name="B2B December", audience="b2b")
+        open_start = self.create(name="Ending in December", starts_on=None).data
+        self.create(name="Ends in November", starts_on=None, ends_on="2026-11-30")
+        self.create(name="Starts late December", starts_on="2026-12-31", ends_on=None)
+        selection = self.scope | {"audience": "b2c", "start": "2026-12-01", "end": "2026-12-01"}
+        report = self.api.get(self.url, selection | {"include_export": "true"}).data
+        self.assertEqual([row["id"] for row in report["items"]], [open_start["id"], early["id"]])
+        csv_path = self.url + "csv/"
+        params = selection | {"revision": report["export"]["revision"]}
+        downloaded = self.api.get(csv_path, params)
+        self.assertEqual(downloaded.status_code, 200, downloaded.content)
+        self.assertEqual(downloaded["Cache-Control"], "private, no-store")
+        rows = list(csv.DictReader(StringIO(downloaded.content.decode("utf-8-sig"))))
+        self.assertEqual([(row["name"], row["budget_points"], row["starts_on"]) for row in rows],
+                         [("Ending in December", "120.00", ""), ("'=December draft", "120.00", "2026-12-01")])
+        self.assertNotIn("evidence", rows[0])
+        self.assertIn(undated["id"], [row["id"] for row in self.api.get(self.url, self.scope).data["items"]])
+        self.assertEqual(self.api.get(self.url, selection | {"end": "2026-11-30"}).status_code, 400)
+        self.assertEqual(self.api.get(csv_path, params | {"audience": "b2b"}).status_code, 409)
+        self.assertEqual(self.api.get(csv_path, params | {"end": "2026-12-02"}).status_code, 409)
+        moved = self.api.post(f"{self.url}{early['id']}/drafts/", self.scope | {"expected_revision": 1,
+            "terms": self.terms | {"starts_on": "2027-01-01", "ends_on": "2027-01-31"}},
+            format="json", HTTP_IDEMPOTENCY_KEY=uuid4().hex)
+        self.assertEqual(moved.status_code, 201, moved.data)
+        self.assertEqual(self.api.get(csv_path, params).status_code, 409)
+        updated = self.api.get(self.url, selection).data
+        self.assertEqual([row["id"] for row in updated["items"]], [open_start["id"]])
+        self.assertEqual(self.api.get(f"{self.url}{early['id']}/drafts/", self.scope).data["items"][1]["revision"], 1)
+        self.assertIn("112.5525", self.preview(early["id"]).data["points"])
+        self.api.force_authenticate(self.other_owner)
+        self.assertEqual(self.api.get(csv_path, params).status_code, 403)
+        member = BusinessMember.objects.create(business=self.business, user=self.other_owner,
+            role=BusinessMember.Roles.MANAGER, crm_access={"settings": {"view": "business"}})
+        Branch.objects.create(business=self.business, name="Restricted branch")
+        access = BranchAccess.objects.create(member=member, all_branches=True)
+        permitted = self.api.get(self.url, selection | {"include_export": "true"}).data
+        self.assertFalse(permitted["can_edit"])
+        fresh = selection | {"revision": permitted["export"]["revision"]}
+        self.assertEqual(self.api.get(csv_path, fresh).status_code, 200)
+        access.all_branches = False
+        access.save(update_fields=["all_branches"])
+        self.assertEqual(self.api.get(csv_path, fresh).status_code, 403)
+        self.assertFalse(FinancialEvent.objects.exists())
+
+    @override_settings(EXPORT_SYNC_MAX_ROWS=51)
+    def test_csv_includes_all_pages_within_the_limit(self):
+        programs = LoyaltyProgram.objects.bulk_create([
+            LoyaltyProgram(issuer=self.business, audience="b2c") for _ in range(51)
+        ])
+        LoyaltyProgramDraft.objects.bulk_create([
+            LoyaltyProgramDraft(program=program, name=f"Draft {program.pk}", revision=1, method="fixed",
+                                value=Decimal("1.00"), created_by=self.owner) for program in programs
+        ])
+        params = self.scope | {"include_export": "true"}
+        first = self.api.get(self.url, params).data
+        second = self.api.get(self.url, params | {"before": first["next"]}).data
+        self.assertEqual((len(first["items"]), len(second["items"])), (50, 1))
+        self.assertEqual(first["export"], second["export"])
+        csv_path = self.url + "csv/"
+        download = self.scope | {"revision": first["export"]["revision"]}
+        result = self.api.get(csv_path, download)
+        self.assertEqual(result.status_code, 200, result.content)
+        rows = list(csv.DictReader(StringIO(result.content.decode("utf-8-sig"))))
+        self.assertEqual([row["name"] for row in rows], [row["name"] for row in first["items"] + second["items"]])
+        with self.settings(EXPORT_SYNC_MAX_ROWS=50):
+            self.assertEqual(self.api.get(self.url, params).data["export"], {"state": "too_many", "limit": 50})
+            self.assertEqual(self.api.get(csv_path, download).status_code, 409)
+        empty = self.api.get(self.url, params | {"audience": "b2b"}).data
+        exported = self.api.get(csv_path, self.scope | {"audience": "b2b", "revision": empty["export"]["revision"]})
+        self.assertEqual(exported.status_code, 200, exported.content)
+        self.assertEqual(len(exported.content.splitlines()), 1)
+
     def test_draft_budget_and_period_preview_do_not_post_points_or_money(self):
         response = self.create()
         self.assertEqual(response.status_code, 201, response.data)

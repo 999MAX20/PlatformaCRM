@@ -558,6 +558,8 @@ export const commerce: Record<string, string> = {
   "loyaltyPrograms.create": "Create program draft",
   "loyaltyPrograms.scope": "Draft a rule and estimate points using an example. Drafts do not launch programs or award points.",
   "loyaltyPrograms.empty": "No programs yet",
+  "loyaltyPrograms.plannedPeriod": "Planned period",
+  "loyaltyPrograms.exportChanged": "The draft list has changed. Refresh it before downloading.",
   "loyaltyPrograms.audience": "Audience",
   "loyaltyPrograms.selectAudience": "Select an audience",
   "loyaltyPrograms.draft": "Draft",

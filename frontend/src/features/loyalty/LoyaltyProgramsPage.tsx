@@ -1,10 +1,12 @@
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
+import { normalizeAppError } from "../../api/appError";
 import { audiences, loyaltyProgramsApi, type Audience, type LoyaltyDraft, type LoyaltyTerms } from "../../api/loyaltyPrograms";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
 import { Surface } from "../../components/ui/Card";
+import { DateRangePicker } from "../../components/ui/DateRangePicker";
 import { Input } from "../../components/ui/Input";
 import { Modal } from "../../components/ui/Modal";
 import { Select } from "../../components/ui/Select";
@@ -33,14 +35,19 @@ function LoyaltyWorkspace({ business, user }: { business: Business; user: Id }) 
   const { t } = useI18n();
   const { setPageHeader } = usePageHeader();
   const [audience, setAudience] = useState<Audience>();
+  const [period, setPeriod] = useState({ from: "", to: "" });
   const [cursors, setCursors] = useState<(Id | undefined)[]>([undefined]);
   const [editor, setEditor] = useState<LoyaltyDraft | "new">();
   const [details, setDetails] = useState<LoyaltyDraft>();
   const before = cursors.at(-1);
-  const report = useQuery({ queryKey: ["loyalty-programs", business.id, user, audience, before],
-    queryFn: ({ signal }) => loyaltyProgramsApi.list(business.id, audience, before, signal), retry: false, gcTime: 0,
+  const filters = { audience, start: period.from || undefined, end: period.to || undefined };
+  const report = useQuery({ queryKey: ["loyalty-programs", business.id, user, filters, before],
+    queryFn: ({ signal }) => loyaltyProgramsApi.list(business.id, filters, before, signal), retry: false, gcTime: 0,
     placeholderData: keepPreviousData });
   const data = !report.error && !report.isPlaceholderData ? report.data : undefined;
+  const download = useMutation({ mutationFn: (revision: string) => loyaltyProgramsApi.download(business.id, filters, revision) });
+  const exportStatus = data?.export;
+  const changed = download.error && normalizeAppError(download.error).status === 409;
   useEffect(() => {
     setPageHeader({ title: t("loyaltyPrograms.title") });
     return () => setPageHeader(null);
@@ -49,15 +56,35 @@ function LoyaltyWorkspace({ business, user }: { business: Business; user: Id }) 
     <h1 className="text-xl font-semibold lg:sr-only">{t("loyaltyPrograms.title")}</h1>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <Link to="/app/settings#business-profile" className={linkStyle}>{t("settings.section.business-profile")}</Link>
-      {data?.can_edit && <Button onClick={() => setEditor("new")}>{t("loyaltyPrograms.create")}</Button>}
+      <div className="flex flex-wrap items-center gap-2">
+        {exportStatus?.state === "ready" && <Button variant="secondary" isLoading={download.isPending}
+          disabled={report.isFetching || Boolean(changed)}
+          onClick={() => download.mutate(exportStatus.revision)}>{t("analyticsWorkspace.download")}</Button>}
+        {data?.can_edit && <Button onClick={() => setEditor("new")}>{t("loyaltyPrograms.create")}</Button>}
+      </div>
     </div>
     <p className="text-sm text-platforma-subtle">{t("loyaltyPrograms.scope")}</p>
-    <div className="max-w-md"><Select label={t("loyaltyPrograms.audience")} value={audience ?? ""}
-      options={[{ value: "", label: t("common.all") }, ...audiences.map(value => ({ value, label: audienceLabels[value] }))]}
-      onChange={event => { setAudience((event.target.value || undefined) as Audience | undefined); setCursors([undefined]); }} /></div>
+    <div className="grid max-w-3xl items-end gap-3 sm:grid-cols-2">
+      <Select label={t("loyaltyPrograms.audience")} value={audience ?? ""} disabled={download.isPending}
+        options={[{ value: "", label: t("common.all") }, ...audiences.map(value => ({ value, label: audienceLabels[value] }))]}
+        onChange={event => {
+          setAudience((event.target.value || undefined) as Audience | undefined);
+          setCursors([undefined]);
+          download.reset();
+        }} />
+      <DateRangePicker label={t("loyaltyPrograms.plannedPeriod")} today={dateInTimeZone(new Date(), business.timezone)}
+        value={period} disabled={download.isPending} allowOpenEnded
+        onChange={value => { setPeriod(value); setCursors([undefined]); download.reset(); }} />
+    </div>
     {report.isFetching && !data && <LoadingState />}
     {report.error && <ErrorState error={report.error} onReadRetry={() => report.refetch()} retrying={report.isFetching} />}
     {data && <>
+      {exportStatus?.state === "too_many" && <StatusNotice tone="info"
+        title={t("financeAccounts.exportLimit", { limit: exportStatus.limit })} />}
+      {download.error && (changed ? <StatusNotice tone="warning" title={t("loyaltyPrograms.exportChanged")}
+        action={<Button variant="secondary" isLoading={report.isFetching} onClick={() => {
+          void report.refetch().then(result => { if (!result.error) download.reset(); });
+        }}>{t("common.retry")}</Button>} /> : <ErrorState error={download.error} />)}
       {data.items.length === 0 ? <EmptyState title={t("loyaltyPrograms.empty")} /> :
         <ul className="space-y-3">{data.items.map(draft => <li key={draft.id}>
           <Surface padding="md" className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
@@ -80,7 +107,9 @@ function LoyaltyWorkspace({ business, user }: { business: Business; user: Id }) 
         onClose={() => setEditor(undefined)} onSave={row => {
           setEditor(undefined);
           setAudience(row.audience);
+          setPeriod({ from: "", to: "" });
           setCursors([undefined]);
+          download.reset();
           void report.refetch();
         }} />}
       {details && <DraftHistory business={business} user={user} draft={details} currency={data.currency} onClose={() => setDetails(undefined)} />}

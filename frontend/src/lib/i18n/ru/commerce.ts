@@ -694,6 +694,8 @@ export const commerce: Record<string, string> = {
   "loyaltyPrograms.create": "Создать черновик программы",
   "loyaltyPrograms.scope": "Здесь можно подготовить правило и оценить баллы на примере. Черновик не запускает программу и не начисляет баллы.",
   "loyaltyPrograms.empty": "Программ пока нет",
+  "loyaltyPrograms.plannedPeriod": "Плановый период",
+  "loyaltyPrograms.exportChanged": "Список черновиков изменился. Обновите его перед скачиванием.",
   "loyaltyPrograms.audience": "Аудитория",
   "loyaltyPrograms.selectAudience": "Выберите аудиторию",
   "loyaltyPrograms.draft": "Черновик",

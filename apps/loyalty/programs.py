@@ -1,12 +1,13 @@
 from decimal import Decimal
 
+from django.conf import settings
 from django.db import transaction
-from django.db.models import OuterRef, Subquery
+from django.db.models import OuterRef, Q, Subquery
 from django.shortcuts import get_object_or_404
 
 from apps.core.audit import write_actor_audit_log
 from apps.core.domain_errors import InvalidTransition
-from apps.core.idempotency import CRMCommandResult
+from apps.core.idempotency import CRMCommandResult, canonical_request_hash
 from apps.core.models import AuditLog
 
 from .models import LoyaltyProgram, LoyaltyProgramDraft
@@ -24,14 +25,30 @@ def owned_drafts(business):
     return LoyaltyProgramDraft.objects.select_related("program").filter(program__issuer=business)
 
 
-def latest_drafts(business, *, audience=None, before=None):
+def latest_drafts(business, *, audience=None, start=None, end=None, before=None):
     latest = LoyaltyProgramDraft.objects.filter(program_id=OuterRef("program_id")).values("pk")[:1]
     rows = owned_drafts(business).filter(pk=Subquery(latest)).order_by("-program_id")
     if audience:
         rows = rows.filter(program__audience=audience)
+    if start is not None or end is not None:
+        rows = rows.exclude(starts_on__isnull=True, ends_on__isnull=True)
+    if start is not None:
+        rows = rows.filter(Q(ends_on__isnull=True) | Q(ends_on__gte=start))
+    if end is not None:
+        rows = rows.filter(Q(starts_on__isnull=True) | Q(starts_on__lte=end))
     if before is not None:
         rows = rows.filter(program_id__lt=before)
     return rows
+
+
+def export_snapshot(business, **filters):
+    limit = settings.EXPORT_SYNC_MAX_ROWS
+    selected = list(latest_drafts(business, **filters)[:limit + 1])
+    if len(selected) > limit:
+        return {"state": "too_many", "limit": limit}, []
+    rows = [draft_data(row) for row in selected]
+    revision = canonical_request_hash([business.pk, filters, rows])
+    return {"state": "ready", "revision": revision}, rows
 
 
 def append_draft(actor, program, revision, terms):

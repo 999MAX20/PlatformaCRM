@@ -557,6 +557,8 @@ export const commerce: Record<string, string> = {
   "loyaltyPrograms.create": "Бағдарлама жобасын жасау",
   "loyaltyPrograms.scope": "Ережені дайындап, үлгі бойынша ұпай санын есептеуге болады. Жоба бағдарламаны іске қоспайды және ұпай есептемейді.",
   "loyaltyPrograms.empty": "Бағдарламалар әзірге жоқ",
+  "loyaltyPrograms.plannedPeriod": "Жоспарланған кезең",
+  "loyaltyPrograms.exportChanged": "Жобалар тізімі өзгерді. Жүктеп алмас бұрын оны жаңартыңыз.",
   "loyaltyPrograms.audience": "Аудитория",
   "loyaltyPrograms.selectAudience": "Аудиторияны таңдаңыз",
   "loyaltyPrograms.draft": "Жоба",

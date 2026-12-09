@@ -1,16 +1,22 @@
+import csv
 from decimal import Decimal
+from io import StringIO
 
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from apps.branches.access import assert_all_branch_access
 from apps.businesses.access import Actions, Resources, can
 from apps.businesses.models import Business, RolePermission
+from apps.core.audit import write_audit_log
+from apps.core.csv_safety import safe_csv_cell
 from apps.core.idempotency import run_idempotent_crm_command
+from apps.core.models import AuditLog
 
 from . import programs
 from .models import LoyaltyProgram, LoyaltyProgramDraft
@@ -25,9 +31,30 @@ class BusinessInput(serializers.Serializer):
     business = serializers.IntegerField(min_value=1, max_value=MAX_ID)
 
 
-class ListInput(BusinessInput):
+class ProgramFilters(BusinessInput):
     audience = serializers.ChoiceField(LoyaltyProgram.Audiences.choices, required=False)
+    start = serializers.DateField(required=False)
+    end = serializers.DateField(required=False)
+
+    def validate(self, data):
+        start, end = data.get("start"), data.get("end")
+        if start is not None and end is not None and end < start:
+            raise ValidationError({"end": "Select an end date on or after the start date."})
+        return data
+
+
+class ListInput(ProgramFilters):
     before = serializers.IntegerField(min_value=1, max_value=MAX_ID, required=False)
+    include_export = serializers.BooleanField(default=False)
+
+
+class ExportInput(ProgramFilters):
+    revision = serializers.RegexField(r"^[0-9a-f]{64}$")
+
+
+class DraftsChanged(APIException):
+    status_code = 409
+    default_detail = "Refresh the program drafts before downloading."
 
 
 class HistoryInput(BusinessInput):
@@ -99,10 +126,38 @@ class LoyaltyProgramViewSet(viewsets.GenericViewSet):
 
     def list(self, request):
         _, business, data, can_write = self.setup_request(ListInput)
-        rows = list(programs.latest_drafts(business, **data)[:51])
-        return Response({"items": [programs.draft_data(row) for row in rows[:50]],
-                         "next": rows[49].program_id if len(rows) > 50 else None,
+        include_export = data.pop("include_export")
+        before = data.pop("before", None)
+        metadata = {}
+        if include_export:
+            snapshot, rows = programs.export_snapshot(business, **data)
+            metadata["export"] = snapshot
+            if snapshot["state"] == "ready" and before is not None:
+                rows = [row for row in rows if row["id"] < before]
+        if not include_export or metadata["export"]["state"] == "too_many":
+            latest = programs.latest_drafts(business, before=before, **data)
+            rows = [programs.draft_data(row) for row in latest[:51]]
+        return Response(metadata | {"items": rows[:50],
+                         "next": rows[49]["id"] if len(rows) > 50 else None,
                          "can_edit": can_write, "currency": business.currency}, headers=NO_STORE)
+
+    @action(detail=False, methods=["get"], url_path="csv")
+    def download_csv(self, request):
+        _, business, data, _ = self.setup_request(ExportInput)
+        revision = data.pop("revision")
+        snapshot, rows = programs.export_snapshot(business, **data)
+        if snapshot.get("revision") != revision:
+            raise DraftsChanged()
+        columns = ("name", "audience", "state", "revision", "method", "value", "starts_on", "ends_on", "budget_points")
+        output = StringIO()
+        writer = csv.writer(output)
+        writer.writerow(columns)
+        writer.writerows([safe_csv_cell(row[column]) for column in columns] for row in rows)
+        response = HttpResponse(("\ufeff" + output.getvalue()).encode("utf-8"), content_type="text/csv; charset=utf-8", headers=NO_STORE)
+        response["Content-Disposition"] = 'attachment; filename="loyalty-program-drafts.csv"'
+        write_audit_log(request, AuditLog.Actions.CREATE, business, business=business,
+                        metadata={"kind": "export", "entity_type": "loyalty_program_drafts", "count": len(rows)})
+        return response
 
     def create(self, request):
         actor, business, data, _ = self.setup_request(ProgramInput, write=True)

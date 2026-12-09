@@ -1,3 +1,4 @@
+import { saveCsv } from "./analyticsExports";
 import { apiClient } from "./client";
 import type { Id } from "../types";
 
@@ -8,15 +9,23 @@ export type LoyaltyTerms = {
   starts_on: string | null; ends_on: string | null; budget_points: string | null; evidence: string;
 };
 export type LoyaltyDraft = LoyaltyTerms & { id: Id; revision: number; audience: Audience };
-type LoyaltyPage = { items: LoyaltyDraft[]; next: Id | null; can_edit: boolean; currency: string };
+type LoyaltyPage = { items: LoyaltyDraft[]; next: Id | null; can_edit: boolean; currency: string;
+  export?: { state: "ready"; revision: string } | { state: "too_many"; limit: number } };
+export type LoyaltyFilters = { audience?: Audience; start?: string; end?: string };
 type LoyaltyHistory = { items: LoyaltyDraft[]; next: number | null };
 type LoyaltyPreview = { revision: number; points: string | null; state: "estimate" | "outside_period";
   budget: "unknown" | "exceeded" | "within" | "not_applicable" };
 const path = "/api/loyalty-programs/";
 
 export const loyaltyProgramsApi = {
-  list: async (business: Id, audience?: Audience, before?: Id, signal?: AbortSignal) =>
-    (await apiClient.get<LoyaltyPage>(path, { params: { business, audience, before }, signal })).data,
+  list: async (business: Id, filters: LoyaltyFilters, before?: Id, signal?: AbortSignal) =>
+    (await apiClient.get<LoyaltyPage>(path, { params: { business, ...filters, before, include_export: true }, signal })).data,
+  download: async (business: Id, filters: LoyaltyFilters, revision: string) => {
+    const { data } = await apiClient.get<Blob>(`${path}csv/`, {
+      params: { business, ...filters, revision }, responseType: "blob",
+    });
+    saveCsv(data, "loyalty-program-drafts.csv");
+  },
   history: async (business: Id, id: Id, before?: number, signal?: AbortSignal) =>
     (await apiClient.get<LoyaltyHistory>(`${path}${id}/drafts/`, { params: { business, before }, signal })).data,
   create: async (business: Id, audience: Audience, terms: LoyaltyTerms, key: string) =>
