@@ -34,6 +34,7 @@ export type MaterialCostReport = {
 
 export type CashflowMethod = "cash" | "card" | "transfer" | "other";
 export type CashflowGroup = "day" | "week" | "month";
+export type CashflowExportFormat = "csv" | "xlsx" | "pdf";
 export type CashflowFilters = AnalyticsPeriod & { branch?: string; method?: CashflowMethod; group_by: CashflowGroup;
   doctor_id?: string; registrar_id?: string };
 export type CashflowTotals = { opening: null; closing: null; receipts: string; refunds: string; net: string };

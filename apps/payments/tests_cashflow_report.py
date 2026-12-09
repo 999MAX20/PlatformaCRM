@@ -1,13 +1,15 @@
 import csv
 from datetime import date, datetime, UTC, timedelta
 from decimal import Decimal
-from io import StringIO
+from io import BytesIO, StringIO
 from unittest.mock import patch
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from django.test import TestCase, override_settings
 from django.utils import timezone
+from openpyxl import load_workbook
+from pypdf import PdfReader
 
 from apps.accounts.models import User
 from apps.analytics.tests_manual_finance import SelectedFinancialSourceFixtures
@@ -262,3 +264,103 @@ class CashflowReportTests(SelectedFinancialSourceFixtures, TestCase):
         self.assertEqual(self.report(**params).status_code, 409)
         self.api.force_authenticate(self.other_owner)
         self.assertEqual(self.report(**params).status_code, 403)
+
+    def test_cashflow_formats_export_the_same_version_and_group_totals(self):
+        self.owner.full_name = "=1+1"
+        self.owner.save(update_fields=["full_name"])
+        first = self.add_movement("60.00", at=self.previous, branch=self.first)
+        second = self.add_movement("40.00", at=self.next_month, branch=self.first)
+        refund = self.add_movement("10.00", at=self.next_month, branch=self.first, kind="refund", original=second)
+        self.add_movement("99.00", at=self.next_month, branch=self.second)
+        filters = {"branch": self.first.pk, "group_by": "month"}
+        report = self.report(**filters).data
+        january = report["groups"][1]
+        full = {"export_revision": report["revision"]}
+        section = {"export_revision": january["revision"], "export_group": january["date"]}
+        for scope, payments, totals in (
+            (full, (first.pk, second.pk, refund.pk), (100, 10, 90)),
+            (section, (second.pk, refund.pk), (40, 10, 30)),
+        ):
+            with self.subTest(scope=scope):
+                csv_response = self.report(**filters, **scope)
+                self.assertEqual(csv_response.status_code, 200)
+                lines = list(csv.DictReader(StringIO(csv_response.content.decode("utf-8"))))
+                xlsx_response = self.report(**filters, **scope, export_format="xlsx")
+                self.assertEqual(xlsx_response.status_code, 200)
+                self.assertEqual(xlsx_response["Cache-Control"], "private, no-store")
+                book = load_workbook(BytesIO(xlsx_response.content), read_only=True)
+                try:
+                    self.assertEqual(book.sheetnames, ["Summary", "Movements"])
+                    summary = dict(book["Summary"].values)
+                    self.assertEqual(tuple(summary[key] for key in ("receipts", "refunds", "net")), totals)
+                    self.assertIsNone(summary["opening"])
+                    self.assertIsNone(summary["closing"])
+                    self.assertEqual(summary["movements"], len(payments))
+                    header, *sheet_rows = book["Movements"].iter_rows()
+                    fields = {cell.value: cell.column - 1 for cell in header}
+                    self.assertEqual([row[fields["payment"]].value for row in sheet_rows], [str(pk) for pk in payments])
+                    self.assertEqual([row[fields["id"]].value for row in sheet_rows], [line["id"] for line in lines])
+                    self.assertEqual([row[fields["amount"]].value for row in sheet_rows],
+                                     [float(line["amount"]) for line in lines])
+                    staff = sheet_rows[0][fields["registrar_name"]]
+                    self.assertEqual((staff.value, staff.data_type), ("=1+1", "s"))
+                    self.assertEqual({row[fields["fiscal_status"]].value for row in sheet_rows}, {"unknown"})
+                finally:
+                    book.close()
+
+                pdf = self.report(**filters, **scope, export_format="pdf", export_language="ru")
+                self.assertEqual(pdf.status_code, 200)
+                self.assertEqual(pdf["Content-Type"], "application/pdf")
+                self.assertEqual(pdf["Cache-Control"], "private, no-store")
+                text = " ".join(" ".join(page.extract_text() for page in PdfReader(BytesIO(pdf.content)).pages).split())
+                self.assertIn("Поступления и возвраты", text)
+                self.assertIn(f"Чистое движение {totals[2]}.00", text)
+                self.assertIn(f"Операций {len(payments)}", text)
+                self.assertEqual(text.count("Неизвестен"), len(payments))
+                for payment in payments:
+                    self.assertIn(f"#{payment} Факт", text)
+                if first.pk not in payments:
+                    self.assertNotIn(f"#{first.pk} Факт", text)
+
+        self.assertEqual(self.report(**filters, export_format="xlsx").status_code, 400)
+        self.assertEqual(self.report(**filters, **full, export_format="xml").status_code, 400)
+        self.add_movement("1.00", at=self.next_month, branch=self.first)
+        for export_format in ("csv", "xlsx", "pdf"):
+            self.assertEqual(self.report(**filters, **full, export_format=export_format).status_code, 409)
+        self.api.force_authenticate(self.other_owner)
+        for export_format in ("csv", "xlsx", "pdf"):
+            self.assertEqual(self.report(**filters, **full, export_format=export_format).status_code, 403)
+
+    def test_empty_cashflow_exports_a_zero_movement_summary(self):
+        report = self.report().data
+        params = {"export_revision": report["revision"]}
+        csv_response = self.report(**params)
+        self.assertEqual(csv_response.status_code, 200)
+        self.assertEqual(len(csv_response.content.splitlines()), 1)
+        xlsx = self.report(**params, export_format="xlsx")
+        self.assertEqual(xlsx.status_code, 200)
+        book = load_workbook(BytesIO(xlsx.content), read_only=True)
+        try:
+            self.assertEqual(dict(book["Summary"].values)["movements"], 0)
+            self.assertEqual(len(list(book["Movements"].values)), 1)
+        finally:
+            book.close()
+        pdf = self.report(**params, export_format="pdf", export_language="kk")
+        self.assertEqual(pdf.status_code, 200)
+        self.assertIn("Операциялар 0", PdfReader(BytesIO(pdf.content)).pages[0].extract_text())
+
+    def test_xlsx_retains_totals_beyond_excel_numeric_precision(self):
+        for _ in range(11):
+            self.add_movement("999999999999.99", at=self.previous, branch=self.first)
+        report = self.report().data
+        response = self.report(export_revision=report["revision"], export_format="xlsx")
+        self.assertEqual(response.status_code, 200)
+        book = load_workbook(BytesIO(response.content), read_only=True)
+        try:
+            summary = dict(book["Summary"].values)
+            self.assertEqual(summary["receipts"], "10999999999999.89")
+            self.assertEqual(summary["net"], report["totals"]["net"])
+            fields, *rows = list(book["Movements"].values)
+            self.assertEqual(Decimal(str(rows[0][fields.index("amount")])), Decimal("999999999999.99"))
+        finally:
+            book.close()

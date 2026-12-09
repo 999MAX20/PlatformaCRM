@@ -17,11 +17,12 @@ import { useActiveBusiness } from "../../hooks/useBusiness";
 import { dateInTimeZone, formatDate, formatMoney } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import type { Business, Id } from "../../types";
-import type { CashflowFilters, CashflowGroup, CashflowMethod, CashflowReport, CashflowTotals } from "../../types/analyticsWorkspace";
+import type { CashflowExportFormat, CashflowFilters, CashflowGroup, CashflowMethod, CashflowReport, CashflowTotals } from "../../types/analyticsWorkspace";
 import { useAuth } from "../auth/AuthProvider";
 
 const methods: CashflowMethod[] = ["cash", "card", "transfer", "other"];
 const groups: CashflowGroup[] = ["day", "week", "month"];
+const formats: CashflowExportFormat[] = ["csv", "xlsx", "pdf"];
 
 export default function CashflowPage() {
   const { user } = useAuth();
@@ -60,7 +61,8 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
     retry: false, gcTime: 0, refetchOnWindowFocus: false, placeholderData: keepPreviousData,
   });
   const download = useMutation({
-    mutationFn: ({ revision, group }: { revision: string; group?: string }) => analyticsExports.cashflow(business.id, filters, revision, group),
+    mutationFn: (options: { revision: string; group?: string; format: CashflowExportFormat }) =>
+      analyticsExports.cashflow(business.id, filters, { ...options, language }),
   });
   useEffect(() => {
     setPageHeader({ title: t("financeCashflow.title") });
@@ -103,6 +105,15 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
       <dd className="font-semibold tabular-nums break-words">{money(values[key])}</dd>
     </div>)}
   </dl>;
+  const exportButtons = (revision: string, selected?: string) => <div className="flex flex-wrap gap-2">
+    {formats.map(format => <Button key={format} variant="secondary"
+      isLoading={download.isPending && download.variables?.group === selected && download.variables?.format === format}
+      disabled={download.isPending || report.isFetching || Boolean(download.error)}
+      onClick={() => download.mutate({ revision, group: selected, format })}>
+      {format === "csv" ? t(selected ? "financeCashflow.exportGroup" : "financeCashflow.export")
+        : t(selected ? "financeCashflow.exportGroupFormat" : "financeCashflow.exportFormat", { format: format.toUpperCase() })}
+    </Button>)}
+  </div>;
   return <section className="min-w-0 space-y-4" data-testid="finance-cashflow">
     <h1 className="sr-only">{t("financeCashflow.title")}</h1>
     <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4" to="/app/analytics?tab=finance">
@@ -153,27 +164,21 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
         <p className="text-sm text-platforma-subtle">{t("payments.count", { count: data.rows.length })}</p>
         <p className="text-sm text-platforma-subtle">{t("financeCashflow.unknown")}</p>
       </Surface>
-      {data.rows.length === 0 ? <EmptyState title={t("financeCashflow.empty")} /> :
-        <Surface as="section" padding="md" className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-semibold">{t("financeCashflow.movements")}</h2>
-            <Button variant="secondary" isLoading={download.isPending && !download.variables?.group}
-              disabled={download.isPending || report.isFetching || Boolean(download.error)}
-              onClick={() => download.mutate({ revision: data.revision })}>{t("financeCashflow.export")}</Button>
-          </div>
-          {download.error && (normalizeAppError(download.error).status === 409
-            ? <StatusNotice tone="warning" title={t("financeBalances.changed")} />
-            : <ErrorState error={download.error} />)}
+      <Surface as="section" padding="md" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold">{t("financeCashflow.movements")}</h2>
+          {exportButtons(data.revision)}
+        </div>
+        {download.error && (normalizeAppError(download.error).status === 409
+          ? <StatusNotice tone="warning" title={t("financeBalances.changed")} />
+          : <ErrorState error={download.error} />)}
+        {data.rows.length === 0 ? <EmptyState title={t("financeCashflow.empty")} /> : <>
           <Select label={t("financeCashflow.detailsGroup")} value={group} disabled={download.isPending}
             options={[{ value: "", label: t("common.all") }, ...data.groups.map(item => ({ value: item.date, label: date(item.date) }))]}
             onChange={event => { setGroup(event.target.value); setPage(1); download.reset(); }} />
           {selectedGroup && <div className="space-y-3">
             {totals(selectedGroup, ["receipts", "refunds", "net"])}
-            <Button variant="secondary" isLoading={download.isPending && Boolean(download.variables?.group)}
-              disabled={download.isPending || report.isFetching || Boolean(download.error)}
-              onClick={() => download.mutate({ revision: selectedGroup.revision, group: selectedGroup.date })}>
-              {t("financeCashflow.exportGroup")}
-            </Button>
+            {exportButtons(selectedGroup.revision, selectedGroup.date)}
           </div>}
           <ul className="divide-y divide-platforma-border border-t border-platforma-border">
             {rows.map(row => <li key={row.id} className="grid gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto]">
@@ -203,7 +208,8 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
           {filtered.length > 10 && <CrmPagination compact shown={rows.length} total={filtered.length} page={page}
             pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} previousLabel={t("pagination.previous")}
             nextLabel={t("pagination.next")} />}
-        </Surface>}
+        </>}
+      </Surface>
     </>}
   </section>;
 }

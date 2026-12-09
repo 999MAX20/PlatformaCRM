@@ -1,10 +1,6 @@
-import csv
 from collections import defaultdict
-from decimal import Decimal
-import io
 from zoneinfo import ZoneInfo
 
-from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
@@ -17,17 +13,13 @@ from apps.branches.access import accessible_branches
 from apps.businesses.access import Actions, Resources, can
 from apps.businesses.models import RolePermission
 from apps.core.audit import write_audit_log
-from apps.core.csv_safety import safe_csv_cell
 from apps.core.idempotency import canonical_request_hash
 from apps.core.models import AuditLog
+from .cashflow_exports import cashflow_export
 from .cashflow_report import confirmed_cashflow
 from .financial_periods import scoped_period_business
 from .models import Payment
 from .period_views import PeriodScope
-
-
-FIELDS = ("id", "payment", "kind", "amount", "branch", "method", "group", "source_date", "posting_date", "client",
-          "doctor_id", "doctor_name", "fiscal_status")
 
 
 class CashflowScope(PeriodScope):
@@ -40,10 +32,13 @@ class CashflowScope(PeriodScope):
     group_by = serializers.ChoiceField(("day", "week", "month"), default="day")
     export_revision = serializers.RegexField(r"^[0-9a-f]{64}$", required=False)
     export_group = serializers.DateField(required=False)
+    export_format = serializers.ChoiceField(("csv", "xlsx", "pdf"), required=False)
+    export_language = serializers.ChoiceField(("ru", "kk", "en"), required=False)
 
     def validate(self, data):
-        if "export_group" in data and "export_revision" not in data:
-            raise ValidationError({"export_group": "A report version is required to download a group."})
+        for field in ("export_group", "export_format", "export_language"):
+            if field in data and "export_revision" not in data:
+                raise ValidationError({field: "A report version is required to download the report."})
         return data
 
 
@@ -61,20 +56,6 @@ def _group_exports(payload, scope):
         group: (canonical_request_hash([*scope, context, group, group_rows]), group_rows)
         for group, group_rows in rows.items()
     }
-
-
-def _csv(payload, *, show_registrar):
-    buffer = io.StringIO()
-    writer = csv.writer(buffer)
-    fields = FIELDS + (("registrar_id", "registrar_name") if show_registrar else ())
-    writer.writerow(["start", "end", "coverage", "currency", *fields])
-    for row in payload["rows"]:
-        writer.writerow([payload["start"], payload["end"], payload["coverage"], payload["currency"], *(
-            Decimal(row[key]) if key == "amount" else safe_csv_cell(row[key]) for key in fields
-        )])
-    response = HttpResponse(buffer.getvalue(), content_type="text/csv; charset=utf-8")
-    response["Content-Disposition"] = 'attachment; filename="finance-cashflow.csv"'
-    return response
 
 
 @api_view(["GET"])
@@ -121,9 +102,12 @@ def cashflow_report(request):
         if revision != data["export_revision"]:
             raise CashflowChanged()
         payload["rows"] = rows
-        response = _csv(payload, show_registrar=show_registrar)
+        export_format = data.get("export_format", "csv")
+        response = cashflow_export(payload, show_registrar=show_registrar, export_format=export_format,
+                                   group=group.isoformat() if group else None, language=data.get("export_language", "ru"))
         write_audit_log(request, AuditLog.Actions.CREATE, business, business=business, metadata={
             "kind": "export", "entity_type": "analytics_report", "report": "cashflow", "count": len(rows),
+            "format": export_format,
             **({"group": group.isoformat()} if group is not None else {}),
         })
     else:

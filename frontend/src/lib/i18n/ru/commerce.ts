@@ -479,6 +479,8 @@ export const commerce: Record<string, string> = {
   "financeCashflow.movements": "Денежные операции",
   "financeCashflow.export": "Скачать CSV отчёта",
   "financeCashflow.exportGroup": "Скачать CSV группы",
+  "financeCashflow.exportFormat": "Скачать {format} отчёта",
+  "financeCashflow.exportGroupFormat": "Скачать {format} группы",
   "financeCashflow.detailsGroup": "Детализация по дате группы",
   "financeCashflow.receipt": "Поступление",
   "financeCashflow.refund": "Возврат",

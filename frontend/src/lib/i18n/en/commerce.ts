@@ -480,6 +480,8 @@ export const commerce: Record<string, string> = {
   "financeCashflow.movements": "Cash movements",
   "financeCashflow.export": "Download report CSV",
   "financeCashflow.exportGroup": "Download group CSV",
+  "financeCashflow.exportFormat": "Download report {format}",
+  "financeCashflow.exportGroupFormat": "Download group {format}",
   "financeCashflow.detailsGroup": "Show details for group date",
   "financeCashflow.receipt": "Receipt",
   "financeCashflow.refund": "Refund",

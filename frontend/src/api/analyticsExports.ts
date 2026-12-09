@@ -1,8 +1,8 @@
 import { apiClient } from "./client";
 import type { Id } from "../types";
-import type { AnalyticsExportJob, AnalyticsPeriod, BalanceFilters, BalanceRegister, CashflowFilters, FinanceOverviewFilters, MaterialCostFilters, ReconciliationFilters, ReconciliationIssueKind, WorkspaceReport } from "../types/analyticsWorkspace";
+import type { AnalyticsExportJob, AnalyticsPeriod, BalanceFilters, BalanceRegister, CashflowExportFormat, CashflowFilters, FinanceOverviewFilters, MaterialCostFilters, ReconciliationFilters, ReconciliationIssueKind, WorkspaceReport } from "../types/analyticsWorkspace";
 
-export function saveCsv(data: Blob, filename: string) {
+function saveReportFile(data: Blob, filename: string) {
   const url = URL.createObjectURL(data);
   const link = document.createElement("a");
   link.href = url;
@@ -12,6 +12,8 @@ export function saveCsv(data: Blob, filename: string) {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+export const saveCsv = saveReportFile;
 
 export const analyticsExports = {
   financeOverview: async (business: Id, filters: FinanceOverviewFilters, revision: string) => {
@@ -26,11 +28,16 @@ export const analyticsExports = {
     });
     saveCsv(data, `material-costs-${filters.start}-${filters.end}.csv`);
   },
-  cashflow: async (business: Id, filters: CashflowFilters, revision: string, group?: string) => {
+  cashflow: async (business: Id, filters: CashflowFilters, options: {
+    revision: string; group?: string; format: CashflowExportFormat; language: "ru" | "kk" | "en";
+  }) => {
+    const { revision, group, format, language } = options;
     const { data } = await apiClient.get<Blob>("/api/analytics/reports/cashflow/", {
-      params: { business, ...filters, export_revision: revision, export_group: group }, responseType: "blob",
+      params: { business, ...filters, export_revision: revision, export_group: group, export_format: format,
+        export_language: language }, responseType: "blob",
     });
-    saveCsv(data, group ? `cashflow-${filters.group_by}-${group}.csv` : `cashflow-${filters.start}-${filters.end}.csv`);
+    const period = group ? `${filters.group_by}-${group}` : `${filters.start}-${filters.end}`;
+    saveReportFile(data, `cashflow-${period}.${format}`);
   },
   balances: async (business: Id, register: BalanceRegister, filters: BalanceFilters, revision: string) => {
     const { data } = await apiClient.get<Blob>(`/api/analytics/reports/balances/${register}/`, {
