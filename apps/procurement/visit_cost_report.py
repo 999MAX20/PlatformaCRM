@@ -9,7 +9,7 @@ from apps.analytics.manual_finance import ACCRUAL_KINDS, ACCRUAL_REVERSAL, busin
 from apps.payments.journal_report import journal_visit_scope, posted_journal_facts
 from apps.scheduling.models import AppointmentResource
 from .stock_lots import return_origins
-from .stock_models import StockLotAllocation, StockMovement
+from .stock_models import LOT_STOCK_IN, StockLotAllocation, StockMovement
 
 
 MAX_MOVEMENTS = 1500
@@ -45,7 +45,7 @@ def _parts(row):
     parts = []
     for lot in allocations:
         # A corrupt reference never exposes a receipt from another location or item.
-        receipt = (lot.receipt if lot.receipt_id and lot.receipt.movement.kind == StockMovement.Kinds.RECEIPT
+        receipt = (lot.receipt if lot.receipt_id and lot.receipt.movement.kind in LOT_STOCK_IN
                    and lot.receipt.movement.branch_id == row.branch_id
                    and lot.receipt.movement.material_id == row.material_id else None)
         cost = lot.unit_cost if receipt is not None and lot.currency == "KZT" else None

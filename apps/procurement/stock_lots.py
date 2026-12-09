@@ -5,7 +5,7 @@ from django.db.models import Case, F, Sum, Value, When
 from django.db.models.functions import Coalesce
 from rest_framework.exceptions import ValidationError
 
-from .stock_models import StockLotAllocation, StockMovement, StockReceiptDetails, StockReturnSource
+from .stock_models import LOT_STOCK_IN, StockLotAllocation, StockMovement, StockReceiptDetails, StockReturnSource
 
 
 ZERO = Decimal("0.000")
@@ -30,7 +30,7 @@ def return_origins(movements):
 def branch_lots(business, branch):
     return StockReceiptDetails.objects.filter(
         movement__material__business=business, movement__branch=branch,
-        movement__kind=StockMovement.Kinds.RECEIPT, movement__lot_tracking=True,
+        movement__kind__in=LOT_STOCK_IN, movement__lot_tracking=True,
     ).annotate(remaining=F("movement__quantity") - F("movement__previous") - Coalesce(
         net_allocated_quantity(through_receipt=True), Value(ZERO),
     ))
@@ -44,15 +44,20 @@ def remaining_lots(material, branch):
     return branch_remaining_lots(material.business_id, branch).filter(movement__material=material)
 
 
-def plan_lot_allocations(movement, day, selected=()):
-    lots = list(remaining_lots(movement.material, movement.branch)
+def reconciled_lots(material, branch, balance):
+    lots = list(remaining_lots(material, branch)
                 .order_by(F("expires_on").asc(nulls_last=True), "movement_id"))
-    if lots and StockMovement.objects.filter(material=movement.material, branch=movement.branch,
+    if lots and StockMovement.objects.filter(material=material, branch=branch,
             pk__gt=min(lot.movement_id for lot in lots), lot_tracking=False, quantity__lt=F("previous")).exists():
         raise ValidationError({"lines": "stock_lot_balance_review"})
-    untracked = movement.previous - sum((lot.remaining for lot in lots), ZERO)
+    untracked = balance - sum((lot.remaining for lot in lots), ZERO)
     if untracked < ZERO:
         raise ValidationError({"lines": "stock_lot_balance_review"})
+    return lots, untracked
+
+
+def plan_lot_allocations(movement, day, selected=()):
+    lots, untracked = reconciled_lots(movement.material, movement.branch, movement.previous)
     required = movement.previous - movement.quantity
     if movement.kind == StockMovement.Kinds.COUNT:
         return count_allocations(movement, lots, selected, required, untracked)

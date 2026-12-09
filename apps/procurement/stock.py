@@ -21,7 +21,7 @@ from apps.core.models import AuditLog
 from apps.core.permissions import accessible_businesses
 from apps.scheduling.models import Appointment
 
-from .stock_models import StockLotAllocation, StockMaterial, StockMovement, StockReceiptDetails
+from .stock_models import LOT_STOCK_IN, StockLotAllocation, StockMaterial, StockMovement, StockReceiptDetails
 from .stock_lots import net_allocated_quantity, plan_lot_allocations, remaining_lots, return_origins
 
 
@@ -128,7 +128,7 @@ def available_material_rows(business, branch, *, search="", after=0):
         return materials.filter(balance__gt=0)
     day = timezone.localdate(timezone=ZoneInfo(business.timezone))
     expired = StockMovement.objects.filter(material=OuterRef("pk"), branch=branch, lot_tracking=True,
-        kind=StockMovement.Kinds.RECEIPT, receipt_details__expires_on__lt=day)
+        kind__in=LOT_STOCK_IN, receipt_details__expires_on__lt=day)
     expired_qty = expired.order_by().values("material").annotate(total=Sum(F("quantity") - F("previous"))).values("total")
     issued = StockLotAllocation.objects.filter(receipt__movement__material=OuterRef("pk"), receipt__movement__branch=branch,
         receipt__movement__lot_tracking=True, receipt__expires_on__lt=day)
@@ -185,14 +185,15 @@ def material_history(actor, business, branch, material_id, before):
 
     def render(row):
         item = movement_item(row)
-        if row.kind == StockMovement.Kinds.RECEIPT:
+        if row.kind in LOT_STOCK_IN:
             details = getattr(row, "receipt_details", None)
             item["receipt_details"] = {"lot_code": details.lot_code if details else None,
                                        "expires_on": details.expires_on if details else None}
             if can_see_cost:
                 item["receipt_details"]["unit_cost"] = str(details.unit_cost) if details and details.unit_cost is not None else None
                 item["receipt_details"]["currency"] = details.currency if details else None
-        elif row.kind in {StockMovement.Kinds.COUNT, StockMovement.Kinds.CONSUMPTION, StockMovement.Kinds.RETURN}:
+        elif row.kind in {StockMovement.Kinds.COUNT, StockMovement.Kinds.CONSUMPTION, StockMovement.Kinds.RETURN,
+                          StockMovement.Kinds.TRANSFER_OUT}:
             item["lot_allocations"] = lot_allocations_for_history(row)
         return item
 

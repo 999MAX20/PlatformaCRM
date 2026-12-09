@@ -31,6 +31,8 @@ class StockMovement(models.Model):
         COUNT = "count", "Inventory count"
         CONSUMPTION = "consumption", "Appointment consumption"
         RETURN = "return", "Appointment material return"
+        TRANSFER_OUT = "transfer_out", "Stock transfer dispatch"
+        TRANSFER_IN = "transfer_in", "Stock transfer receipt"
 
     material = models.ForeignKey(StockMaterial, on_delete=models.PROTECT)
     branch = models.ForeignKey("branches.Branch", on_delete=models.PROTECT)
@@ -46,6 +48,9 @@ class StockMovement(models.Model):
     class Meta:
         indexes = [models.Index(fields=["branch", "material", "-id"], name="stock_location_history")]
         constraints = [models.CheckConstraint(condition=models.Q(quantity__gte=0, previous__gte=0), name="stock_quantity_nonnegative")]
+
+
+LOT_STOCK_IN = (StockMovement.Kinds.RECEIPT, StockMovement.Kinds.TRANSFER_IN)
 
 
 class StockReceiptDetails(models.Model):
@@ -87,3 +92,14 @@ class StockLotAllocation(models.Model):
 class StockReturnSource(models.Model):
     movement = models.OneToOneField(StockMovement, on_delete=models.PROTECT, related_name="return_source")
     source = models.ForeignKey(StockLotAllocation, on_delete=models.PROTECT, related_name="returns")
+
+
+class StockTransfer(models.Model):
+    business = models.ForeignKey("businesses.Business", on_delete=models.PROTECT)
+    source_lot = models.ForeignKey(StockReceiptDetails, on_delete=models.PROTECT)
+    destination = models.ForeignKey("branches.Branch", on_delete=models.PROTECT)
+    dispatched = models.OneToOneField(StockMovement, on_delete=models.PROTECT, related_name="transfer_dispatch")
+    received = models.OneToOneField(StockMovement, on_delete=models.PROTECT, null=True, related_name="transfer_receipt")
+
+    class Meta:
+        indexes = [models.Index(fields=["business", "destination", "-id"], name="stock_transfer_destination")]

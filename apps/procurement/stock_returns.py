@@ -16,7 +16,7 @@ from apps.core.models import AuditLog
 from apps.payments.period_models import FinancialPeriod
 
 from . import stock
-from .stock_models import StockLotAllocation, StockMaterial, StockMovement, StockReturnSource
+from .stock_models import LOT_STOCK_IN, StockLotAllocation, StockMaterial, StockMovement, StockReturnSource
 
 
 def may_return(actor, business, appointment):
@@ -38,7 +38,7 @@ def _sources(appointment):
     return StockLotAllocation.objects.filter(
         movement__appointment=appointment, movement__kind=StockMovement.Kinds.CONSUMPTION,
         movement__material__business_id=appointment.business_id, movement__branch_id=appointment.branch_id,
-        movement__lot_tracking=True, receipt__movement__kind=StockMovement.Kinds.RECEIPT,
+        movement__lot_tracking=True, receipt__movement__kind__in=LOT_STOCK_IN,
         receipt__movement__lot_tracking=True, receipt__movement__material_id=F("movement__material_id"),
         receipt__movement__branch_id=F("movement__branch_id"),
     ).select_related("receipt__movement", "movement__material").annotate(

@@ -1,0 +1,166 @@
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from decimal import Decimal
+from threading import Barrier
+from unittest import skipUnless
+from unittest.mock import patch
+from uuid import uuid4
+
+from django.db import close_old_connections, connection, connections
+from django.test import TestCase, TransactionTestCase, override_settings
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from apps.branches.models import Branch, BranchAccess
+from apps.businesses.models import BusinessMember
+from apps.core.models import AuditLog
+from apps.payments.models import FinancialEvent, Payment
+from apps.scheduling.models import Appointment
+
+from . import stock, stock_transfers
+from .stock_models import StockLotAllocation, StockMovement, StockReceiptDetails, StockTransfer
+from .tests_stock_count_drafts import StockCountFixtures
+from .visit_cost_report import material_visit_costs
+
+
+class StockTransferFixtures(StockCountFixtures):
+    root = "/api/stock-transfers/"
+
+    def dispatch(self, *, api=None, key=None, **changes):
+        data = {"business": self.business.pk, "branch": self.branch.pk, "destination": self.other_branch.pk,
+                "receipt": self.receipt.pk, "revision": self.receipt.pk, "quantity": "3", "reason": "Supply branch"}
+        return (api or self.api).post(self.root, data | changes, format="json", HTTP_IDEMPOTENCY_KEY=key or uuid4().hex)
+
+    def receive(self, transfer, *, api=None, key=None, **changes):
+        data = {"business": self.business.pk, "branch": self.other_branch.pk, "physically_confirmed": True}
+        return (api or self.api).post(f"{self.root}{transfer}/receive/", data | changes, format="json",
+                                      HTTP_IDEMPOTENCY_KEY=key or uuid4().hex)
+
+    def history(self, branch, **filters):
+        return self.api.get(self.root, {"business": self.business.pk, "branch": branch.pk} | filters)
+
+    def balance(self, branch):
+        return stock.material_rows(self.business, branch).get(pk=self.material.pk).balance
+
+
+@override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+class StockTransferTests(StockTransferFixtures, TestCase):
+    def test_dispatch_removes_stock_acceptance_restores_lot_and_cost_at_destination(self):
+        source = self.api.get(self.root + "lots/", self.scope)
+        self.assertEqual(source.status_code, 200, source.data)
+        self.assertEqual((source.data["revision"], source.data["items"][0]["receipt"]), (self.receipt.pk, self.receipt.pk))
+        self.assertNotIn("unit_cost", source.data["items"][0])
+        sent = self.dispatch(key="dispatch-original")
+        self.assertEqual(sent.status_code, 201, sent.data)
+        self.assertEqual(sent.data["state"], "in_transit")
+        self.assertEqual(self.dispatch(key="dispatch-original").data, sent.data)
+        self.assertEqual(self.dispatch(key="dispatch-original", quantity="2").status_code, 409)
+        self.assertEqual(self.dispatch().status_code, 409)
+        self.assertEqual((self.balance(self.branch), self.balance(self.other_branch)), (Decimal(2), None))
+        self.assertFalse(stock.available_material_rows(self.business, self.other_branch).exists())
+        self.assertEqual(self.history(self.other_branch, state="in_transit").data["items"], [sent.data])
+        self.assertEqual(self.receive(sent.data["id"], physically_confirmed=False).status_code, 400)
+        self.assertEqual(self.receive(sent.data["id"], branch=self.branch.pk).status_code, 404)
+        result = self.receive(sent.data["id"], key="receive-original")
+        self.assertEqual(result.status_code, 201, result.data)
+        self.assertEqual(result.data["state"], "received")
+        self.assertEqual(self.receive(sent.data["id"], key="receive-original").data, result.data)
+        self.assertEqual(self.receive(sent.data["id"]).status_code, 200)
+        self.assertEqual(self.history(self.other_branch, state="in_transit").data["items"], [])
+        self.assertEqual(self.history(self.branch, state="received").data["items"], [result.data])
+        self.assertEqual((self.balance(self.branch), self.balance(self.other_branch)), (Decimal(2), Decimal(3)))
+        receipt = StockReceiptDetails.objects.get(movement_id=result.data["received_movement"])
+        self.assertEqual((receipt.lot_code, receipt.unit_cost, receipt.currency), ("=COUNT-LOT", Decimal("12.50"), "KZT"))
+
+        visit = Appointment.objects.create(business=self.business, branch=self.other_branch,
+            client=self.visit.client, service=self.visit.service, resource=self.visit.resource,
+            start_at=self.visit.start_at + timedelta(minutes=1), end_at=self.visit.end_at + timedelta(minutes=1), status="completed")
+        used = stock.post_movements(actor=self.owner, business=self.business, branch=self.other_branch,
+            kind=StockMovement.Kinds.CONSUMPTION, appointment_id=visit.pk,
+            lines=[{"material": self.material.pk, "quantity": Decimal(2), "revision": receipt.movement_id}]).resource
+        self.assertEqual(used.lot_allocations.get().receipt, receipt)
+        day = stock_transfers._day(self.business)
+        report = material_visit_costs(self.business, start=day, end=day, branch=self.other_branch.pk, visit=visit.pk, status=None)
+        self.assertEqual(report["rows"][0]["status"], "known")
+        self.assertEqual(Decimal(report["rows"][0]["parts"][0]["cost"]), Decimal("25"))
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
+
+    def test_unknown_price_and_expiration_in_transit_remain_visible_without_becoming_usable(self):
+        day = stock_transfers._day(self.business)
+        loose = stock.post_movements(actor=self.owner, business=self.business, branch=self.branch,
+            kind=StockMovement.Kinds.RECEIPT, lines=[{"material": self.material.pk, "quantity": Decimal(2),
+                "revision": self.receipt.pk, "receipt_details": {"lot_code": "SHORT", "expires_on": day - timedelta(days=1)}}]).resource
+        payload = {"receipt": loose.pk, "revision": loose.pk, "quantity": "2"}
+        self.assertEqual(self.dispatch(**payload).status_code, 409)
+        with patch("apps.procurement.stock_transfers._day", return_value=day - timedelta(days=1)):
+            sent = self.dispatch(**payload)
+        self.assertEqual(sent.status_code, 201, sent.data)
+        received = self.receive(sent.data["id"])
+        self.assertEqual(received.status_code, 201, received.data)
+        details = StockReceiptDetails.objects.get(movement_id=received.data["received_movement"])
+        self.assertEqual((details.lot_code, details.expires_on, details.unit_cost), ("SHORT", day - timedelta(days=1), None))
+        self.assertEqual(self.balance(self.other_branch), Decimal(2))
+        self.assertFalse(stock.available_material_rows(self.business, self.other_branch).exists())
+        scope = {"business": self.business.pk, "branch": self.other_branch.pk, "state": "expired"}
+        report = self.api.get("/api/stock/expiry/", scope)
+        self.assertEqual([(row["lot_code"], row["state"]) for row in report.data["items"]], [("SHORT", "expired")])
+
+    def test_wrong_branch_revoked_access_invalid_numbers_and_audit_rollback(self):
+        foreign = Branch.objects.create(business=self.other_business, name="Other business")
+        self.assertEqual(self.dispatch(destination=foreign.pk).status_code, 404)
+        self.assertEqual(self.dispatch(destination=self.branch.pk).status_code, 400)
+        self.assertEqual(self.dispatch(quantity="0.1").status_code, 400)
+        self.assertEqual(self.dispatch(quantity="6").status_code, 409)
+        self.api.raise_request_exception = False
+        key = "dispatch-audit-rollback"
+        with patch("apps.procurement.stock_transfers.write_actor_audit_log", side_effect=RuntimeError("Audit unavailable")):
+            self.assertEqual(self.dispatch(key=key).status_code, 500)
+        self.assertFalse(StockTransfer.objects.exists())
+        self.assertFalse(StockLotAllocation.objects.exists())
+        self.assertEqual(self.balance(self.branch), Decimal(5))
+        sent = self.dispatch(key=key)
+        self.assertEqual(sent.status_code, 201, sent.data)
+        with patch("apps.procurement.stock_transfers.write_actor_audit_log", side_effect=RuntimeError("Audit unavailable")):
+            self.assertEqual(self.receive(sent.data["id"], key="retry-receipt").status_code, 500)
+        self.assertIsNone(self.balance(self.other_branch))
+        self.assertIsNone(StockTransfer.objects.get().received)
+        self.assertEqual(self.receive(sent.data["id"], key="retry-receipt").status_code, 201)
+
+        member = BusinessMember.objects.create(business=self.business, user=self.foreign, role="manager",
+            crm_access={"clinic_services": {"view": "business", "update": "business"}})
+        grant = BranchAccess.objects.create(member=member)
+        grant.branches.add(self.branch, self.other_branch)
+        self.api.force_authenticate(self.foreign)
+        self.assertEqual(len(self.history(self.branch).data["items"]), 1)
+        grant.branches.remove(self.branch)
+        self.assertEqual(self.history(self.other_branch).data["items"], [])
+        self.assertEqual(self.receive(sent.data["id"], key="retry-receipt").status_code, 404)
+        self.assertEqual(AuditLog.objects.filter(business=self.business, metadata__kind__startswith="stock_transfer").count(), 2)
+
+
+@skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL row locking")
+@override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+class ConcurrentStockTransferTests(StockTransferFixtures, TransactionTestCase):
+    def run_pair(self, operation):
+        ready = Barrier(2, timeout=12)
+
+        def send(key):
+            close_old_connections()
+            try:
+                api = APIClient()
+                api.force_authenticate(self.owner)
+                ready.wait()
+                return operation(api=api, key=key).status_code
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            return sorted(pool.map(send, (uuid4().hex, uuid4().hex)))
+
+    def test_parallel_commands_neither_overdraw_source_nor_receive_twice(self):
+        self.assertEqual(self.run_pair(self.dispatch), [201, 409])
+        transfer = StockTransfer.objects.get()
+        self.assertEqual(self.run_pair(lambda **options: self.receive(transfer.pk, **options)), [200, 201])
+        self.assertEqual((self.balance(self.branch), self.balance(self.other_branch)), (Decimal(2), Decimal(3)))
+        self.assertEqual(StockMovement.objects.filter(kind=StockMovement.Kinds.TRANSFER_IN).count(), 1)

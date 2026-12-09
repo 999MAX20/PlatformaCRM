@@ -1,0 +1,137 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { stockTransferApi, type StockMaterial, type StockTransfer, type StockTransferState } from "../../api/stock";
+import { useActionConfirm } from "../../components/actions/ActionConfirmProvider";
+import { Button } from "../../components/ui/Button";
+import { Input } from "../../components/ui/Input";
+import { Modal } from "../../components/ui/Modal";
+import { Select } from "../../components/ui/Select";
+import { EmptyState, ErrorState, LoadingState } from "../../components/ui/StateViews";
+import { StatusNotice } from "../../components/ui/StatusNotice";
+import { Textarea } from "../../components/ui/Textarea";
+import { formatDate, formatDateTime } from "../../lib/format";
+import { useI18n } from "../../lib/i18n";
+import type { Id } from "../../types";
+import { FormShell } from "./FormShell";
+import { CursorButtons, quantityStep, stockAmount, useStockError, useStockKey } from "./StockForms";
+
+type DialogScope = { business: Id; branch: Id; onClose: () => void };
+const stockChanges = ["stock", "material-costs", "finance-overview", "finance-profit-loss"];
+const transferStates = ["in_transit", "received"] as const;
+
+export function StockTransfersDialog({ business, branch, timezone, onClose }: DialogScope & { timezone?: string }) {
+  const { t, language } = useI18n();
+  const [state, setState] = useState<StockTransferState | "">("");
+  const [cursors, setCursors] = useState([0]);
+  const [receipt, setReceipt] = useState<Id>();
+  const cache = useQueryClient();
+  const confirm = useActionConfirm();
+  const key = useStockKey();
+  const query = useQuery({
+    queryKey: ["stock", "transfers", business, branch, state, cursors.at(-1)],
+    queryFn: ({ signal }) => stockTransferApi.history(business, branch, state, cursors.at(-1) || undefined, signal),
+    retry: false, gcTime: 0,
+  });
+  const receive = useMutation({
+    mutationFn: (row: StockTransfer) => stockTransferApi.receive(business, branch, row.id, key([business, branch, row.id])),
+    onSuccess: async row => {
+      setReceipt(row.id);
+      await Promise.all(stockChanges.map(name => cache.invalidateQueries({ queryKey: [name] })));
+    },
+  });
+  const data = query.data;
+  return <Modal open size="lg" title={t("stockTransfer.title")} onClose={() => { if (!receive.isPending) onClose(); }}>
+    <div className="space-y-3">
+      {query.isPending && <LoadingState />}
+      {query.error && <ErrorState inFlow error={query.error} onReadRetry={() => query.refetch()} />}
+      {receive.error && <ErrorState inFlow error={receive.error} />}
+      {receipt !== undefined && <StatusNotice tone="success" title={t("stockTransfer.receivedNotice", { id: receipt })} />}
+      {data?.state === "setup_required" && <StatusNotice tone="info" title={t("stockTransfer.setup")} />}
+      {data?.state === "ready" && <>
+        <Select label={t("stockTransfer.status")} value={state} disabled={receive.isPending}
+          options={[{ value: "", label: t("management.all") }, ...transferStates.map(value => ({
+            value, label: t(`stockTransfer.${value}`),
+          }))]} onChange={event => { setState(transferStates.find(value => value === event.target.value) ?? ""); setCursors([0]); }} />
+        {data.items.length ? <ul className="divide-y divide-platforma-border">
+          {data.items.map(row => <li key={row.id} className="flex flex-wrap items-start justify-between gap-3 py-3">
+            <div className="min-w-0">
+              <h3 className="break-words font-semibold">{row.material} · {stockAmount(row.quantity, language)} {t(`stock.unit.${row.unit}`)}</h3>
+              <p className="break-words text-sm">{row.origin_name} → {row.destination_name}</p>
+              {row.lot_code && <p className="break-words text-sm text-platforma-subtle">{t("stock.lotCode")} · {row.lot_code}</p>}
+              {row.expires_on && <p className="text-sm text-platforma-subtle">{t("stock.expiresOn")} · {formatDate(row.expires_on, "UTC", language)}</p>}
+              <p className="text-sm text-platforma-subtle">№ {row.id} · {t(`stockTransfer.${row.state}`)} · {formatDateTime(row.received_at ?? row.dispatched_at, timezone, true, language)}</p>
+              <p className="break-words text-sm text-platforma-subtle">{row.reason}</p>
+            </div>
+            {data.can_manage && row.state === "in_transit" && row.destination === branch &&
+              <Button variant="secondary" disabled={receive.isPending} isLoading={receive.isPending && receive.variables?.id === row.id}
+                onClick={async () => {
+                  const result = await confirm({ title: t("stockTransfer.confirmReceipt", { id: row.id }),
+                    description: t("stockTransfer.confirmDescription"), confirmLabel: t("stockTransfer.accept") });
+                  if (result.confirmed) receive.mutate(row);
+                }}>{t("stockTransfer.accept")}</Button>}
+          </li>)}
+        </ul> : <EmptyState title={t("stockTransfer.empty")} />}
+        <CursorButtons cursors={cursors} next={data.next}
+          previousPage={() => setCursors(cursors.slice(0, -1))} nextPage={cursor => setCursors([...cursors, cursor])} />
+      </>}
+    </div>
+  </Modal>;
+}
+
+export function StockTransferDispatchDialog({ business, branch, branches, material, onClose, onDispatched }: DialogScope & {
+  branches: { id: Id; name: string }[]; material: StockMaterial; onDispatched: (id: Id) => void;
+}) {
+  const { t, language } = useI18n();
+  const origin = branches.find(item => item.id === branch);
+  const [destination, setDestination] = useState<Id>();
+  const [receipt, setReceipt] = useState<Id>();
+  const [quantity, setQuantity] = useState("");
+  const [reason, setReason] = useState("");
+  const [cursors, setCursors] = useState([0]);
+  const key = useStockKey();
+  const message = useStockError();
+  const lots = useQuery({
+    queryKey: ["stock", "transfer-lots", business, branch, material.id, cursors.at(-1)],
+    queryFn: ({ signal }) => stockTransferApi.lots(business, branch, material.id, cursors.at(-1) ?? 0, signal),
+    retry: false, refetchOnWindowFocus: false, gcTime: 0,
+  });
+  const lot = lots.data?.items.find(row => row.receipt === receipt);
+  const canSubmit = Boolean(lot && destination && reason.trim() && !lots.isFetching &&
+    Number(quantity) > 0 && Number(quantity) <= Number(lot.quantity));
+  const updateLots = (next: number[]) => {
+    setReceipt(undefined);
+    setQuantity("");
+    setCursors(next);
+  };
+  return <FormShell title={t("stockTransfer.dispatch")} onClose={onClose} canSubmit={canSubmit}
+    submitLabel={t("stockTransfer.dispatch")} queryKeys={stockChanges} errorMessage={message} save={async () => {
+      if (!destination || !lot || !lots.data) throw new Error(t("stockTransfer.chooseLot"));
+      const payload = { destination, receipt: lot.receipt, revision: lots.data.revision, quantity, reason: reason.trim() };
+      const result = await stockTransferApi.dispatch(business, branch, payload, key(payload));
+      onDispatched(result.id);
+      return result;
+    }}>
+    <p className="break-words font-semibold">{material.name}</p>
+    {origin && <p className="text-sm text-platforma-subtle">{t("stockTransfer.origin")} · {origin.name}</p>}
+    <Select label={t("stockTransfer.destination")} value={destination ?? ""}
+      options={[{ value: "", label: t("stockTransfer.chooseBranch") }, ...branches.filter(item => item.id !== branch)
+        .map(item => ({ value: item.id, label: item.name }))]}
+      onChange={event => setDestination(Number(event.target.value) || undefined)} />
+    {lots.isPending && <LoadingState />}
+    {lots.error && <ErrorState inFlow error={lots.error} onReadRetry={() => lots.refetch()} />}
+    {lots.data?.items.length === 0 && <EmptyState title={t("stockTransfer.noLots")} />}
+    {!!lots.data?.items.length && <Select label={t("stock.lotCode")} value={receipt ?? ""}
+      options={[{ value: "", label: t("stockTransfer.chooseLot") }, ...lots.data.items.map(row => ({
+        value: row.receipt, label: `${row.lot_code || t("stock.receiptReference", { id: row.receipt })} · ${stockAmount(row.quantity, language)} ${t(`stock.unit.${material.unit}`)}`,
+      }))]} onChange={event => { setReceipt(Number(event.target.value) || undefined); setQuantity(""); }} />}
+    {lots.data && <div className="flex flex-wrap items-center justify-between gap-2">
+      <Button variant="ghost" onClick={() => { updateLots(cursors); void lots.refetch(); }}>{t("stockTransfer.refreshLots")}</Button>
+      <CursorButtons cursors={cursors} next={lots.data.next}
+        previousPage={() => updateLots(cursors.slice(0, -1))} nextPage={cursor => updateLots([...cursors, cursor])} />
+    </div>}
+    {lot?.expires_on && <p className="text-sm text-platforma-subtle">{t("stock.expiresOn")} · {formatDate(lot.expires_on, "UTC", language)}</p>}
+    <Input label={t("stockTransfer.quantity")} type="number" min={quantityStep(material.unit)} step={quantityStep(material.unit)}
+      max={lot?.quantity} required disabled={!lot} value={quantity} onChange={event => setQuantity(event.target.value)} />
+    <Textarea label={t("stockTransfer.reason")} maxLength={250} required value={reason} onChange={event => setReason(event.target.value)} />
+  </FormShell>;
+}

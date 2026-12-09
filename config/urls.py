@@ -22,6 +22,7 @@ from apps.medical.reception_views import ReceptionBookingRequestViewSet
 from apps.procurement.views import PurchaseRequestViewSet
 from apps.procurement.stock_views import StockViewSet
 from apps.procurement.stock_count_views import StockCountDraftViewSet
+from apps.procurement.stock_transfer_views import StockTransferViewSet
 from apps.procurement.stock_receipt_preview_views import stock_receipt_match_view, stock_receipt_preview_view
 from apps.medical.procurement_prompt_views import MedicalProcurementPromptViewSet
 from apps.medical.assistance_views import MedicalAssistanceViewSet
@@ -213,6 +214,7 @@ router.register("reception/booking-requests", ReceptionBookingRequestViewSet, ba
 router.register("procurement/requests", PurchaseRequestViewSet, basename="purchase-request")
 router.register("stock", StockViewSet, basename="stock")
 router.register("stock-count-drafts", StockCountDraftViewSet, basename="stock-count-draft")
+router.register("stock-transfers", StockTransferViewSet, basename="stock-transfer")
 router.register("medical/purchase-prompts", MedicalProcurementPromptViewSet, basename="medical-purchase-prompt")
 router.register("medical/assistance", MedicalAssistanceViewSet, basename="medical-assistance")
 router.register("medical/document-kinds", MedicalDocumentKindViewSet, basename="medical-document-kind")

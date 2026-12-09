@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { CalendarClock, ClipboardList, FileUp, History, PackagePlus, Plus } from "lucide-react";
+import { ArrowRightLeft, CalendarClock, ClipboardList, FileUp, History, PackagePlus, Plus } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { stockApi, type StockMaterial } from "../../api/stock";
@@ -9,15 +9,18 @@ import { Input } from "../../components/ui/Input";
 import { Modal } from "../../components/ui/Modal";
 import { Select } from "../../components/ui/Select";
 import { ErrorState, LoadingState } from "../../components/ui/StateViews";
+import { StatusNotice } from "../../components/ui/StatusNotice";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 import { useI18n } from "../../lib/i18n";
 import type { Id } from "../../types";
 import { StockExpiryReport } from "./StockExpiryReport";
 import { StockCountDraftsDialog } from "./StockCountDraftsDialog";
 import { StockReceiptPreviewDialog } from "./StockReceiptPreviewDialog";
+import { StockTransferDispatchDialog, StockTransfersDialog } from "./StockTransfersDialog";
 import { CursorButtons, MaterialEditor, MovementList, StockCountEditor, stockAmount } from "./StockForms";
 
-type Editor = { kind: "add" | "count" | "receipt-preview" } | { kind: "history" | "receipt" | "count-drafts"; material: StockMaterial };
+type Editor = { kind: "add" | "count" | "receipt-preview" | "transfers" } |
+  { kind: "history" | "receipt" | "count-drafts" | "transfer"; material: StockMaterial };
 
 export function InternalStockPage({ business, timezone }: { business: Id; timezone?: string }) {
   const { t } = useI18n();
@@ -50,6 +53,7 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
   const [category, setCategory] = useState("");
   const [cursors, setCursors] = useState([0]);
   const [editor, setEditor] = useState<Editor | null>(null);
+  const [dispatched, setDispatched] = useState<Id>();
   const term = useDebouncedValue(search.trim(), 300);
   const query = useQuery({ queryKey: ["stock", "catalog", business, branch, term, category, cursors.at(-1)],
     queryFn: ({ signal }) => stockApi.list(business, branch, term, category, cursors.at(-1) ?? 0, signal) });
@@ -63,6 +67,9 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
         <Link to="?view=expiry" className="platforma-focus-ring inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-platforma-text underline-offset-4 hover:underline">
           <CalendarClock size={17} aria-hidden />{t("stock.expiry.title")}
         </Link>
+        {branches.length > 1 && <Button variant="secondary" onClick={() => setEditor({ kind: "transfers" })}>
+          <ArrowRightLeft size={17} aria-hidden />{t("stockTransfer.title")}
+        </Button>}
         {canManage && <>
           <Button variant="secondary" onClick={() => setEditor({ kind: "receipt-preview" })}>
             <FileUp size={17} aria-hidden />{t("stockReceiptPreview.title")}
@@ -72,6 +79,7 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
         </>}
       </div>
     </header>
+    {dispatched !== undefined && <StatusNotice tone="success" title={t("stockTransfer.dispatchedNotice", { id: dispatched })} />}
     <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(180px,1fr)_repeat(2,minmax(130px,auto))_auto]">
       <Input label={t("stock.search")} maxLength={128} value={search} onChange={event => { setSearch(event.target.value); setCursors([0]); }} />
       <Select label={t("branches.branch")} value={branch} options={branches.map(item => ({ value: item.id, label: item.name }))} onChange={event => setBranch(Number(event.target.value))} />
@@ -95,6 +103,9 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
             { key: "count-drafts", label: t("stockCount.title"), icon: ClipboardList,
               onSelect: () => setEditor({ kind: "count-drafts", material: row }) },
             ...(canManage ? [{ key: "receipt", label: t("stock.receipt"), icon: PackagePlus, onSelect: () => setEditor({ kind: "receipt", material: row }) }] : []),
+            ...(canAddReceiptDetails && branches.length > 1 && Number(row.quantity) > 0 ? [{
+              key: "transfer", label: t("stockTransfer.dispatch"), icon: ArrowRightLeft, onSelect: () => setEditor({ kind: "transfer", material: row }),
+            }] : []),
           ]} /></td>
         </tr>)}</tbody>
       </table>
@@ -112,6 +123,9 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
       material={editor.material} timezone={timezone} onClose={close} />}
     {editor?.kind === "receipt-preview" && <StockReceiptPreviewDialog business={business} branch={branch}
       timezone={timezone} onClose={close} />}
+    {editor?.kind === "transfers" && <StockTransfersDialog business={business} branch={branch} timezone={timezone} onClose={close} />}
+    {editor?.kind === "transfer" && <StockTransferDispatchDialog business={business} branch={branch} branches={branches}
+      material={editor.material} onClose={close} onDispatched={setDispatched} />}
   </section>;
 }
 

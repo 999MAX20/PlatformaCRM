@@ -9,7 +9,7 @@ export type StockLot = { lot_code: string | null; receipt_id: Id | null; expires
 export type StockLine = { material: Id; quantity: string; revision: number; receipt_details?: StockReceiptInput;
   lot_removals?: { receipt_id: Id; quantity: string }[] };
 export type StockKind = "count" | "receipt";
-export type StockMovement = { id: Id; name: string; kind: StockKind | "opening" | "consumption" | "return"; unit: StockUnit; quantity: string; delta: string; reason: string; actor: string; created_at: string;
+export type StockMovement = { id: Id; name: string; kind: StockKind | "opening" | "consumption" | "return" | "transfer_out" | "transfer_in"; unit: StockUnit; quantity: string; delta: string; reason: string; actor: string; created_at: string;
   receipt_details?: { lot_code: string | null; expires_on: string | null; unit_cost?: string | null; currency?: string | null };
   lot_allocations?: StockLot[];
   cost_status?: "known" | "partial" | "unknown"; recorded_cost?: string | null; source_movement?: Id };
@@ -42,6 +42,30 @@ type Context = { branches: { id: Id; name: string }[]; categories: string[]; can
 const root = "/api/stock/";
 const countRoot = "/api/stock-count-drafts/";
 const keyHeaders = (key: string) => ({ headers: { "Idempotency-Key": key } });
+
+export type StockTransferState = "in_transit" | "received";
+export type StockTransfer = {
+  id: Id; material: string; unit: StockUnit; origin: Id; origin_name: string; destination: Id; destination_name: string;
+  quantity: string; reason: string; lot_code: string | null; expires_on: string | null; state: StockTransferState;
+  dispatched_at: string; dispatched_movement: Id; received_at: string | null; received_movement: Id | null;
+};
+
+const transferRoot = "/api/stock-transfers/";
+type TransferLot = { receipt: Id; lot_code: string | null; expires_on: string | null; quantity: string };
+
+export const stockTransferApi = {
+  history: async (business: Id, branch: Id, state: StockTransferState | "", before?: number, signal?: AbortSignal) =>
+    (await apiClient.get<StockPage<StockTransfer> & { state: "ready" | "setup_required"; can_manage: boolean }>(transferRoot,
+      { params: { business, branch, state: state || undefined, before }, signal })).data,
+  lots: async (business: Id, branch: Id, material: Id, after: number, signal?: AbortSignal) =>
+    (await apiClient.get<StockPage<TransferLot> & { revision: number }>(`${transferRoot}lots/`,
+      { params: { business, branch, material, after }, signal })).data,
+  dispatch: async (business: Id, branch: Id, data: { destination: Id; receipt: Id; revision: number; quantity: string; reason: string }, key: string) =>
+    (await apiClient.post<StockTransfer>(transferRoot, { business, branch, ...data }, keyHeaders(key))).data,
+  receive: async (business: Id, branch: Id, transfer: Id, key: string) =>
+    (await apiClient.post<StockTransfer>(`${transferRoot}${transfer}/receive/`,
+      { business, branch, physically_confirmed: true }, keyHeaders(key))).data,
+};
 
 export const stockCountApi = {
   list: async (scope: StockCountScope, before?: number, signal?: AbortSignal) =>

@@ -13,7 +13,7 @@ from apps.core.models import AuditLog
 from . import stock
 from .stock_count_models import StockCountDraft, StockCountObservation
 from .stock_lots import branch_lots
-from .stock_models import StockMaterial, StockMovement
+from .stock_models import LOT_STOCK_IN, StockMaterial, StockMovement
 
 
 TABLES = {model._meta.db_table for model in (StockCountDraft, StockCountObservation)}
@@ -50,7 +50,7 @@ def _snapshot_lots(business, branch):
 def _drafts(business, branch, material_id):
     return StockCountDraft.objects.filter(
         receipt__movement__material_id=material_id, receipt__movement__material__business=business,
-        receipt__movement__branch=branch, receipt__movement__kind=StockMovement.Kinds.RECEIPT,
+        receipt__movement__branch=branch, receipt__movement__kind__in=LOT_STOCK_IN,
         receipt__movement__lot_tracking=True, snapshot_movement__material_id=material_id, snapshot_movement__branch=branch,
     ).select_related("receipt__movement", "created_by")
 
