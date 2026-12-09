@@ -34,6 +34,7 @@ export function useStockError() {
   return (error: unknown) => {
     const parsed = normalizeAppError(error);
     if (parsed.code === "stock_erp_read_only") return t("stock.erpReadOnly");
+    if (parsed.code === "stock_receipt_expiry_review") return t("stock.expiryClarification.review");
     if (parsed.status === 409) return t("stock.changed");
     const code = Object.values(parsed.fieldErrors).flat().find(value => value.startsWith("stock_"));
     return code ? t(`stock.error.${code}`) : undefined;
@@ -398,10 +399,10 @@ function CountLotFields({ business, branch, material, counts, setCount }: {
   </fieldset>;
 }
 
-export function MovementList({ items, timezone, visit = false, onReturn, onLotHistory, receiptFiles }: {
+export function MovementList({ items, timezone, visit = false, onReturn, onLotHistory, receiptActions }: {
   items: StockMovement[]; timezone?: string; visit?: boolean; onReturn?: (item: StockMovement) => void;
   onLotHistory?: (id: Id, code: string | null) => void;
-  receiptFiles?: (id: Id) => ReactNode;
+  receiptActions?: (item: StockMovement) => ReactNode;
 }) {
   const { t, language } = useI18n();
   if (!items.length) return <p className="text-sm text-platforma-subtle">{t(visit ? "stock.noVisit" : "stock.noHistory")}</p>;
@@ -428,7 +429,9 @@ export function MovementList({ items, timezone, visit = false, onReturn, onLotHi
             {onLotHistory && item.lot_receipt_id != null && <div>{lotButton(item.lot_receipt_id, item.receipt_details.lot_code)}</div>}
           </dd>
           <dt>{t("stock.expiresOn")}</dt><dd>{item.receipt_details.expires_on
-            ? formatDate(item.receipt_details.expires_on, "UTC", language) : t("stock.detailUnknown")}</dd>
+            ? formatDate(item.receipt_details.expires_on, "UTC", language) : t("stock.detailUnknown")}
+            {item.expiry_clarified && <div>{t("stock.expiryClarification.recorded")}</div>}
+          </dd>
           {item.receipt_details.unit_cost !== undefined && <>
             <dt>{t("stock.unitCost")}</dt><dd>{item.receipt_details.unit_cost !== null && item.receipt_details.currency
               ? new Intl.NumberFormat(language, { style: "currency", currency: item.receipt_details.currency, maximumFractionDigits: 4 }).format(Number(item.receipt_details.unit_cost))
@@ -457,7 +460,7 @@ export function MovementList({ items, timezone, visit = false, onReturn, onLotHi
         {onReturn && item.kind === "consumption" && item.lot_allocations?.some(lot => lot.receipt_id !== null) &&
           <Button type="button" variant="secondary" onClick={() => onReturn(item)}>{t("stock.returnMaterial")}</Button>}
       </div>
-      {item.kind === "receipt" && receiptFiles && <div className="w-full min-w-0">{receiptFiles(item.id)}</div>}
+      {item.kind === "receipt" && receiptActions && receiptActions(item)}
     </li>)}
   </ul>;
 }

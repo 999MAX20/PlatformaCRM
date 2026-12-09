@@ -17,6 +17,7 @@ import { StockExpiryReport } from "./StockExpiryReport";
 import { StockCountDraftsDialog } from "./StockCountDraftsDialog";
 import { StockReceiptPreviewDialog } from "./StockReceiptPreviewDialog";
 import { StockReceiptFiles } from "./StockReceiptFiles";
+import { StockReceiptExpiryEditor } from "./StockReceiptExpiryEditor";
 import { StockTransferDispatchDialog, StockTransfersDialog } from "./StockTransfersDialog";
 import { CursorButtons, MaterialEditor, MovementList, StockCountEditor, stockAmount, type ReceiptDocumentDraft } from "./StockForms";
 
@@ -216,12 +217,13 @@ function StockHistory({ business, branch, timezone, materialId, materialName, ta
   const { t } = useI18n();
   const [cursors, setCursors] = useState([0]);
   const [lot, setLot] = useState<{ id: Id; code: string | null }>();
+  const [editingExpiry, setEditingExpiry] = useState<Id>();
   const receipt = target?.receipt ?? lot?.id;
   const query = useQuery({ queryKey: ["stock", "history", business, branch, materialId, receipt, target?.movement, cursors.at(-1)],
     queryFn: ({ signal }) => stockApi.history(business, branch, materialId,
       { before: cursors.at(-1) || undefined, receipt, movement: target?.movement }, signal) });
   const name = materialName ?? query.data?.items[0]?.name;
-  return <Modal open title={name ? `${t("stock.history")} · ${name}` : t("stock.history")} onClose={onClose}>
+  return <><Modal open title={name ? `${t("stock.history")} · ${name}` : t("stock.history")} onClose={onClose}>
     {historical && <p className="mb-3 text-sm text-platforma-subtle">{t("stock.erpHistorical")}</p>}
     {target && receipt && <p className="mb-3 text-sm">{t("stock.receiptReference", { id: receipt })}</p>}
     {lot && <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -234,9 +236,16 @@ function StockHistory({ business, branch, timezone, materialId, materialName, ta
     </div>}
     {query.isPending ? <LoadingState /> : query.error ? <ErrorState error={query.error} onReadRetry={() => query.refetch()} /> : <>
       <MovementList items={query.data?.items || []} timezone={timezone}
-        receiptFiles={canViewFiles ? id => <StockReceiptFiles business={business} receipt={id} canAdd={canAddFiles} /> : undefined}
+        receiptActions={item => canViewFiles || item.can_clarify_expiry ? <div className="w-full min-w-0 space-y-1">
+          {item.can_clarify_expiry && <Button type="button" variant="secondary"
+            onClick={() => setEditingExpiry(item.id)}>{t("stock.expiryClarification.action")}</Button>}
+          {canViewFiles && <StockReceiptFiles business={business} receipt={item.id} canAdd={canAddFiles} />}
+        </div> : null}
         onLotHistory={target || lot ? undefined : (id, code) => { setLot({ id, code }); setCursors([0]); }} />
       <CursorButtons cursors={cursors} next={query.data?.next ?? null} previousPage={() => setCursors(current => current.slice(0, -1))} nextPage={cursor => setCursors(current => [...current, cursor])} />
     </>}
-  </Modal>;
+  </Modal>
+    {editingExpiry !== undefined && <StockReceiptExpiryEditor scope={{ business, branch, material: materialId }}
+      receipt={editingExpiry} onClose={() => setEditingExpiry(undefined)} />}
+  </>;
 }

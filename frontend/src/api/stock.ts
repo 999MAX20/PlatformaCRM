@@ -13,7 +13,7 @@ export type StockLine = { material: Id; quantity: string; revision: number; rece
   lot_removals?: { receipt_id: Id; quantity: string }[]; confirmed_receipt?: Id };
 export type StockKind = "count" | "receipt";
 export type StockMovement = { id: Id; name: string; kind: StockKind | "opening" | "consumption" | "return" | "transfer_out" | "transfer_in"; unit: StockUnit; quantity: string; delta: string; reason: string; actor: string; created_at: string;
-  lot_receipt_id?: Id; lot_delta?: string;
+  lot_receipt_id?: Id; lot_delta?: string; can_clarify_expiry?: boolean; expiry_clarified?: boolean;
   receipt_details?: { lot_code: string | null; expires_on: string | null; unit_cost?: string | null;
     currency?: string | null; supplier_name?: string | null };
   lot_allocations?: StockLot[];
@@ -129,6 +129,9 @@ export const stockApi = {
     })).data,
   move: async (business: Id, branch: Id, kind: StockKind, lines: StockLine[], reason: string, key: string) =>
     (await apiClient.post<{ items: StockMovement[] }>(`${root}movements/`, { business, branch, kind, lines, reason }, keyHeaders(key))).data,
+  clarifyExpiry: async (scope: StockCountScope, data: { receipt: Id; expires_on: string; reason: string }, key: string) =>
+    (await apiClient.post(`${root}${scope.material}/receipt-expiry/`,
+      { business: scope.business, branch: scope.branch, ...data }, keyHeaders(key))).data,
   visit: async (business: Id, appointment: Id, before?: number, signal?: AbortSignal) =>
     (await apiClient.get<StockPage<StockMovement> & { can_consume: boolean; can_return?: boolean }>(`${root}visit/${appointment}/`, { params: { business, before }, signal })).data,
   returnSources: async (business: Id, appointment: Id, movement: Id, signal?: AbortSignal) =>

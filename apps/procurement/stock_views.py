@@ -15,7 +15,7 @@ from apps.core.audit import write_audit_log
 from apps.core.csv_safety import safe_csv_cell
 from apps.core.models import AuditLog
 
-from . import stock, stock_returns
+from . import stock, stock_receipt_expiry, stock_returns
 from .stock_expiry import EXPIRY_STATES, EXPIRY_WINDOWS, PRICE_STATES, expiry_report
 from .stock_models import StockMaterial, StockMovement
 from .views import StrictSerializer
@@ -82,6 +82,12 @@ class ReceiptDetailsInput(StrictSerializer):
         if value is not None and not value.isprintable():
             raise ValidationError("Use a single-line supplier name.")
         return value
+
+
+class ReceiptExpiryInput(BranchScope):
+    receipt = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
+    expires_on = serializers.DateField()
+    reason = serializers.CharField(max_length=250)
 
 
 class LotRemovalInput(StrictSerializer):
@@ -226,6 +232,16 @@ class StockViewSet(viewsets.GenericViewSet):
         history = stock.material_history(actor, business, branch, pk, data.get("before"),
                                          receipt_id=data.get("receipt"), movement_id=data.get("movement"))
         return Response(history, headers={"Cache-Control": "private, no-store"})
+
+    @action(detail=True, methods=["post"], url_path="receipt-expiry")
+    def receipt_expiry(self, request, pk=None):
+        material_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807).run_validation(pk)
+        data = validated(ReceiptExpiryInput, request.data)
+        actor, business, branch = self.scoped(data)
+        stock_receipt_expiry.assert_expiry_clarification_access(actor, business, branch)
+        return self.command(business, "clarify_receipt_expiry", data | {"material": material_id},
+            lambda: stock_receipt_expiry.clarify_receipt_expiry(actor=actor, business=business, branch=branch,
+                material_id=material_id, receipt_id=data["receipt"], expires_on=data["expires_on"], reason=data["reason"]))
 
     @action(detail=True, methods=["get"])
     def lots(self, request, pk=None):

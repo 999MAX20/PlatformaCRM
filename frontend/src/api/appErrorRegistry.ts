@@ -71,6 +71,7 @@ export const appErrorCodeRegistry: readonly AppErrorCodePolicy[] = [
   errorCode("booking_preparation_changed", "conflict", { messageKey: "medical.booking.saved.preparationChanged" }),
   errorCode("assignee_unavailable", "conflict"),
   errorCode("idempotency_conflict", "conflict"),
+  errorCode("stock_receipt_expiry_review", "conflict", { messageKey: "stock.expiryClarification.review" }),
   errorCode("ownership_conflict", "conflict"),
   errorCode("rate_limited", "rate_limit", {
     retryable: true,

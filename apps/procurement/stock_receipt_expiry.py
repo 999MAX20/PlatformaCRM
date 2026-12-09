@@ -1,0 +1,61 @@
+"""Record a newly confirmed expiry for an unused, tracked receipt."""
+from django.db import transaction
+from django.db.models import F, Q
+from django.shortcuts import get_object_or_404
+from rest_framework.exceptions import ValidationError
+
+from apps.branches.access import assert_branch_access
+from apps.businesses.access import Actions
+from apps.core.audit import write_actor_audit_log
+from apps.core.domain_errors import DomainAPIException
+from apps.core.idempotency import CRMCommandResult
+from apps.core.models import AuditLog
+
+from . import stock
+from .stock_models import StockLotAllocation, StockMaterial, StockMovement, StockReceiptDetails
+
+
+class ReceiptExpiryReviewRequired(DomainAPIException):
+    status_code = 409
+    default_detail = "Review linked stock movements or the confirmed expiry before changing this receipt."
+    error_code = "stock_receipt_expiry_review"
+    category = "conflict"
+
+
+def assert_expiry_clarification_access(actor, business, branch):
+    stock.assert_catalog(actor, business, Actions.UPDATE)
+    assert_branch_access(actor, business, branch, active=True)
+    stock.assert_internal_authority(business)
+    if not stock.receipt_details_enabled(business):
+        raise ValidationError({"expires_on": "stock_receipt_details_unavailable"})
+
+
+@transaction.atomic
+def clarify_receipt_expiry(*, actor, business, branch, material_id, receipt_id, expires_on, reason):
+    assert_expiry_clarification_access(actor, business, branch)
+    material = get_object_or_404(StockMaterial.objects.select_for_update(), business=business, pk=material_id)
+    receipt = get_object_or_404(StockMovement, material=material, branch=branch, pk=receipt_id,
+                                kind=StockMovement.Kinds.RECEIPT, lot_tracking=True)
+    details = StockReceiptDetails.objects.filter(movement=receipt).first()
+    if details is not None and details.expires_on is not None:
+        raise ReceiptExpiryReviewRequired()
+    if details is not None and StockLotAllocation.objects.filter(receipt=details).exists():
+        raise ReceiptExpiryReviewRequired()
+
+    # A decreasing movement without a receipt cannot establish which untracked units it used.
+    later_decreases = StockMovement.objects.filter(
+        material=material, branch=branch, pk__gt=receipt.pk, quantity__lt=F("previous"),
+    )
+    if later_decreases.filter(Q(lot_tracking=False) | Q(lot_allocations__receipt__isnull=True)).exists():
+        raise ReceiptExpiryReviewRequired()
+
+    if details is None:
+        StockReceiptDetails.objects.create(movement=receipt, expires_on=expires_on)
+    else:
+        details.expires_on = expires_on
+        details.save(update_fields=["expires_on"])
+    write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=receipt, business=business,
+        metadata={"kind": stock.RECEIPT_EXPIRY_AUDIT_KIND, "branch_id": branch.pk, "previous_expires_on": None,
+                  "expires_on": expires_on.isoformat(), "reason": reason})
+    return CRMCommandResult(data={"receipt_id": receipt.pk, "expires_on": expires_on.isoformat()},
+                            status_code=200, resource=receipt)

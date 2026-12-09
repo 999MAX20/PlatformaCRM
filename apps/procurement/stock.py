@@ -4,8 +4,8 @@ from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Case, Exists, F, OuterRef, Prefetch, Q, Subquery, Sum, Value, When
-from django.db.models.functions import Coalesce, Greatest, Least
+from django.db.models import Case, CharField, Exists, F, OuterRef, Prefetch, Q, Subquery, Sum, Value, When
+from django.db.models.functions import Cast, Coalesce, Greatest, Least
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -32,6 +32,7 @@ from .stock_lots import net_allocated_quantity, numbered_usable_lot, plan_lot_al
 ZERO = Decimal("0.000")
 MAX_QUANTITY = Decimal("999999999.999")
 WHOLE_UNITS = {StockMaterial.Units.PIECE, StockMaterial.Units.PAIR, StockMaterial.Units.PACK}
+RECEIPT_EXPIRY_AUDIT_KIND = "stock_receipt_expiry_clarified"
 
 
 class StaleStock(DomainAPIException):
@@ -287,6 +288,13 @@ def material_history(actor, business, branch, material_id, before, *, receipt_id
     supplier_available = receipt_suppliers_available()
     if supplier_available:
         rows = rows.select_related("receipt_supplier")
+    expires_later = AuditLog.objects.filter(
+        business=business, entity_type="StockMovement", entity_id=Cast(OuterRef("pk"), CharField()),
+        metadata__kind=RECEIPT_EXPIRY_AUDIT_KIND,
+    )
+    rows = rows.annotate(expiry_clarified=Exists(expires_later))
+    can_clarify_expiry = (receipt_details_enabled(business) and catalog_allowed(actor, business, Actions.UPDATE)
+                         and not external_authority_enabled(business))
 
     def render(row):
         item = movement_item(row)
@@ -297,6 +305,11 @@ def material_history(actor, business, branch, material_id, before, *, receipt_id
             if row.kind == StockMovement.Kinds.RECEIPT:
                 supplier = getattr(row, "receipt_supplier", None) if supplier_available else None
                 item["receipt_details"]["supplier_name"] = supplier.name if supplier else None
+                if row.lot_tracking:
+                    if row.expiry_clarified:
+                        item["expiry_clarified"] = True
+                    if can_clarify_expiry and not item["receipt_details"]["expires_on"]:
+                        item["can_clarify_expiry"] = True
             if details and row.lot_tracking:
                 item["lot_receipt_id"] = row.pk
             if can_see_cost:
