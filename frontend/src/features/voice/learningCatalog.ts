@@ -1,5 +1,5 @@
 import { merchantRoutePermission, routeMetadata } from "../../app/routeMetadata";
-import { hasPermission } from "../../lib/permissions";
+import { canPracticePayment, hasPermission } from "../../lib/permissions";
 import type { CurrentUser } from "../../types";
 import { normalizeFormyName } from "./navigationCommand";
 
@@ -16,6 +16,7 @@ export const learningTopics = {
   agents: { route: "aiAgents", target: null },
   settings: { route: "settings", target: null },
   documents: { route: "documents", target: null },
+  payments: { route: "payments", target: '[data-testid="payment-training-trigger"]' },
   analytics: { route: "analytics", target: null },
   automations: { route: "automations", target: null },
   services: { route: "services", target: 'main [data-testid="management-workspace"] h2, [data-testid="page-primary-action"]' },
@@ -42,6 +43,7 @@ export function clinicSetupPath(id: ClinicSetupTopic, user: CurrentUser | null, 
 
 export function canUseLearningTopic(id: LearningTopic, user: CurrentUser | null, business: number) {
   if (id === "assistant") return false;
+  if (id === "payments") return canPracticePayment(user, business);
   if (id === "shifts" || ((id === "team" || id === "services" || id === "hours")
       && user?.capabilities?.[String(business)]?.profile?.key === "dentistry")) {
     return Boolean(clinicSetupPath(id, user, business));
@@ -54,6 +56,7 @@ export function canUseLearningTopic(id: LearningTopic, user: CurrentUser | null,
 }
 
 const terms: Array<[LearningTopic, RegExp]> = [
+  ["payments", /(?:добав|зарегистр|внести|приня|провест|потренир).*(?:оплат|платеж)|төлем.*(?:тірке|қосу|жаттығ)|(?:record|add|practice).*payment/u],
   ["analytics", /финансов|аналитик|сводк[аиу] руководител|қаржылық|талдама|analytics|finance|management summary/u],
   ["automations", /автоматизаци|автоматтандыру|automation/u],
   ["booking", /(?:созд|записа|добав).*(?:прием|запис)|(?:қабылдау).*(?:жаса|жаз|қосу)|(?:book|create).*(?:appointment|visit)/u],
@@ -70,6 +73,7 @@ const terms: Array<[LearningTopic, RegExp]> = [
 
 export function formyHelpTopic(text: string, dentalBooking = false, dentalSetup = false): LearningTopic | undefined {
   const normalized = normalizeFormyName(text);
+  if (/^төлем\p{L}* қалай (?:тірке|қосу|қоса|жаттығ)/u.test(normalized)) return "payments";
   if (!/^(?:как |где |қайда |қалай |how |where )|(?:қалай|қайда)[?.! ]*$/u.test(normalized)) return undefined;
   if (dentalBooking && /(?:записа\p{L}* пациента|book (?:an appointment (?:for|with) )?(?:a )?patient|пациентті қабылдауға жаз)/u.test(normalized)) return "booking";
   if (dentalBooking && /(?:отчет по (?:приемам|записям)|appointment report|қабылдаулар бойынша есеп)/u.test(normalized)) return "calendar";

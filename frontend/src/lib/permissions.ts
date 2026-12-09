@@ -80,6 +80,12 @@ export function canViewVisitPlans(user: CurrentUser | null, businessId: Id | und
     && hasPermission(user, businessId, "appointments");
 }
 
+export function canPracticePayment(user: CurrentUser | null, businessId: Id | undefined) {
+  return hasPermission(user, businessId, "clients")
+    && hasPermission(user, businessId, "payments")
+    && hasPermission(user, businessId, "payments", "create");
+}
+
 export function canOpenFormy(user: CurrentUser | null, business: Business | undefined | null) {
   if (!business || !user) return false;
   if (business.business_type !== "dentistry") return hasPermission(user, business.id, "ai_assistant", "suggest");
