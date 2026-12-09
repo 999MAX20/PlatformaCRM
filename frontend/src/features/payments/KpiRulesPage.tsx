@@ -57,6 +57,11 @@ function RulesWorkspace({ business, user }: { business: Business; user: Id }) {
     queryFn: () => branchesApi.listAll({ business: business.id }),
     enabled: query.isSuccess || Boolean(filters.branch), retry: false, gcTime: 0,
   });
+  const members = useQuery({
+    queryKey: ["kpi-rule-filter-members", business.id, user],
+    queryFn: () => teamApi.allMembers(business.id),
+    enabled: query.isSuccess || Boolean(filters.performer), retry: false, gcTime: 0,
+  });
   function updateFilter<K extends keyof KpiDraftFilters>(field: K, value: KpiDraftFilters[K]) {
     setFilters({ ...filters, [field]: value });
     setCursors([undefined]);
@@ -79,7 +84,7 @@ function RulesWorkspace({ business, user }: { business: Business; user: Id }) {
       </div>
     </div>
     <p className="text-sm text-platforma-subtle">{t("kpiRules.scope")}</p>
-    <div className="grid max-w-4xl gap-3 sm:grid-cols-2 lg:grid-cols-3">
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <Select label={t("kpiPreview.basis")} value={filters.basis ?? ""} disabled={downloads.isPending}
         options={[{value: "", label: t("common.all")}, ...bases.map(value => ({value, label: t(`kpiPreview.${value}`)}))]}
         onChange={event => updateFilter("basis", (event.target.value || undefined) as KpiBasis | undefined)} />
@@ -92,8 +97,14 @@ function RulesWorkspace({ business, user }: { business: Business; user: Id }) {
         disabled={downloads.isPending || !branches.data}
         options={[{value: "", label: t("common.all")}, ...(branches.data ?? []).map(branch => ({value: branch.id, label: branch.name}))]}
         onChange={event => updateFilter("branch", event.target.value ? Number(event.target.value) : undefined)} />
+      <Select label={t("kpiPreview.performer")} value={filters.performer ?? ""}
+        disabled={downloads.isPending || !members.data}
+        options={[{value: "", label: t("common.all")}, ...(members.data ?? []).map(member => ({
+          value: member.id, label: member.user.full_name ? `${member.user.full_name} · № ${member.id}` : `№ ${member.id}`,
+        }))]} onChange={event => updateFilter("performer", event.target.value ? Number(event.target.value) : undefined)} />
     </div>
     {branches.error && <ErrorState inFlow error={branches.error} onReadRetry={() => branches.refetch()} />}
+    {members.error && <ErrorState inFlow error={members.error} onReadRetry={() => members.refetch()} />}
     {exportState?.state === "too_many" && <StatusNotice tone="info" title={t("financeAccounts.exportLimit", { limit: exportState.limit })} />}
     {downloads.error && (changed ? <StatusNotice tone="warning" title={t("kpiRules.exportChanged")}
       action={<Button variant="secondary" isLoading={query.isFetching} onClick={() => {

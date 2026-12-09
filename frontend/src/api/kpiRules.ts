@@ -21,7 +21,7 @@ export type KpiRuleDraft = KpiDraftContents & {
 
 type DraftPage = { items: KpiRuleDraft[]; next: number | null };
 type DraftExportState = { state: "ready"; revision: string } | { state: "too_many"; limit: number };
-export type KpiDraftFilters = { basis?: KpiBasis; effective_on?: string; branch?: Id };
+export type KpiDraftFilters = { basis?: KpiBasis; effective_on?: string; branch?: Id; performer?: Id };
 type DraftOverlap = { state: "ready" | "unavailable_scope"; items: KpiRuleDraft[]; truncated: boolean };
 export type KpiAccrualFilters = AnalyticsPeriod & { branch?: Id; member?: Id };
 type KpiAccrualScope = AnalyticsPeriod & {

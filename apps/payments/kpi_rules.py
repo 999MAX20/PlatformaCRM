@@ -70,7 +70,7 @@ def _latest_drafts(business):
     return KPIRewardRuleDraft.objects.filter(rule__business=business, pk=Subquery(latest)).select_related("rule")
 
 
-def draft_selection(business, *, basis=None, effective_on=None, branch=None):
+def draft_selection(business, *, basis=None, effective_on=None, branch=None, performer=None):
     queryset = _latest_drafts(business)
     if basis is not None:
         queryset = queryset.filter(basis=basis)
@@ -78,6 +78,8 @@ def draft_selection(business, *, basis=None, effective_on=None, branch=None):
         queryset = queryset.filter(starts_on__lte=effective_on).filter(Q(ends_on__isnull=True) | Q(ends_on__gte=effective_on))
     if branch is not None:
         queryset = queryset.filter(Q(branch_id=branch) | Q(branch__isnull=True, branch_name=""))
+    if performer is not None:
+        queryset = queryset.filter(Q(performer_id=performer) | Q(performer__isnull=True, performer_name=""))
     return queryset.order_by("-rule_id")
 
 

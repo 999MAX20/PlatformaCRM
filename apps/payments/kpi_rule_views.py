@@ -36,6 +36,7 @@ class DraftFilters(PeriodScope):
     basis = serializers.ChoiceField(KPIRewardRuleDraft.Bases.values, required=False)
     effective_on = serializers.DateField(required=False)
     branch = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
+    performer = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
 
 
 class DraftList(DraftFilters, DraftCursor):
@@ -138,18 +139,22 @@ class KPIRewardRuleViewSet(viewsets.GenericViewSet):
 
     def list(self, request):
         actor, business, data = self.scope(DraftList)
-        self.validate_draft_branch(actor, business, data.get("branch"))
+        self.validate_draft_filters(actor, business, data)
         return Response(kpi_rules.list_latest_drafts(business, **data), headers={"Cache-Control": "private, no-store"})
 
     @staticmethod
-    def validate_draft_branch(actor, business, branch):
+    def validate_draft_filters(actor, business, data):
+        branch = data.get("branch")
         if branch is not None and not accessible_branches(actor, business).filter(pk=branch).exists():
             raise ValidationError({"branch": "Select an available branch."})
+        performer = data.get("performer")
+        if performer is not None and not BusinessMember.objects.filter(business=business, pk=performer).exists():
+            raise ValidationError({"performer": "Select a member of this business."})
 
     @action(detail=False, methods=["get"], url_path="csv")
     def download_drafts(self, request):
         actor, business, data = self.scope(DraftExport)
-        self.validate_draft_branch(actor, business, data.get("branch"))
+        self.validate_draft_filters(actor, business, data)
         revision = data.pop("revision")
         snapshot, rows = kpi_rules.draft_export_snapshot(business, **data)
         if snapshot.get("revision") != revision:

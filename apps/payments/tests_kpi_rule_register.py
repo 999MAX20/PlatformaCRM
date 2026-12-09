@@ -1,9 +1,11 @@
 import csv
 from datetime import date
 
+from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 
 from apps.branches.models import Branch
+from apps.businesses.models import BusinessMember
 from apps.core.models import AuditLog
 
 from .kpi_rule_models import KPIRewardRule, KPIRewardRuleDraft
@@ -80,3 +82,31 @@ class KPIRuleRegisterTests(RuleDraftFixtures, TestCase):
             limited = self.scoped_list().data
             self.assertEqual(limited["export"], {"state": "too_many", "limit": 100})
             self.assertEqual(self.export(first["export"]["revision"]).status_code, 409)
+
+    def test_exact_performer_scope_keeps_shared_rules_and_rejects_other_business(self):
+        get_user_model().objects.filter(pk__in=(self.owner.pk, self.other_owner.pk)).update(full_name="Synthetic same name")
+        other_member = BusinessMember.objects.create(business=self.business, user=self.other_owner,
+                                                     role=BusinessMember.Roles.SPECIALIST)
+        first = self.create_draft(key="first-performer", branch=None).data["rule"]
+        second = self.create_draft(key="second-performer", branch=None, performer=other_member.pk).data["rule"]
+        shared = self.create_draft(key="all-performers", performer=None, branch=None).data["rule"]
+        self.create_draft(key="different-date", starts_on="2026-12-21", performer=other_member.pk, branch=None)
+        self.create_draft(key="different-basis", basis="allocated", performer=other_member.pk, branch=None)
+        detached = KPIRewardRule.objects.create(business=self.business, name="Detached specialist")
+        KPIRewardRuleDraft.objects.create(rule=detached, version=1, basis="rendered", rate=7,
+            starts_on=date(2026, 12, 1), performer_name="Former specialist")
+        filters = {"performer": other_member.pk, "basis": "rendered", "effective_on": "2026-12-20", "branch": self.branch.pk}
+        found = self.scoped_list(**filters).data
+        self.assertEqual([(row["rule"], row["performer_name"]) for row in found["items"]],
+                         [(shared, ""), (second, "Synthetic same name")])
+        original = self.scoped_list(**(filters | {"performer": self.owner_membership.pk})).data
+        self.assertEqual([row["rule"] for row in original["items"]], [shared, first])
+        revision = found["export"]["revision"]
+        exported = self.export(revision, **filters)
+        self.assertEqual(exported.status_code, 200)
+        rows = list(csv.DictReader(exported.content.decode("utf-8-sig").splitlines()))
+        self.assertEqual([(row["rule"], row["performer"]) for row in rows], [(str(shared), ""), (str(second), str(other_member.pk))])
+        self.assertEqual(self.export(revision, **(filters | {"performer": self.owner_membership.pk})).status_code, 409)
+        foreign = BusinessMember.objects.get(business=self.other_business, user=self.other_owner)
+        self.assertEqual(self.scoped_list(performer=foreign.pk).status_code, 400)
+        self.assertEqual(self.export(revision, **(filters | {"performer": foreign.pk})).status_code, 400)
