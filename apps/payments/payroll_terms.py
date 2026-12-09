@@ -4,7 +4,7 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import PermissionDenied
 
-from apps.businesses.access import user_is_business_owner
+from apps.businesses.access import Actions, user_is_business_owner
 from apps.businesses.models import Business, BusinessMember
 from apps.core.audit import write_actor_audit_log
 from apps.core.domain_errors import InvalidTransition
@@ -12,6 +12,14 @@ from apps.core.idempotency import CRMCommandResult
 from apps.core.models import AuditLog
 
 from .payroll_terms_models import PayrollFixedTermsDraft
+from .selectors import payment_business
+
+
+def payroll_terms_business(actor, business_id):
+    business = payment_business(actor, business_id, Actions.MANAGE)
+    if business.currency != "KZT" or not user_is_business_owner(actor, business):
+        raise PermissionDenied("Business owner access and KZT are required.")
+    return business
 
 
 def employee_terms_member(business, member_number, *, for_update=False):

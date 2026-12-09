@@ -3,18 +3,16 @@ from decimal import Decimal
 from django.db import connection
 from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
+from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from apps.businesses.access import Actions, user_is_business_owner
 from apps.core.domain_errors import InvalidTransition
 from apps.core.idempotency import run_idempotent_crm_command
 
-from .payroll_terms import employee_terms_member, fixed_terms_history, save_fixed_terms_draft
+from .payroll_terms import employee_terms_member, fixed_terms_history, payroll_terms_business, save_fixed_terms_draft
 from .payroll_terms_models import PayrollFixedTermsDraft
 from .period_views import PeriodScope
-from .selectors import payment_business
 
 
 NO_STORE = {"Cache-Control": "private, no-store"}
@@ -50,9 +48,7 @@ def payroll_fixed_terms_view(request):
     )
     form.is_valid(raise_exception=True)
     data = dict(form.validated_data)
-    business = payment_business(request.user, data.pop("business"), Actions.MANAGE)
-    if business.currency != "KZT" or not user_is_business_owner(request.user, business):
-        raise PermissionDenied("Business owner access and KZT are required.")
+    business = payroll_terms_business(request.user, data.pop("business"))
     member = employee_terms_member(business, data.pop("member"))
     available = PayrollFixedTermsDraft._meta.db_table in connection.introspection.table_names()
     if reading:

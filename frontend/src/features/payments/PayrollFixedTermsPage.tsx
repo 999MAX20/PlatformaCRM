@@ -21,6 +21,7 @@ import type { Business, Id } from "../../types";
 import { exactFinanceAmounts } from "../analytics/financeAmounts";
 import { useAuth } from "../auth/AuthProvider";
 import { FormShell } from "../management/FormShell";
+import { PayrollExampleDialog } from "./PayrollExampleDialog";
 
 const settingsPath = "/app/settings#team-access";
 const linkStyle = "platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4";
@@ -53,6 +54,7 @@ function EmployeeTerms({ business, user, member }: { business: Business; user: I
   const { t, language } = useI18n();
   const { money } = exactFinanceAmounts(language);
   const [editing, setEditing] = useState(false);
+  const [showExample, setShowExample] = useState(false);
   const [cursors, setCursors] = useState<(number | undefined)[]>([undefined]);
   const queryKey = ["payroll-fixed-terms", business.id, user, member];
   const report = useQuery({
@@ -70,10 +72,16 @@ function EmployeeTerms({ business, user, member }: { business: Business; user: I
         <h2 className="break-words font-semibold">{data.name} · № {data.member}</h2>
         {roleLabel && <p className="text-sm text-platforma-subtle">{t(roleLabel)}</p>}
       </div>
-      {data.state === "ready" && data.can_edit && <Button disabled={report.isFetching} onClick={() => setEditing(true)}>
-        {t(data.latest ? "payrollFixedTerms.newVersion" : "payrollFixedTerms.prepare")}
-      </Button>}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" disabled={report.isFetching} onClick={() => setShowExample(true)}>
+          {t("payrollExample.title")}
+        </Button>
+        {data.state === "ready" && data.can_edit && <Button disabled={report.isFetching} onClick={() => setEditing(true)}>
+          {t(data.latest ? "payrollFixedTerms.newVersion" : "payrollFixedTerms.prepare")}
+        </Button>}
+      </div>
     </Surface>
+    {showExample && <PayrollExampleDialog business={business.id} close={() => setShowExample(false)} />}
     {data.state === "setup_required"
       ? <StatusNotice tone="warning" title={t("payrollFixedTerms.setup")} />
       : <>
