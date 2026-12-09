@@ -5,6 +5,7 @@ import { Link, useSearchParams } from "react-router";
 import { analyticsApi } from "../../api/analytics";
 import { analyticsExports } from "../../api/analyticsExports";
 import { normalizeAppError } from "../../api/appError";
+import { stockMovementHref } from "../../api/stock";
 import { CrmPagination } from "../../components/crm/CrmPagination";
 import { ClientPicker } from "../../components/forms/ClientPicker";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
@@ -24,14 +25,6 @@ import { exactFinanceAmounts } from "./financeAmounts";
 
 const statuses: MaterialCostStatus[] = ["known", "partial", "unknown"];
 const linkStyle = "platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4";
-
-function stockMovementHref(branch: Id, material: Id, movement: Id, receipt: Id | null) {
-  const query = new URLSearchParams({
-    view: "movement", branch: String(branch), material: String(material), movement: String(movement),
-  });
-  if (receipt !== null) query.set("receipt", String(receipt));
-  return `/app/business/stock?${query}`;
-}
 
 export default function MaterialCostsPage() {
   const { user } = useAuth();

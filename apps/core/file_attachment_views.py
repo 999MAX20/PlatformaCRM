@@ -1,4 +1,5 @@
 from django.http import FileResponse
+from rest_framework import serializers
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
@@ -16,6 +17,18 @@ from apps.core.serializers import FileAttachmentSerializer
 from apps.procurement import stock_receipt_files
 
 
+class StockMaterialReceiptFileScope(serializers.Serializer):
+    business = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
+    branch = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
+    material = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
+
+
+class StockMaterialReceiptFileSerializer(FileAttachmentSerializer):
+    class Meta(FileAttachmentSerializer.Meta):
+        fields = ["id", "entity_id", "original_name", "created_at", "scan_status", "download_url"]
+        read_only_fields = fields
+
+
 class FileAttachmentViewSet(ModelViewSet):
     serializer_class = FileAttachmentSerializer
     parser_classes = [MultiPartParser, FormParser, JSONParser]
@@ -27,6 +40,14 @@ class FileAttachmentViewSet(ModelViewSet):
         queryset = attachments.filter(entity_type__in=ENTITY_CONFIG)
         user = self.request.user
         params = self.request.query_params
+        if self.action == "stock_material_receipts":
+            scope = StockMaterialReceiptFileScope(data=params)
+            scope.is_valid(raise_exception=True)
+            data = scope.validated_data
+            business = stock_receipt_files.receipt_file_business(user, str(data["business"]))
+            receipts = stock_receipt_files.visible_material_receipts(user, business, data["branch"], data["material"])
+            return attachments.filter(business=business, entity_type=stock_receipt_files.ENTITY_TYPE,
+                entity_id__in=receipts.values("file_entity_id")).order_by("-created_at", "-pk")
         if not self.kwargs.get("pk") and params.get("entity_type") == stock_receipt_files.ENTITY_TYPE:
             if not params.get("business") or not params.get("entity_id"):
                 raise ValidationError("Select the business and stock receipt.")
@@ -59,6 +80,13 @@ class FileAttachmentViewSet(ModelViewSet):
             if value:
                 filtered = filtered.filter(**{field: value})
         return filtered.distinct()
+
+    @action(detail=False, methods=["get"], url_path="stock-material-receipts",
+            serializer_class=StockMaterialReceiptFileSerializer)
+    def stock_material_receipts(self, request, *args, **kwargs):
+        response = self.list(request, *args, **kwargs)
+        response["Cache-Control"] = "private, no-store"
+        return response
 
     def perform_create(self, serializer):
         business = serializer.validated_data["business"]

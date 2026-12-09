@@ -9,7 +9,7 @@ const labels = {
   error: "files.scan.error",
 } as const;
 
-export function AttachmentScanStatus({ attachment }: { attachment: FileAttachment }) {
+export function AttachmentScanStatus({ attachment }: { attachment: Pick<FileAttachment, "scan_status"> }) {
   const { t } = useI18n();
   const state = attachment.scan_status || "pending";
   return <p role="status" data-testid="attachment-scan-status" data-scan-status={state}

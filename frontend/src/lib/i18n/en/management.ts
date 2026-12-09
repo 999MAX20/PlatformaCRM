@@ -158,6 +158,8 @@ export const management = {
   "stock.label.filter": "Filtered by QR label",
   "stock.label.clear": "Show the full catalogue",
   "stock.limits.title": "Stock limits",
+  "stock.materialDocuments.title": "Material documents",
+  "stock.materialDocuments.empty": "There are no receipt documents for this material in the selected branch yet.",
   "stock.limits.minimum": "Minimum ({unit})",
   "stock.limits.maximum": "Maximum ({unit})",
   "stock.limits.summary": "Min {min} · max {max}",

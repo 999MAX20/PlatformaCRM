@@ -51,6 +51,14 @@ export function stockExpiryPath(branch?: Id) {
 export function stockMaterialLabelPath(code: string) {
   return `/app/business/stock?${new URLSearchParams({ label: code })}`;
 }
+
+export function stockMovementHref(branch: Id, material: Id, movement: Id | string, receipt: Id | string | null) {
+  const query = new URLSearchParams({
+    view: "movement", branch: String(branch), material: String(material), movement: String(movement),
+  });
+  if (receipt !== null) query.set("receipt", String(receipt));
+  return `/app/business/stock?${query}`;
+}
 export type ExpiryState = typeof expiryStates[number];
 export const lotPriceStates = ["known", "missing"] as const;
 export type LotPriceState = typeof lotPriceStates[number];

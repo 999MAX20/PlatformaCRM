@@ -7,7 +7,7 @@ from apps.branches.access import accessible_branches
 from apps.businesses.access import Actions
 
 from . import stock
-from .stock_models import StockMovement
+from .stock_models import StockMaterial, StockMovement
 
 
 ENTITY_TYPE = "stock_receipt"
@@ -25,6 +25,14 @@ def visible_receipts(actor, business):
         material__business=business, branch__in=accessible_branches(actor, business, active_only=True),
         kind=StockMovement.Kinds.RECEIPT,
     )
+
+
+def visible_material_receipts(actor, business, branch_id, material_id):
+    if not can_view_receipt_files(actor, business):
+        raise PermissionDenied()
+    branch = stock.branch_for(actor, business, branch_id)
+    material = get_object_or_404(StockMaterial, business=business, pk=material_id)
+    return visible_receipts(actor, business).filter(branch=branch, material=material)
 
 
 def assert_receipt_file_access(actor, business, entity_id, *, writing=False):

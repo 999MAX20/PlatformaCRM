@@ -158,6 +158,8 @@ export const management = {
   "stock.label.filter": "Отбор по QR-этикетке",
   "stock.label.clear": "Показать весь каталог",
   "stock.limits.title": "Границы запаса",
+  "stock.materialDocuments.title": "Документы материала",
+  "stock.materialDocuments.empty": "У приходов этого материала в выбранном филиале пока нет документов.",
   "stock.limits.minimum": "Минимум ({unit})",
   "stock.limits.maximum": "Максимум ({unit})",
   "stock.limits.summary": "Мин. {min} · макс. {max}",

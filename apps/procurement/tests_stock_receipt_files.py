@@ -132,3 +132,68 @@ class StockReceiptFileTests(TestCase):
         second = self.results(self.list_attachments(page=2))
         self.assertEqual(len(first), 50)
         self.assertEqual([item["id"] for item in first + second], [item.pk for item in reversed(rows)])
+
+    def test_material_passport_lists_exact_receipt_files_and_rechecks_download_access(self):
+        endpoint = self.endpoint + "stock-material-receipts/"
+        scope = {"business": self.business.pk, "branch": self.branch.pk, "material": self.material.pk}
+        self.assertEqual(self.results(self.api.get(endpoint, scope)), [])
+        second_receipt = StockMovement.objects.create(material=self.material, branch=self.branch,
+            kind="receipt", previous=2, quantity=3, actor=self.owner)
+        other_material = StockMaterial.objects.create(business=self.business, name=self.material.name, unit="piece")
+        other_receipt = StockMovement.objects.create(material=other_material, branch=self.branch,
+            kind="receipt", previous=0, quantity=1, actor=self.owner)
+        count = StockMovement.objects.create(material=self.material, branch=self.branch,
+            kind="count", previous=3, quantity=4, actor=self.owner)
+        before = (StockMovement.objects.count(), Payment.objects.count(), FinancialEvent.objects.count())
+        first = self.upload(content=b"%PDF-1.4\nExact first receipt")
+        second = self.upload(content=b"%PDF-1.4\nPending second receipt", entity_id=second_receipt.pk)
+        self.assertEqual((first.status_code, second.status_code), (201, 201))
+        for source in (other_receipt, self.other_movement, count):
+            FileAttachment.objects.create(business=self.business, entity_type="stock_receipt",
+                entity_id=str(source.pk), original_name="Outside count or receipt.pdf")
+        with patch("apps.core.file_scanning.scan_stream", side_effect=clean_result):
+            self.assertEqual(scan_attachment(first.data["id"], self.business.pk), "clean")
+
+        self.api.force_authenticate(self.reader)
+        response = self.api.get(endpoint, scope)
+        self.assertEqual((response.status_code, response["Cache-Control"]), (200, "private, no-store"))
+        pending, clean = self.results(response)
+        self.assertEqual([pending["entity_id"], clean["entity_id"]], [str(second_receipt.pk), str(self.receipt.pk)])
+        self.assertEqual(set(clean), {"id", "entity_id", "original_name", "created_at", "scan_status", "download_url"})
+        self.assertEqual((pending["scan_status"], pending["download_url"], clean["scan_status"]), ("pending", "", "clean"))
+        self.assertEqual(self.api.get(f"{self.endpoint}{pending['id']}/download/").status_code, 423)
+        download = f"{self.endpoint}{clean['id']}/download/"
+        self.assertEqual(b"".join(self.api.get(download).streaming_content), b"%PDF-1.4\nExact first receipt")
+        source = self.api.get(f"/api/stock/{self.material.pk}/history/", {
+            "business": self.business.pk, "branch": self.branch.pk, "movement": clean["entity_id"],
+        })
+        self.assertEqual(source.status_code, 200)
+        self.assertEqual([row["id"] for row in source.data["items"]], [self.receipt.pk])
+        self.assertEqual(self.api.get(endpoint, scope | {"branch": self.other_branch.pk}).status_code, 404)
+        self.assertEqual(self.api.get(endpoint, scope | {"material": 9223372036854775808}).status_code, 400)
+        self.assertEqual(self.api.get(endpoint, {"business": self.business.pk, "branch": self.branch.pk}).status_code, 400)
+        self.assertEqual(self.api.post(endpoint, scope, format="json").status_code, 405)
+        self.member.crm_access = {"clinic_services": {"view": "business"}, "payments": {}}
+        self.member.save(update_fields=["crm_access"])
+        self.assertEqual(self.api.get(endpoint, scope).status_code, 403)
+        self.assertEqual(self.api.get(download).status_code, 404)
+        self.api.force_authenticate(self.foreign)
+        self.assertEqual(self.api.get(endpoint, scope).status_code, 404)
+        self.assertEqual((StockMovement.objects.count(), Payment.objects.count(), FinancialEvent.objects.count()), before)
+
+    def test_material_passport_paginates_current_material_across_multiple_receipts(self):
+        second = StockMovement.objects.create(material=self.material, branch=self.branch,
+            kind="receipt", previous=2, quantity=3, actor=self.owner)
+        receipts = (self.receipt, second)
+        rows = FileAttachment.objects.bulk_create([
+            FileAttachment(business=self.business, entity_type="stock_receipt", entity_id=str(receipts[i % 2].pk),
+                           original_name=f"receipt-{i}.pdf") for i in range(51)
+        ])
+        self.upload(entity_id=self.other_movement.pk)
+        endpoint = self.endpoint + "stock-material-receipts/"
+        scope = {"business": self.business.pk, "branch": self.branch.pk, "material": self.material.pk}
+        first_page = self.api.get(endpoint, scope)
+        second_page = self.api.get(endpoint, scope | {"page": 2})
+        self.assertEqual((first_page.data["count"], len(self.results(first_page)), len(self.results(second_page))), (51, 50, 1))
+        self.assertEqual([item["id"] for item in self.results(first_page) + self.results(second_page)],
+                         [item.pk for item in reversed(rows)])

@@ -8,8 +8,12 @@ type AttachmentListParams = {
   page?: number;
 };
 
+type AttachmentPage<T> = { results: T[]; next: string | null; previous: string | null };
+export type StockMaterialReceiptFile = Pick<FileAttachment,
+  "id" | "entity_id" | "original_name" | "created_at" | "scan_status" | "download_url">;
+
 async function listPage(params: AttachmentListParams, signal?: AbortSignal) {
-  const { data } = await apiClient.get<FileAttachment[] | { results: FileAttachment[]; next: string | null; previous: string | null }>(
+  const { data } = await apiClient.get<FileAttachment[] | AttachmentPage<FileAttachment>>(
     "/api/file-attachments/", { params, signal },
   );
   return Array.isArray(data) ? { results: data, next: null, previous: null } : data;
@@ -18,6 +22,10 @@ async function listPage(params: AttachmentListParams, signal?: AbortSignal) {
 export const fileAttachmentsApi = {
   list: async (params: AttachmentListParams = {}) => (await listPage(params)).results,
   listPage,
+  stockMaterialReceipts: async (scope: { business: Id; branch: Id; material: Id }, page: number, signal?: AbortSignal) =>
+    (await apiClient.get<AttachmentPage<StockMaterialReceiptFile>>("/api/file-attachments/stock-material-receipts/", {
+      params: { ...scope, page }, signal,
+    })).data,
   upload: async ({
     business,
     entityType,

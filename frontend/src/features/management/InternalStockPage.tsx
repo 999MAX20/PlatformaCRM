@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRightLeft, CalendarClock, ClipboardList, FileUp, History, Package, PackagePlus, Plus, QrCode, SlidersHorizontal } from "lucide-react";
+import { ArrowRightLeft, CalendarClock, ClipboardList, FileText, FileUp, History, Package, PackagePlus, Plus, QrCode, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { stockApi, stockExpiryPath, type StockMaterial } from "../../api/stock";
@@ -16,6 +16,7 @@ import type { Id } from "../../types";
 import { StockBranchLimitsEditor } from "./StockBranchLimitsEditor";
 import { StockExpiryReport } from "./StockExpiryReport";
 import { StockMaterialLabelDialog } from "./StockMaterialLabelDialog";
+import { StockMaterialReceiptDocuments } from "./StockMaterialReceiptDocuments";
 import { StockCountDraftsDialog } from "./StockCountDraftsDialog";
 import { StockReceiptPreviewDialog } from "./StockReceiptPreviewDialog";
 import { StockReceiptFiles } from "./StockReceiptFiles";
@@ -25,7 +26,7 @@ import { CursorButtons, MaterialEditor, MovementList, PurchasePackagingEditor, S
 
 type Editor = { kind: "add" | "count" | "receipt-preview" | "transfers" } |
   ({ kind: "receipt-document" } & ReceiptDocumentDraft) |
-  { kind: "history" | "receipt" | "count-drafts" | "transfer" | "purchase-packaging" | "label" | "branch-limits"; material: StockMaterial };
+  { kind: "history" | "receipt" | "count-drafts" | "transfer" | "purchase-packaging" | "label" | "branch-limits" | "material-documents"; material: StockMaterial };
 
 function stockId(value: string | null) {
   const id = Number(value);
@@ -201,6 +202,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
           </td>
           <td data-label={t(headers[4])}><ActionMenu label={`${t("management.actions")} · ${row.name}`} items={[
             { key: "history", label: t("stock.history"), icon: History, onSelect: () => setEditor({ kind: "history", material: row }) },
+            ...(canViewFiles ? [{ key: "documents", label: t("stock.materialDocuments.title"), icon: FileText,
+              onSelect: () => setEditor({ kind: "material-documents", material: row }) }] : []),
             ...(canUseLabels ? [{ key: "label", label: t("stock.label.title"), icon: QrCode,
               onSelect: () => setEditor({ kind: "label", material: row }) }] : []),
             { key: "count-drafts", label: t("stockCount.title"), icon: ClipboardList,
@@ -222,6 +225,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
       canIssue={canManage} onClose={close} />}
     {editor?.kind === "branch-limits" && <StockBranchLimitsEditor business={business} branch={branch}
       branchName={branches.find(item => item.id === branch)?.name} material={editor.material} onClose={close} />}
+    {editor?.kind === "material-documents" && <StockMaterialReceiptDocuments business={business} branch={branch}
+      branchName={branches.find(item => item.id === branch)?.name} material={editor.material} timezone={timezone} onClose={close} />}
     {editor?.kind === "add" && <MaterialEditor business={business} branch={branch} categories={categories}
       canRequireReceiptLot={canRequireReceiptLot} onClose={close}
       onExisting={material => setEditor({ kind: "receipt", material })} />}

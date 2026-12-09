@@ -158,6 +158,8 @@ export const management = {
   "stock.label.filter": "QR жапсырмасы бойынша сүзу",
   "stock.label.clear": "Бүкіл каталогты көрсету",
   "stock.limits.title": "Қор шектері",
+  "stock.materialDocuments.title": "Материал құжаттары",
+  "stock.materialDocuments.empty": "Таңдалған филиалда осы материалдың кіріс құжаттары әзірге жоқ.",
   "stock.limits.minimum": "Ең аз қор ({unit})",
   "stock.limits.maximum": "Ең көп қор ({unit})",
   "stock.limits.summary": "Ең аз {min} · ең көп {max}",
