@@ -70,7 +70,8 @@ class StockTransferViewSet(viewsets.GenericViewSet):
             rows = rows.filter(pk__lt=data["before"])
         if "state" in data:
             rows = rows.filter(received__isnull=data["state"] == "in_transit")
-        can_manage = stock.catalog_allowed(actor, business, Actions.UPDATE) and stock.receipt_details_enabled(business)
+        can_manage = (stock.catalog_allowed(actor, business, Actions.UPDATE) and stock.receipt_details_enabled(business)
+                      and not stock.external_authority_enabled(business))
         return Response(stock.page(rows, stock_transfers.transfer_item) | {"state": "ready", "can_manage": can_manage},
                         headers=NO_STORE)
 
@@ -78,12 +79,14 @@ class StockTransferViewSet(viewsets.GenericViewSet):
     def lots(self, request):
         actor, business, branch, data = self.scope(TransferLots)
         stock_transfers.assert_can_move(actor, business)
+        stock.assert_internal_authority(business)
         material = get_object_or_404(StockMaterial, pk=data["material"], business=business)
         return Response(stock_transfers.lots_for_dispatch(business, branch, material, data["after"]), headers=NO_STORE)
 
     def create(self, request):
         actor, business, branch, data = self.scope(DispatchInput)
         stock_transfers.assert_can_move(actor, business)
+        stock.assert_internal_authority(business)
         destination = stock.branch_for(actor, business, data["destination"])
         if branch.pk == destination.pk:
             raise ValidationError({"destination": "Choose a different destination branch."})
@@ -96,6 +99,7 @@ class StockTransferViewSet(viewsets.GenericViewSet):
     def receive(self, request, pk=None):
         actor, business, branch, data = self.scope(ReceiveInput)
         stock_transfers.assert_can_move(actor, business)
+        stock.assert_internal_authority(business)
         identifier = int(pk)
         if identifier > MAX_ID:
             raise ValidationError({"transfer": "Select a valid transfer."})

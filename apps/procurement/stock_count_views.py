@@ -62,6 +62,7 @@ class StockCountDraftViewSet(viewsets.GenericViewSet):
         business = stock.stock_business(actor, data["business"])
         branch = stock.branch_for(actor, business, data["branch"])
         stock.assert_catalog(actor, business, Actions.VIEW if reading else Actions.UPDATE)
+        stock.assert_internal_authority(business)
         material = get_object_or_404(StockMaterial, pk=data["material"], business=business)
         return actor, business, branch, material, data
 

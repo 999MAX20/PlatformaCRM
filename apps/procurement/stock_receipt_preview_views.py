@@ -72,10 +72,11 @@ def _context(actor, data):
 def _export(request, business, branch, report):
     out = StringIO()
     writer = csv.writer(out)
+    erp_draft = report.get("erp_draft", False)
     writer.writerow(["fingerprint", "version", "currency", "branch", "row", "row_id", "sku", "material",
                      "unit", "quantity", "lot", "expires_on", "unit_cost", "state", "issues",
                      "matched_sku", "manual_selected_sku", "mapping_state", "mapping_revision",
-                     "posted_movement", "posted_version"])
+                     "posted_movement", "posted_version", *(["record_status"] if erp_draft else [])])
     base = [report["fingerprint"], report["document"]["version"], report["currency"], branch.pk]
     posted = report.get("posted", {})
     for row in report["rows"]:
@@ -88,11 +89,13 @@ def _export(request, business, branch, report):
                          row["unit_cost"], row["state"], "|".join(row["issues"]),
                          safe_csv_cell(material["sku"] if material else None),
                          safe_csv_cell(mapping.get("selected_sku")), mapping.get("state"), mapping.get("revision"),
-                         saved.get("movement"), saved.get("version")])
+                         saved.get("movement"), saved.get("version"),
+                         *(["crm_historical" if saved else "erp_draft"] if erp_draft else [])])
     write_audit_log(request, AuditLog.Actions.CREATE, branch, business=business,
         metadata={"kind": "export", "report": "stock_receipt_preview", "count": len(report["rows"])})
+    filename = "stock-receipt-erp-draft.csv" if erp_draft else "stock-receipt-preview.csv"
     return HttpResponse(out.getvalue(), content_type="text/csv; charset=utf-8",
-                        headers=NO_STORE | {"Content-Disposition": 'attachment; filename="stock-receipt-preview.csv"'})
+                        headers=NO_STORE | {"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
 def _preview_result(actor, business, branch, report):
@@ -152,6 +155,7 @@ def stock_receipt_post_view(request):
     data = validated(ReceiptPostInput, request.data)
     actor = request.user
     business, branch, today, key = _context(actor, data)
+    stock.assert_internal_authority(business)
     if not stock_receipt_preview.posting_available():
         raise InvalidTransition("Install the stock receipt posting schema.")
     if not stock.receipt_details_enabled(business):

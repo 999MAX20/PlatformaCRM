@@ -23,7 +23,7 @@ from apps.scheduling.models import Appointment
 
 from .stock_consumption_outbox import record_consumption_delivery
 from .stock_models import (
-    LOT_STOCK_IN, StockLotAllocation, StockMaterial, StockMaterialLotRequirement, StockMovement, StockReceiptDetails,
+    LOT_STOCK_IN, StockExternalAuthority, StockLotAllocation, StockMaterial, StockMaterialLotRequirement, StockMovement, StockReceiptDetails,
     StockReceiptSupplier,
 )
 from .stock_lots import net_allocated_quantity, numbered_usable_lot, plan_lot_allocations, remaining_lots, return_origins
@@ -39,6 +39,23 @@ class StaleStock(DomainAPIException):
     default_detail = "stock_changed"
     error_code = "stock_changed"
     category = "conflict"
+
+
+class ExternalStockReadOnly(DomainAPIException):
+    status_code = 409
+    default_detail = "ERP manages stock quantities. Save and export a draft."
+    error_code = "stock_erp_read_only"
+    category = "conflict"
+
+
+def external_authority_enabled(business):
+    return (StockExternalAuthority._meta.db_table in connection.introspection.table_names()
+            and StockExternalAuthority.objects.filter(business=business).exists())
+
+
+def assert_internal_authority(business):
+    if external_authority_enabled(business):
+        raise ExternalStockReadOnly()
 
 
 def stock_business(actor, business_id):
@@ -107,10 +124,13 @@ def assert_receipt_details(actor, business, kind, lines):
 
 def inventory_context(actor, business):
     assert_catalog(actor, business, Actions.VIEW)
-    can_manage = catalog_allowed(actor, business, Actions.UPDATE)
+    can_prepare = catalog_allowed(actor, business, Actions.UPDATE)
+    external_authority = external_authority_enabled(business)
+    can_manage = can_prepare and not external_authority
     can_add_details = can_manage and receipt_details_enabled(business)
     return {"branches": list(accessible_branches(actor, business, active_only=True).order_by("name", "id").values("id", "name")),
             "can_manage": can_manage, "can_add_receipt_details": can_add_details,
+            "external_authority": external_authority, "can_prepare_receipt": can_prepare,
             "can_require_receipt_lot": can_add_details and lot_requirements_available(),
             "can_add_receipt_supplier": can_add_details and receipt_suppliers_available(),
             "can_view_receipt_files": receipt_cost_visible(actor, business),
@@ -134,10 +154,14 @@ def material_rows(business, branch, *, search="", category="", after=0):
     return materials.order_by("pk")
 
 
+def material_identity(material):
+    return {"id": material.pk, "name": material.name, "category": material.category, "sku": material.sku,
+            "barcode": material.barcode, "unit": material.unit}
+
+
 def material_item(material):
-    item = {"id": material.pk, "name": material.name, "category": material.category, "sku": material.sku,
-            "barcode": material.barcode, "unit": material.unit, "quantity": str(getattr(material, "usable", material.balance) or ZERO),
-            "revision": material.revision or 0}
+    item = material_identity(material) | {"quantity": str(getattr(material, "usable", material.balance) or ZERO),
+                                         "revision": material.revision or 0}
     if getattr(material, "requires_receipt_lot", False):
         item["requires_receipt_lot"] = True
     return item
@@ -162,6 +186,8 @@ def visit_material_item(material):
 
 def available_material_rows(business, branch, *, search="", after=0):
     materials = material_rows(business, branch, search=search, after=after)
+    if external_authority_enabled(business):
+        return materials.none()
     tracked = lot_tracking_enabled(business)
     if tracked:
         materials = with_usable_quantity(materials, business, branch)
@@ -311,6 +337,7 @@ def quantity_valid(material, quantity):
 def add_material(*, actor, business, branch, fields, initial=None, first_receipt_quantity=None, requires_receipt_lot=False):
     assert_catalog(actor, business, Actions.UPDATE)
     assert_branch_access(actor, business, branch, active=True)
+    assert_internal_authority(business)
     if initial is not None and first_receipt_quantity is not None:
         raise ValidationError({"first_receipt_quantity": "Select either an opening balance or a first receipt."})
     if requires_receipt_lot and not (receipt_details_enabled(business) and lot_requirements_available()):
@@ -411,6 +438,7 @@ def post_movements(*, actor, business, branch, kind, lines, reason="", appointme
             raise ValidationError({"kind": "Invalid stock movement."})
         assert_catalog(actor, business, Actions.UPDATE)
         assert_branch_access(actor, business, branch, active=True)
+    assert_internal_authority(business)
     assert_receipt_details(actor, business, kind, lines)
 
     ids = [line["material"] for line in lines]

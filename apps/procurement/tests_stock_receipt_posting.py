@@ -17,7 +17,7 @@ from apps.core.domain_errors import InvalidTransition
 from apps.payments.models import FinancialEvent, Payment
 
 from . import stock
-from .stock_models import StockMovement, StockReceiptDetails, StockReceiptSupplier
+from .stock_models import StockExternalAuthority, StockMovement, StockReceiptDetails, StockReceiptSupplier
 from .stock_receipt_preview_models import StockReceiptPostingLine
 from .tests_stock_receipt_preview import ReceiptPreviewFixtures
 
@@ -31,6 +31,43 @@ class ReceiptPostingFixtures(ReceiptPreviewFixtures):
 
 @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
 class StockReceiptPostingTests(ReceiptPostingFixtures, TestCase):
+    def test_external_authority_keeps_receipt_lines_as_versioned_export_only(self):
+        document = self.file(("1", "LOCAL", "piece", "3", "HISTORICAL", "", ""),
+                             ("2", "LOCAL", "piece", "2", "ERP-DRAFT", "", ""))
+        original = self.preview(document).data
+        accepted = self.confirm(document, original, [2], key="posted-before-erp")
+        self.assertEqual(accepted.status_code, 201)
+        StockExternalAuthority.objects.create(business=self.business)
+        replay = self.confirm(document, original, [2], key="posted-before-erp")
+        pending = self.confirm(document, original, [3])
+        self.assertEqual([replay.status_code, pending.status_code], [409, 409])
+        self.assertEqual(pending.data["code"], "stock_erp_read_only")
+
+        draft = self.preview(document).data
+        self.assertTrue(draft["erp_draft"])
+        self.assertIsNone(draft["posting_token"])
+        self.assertNotEqual(draft["export_revision"], original["export_revision"])
+        self.assertEqual(self.preview(document, export_revision=original["export_revision"]).status_code, 409)
+        report = self.preview(document, export_revision=draft["export_revision"])
+        self.assertEqual(report.status_code, 200)
+        rows = list(csv.DictReader(StringIO(report.content.decode("utf-8"))))
+        self.assertEqual([(row["quantity"], row["record_status"], row["posted_movement"]) for row in rows], [
+            ("3", "crm_historical", str(accepted.data["movements"][0])),
+            ("2", "erp_draft", ""),
+        ])
+        location = {"business": self.business.pk, "branch": self.branch.pk}
+        catalog = self.api.get("/api/stock/", location).data
+        self.assertEqual(catalog, {"items": [], "next": None, "state": "erp_authoritative"})
+        identities = self.api.get("/api/stock/", location | {"purpose": "receipt_match"}).data["items"]
+        self.assertTrue(any(row["sku"] == "LOCAL" for row in identities))
+        self.assertTrue(all("quantity" not in row for row in identities))
+        self.assertEqual(StockMovement.objects.get().quantity, Decimal(3))
+        self.assertEqual(StockReceiptPostingLine.objects.count(), 1)
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
+        self.api.force_authenticate(self.foreign)
+        self.assertEqual(self.preview(document).status_code, 404)
+
     def test_selected_rows_post_atomically_and_keep_identity_after_new_file_reviews(self):
         lines = (("1", "LOCAL", "piece", "3", "FIRST", "", "12.50"),
                  ("2", "LOCAL", "piece", "2", "SECOND", "", ""),

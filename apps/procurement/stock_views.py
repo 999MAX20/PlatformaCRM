@@ -33,6 +33,7 @@ class CatalogScope(BranchScope):
     search = serializers.CharField(max_length=128, allow_blank=True, default="")
     category = serializers.CharField(max_length=80, allow_blank=True, default="")
     after = serializers.IntegerField(min_value=0, default=0)
+    purpose = serializers.ChoiceField(choices=("receipt_match",), required=False)
 
 
 class HistoryScope(BranchScope):
@@ -169,6 +170,7 @@ class StockViewSet(viewsets.GenericViewSet):
         return actor, business, stock.branch_for(actor, business, data["branch"])
 
     def command(self, business, action_name, data, operation):
+        stock.assert_internal_authority(business)
         result = stock.idempotent_stock_command(actor=self.request.user, business=business, action=action_name,
             key=self.request.headers.get("Idempotency-Key"), payload=data, operation=operation)
         return Response(result.data, status=result.status_code)
@@ -184,6 +186,12 @@ class StockViewSet(viewsets.GenericViewSet):
         actor, business, branch = self.scoped(data)
         stock.assert_catalog(actor, business, Actions.VIEW)
         rows = stock.material_rows(business, branch, search=data["search"], category=data["category"], after=data["after"])
+        if data.get("purpose") == "receipt_match":
+            stock.assert_catalog(actor, business, Actions.UPDATE)
+            return Response(stock.page(rows, stock.material_identity), headers={"Cache-Control": "private, no-store"})
+        if stock.external_authority_enabled(business):
+            return Response({"items": [], "next": None, "state": "erp_authoritative"},
+                            headers={"Cache-Control": "private, no-store"})
         if stock.lot_tracking_enabled(business):
             rows = stock.with_usable_quantity(rows, business, branch)
         rows = stock.with_numbered_quantity(rows, business, branch)
@@ -224,6 +232,7 @@ class StockViewSet(viewsets.GenericViewSet):
         data = validated(LotsScope, request.query_params)
         actor, business, branch = self.scoped(data)
         stock.assert_catalog(actor, business, Actions.UPDATE)
+        stock.assert_internal_authority(business)
         return Response(stock.count_lots(business, branch, pk, data["after"]),
                         headers={"Cache-Control": "private, no-store"})
 
@@ -246,6 +255,9 @@ class StockViewSet(viewsets.GenericViewSet):
         allowed = stock.can_consume(actor, business, appointment)
         if request.method == "GET":
             history = stock.visit_history(actor, business, appointment, data.get("before"))
+            if stock.external_authority_enabled(business):
+                return Response(history | {"can_consume": False, "can_return": False},
+                                headers={"Cache-Control": "private, no-store"})
             has_source_lot = any(item["kind"] == StockMovement.Kinds.CONSUMPTION and
                                  any(part["receipt_id"] for part in item.get("lot_allocations", []))
                                  for item in history["items"])
@@ -296,5 +308,6 @@ class StockViewSet(viewsets.GenericViewSet):
         appointment = stock.appointment_for(actor, business, appointment_id)
         if not stock.can_consume(actor, business, appointment):
             raise PermissionDenied()
+        stock.assert_internal_authority(business)
         return Response(stock.visit_receipt_lots(business, appointment, data["material"], data["after"]),
                         headers={"Cache-Control": "private, no-store"})

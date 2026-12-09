@@ -54,6 +54,9 @@ export async function readFormyWorkspace(kind: WorkspaceKind, { business, appoin
           if (branch !== undefined) return denied;
           return { office: { kind, path: stockExpiryPath(), rows: [], state: "stock.noBranch" } };
         }
+        if (context.external_authority) {
+          return { office: { kind, path: stockExpiryPath(source.id), rows: [], branchName: source.name, state: "stock.erpReadOnly" } };
+        }
         const { quality } = await stockApi.expiry(business, source.id, defaultExpiryWindow, "", "", "", 0, signal);
         const stats = Object.entries(quality.fields).flatMap(([field, counts]) => counts.applicable > counts.known
           ? [{ label: `stock.expiry.quality.${field}`, value: counts.applicable - counts.known }] : []);

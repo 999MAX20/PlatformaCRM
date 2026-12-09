@@ -40,6 +40,7 @@ def _revision(business, branch, window, state, price, supplier, today, can_see_c
 
 def expiry_report(actor, business, branch, *, window, state, after, price="", supplier="", export_revision=None):
     stock.assert_catalog(actor, business, Actions.VIEW)
+    stock.assert_internal_authority(business)
     can_see_cost = stock.receipt_cost_visible(actor, business)
     if price and not can_see_cost:
         raise PermissionDenied("The receipt price filter requires access to stock costs.")

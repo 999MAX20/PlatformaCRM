@@ -54,7 +54,8 @@ type ExpiryReport = StockPage<ExpiryLot> & { today: string; cutoff: string; curr
   cost_coverage?: Record<LotPriceState, number> };
 type Context = { branches: { id: Id; name: string }[]; categories: string[]; can_manage: boolean;
   can_add_receipt_details?: boolean; can_add_receipt_cost?: boolean; can_add_receipt_supplier?: boolean;
-  can_count_lots?: boolean; can_view_receipt_files?: boolean; can_require_receipt_lot?: boolean };
+  can_count_lots?: boolean; can_view_receipt_files?: boolean; can_require_receipt_lot?: boolean;
+  external_authority?: boolean; can_prepare_receipt?: boolean };
 
 const root = "/api/stock/";
 const countRoot = "/api/stock-count-drafts/";
@@ -107,6 +108,10 @@ export const stockApi = {
   context: async (business: Id, signal?: AbortSignal) => (await apiClient.get<Context>(root + "context/", { params: { business }, signal })).data,
   list: async (business: Id, branch: Id, search: string, category: string, after: number, signal?: AbortSignal) =>
     (await apiClient.get<StockPage<StockMaterial>>(root, { params: { business, branch, search, category, after }, signal })).data,
+  receiptMatchCatalog: async (business: Id, branch: Id, search: string, after: number, signal?: AbortSignal) =>
+    (await apiClient.get<StockPage<Pick<StockMaterial, "id" | "name" | "sku" | "unit">>>(root, {
+      params: { business, branch, purpose: "receipt_match", search, after }, signal,
+    })).data,
   add: async (business: Id, branch: Id, material: Pick<StockMaterial, "name" | "sku" | "barcode" | "category" | "unit"> & {
     initial?: string; first_receipt_quantity?: string; requires_receipt_lot?: boolean;
   }, key: string) => (await apiClient.post<{ id: Id; receipt_id?: Id }>(root, { business, branch, ...material }, keyHeaders(key))).data,

@@ -238,6 +238,8 @@ def preview_report(source, *, actor, business, branch, today, key, document, mat
         report["posted"] = {row_id: {"movement": movement, "version": revision}
                             for row_id, movement, revision in posted.values_list("row_id", "movement_id", "document__version")}
     version = {field: value for field, value in document.items() if field != "state"} if document else None
+    if stock.external_authority_enabled(business):
+        report["erp_draft"] = True
     report["export_revision"] = canonical_request_hash([business.pk, branch.pk, key, version, report])
     return report | {"document": document}
 

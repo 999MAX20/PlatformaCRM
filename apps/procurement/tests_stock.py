@@ -34,7 +34,7 @@ from apps.services.models import Service
 
 from . import stock
 from .stock_consumption_outbox import EVENT_TYPE, replay_consumption_audit
-from .stock_models import StockLotAllocation, StockMovement, StockReceiptDetails, StockReceiptSupplier, StockReturnSource
+from .stock_models import StockExternalAuthority, StockLotAllocation, StockMovement, StockReceiptDetails, StockReceiptSupplier, StockReturnSource
 
 
 class InternalStockTests(TestCase):
@@ -96,6 +96,37 @@ class InternalStockTests(TestCase):
         history = self.api.get(f"/api/stock/{material}/history/", self.scope).data["items"]
         self.assertEqual([row["kind"] for row in history], ["receipt", "count", "opening"])
         self.assertTrue(history[1]["actor"])
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_external_authority_blocks_new_local_movements_but_keeps_visit_history(self):
+        material = self.add(initial="0")["id"]
+        line = self.line(material, "3") | {"receipt_details": {"lot_code": "BEFORE-ERP"}}
+        receipt = self.post("movements/", self.scope | {"kind": "receipt", "lines": [line]})["items"][0]["id"]
+        path = f"visit/{self.visit.pk}/"
+        visit = {"business": self.business.pk}
+        consumed = self.post(path, visit | {"lines": [self.line(material, "1")]})["items"][0]["id"]
+        line = self.line(material, "1")
+        allocation = StockLotAllocation.objects.get(movement_id=consumed)
+        StockExternalAuthority.objects.create(business=self.business)
+
+        for result in (
+            self.post("", self.scope | {"name": "No local parallel stock", "unit": "piece", "initial": "3"}, expect=409),
+            self.post("movements/", self.scope | {"kind": "receipt", "lines": [line]}, expect=409),
+            self.count([line], expect=409),
+            self.post(path, visit | {"lines": [line]}, expect=409),
+            self.post(path + "return/", visit | {"source": allocation.pk, "quantity": "1", "reason": "Physical return",
+                "physically_confirmed": True}, expect=409),
+        ):
+            self.assertEqual(result["code"], "stock_erp_read_only")
+        history = self.api.get(f"/api/stock/{path}", visit).data
+        self.assertFalse(history["can_consume"])
+        self.assertFalse(history["can_return"])
+        self.assertEqual([row["lot_allocations"][0]["receipt_id"] for row in history["items"]], [receipt])
+        self.assertEqual(self.api.get(f"/api/stock/{path}catalog/", visit).data["items"], [])
+        self.assertEqual(self.api.get("/api/stock/expiry/", self.scope).status_code, 409)
+        self.assertEqual(StockMovement.objects.count(), 3)
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
 
     def test_material_creation_can_post_one_first_receipt_without_opening_balance(self):
         fields = self.scope | {"name": "First receipt", "unit": "piece", "first_receipt_quantity": "3"}

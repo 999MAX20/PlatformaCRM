@@ -18,7 +18,7 @@ from apps.payments.models import FinancialEvent, Payment
 from apps.scheduling.models import Appointment
 
 from . import stock, stock_transfers
-from .stock_models import StockLotAllocation, StockMovement, StockReceiptDetails, StockTransfer
+from .stock_models import StockExternalAuthority, StockLotAllocation, StockMovement, StockReceiptDetails, StockTransfer
 from .tests_stock_count_drafts import StockCountFixtures
 from .visit_cost_report import material_visit_costs
 
@@ -45,6 +45,16 @@ class StockTransferFixtures(StockCountFixtures):
 
 @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
 class StockTransferTests(StockTransferFixtures, TestCase):
+    def test_external_authority_prevents_local_dispatch_and_receipt(self):
+        dispatched = self.dispatch(key="before-external-authority")
+        self.assertEqual(dispatched.status_code, 201)
+        StockExternalAuthority.objects.create(business=self.business)
+        for response in (self.dispatch(key="before-external-authority"), self.dispatch(), self.receive(dispatched.data["id"])):
+            self.assertEqual(response.status_code, 409)
+            self.assertEqual(response.data["code"], "stock_erp_read_only")
+        self.assertEqual(StockMovement.objects.count(), 2)
+        self.assertIsNone(StockTransfer.objects.get(pk=dispatched.data["id"]).received_id)
+
     def test_dispatch_removes_stock_acceptance_restores_lot_and_cost_at_destination(self):
         source = self.api.get(self.root + "lots/", self.scope)
         self.assertEqual(source.status_code, 200, source.data)

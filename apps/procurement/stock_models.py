@@ -28,6 +28,10 @@ class StockMaterialLotRequirement(models.Model):
     material = models.OneToOneField(StockMaterial, on_delete=models.PROTECT, related_name="lot_requirement")
 
 
+class StockExternalAuthority(models.Model):
+    business = models.OneToOneField("businesses.Business", on_delete=models.PROTECT, related_name="stock_external_authority")
+
+
 class StockMovement(models.Model):
     class Kinds(models.TextChoices):
         OPENING = "opening", "Opening balance"

@@ -33,6 +33,7 @@ def _claim(actor, business, branch, report):
 def confirmation_token(actor, business, branch, report):
     document = report["document"]
     if (document is None or document["version"] != document["latest_version"] or "posted" not in report
+            or report.get("erp_draft")
             or not stock.receipt_details_enabled(business)):
         return None
     if not any(row["state"] == "matched" and row["row_id"] not in report["posted"] for row in report["rows"]):
@@ -56,6 +57,7 @@ def post_lines(actor, business, branch, *, key, source, token, selected, supplie
         raise PermissionDenied("Stock receipt posting is not available for this business.")
     branch = Branch.objects.select_for_update(no_key=True).get(pk=branch.pk, business=business)
     assert_branch_access(actor, business, branch, active=True)
+    stock.assert_internal_authority(business)
     document = receipts.for_export(business, branch, key, source.fingerprint)
     if document is None or document["version"] != document["latest_version"]:
         raise InvalidTransition("Select the latest checked version of this receipt document.")

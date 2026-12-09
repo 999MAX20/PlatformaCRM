@@ -22,6 +22,7 @@ export type ReceiptPreview = {
   export_revision: string;
   posted?: Record<string, { movement: Id; version: number }>;
   posting_token?: string | null;
+  erp_draft?: boolean;
 };
 
 const path = "/api/stock/receipt-preview/";

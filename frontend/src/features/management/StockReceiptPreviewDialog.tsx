@@ -23,8 +23,8 @@ const maxSelected = 50;
 const template = "row_id,sku,unit,quantity,lot,expires_on,unit_cost\n";
 type Result = { report: ReceiptPreview; input: ReceiptPreviewInput };
 
-export function StockReceiptPreviewDialog({ business, branch, timezone, onClose }: {
-  business: Id; branch: Id; timezone?: string; onClose: () => void;
+export function StockReceiptPreviewDialog({ business, branch, timezone, externalAuthority = false, onClose }: {
+  business: Id; branch: Id; timezone?: string; externalAuthority?: boolean; onClose: () => void;
 }) {
   const { t } = useI18n();
   const cache = useQueryClient();
@@ -56,7 +56,8 @@ export function StockReceiptPreviewDialog({ business, branch, timezone, onClose 
   const download = useMutation({
     gcTime: 0,
     mutationFn: async (result: Result) => saveCsv(
-      await stockReceiptPreviewApi.export(result.input, result.report.export_revision), "stock-receipt-preview.csv",
+      await stockReceiptPreviewApi.export(result.input, result.report.export_revision),
+      result.report.erp_draft ? "stock-receipt-erp-draft.csv" : "stock-receipt-preview.csv",
     ),
   });
   const match = useMutation({
@@ -82,6 +83,7 @@ export function StockReceiptPreviewDialog({ business, branch, timezone, onClose 
     },
   });
   const result = reviewed ?? check.data;
+  const erpDraft = externalAuthority || result?.report.erp_draft === true;
   const busy = check.isPending || download.isPending || match.isPending || post.isPending;
   const ready = file && !fileError && fields.supplier.trim() && fields.document_number.trim() && fields.issued_on;
   const resetReview = () => {
@@ -97,10 +99,10 @@ export function StockReceiptPreviewDialog({ business, branch, timezone, onClose 
     check.reset();
     resetReview();
   };
-  return <Modal open title={t("stockReceiptPreview.title")} onClose={() => { if (!busy) onClose(); }}
+  return <Modal open title={t(erpDraft ? "stock.erpDraftOpen" : "stockReceiptPreview.title")} onClose={() => { if (!busy) onClose(); }}
     closeOnBackdrop={!busy} size="lg">
     <div className="min-w-0 space-y-4">
-      <p className="text-sm text-platforma-subtle">{t("stockReceiptPreview.scope")}</p>
+      <p className="text-sm text-platforma-subtle">{t(erpDraft ? "stock.erpDraftInfo" : "stockReceiptPreview.scope")}</p>
       <Button variant="secondary" onClick={() => saveCsv(
         new Blob([template], { type: "text/csv;charset=utf-8" }), "stock-receipt-template.csv",
       )}>{t("stockReceiptPreview.template")}</Button>
@@ -136,11 +138,13 @@ export function StockReceiptPreviewDialog({ business, branch, timezone, onClose 
       </form>
       {check.error && <ErrorState error={check.error} />}
       {post.data && <StatusNotice tone="success" title={t("stockReceiptPreview.postedSuccess", { count: post.data.report.movements.length })} />}
-      {post.error && (normalizeAppError(post.error).status === 409
+      {post.error && (normalizeAppError(post.error).code === "stock_erp_read_only"
+        ? <StatusNotice tone="warning" title={t("stock.erpReadOnly")} description={t("stock.erpDraftInfo")} />
+        : normalizeAppError(post.error).status === 409
         ? <StatusNotice tone="warning" title={t("stockReceiptPreview.postChanged")} />
         : <ErrorState error={post.error} />)}
       {result && <>
-        <ReceiptPreviewResults report={result.report} selected={selected} selectionDisabled={busy || matchingRow !== undefined}
+        <ReceiptPreviewResults report={result.report} selected={selected} selectionDisabled={erpDraft || busy || matchingRow !== undefined}
           onSelect={(row, checked) => setSelected(current => checked ? [...current, row] : current.filter(item => item !== row))}
           key={result.report.fingerprint}
           renderMatch={row => row.can_match && (matchingRow === row.row ?
@@ -153,7 +157,7 @@ export function StockReceiptPreviewDialog({ business, branch, timezone, onClose 
         <div className="flex flex-wrap gap-2">
           {result.report.document && <Button variant="secondary" disabled={busy} isLoading={download.isPending}
             onClick={() => download.mutate(result)}>{t("financeCashflow.export")}</Button>}
-          {result.report.posting_token && <Button disabled={busy || !selected.length || matchingRow !== undefined}
+          {!erpDraft && result.report.posting_token && <Button disabled={busy || !selected.length || matchingRow !== undefined}
             isLoading={post.isPending} onClick={async () => {
               const token = result.report.posting_token;
               if (!token) return;

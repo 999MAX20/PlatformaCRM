@@ -33,6 +33,7 @@ export function useStockError() {
   const { t } = useI18n();
   return (error: unknown) => {
     const parsed = normalizeAppError(error);
+    if (parsed.code === "stock_erp_read_only") return t("stock.erpReadOnly");
     if (parsed.status === 409) return t("stock.changed");
     const code = Object.values(parsed.fieldErrors).flat().find(value => value.startsWith("stock_"));
     return code ? t(`stock.error.${code}`) : undefined;

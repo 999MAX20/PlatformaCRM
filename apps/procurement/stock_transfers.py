@@ -77,6 +77,7 @@ def dispatch(actor, business, *, origin, destination, receipt, quantity, revisio
     stock.assert_catalog(actor, business, Actions.UPDATE)
     assert_branch_access(actor, business, origin, active=True)
     assert_branch_access(actor, business, destination, active=True)
+    stock.assert_internal_authority(business)
     if origin.pk == destination.pk:
         raise ValidationError({"destination": "Choose a different destination branch."})
     lot = get_object_or_404(StockReceiptDetails, movement_id=receipt, movement__branch=origin,
@@ -111,6 +112,7 @@ def dispatch(actor, business, *, origin, destination, receipt, quantity, revisio
 def receive(actor, business, *, destination, transfer_id, physically_confirmed):
     stock.assert_catalog(actor, business, Actions.UPDATE)
     assert_branch_access(actor, business, destination, active=True)
+    stock.assert_internal_authority(business)
     transfer = get_object_or_404(
         transfers_for(actor, business, destination).select_for_update(of=("self",)),
         pk=transfer_id, destination=destination,

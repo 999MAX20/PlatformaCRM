@@ -72,6 +72,7 @@ def post_return(*, actor, business, appointment_id, source_id, quantity, reason,
     Business.objects.select_for_update(no_key=True).get(pk=business.pk)
     appointment = stock.appointment_for(actor, business, appointment_id, for_update=True)
     assert_return_access(actor, business, appointment)
+    stock.assert_internal_authority(business)
     if not physically_confirmed or not reason.strip():
         raise ValidationError({"physically_confirmed": "Confirm that the material was physically returned and is suitable for stock."})
     source = get_object_or_404(_sources(appointment), pk=source_id)

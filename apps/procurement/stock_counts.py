@@ -108,6 +108,7 @@ def detail(business, branch, draft, before):
 def create_draft(*, actor, business, branch, material_id, lot_id):
     stock.assert_catalog(actor, business, Actions.UPDATE)
     assert_branch_access(actor, business, branch, active=True)
+    stock.assert_internal_authority(business)
     material = get_object_or_404(StockMaterial.objects.select_for_update(), pk=material_id, business=business)
     selection = _snapshot_lots(business, branch).filter(movement__material=material).select_related("movement")
     lot = get_object_or_404(selection, pk=lot_id)
@@ -124,6 +125,7 @@ def create_draft(*, actor, business, branch, material_id, lot_id):
 def observe(*, actor, business, branch, draft, expected_revision, quantity, note):
     stock.assert_catalog(actor, business, Actions.UPDATE)
     assert_branch_access(actor, business, branch, active=True)
+    stock.assert_internal_authority(business)
     stock.quantity_valid(draft.receipt.movement.material, quantity)
     locked = StockCountDraft.objects.select_for_update().get(pk=draft.pk)
     revision = locked.observations.order_by("-revision").values_list("revision", flat=True).first() or 0

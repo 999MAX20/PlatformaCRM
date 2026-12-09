@@ -48,10 +48,17 @@ export function InternalStockPage({ business, timezone }: { business: Id; timezo
     if (!branchId || !branches.some(item => item.id === branchId) || !materialId || !movement ||
         (params.has("receipt") && !receipt)) return <ForbiddenState />;
     return <StockHistory key={params.toString()} business={business} branch={branchId} timezone={timezone}
-      materialId={materialId} target={{ movement, receipt }} canViewFiles={canViewFiles} canAddFiles={canManage} onClose={() => {
+      materialId={materialId} target={{ movement, receipt }} canViewFiles={canViewFiles} canAddFiles={canManage}
+      historical={context.data.external_authority} onClose={() => {
         setSelected(branchId);
         setParams({}, { replace: true });
       }} />;
+  }
+  if (context.data.external_authority) {
+    if (params.has("branch") && !branches.some(item => item.id === requestedBranch)) return <ForbiddenState />;
+    return <StockExternalReceiptWorkspace key={branch?.id} business={business} branch={branch?.id} branches={branches}
+      timezone={timezone} canPrepare={context.data.can_prepare_receipt === true}
+      setBranch={id => setParams({ branch: String(id) })} />;
   }
   if (params.get("view") === "expiry") {
     const reportBranch = params.has("branch") ? branches.find(item => item.id === requestedBranch) : branch;
@@ -68,6 +75,26 @@ export function InternalStockPage({ business, timezone }: { business: Id; timezo
       setBranch={id => { setSelected(id); setParams({ branch: String(id) }); }} /> : <section className="space-y-3"><h2 className="text-xl font-semibold">{t("management.stock.title")}</h2>
       <p className="text-sm text-platforma-subtle">{t("stock.noBranch")}</p></section>}
   </div>;
+}
+
+function StockExternalReceiptWorkspace({ business, branch, branches, timezone, canPrepare, setBranch }: {
+  business: Id; branch?: Id; branches: { id: Id; name: string }[]; timezone?: string; canPrepare: boolean;
+  setBranch: (id: Id) => void;
+}) {
+  const { t } = useI18n();
+  const [draftOpen, setDraftOpen] = useState(false);
+  return <section className="space-y-4">
+    <h2 className="text-xl font-semibold">{t("management.stock.title")}</h2>
+    <StatusNotice tone="info" title={t("stock.erpReadOnly")} description={t("stock.erpDraftInfo")} />
+    {branch !== undefined && branches.length > 1 && <Select label={t("branches.branch")} value={branch}
+      options={branches.map(item => ({ value: item.id, label: item.name }))}
+      onChange={event => setBranch(Number(event.target.value))} />}
+    {branch !== undefined && canPrepare && <Button variant="secondary" onClick={() => setDraftOpen(true)}>
+      <FileUp size={17} aria-hidden />{t("stock.erpDraftOpen")}
+    </Button>}
+    {draftOpen && branch !== undefined && canPrepare && <StockReceiptPreviewDialog business={business} branch={branch}
+      timezone={timezone} externalAuthority onClose={() => setDraftOpen(false)} />}
+  </section>;
 }
 
 function StockCatalog({ business, timezone, branch, branches, categories, canManage, canViewFiles, canAddReceiptDetails,
@@ -182,9 +209,9 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
   </section>;
 }
 
-function StockHistory({ business, branch, timezone, materialId, materialName, target, canViewFiles, canAddFiles, onClose }: {
+function StockHistory({ business, branch, timezone, materialId, materialName, target, canViewFiles, canAddFiles, historical, onClose }: {
   business: Id; branch: Id; timezone?: string; materialId: Id; materialName?: string;
-  target?: { movement: Id; receipt?: Id }; canViewFiles?: boolean; canAddFiles: boolean; onClose: () => void;
+  target?: { movement: Id; receipt?: Id }; canViewFiles?: boolean; canAddFiles: boolean; historical?: boolean; onClose: () => void;
 }) {
   const { t } = useI18n();
   const [cursors, setCursors] = useState([0]);
@@ -195,6 +222,7 @@ function StockHistory({ business, branch, timezone, materialId, materialName, ta
       { before: cursors.at(-1) || undefined, receipt, movement: target?.movement }, signal) });
   const name = materialName ?? query.data?.items[0]?.name;
   return <Modal open title={name ? `${t("stock.history")} · ${name}` : t("stock.history")} onClose={onClose}>
+    {historical && <p className="mb-3 text-sm text-platforma-subtle">{t("stock.erpHistorical")}</p>}
     {target && receipt && <p className="mb-3 text-sm">{t("stock.receiptReference", { id: receipt })}</p>}
     {lot && <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <p role="status" className="min-w-0 break-words text-sm">

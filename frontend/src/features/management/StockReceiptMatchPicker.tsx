@@ -24,7 +24,7 @@ export function StockReceiptMatchPicker({ business, branch, busy, error, onCance
   const key = useStockKey();
   const query = useQuery({
     queryKey: ["stock", "receipt-match-catalog", business, branch, search, pages.at(-1)],
-    queryFn: ({ signal }) => stockApi.list(business, branch, search, "", pages.at(-1) ?? 0, signal),
+    queryFn: ({ signal }) => stockApi.receiptMatchCatalog(business, branch, search, pages.at(-1) ?? 0, signal),
     gcTime: 0, retry: false,
   });
   const options = query.isSuccess && term.trim() === search ? query.data.items.filter(item => !!item.sku.trim()) : [];
