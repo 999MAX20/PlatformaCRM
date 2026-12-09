@@ -42,6 +42,7 @@ export function StockExpiryReport({ business, branch, branches, setBranch }: {
   const data = report.error || report.isPlaceholderData ? undefined : report.data;
   const canFilterPrice = !report.error && report.data?.cost_coverage != null;
   const money = data?.currency && new Intl.NumberFormat(language, { style: "currency", currency: data.currency, maximumFractionDigits: 4 });
+  const percentage = new Intl.NumberFormat(language, { style: "percent", maximumFractionDigits: 1 });
 
   return <section className="min-w-0 space-y-5">
     <header className="flex flex-wrap items-center justify-between gap-3">
@@ -84,9 +85,26 @@ export function StockExpiryReport({ business, branch, branches, setBranch }: {
           void report.refetch().then(result => { if (!result.error) download.reset(); });
         }}>{t("common.retry")}</Button>
       </div> : <ErrorState error={download.error} />)}
-      {data.cost_coverage && <p className="text-sm text-platforma-subtle">
+      {price && data.cost_coverage && <p className="text-sm text-platforma-subtle">
         {t("stock.expiry.priceCoverage", data.cost_coverage)}
       </p>}
+      <section className="space-y-2 rounded-xl border border-platforma-border p-4" aria-labelledby="stock-lot-quality">
+        <h3 id="stock-lot-quality" className="font-semibold">{t("stock.expiry.quality.title")}</h3>
+        {data.quality.applicable > 0 ? <>
+          <p className="text-sm text-platforma-subtle">{t("stock.expiry.quality.summary", {
+            known: data.quality.known, applicable: data.quality.applicable,
+            share: percentage.format(data.quality.known / data.quality.applicable),
+          })}</p>
+          <dl className="grid gap-3 sm:grid-cols-3">
+            {Object.entries(data.quality.fields).map(([field, counts]) => <div key={field} className="min-w-0">
+              <dt className="font-medium">{t(`stock.expiry.quality.${field}`)}</dt>
+              <dd className="text-sm text-platforma-subtle">{t("stock.expiry.quality.details", {
+                known: counts.known, applicable: counts.applicable, missing: counts.applicable - counts.known,
+              })}</dd>
+            </div>)}
+          </dl>
+        </> : <p className="text-sm text-platforma-subtle">{t("stock.expiry.quality.empty")}</p>}
+      </section>
       <dl className="grid grid-cols-2 gap-3 rounded-xl border border-platforma-border p-4 sm:grid-cols-4">
         {expiryStates.map(value => <div key={value}>
           <dt className="text-sm text-platforma-subtle">{t(`stock.expiry.${value}`)}</dt>

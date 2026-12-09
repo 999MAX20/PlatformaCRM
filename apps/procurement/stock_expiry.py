@@ -52,7 +52,13 @@ def expiry_report(actor, business, branch, *, window, state, after, price="", ex
     risk = conditions["expired"] | conditions["expiring"]
     fields = {}
     price_scope = conditions[state] if state else Q()
+    quality_scope = price_scope & Q(unit_cost__isnull=price == "missing") if price else price_scope
+    known_fields = {
+        "lot_code": Q(lot_code__isnull=False) & ~Q(lot_code=""),
+        "expiry": Q(expires_on__isnull=False),
+    }
     if can_see_cost:
+        known_fields["price"] = Q(unit_cost__isnull=False)
         fields = {
             "priced_risk_lots": Count("pk", filter=risk & Q(unit_cost__isnull=False)),
             "known_risk_cost": Sum(ExpressionWrapper(F("remaining") * F("unit_cost"),
@@ -60,17 +66,22 @@ def expiry_report(actor, business, branch, *, window, state, after, price="", ex
             "known_prices": Count("pk", filter=price_scope & Q(unit_cost__isnull=False)),
             "missing_prices": Count("pk", filter=price_scope & Q(unit_cost__isnull=True)),
         }
-    totals = rows.aggregate(**conditions_count, **fields)
+    quality_counts = {f"quality_{name}": Count("pk", filter=quality_scope & predicate)
+                      for name, predicate in known_fields.items()}
+    totals = rows.aggregate(**conditions_count, **fields, **quality_counts, quality_lots=Count("pk", filter=quality_scope))
     if can_see_cost and totals["known_risk_cost"] is not None:
         totals["known_risk_cost"] = str(totals["known_risk_cost"].quantize(Decimal("0.01")))
     coverage = ({"known": totals.pop("known_prices"), "missing": totals.pop("missing_prices")}
                 if can_see_cost else {})
-    version = _revision(business, branch, window, state, price, today, can_see_cost, totals)
-    count = coverage[price] if price else totals.get(state, sum(totals[key] for key in EXPIRY_STATES))
-    available = count <= MAX_EXPORT_ROWS
-    selected = rows.filter(conditions[state]) if state else rows
-    if price:
-        selected = selected.filter(unit_cost__isnull=price == "missing")
+    selected_count = totals.pop("quality_lots")
+    quality_fields = {name: {"known": totals.pop(f"quality_{name}"), "applicable": selected_count}
+                      for name in known_fields}
+    quality = {"fields": quality_fields, "known": sum(field["known"] for field in quality_fields.values()),
+               "applicable": selected_count * len(quality_fields)}
+    snapshot = totals | {"quality": quality}
+    version = _revision(business, branch, window, state, price, today, can_see_cost, snapshot)
+    available = selected_count <= MAX_EXPORT_ROWS
+    selected = rows.filter(quality_scope)
     ordered = selected.annotate(expiry_state=Case(
         *(When(condition, then=Value(name)) for name, condition in conditions.items()),
         output_field=CharField(),
@@ -88,7 +99,7 @@ def expiry_report(actor, business, branch, *, window, state, after, price="", ex
         return row
 
     context = {"today": today, "cutoff": cutoff, "totals": totals, "currency": "KZT" if can_see_cost else None,
-               "revision": version, "export_available": available}
+               "revision": version, "export_available": available, "quality": quality}
     if can_see_cost:
         context["cost_coverage"] = coverage
     if export_revision is not None:
@@ -98,7 +109,7 @@ def expiry_report(actor, business, branch, *, window, state, after, price="", ex
             raise ValidationError({"state": "Narrow the expiry filter to export at most 2000 lots."})
         items = [render(row) for row in ordered[:MAX_EXPORT_ROWS + 1]]
         latest_cost_access = stock.receipt_cost_visible(actor, business)
-        if len(items) > MAX_EXPORT_ROWS or _revision(business, branch, window, state, price, today, latest_cost_access, totals) != version:
+        if len(items) > MAX_EXPORT_ROWS or _revision(business, branch, window, state, price, today, latest_cost_access, snapshot) != version:
             raise ExpiryChanged()
         stock.assert_catalog(actor, business, Actions.VIEW)
         stock.branch_for(actor, business, branch.pk)
