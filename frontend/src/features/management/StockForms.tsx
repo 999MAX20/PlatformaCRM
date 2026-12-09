@@ -49,6 +49,13 @@ export function stockAmount(value: string, locale: string) {
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(Number(value));
 }
 
+function packagedQuantity(count: string, factor: string, unit: StockUnit) {
+  if (!/^\d{1,9}$/.test(count) || !/^(?:\d{1,9}(?:\.\d{1,3})?|\.\d{1,3})$/.test(factor)) return null;
+  if (quantityStep(unit) === "1" && !Number.isInteger(Number(factor))) return null;
+  const total = Number(count) * Math.round(Number(factor) * 1000);
+  return total > 0 && total <= 999_999_999_999 ? String(total / 1000) : null;
+}
+
 function subscribeToConnection(refresh: () => void) {
   window.addEventListener("online", refresh);
   window.addEventListener("offline", refresh);
@@ -177,6 +184,8 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
   });
   const [originalRows] = useState(rows);
   const [values, setValues] = useState<Record<number, string>>(() => localDraft ? {[localDraft.line.material]: localDraft.line.quantity} : {});
+  const [inPackages, setInPackages] = useState(localDraft?.line.units_per_package !== undefined);
+  const [unitsPerPackage, setUnitsPerPackage] = useState(localDraft?.line.units_per_package ?? "");
   const [details, setDetails] = useState<Record<number, StockReceiptInput>>(() => localDraft?.line.receipt_details
     ? { [localDraft.line.material]: localDraft.line.receipt_details } : {});
   const [lotCounts, setLotCounts] = useState<Record<number, Record<number, string>>>({});
@@ -206,7 +215,8 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
   }
   const lines: StockLine[] = awaitingReceipt && localDraft ? [localDraft.line] : originalRows.filter(row => values[row.id] !== undefined && values[row.id] !== "")
     .map(row => {
-      const line = { material: row.id, quantity: values[row.id], revision: row.revision };
+      const line = { material: row.id, quantity: values[row.id], revision: row.revision,
+        ...(inPackages && { units_per_package: unitsPerPackage }) };
       const entered = enteredDetails(details[row.id]);
       const removals = canCountLots && hasDecrease(row) ? Object.entries(lotCounts[row.id] ?? {})
         .filter(([, quantity]) => Number(quantity) > 0)
@@ -215,7 +225,8 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
       return entered.length ? { ...line, receipt_details: Object.fromEntries(entered) } : line;
     });
   const needsReason = lines.some(line => line.lot_removals?.length);
-  const valid = lines.length > 0 && (!needsReason || Boolean(reason.trim()));
+  const packaged = inPackages && material ? packagedQuantity(values[material.id] ?? "", unitsPerPackage, material.unit) : null;
+  const valid = lines.length > 0 && (!needsReason || Boolean(reason.trim())) && (!inPackages || packaged !== null);
   const matchesDraft = Boolean(localDraft && JSON.stringify([localDraft.line, localDraft.reason]) === JSON.stringify([lines[0], reason]));
   function receiptDraft(firstSentAt: number | null) {
     return {
@@ -326,11 +337,25 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
     </div>}
     {showDetails && receiptMode === "quick" && Object.values(details).some(value => enteredDetails(value).length) &&
       <p className="text-sm text-platforma-subtle">{t("stock.receiptDetailsKept")}</p>}
+    {material && <label className="flex min-h-11 items-center gap-2 text-sm">
+      <input type="checkbox" checked={inPackages} disabled={awaitingReceipt} onChange={event => setInPackages(event.target.checked)} />
+      {t("stock.receiptInPackages")}
+    </label>}
     <div className="max-h-[50vh] space-y-3 overflow-y-auto">
       {originalRows.map(row => <div key={row.id} className="grid gap-2 border-b border-platforma-border pb-3 sm:grid-cols-2 sm:items-end">
         <div><span className="font-medium">{row.name}</span><p className="text-sm text-platforma-subtle">{t("management.stock.quantity")} {stockAmount(row.quantity, language)} {t(`stock.unit.${row.unit}`)}</p></div>
-        <Input label={`${t(kind === "count" ? "stock.actual" : "stock.incoming")} · ${row.name}`} type="number" min={kind === "count" ? "0" : quantityStep(row.unit)} step={quantityStep(row.unit)} max="999999999.999" readOnly={awaitingReceipt}
+        <Input label={`${t(inPackages ? "stock.packageCount" : kind === "count" ? "stock.actual" : "stock.incoming")} · ${row.name}`}
+          type="number" min={kind === "count" ? "0" : inPackages ? "1" : quantityStep(row.unit)}
+          step={inPackages ? "1" : quantityStep(row.unit)} max={inPackages ? "999999999" : "999999999.999"} readOnly={awaitingReceipt}
           value={values[row.id] ?? ""} onChange={event => setValues(current => ({ ...current, [row.id]: event.target.value }))} />
+        {inPackages && <div className="min-w-0 space-y-1 sm:col-span-2">
+          <Input label={t("stock.unitsPerPackage", { unit: t(`stock.unit.${row.unit}`) })} type="number"
+            min={quantityStep(row.unit)} step={quantityStep(row.unit)} max="999999999.999" required readOnly={awaitingReceipt}
+            value={unitsPerPackage} onChange={event => setUnitsPerPackage(event.target.value)} />
+          {packaged !== null ? <p className="text-sm" role="status">{t("stock.packagedReceiptTotal", {
+            amount: stockAmount(packaged, language), unit: t(`stock.unit.${row.unit}`),
+          })}</p> : unitsPerPackage && values[row.id] && <p className="text-sm text-platforma-subtle" role="status">{t("stock.error.stock_packaging_factor")}</p>}
+        </div>}
         {canCountLots && hasDecrease(row) && <CountLotFields business={business} branch={branch} material={row}
           counts={lotCounts[row.id]} setCount={(lot, quantity) => setLotCounts(current => ({
             ...current, [row.id]: { ...current[row.id], [lot]: quantity },
@@ -344,7 +369,7 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
               onChange={event => updateDetails(row.id, "lot_code", event.target.value)} />
             <Input label={t("stock.expiresOn")} type="date" value={details[row.id]?.expires_on ?? ""} readOnly={awaitingReceipt}
               onChange={event => updateDetails(row.id, "expires_on", event.target.value)} />
-            {canAddReceiptCost && <Input label={`${t("stock.unitCost")} (KZT)`} type="number" min="0" max="9999999999.9999" step="0.0001" readOnly={awaitingReceipt}
+            {canAddReceiptCost && <Input label={`${inPackages ? t("stock.packageUnitCost", { unit: t(`stock.unit.${row.unit}`) }) : t("stock.unitCost")} (KZT)`} type="number" min="0" max="9999999999.9999" step="0.0001" readOnly={awaitingReceipt}
               value={details[row.id]?.unit_cost ?? ""} onChange={event => updateDetails(row.id, "unit_cost", event.target.value)} />}
           </div>}
       </div>)}
@@ -420,6 +445,10 @@ export function MovementList({ items, timezone, visit = false, onReturn, onLotHi
           {item.source_movement && t("stock.returnFrom", { id: item.source_movement })}
         </p>}
         {item.reason && <p className="text-platforma-subtle">{item.reason}</p>}
+        {item.receipt_packaging && <p className="text-platforma-subtle">{t("stock.packagingRecorded", {
+          count: stockAmount(String(item.receipt_packaging.package_count), language),
+          factor: stockAmount(item.receipt_packaging.units_per_package, language), unit: t(`stock.unit.${item.unit}`),
+        })}</p>}
         {item.receipt_details && <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-platforma-subtle">
           {item.receipt_details.supplier_name !== undefined && <>
             <dt>{t("stock.receiptSupplier")}</dt>

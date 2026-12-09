@@ -98,6 +98,64 @@ class InternalStockTests(TestCase):
         self.assertTrue(history[1]["actor"])
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_packaged_receipt_records_exact_units_and_preserves_confirmed_lot(self):
+        material = self.post("", self.scope | {"name": "Tracked box", "unit": "piece", "requires_receipt_lot": True})["id"]
+        line = self.line(material, "1") | {"units_per_package": "10", "receipt_details": {"lot_code": "BOX-10", "unit_cost": "2.75"}}
+        receipt_payload = self.scope | {"kind": "receipt", "lines": [line]}
+        result = self.post("movements/", receipt_payload, key="box-receipt")
+        receipt = result["items"][0]
+        expected = {"package_count": 1, "units_per_package": "10.000"}
+        self.assertEqual(receipt["receipt_packaging"], expected)
+        self.assertEqual(self.post("movements/", receipt_payload, key="box-receipt"), result)
+        self.post("movements/", receipt_payload | {"lines": [line | {"units_per_package": "11"}]}, key="box-receipt", expect=409)
+        self.assertEqual(Decimal(self.row(material)["quantity"]), 10)
+
+        visit_path = f"visit/{self.visit.pk}/"
+        visit_line = self.line(material, "2")
+        visit_scope = {"business": self.business.pk}
+        self.post(visit_path, visit_scope | {"lines": [visit_line]}, expect=400)
+        self.post(visit_path, visit_scope | {"lines": [visit_line | {"quantity": "0.5", "confirmed_receipt": receipt["id"]}]}, expect=400)
+        self.post(visit_path, visit_scope | {"lines": [visit_line | {"confirmed_receipt": receipt["id"]}]})
+        self.assertEqual(Decimal(self.row(material)["quantity"]), 8)
+        allocation = StockLotAllocation.objects.get(movement__appointment=self.visit)
+        self.assertEqual((allocation.receipt.movement_id, allocation.quantity, allocation.unit_cost),
+                         (receipt["id"], Decimal(2), Decimal("2.75")))
+        history_url = f"/api/stock/{material}/history/"
+        issue, history = self.api.get(history_url, self.scope).data["items"]
+        self.assertNotIn("receipt_packaging", issue)
+        self.assertEqual(history["receipt_packaging"], expected)
+        self.assertEqual(Decimal(history["delta"]), 10)
+        audit = AuditLog.objects.get(metadata__kind=stock.RECEIPT_PACKAGING_AUDIT_KIND)
+        self.assertEqual((audit.entity_id, audit.actor, audit.metadata["packaging"]), (str(receipt["id"]), self.owner, expected))
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
+
+        self.api.force_authenticate(self.foreign)
+        self.assertEqual(self.api.get(history_url, self.scope).status_code, 404)
+        self.post("movements/", receipt_payload, key="foreign-box", expect=404)
+        self.assertEqual(StockMovement.objects.filter(material_id=material).count(), 2)
+
+    def test_packaged_receipt_rejects_invalid_units_and_keeps_fractional_stock_exact(self):
+        piece = self.post("", self.scope | {"name": "Pieces", "unit": "piece"})["id"]
+        gram = self.post("", self.scope | {"name": "Grams", "unit": "gram"})["id"]
+        receipt_scope = self.scope | {"kind": "receipt"}
+        for material, count, factor in ((piece, "0", "10"), (piece, "0.5", "10"), (piece, "2", "0.5"),
+                                        (piece, "1", "0"), (gram, "1", "-1"), (gram, "3", "0.3333"),
+                                        (gram, "2", "999999999.999")):
+            with self.subTest(material=material, count=count, factor=factor):
+                self.post("movements/", receipt_scope | {"lines": [self.line(material, count) | {"units_per_package": factor}]}, expect=400)
+        self.count([self.line(gram, "2") | {"units_per_package": "0.333"}], expect=400)
+        self.assertFalse(StockMovement.objects.exists())
+        self.assertFalse(AuditLog.objects.filter(metadata__kind=stock.RECEIPT_PACKAGING_AUDIT_KIND).exists())
+
+        receipt, = self.post("movements/", receipt_scope | {"lines": [self.line(gram, "3") | {"units_per_package": "0.333"}]})["items"]
+        self.assertEqual(Decimal(receipt["delta"]), Decimal("0.999"))
+        self.post(f"visit/{self.visit.pk}/", {"business": self.business.pk, "lines": [self.line(gram, "0.125")]})
+        self.assertEqual(Decimal(self.row(gram)["quantity"]), Decimal("0.874"))
+        history = self.api.get(f"/api/stock/{gram}/history/", self.scope).data["items"]
+        self.assertEqual(history[1]["receipt_packaging"], {"package_count": 3, "units_per_package": "0.333"})
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_receipt_expiry_clarification_updates_availability_without_movement_or_cost(self):
         material = self.add(initial="0")["id"]
         receipt = self.post("movements/", self.scope | {"kind": "receipt",

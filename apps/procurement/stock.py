@@ -31,6 +31,7 @@ from .stock_lots import net_allocated_quantity, numbered_usable_lot, plan_lot_al
 
 ZERO = Decimal("0.000")
 MAX_QUANTITY = Decimal("999999999.999")
+RECEIPT_PACKAGING_AUDIT_KIND = "stock_receipt_packaging"
 WHOLE_UNITS = {StockMaterial.Units.PIECE, StockMaterial.Units.PAIR, StockMaterial.Units.PACK}
 RECEIPT_EXPIRY_AUDIT_KIND = "stock_receipt_expiry_clarified"
 
@@ -247,9 +248,12 @@ def movement_item(item):
     actor_name = ""
     if item.actor:
         actor_name = item.actor.full_name or item.actor.get_full_name() or item.actor.username
-    return {"id": item.pk, "name": item.material.name, "unit": item.material.unit, "kind": item.kind,
+    result = {"id": item.pk, "name": item.material.name, "unit": item.material.unit, "kind": item.kind,
             "quantity": str(item.quantity), "delta": str(item.quantity - item.previous), "reason": item.reason,
             "actor": actor_name, "created_at": item.created_at}
+    if getattr(item, "receipt_packaging", None):
+        result["receipt_packaging"] = item.receipt_packaging["packaging"]
+    return result
 
 
 def lot_history_rows(rows, allocations=None):
@@ -282,6 +286,11 @@ def material_history(actor, business, branch, material_id, before, *, receipt_id
     if movement_id is not None:
         rows = rows.filter(pk=movement_id)
     rows = (rows.filter(pk__lt=before) if before else rows).order_by("-pk")
+    packaging = AuditLog.objects.filter(
+        business=business, entity_type="StockMovement", entity_id=Cast(OuterRef("pk"), CharField()),
+        metadata__kind=RECEIPT_PACKAGING_AUDIT_KIND,
+    )
+    rows = rows.annotate(receipt_packaging=Subquery(packaging.values("metadata")[:1]))
     if receipt_id is None and not lot_tracking_enabled(business):
         return page(rows, movement_item)
     can_see_cost = receipt_cost_visible(actor, business)
@@ -345,6 +354,21 @@ def quantity_valid(material, quantity):
         raise ValidationError({"quantity": "stock_quantity_out_of_range"})
     if material.unit in WHOLE_UNITS and quantity != quantity.to_integral_value():
         raise ValidationError({"quantity": "stock_whole_quantity"})
+
+
+def receipt_quantity(material, kind, line):
+    entered = line["quantity"]
+    factor = line.get("units_per_package")
+    if factor is None:
+        return entered
+    if kind != StockMovement.Kinds.RECEIPT:
+        raise ValidationError({"units_per_package": "stock_packaging_receipt_only"})
+    if entered <= ZERO or entered != entered.to_integral_value():
+        raise ValidationError({"quantity": "stock_whole_quantity"})
+    quantity_valid(material, factor)
+    if factor == ZERO or factor != factor.quantize(Decimal("0.001")):
+        raise ValidationError({"units_per_package": "stock_packaging_factor"})
+    return entered * factor
 
 
 def add_material(*, actor, business, branch, fields, initial=None, first_receipt_quantity=None, requires_receipt_lot=False):
@@ -477,7 +501,7 @@ def post_movements(*, actor, business, branch, kind, lines, reason="", appointme
         if (last.pk if last else 0) != line["revision"]:
             raise StaleStock()
         previous = last.quantity if last else ZERO
-        entered = line["quantity"]
+        entered = receipt_quantity(material, kind, line)
         quantity_valid(material, entered)
         if kind != StockMovement.Kinds.COUNT and entered == ZERO:
             raise ValidationError({"lines": "stock_positive_quantity"})
@@ -513,6 +537,12 @@ def post_movements(*, actor, business, branch, kind, lines, reason="", appointme
         StockReceiptSupplier.objects.bulk_create(suppliers)
     if details:
         StockReceiptDetails.objects.bulk_create(details)
+    for item, line in zip(items, lines, strict=True):
+        if "units_per_package" in line:
+            item.receipt_packaging = {"kind": RECEIPT_PACKAGING_AUDIT_KIND, "branch_id": branch.pk,
+                "packaging": {"package_count": int(line["quantity"]), "units_per_package": str(line["units_per_package"])}}
+            write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=item, business=business,
+                                  metadata=item.receipt_packaging)
     if any(item.lot_tracking and item.previous > item.quantity for item in items):
         day = timezone.localdate(timezone=ZoneInfo(business.timezone))
         allocations = [allocation for item, line in zip(items, lines, strict=True)

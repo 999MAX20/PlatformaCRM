@@ -24,6 +24,7 @@ export function readReceiptDraft(slot: string | null, material: number, canAddDe
     const validDetails = details === undefined || (details !== null && typeof details === "object" &&
       Object.entries(details).every(([field, value]) => ["lot_code", "expires_on", "unit_cost", "supplier_name"].includes(field) && typeof value === "string"));
     if (draft.line?.material !== material || typeof draft.line.quantity !== "string" || !draft.line.quantity ||
+        (draft.line.units_per_package !== undefined && typeof draft.line.units_per_package !== "string") ||
         !Number.isSafeInteger(draft.line.revision) || typeof draft.reason !== "string" || draft.line.lot_removals !== undefined ||
         typeof draft.key !== "string" || !draft.key ||
         (draft.firstSentAt !== null && !Number.isFinite(draft.firstSentAt)) ||

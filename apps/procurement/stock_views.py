@@ -96,6 +96,8 @@ class LotRemovalInput(StrictSerializer):
 
 
 class InventoryMovementLine(MovementLine):
+    units_per_package = serializers.DecimalField(max_digits=12, decimal_places=3,
+                                                 min_value=Decimal("0.001"), required=False)
     receipt_details = ReceiptDetailsInput(required=False)
     lot_removals = LotRemovalInput(many=True, required=False, min_length=1, max_length=50)
 

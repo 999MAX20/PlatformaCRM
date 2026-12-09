@@ -10,10 +10,11 @@ export type StockReceiptInput = { lot_code?: string; expires_on?: string; unit_c
 export type StockLot = { lot_code: string | null; receipt_id: Id | null; expires_on: string | null; quantity: string };
 export type VisitReceiptLot = StockLot & { id: Id; receipt_id: Id; lot_code: string };
 export type StockLine = { material: Id; quantity: string; revision: number; receipt_details?: StockReceiptInput;
-  lot_removals?: { receipt_id: Id; quantity: string }[]; confirmed_receipt?: Id };
+  lot_removals?: { receipt_id: Id; quantity: string }[]; confirmed_receipt?: Id; units_per_package?: string };
 export type StockKind = "count" | "receipt";
 export type StockMovement = { id: Id; name: string; kind: StockKind | "opening" | "consumption" | "return" | "transfer_out" | "transfer_in"; unit: StockUnit; quantity: string; delta: string; reason: string; actor: string; created_at: string;
   lot_receipt_id?: Id; lot_delta?: string; can_clarify_expiry?: boolean; expiry_clarified?: boolean;
+  receipt_packaging?: { package_count: number; units_per_package: string };
   receipt_details?: { lot_code: string | null; expires_on: string | null; unit_cost?: string | null;
     currency?: string | null; supplier_name?: string | null };
   lot_allocations?: StockLot[];
