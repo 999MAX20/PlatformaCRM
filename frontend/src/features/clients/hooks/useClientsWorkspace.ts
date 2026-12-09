@@ -131,6 +131,7 @@ export function useClientsWorkspace({
     queryFn: () =>
       clientsApi.listFiltered({
         ...filterParams,
+        business: businessId,
         ordering,
         page,
         page_size: pageSize,

@@ -5,6 +5,66 @@ import { kk } from "../src/lib/i18n/kk";
 import { en } from "../src/lib/i18n/en";
 
 test.beforeEach(() => { test.skip(process.env.ZANI_QUALITY_GATE !== "1", "Disposable fixtures required"); test.setTimeout(150_000); });
+
+test("patient rows and custom columns use the same active clinic", async ({ page }) => {
+  const session = await crmSession(page, "foreign_owner@example.com");
+  const marker = `ClinicScope${Date.now()}`;
+  const fixtures = [];
+  for (const key of ["first", "second"]) {
+    const clinic = await session.create<{ id: number }>("businesses", {
+      name: `ZZ ${marker} ${key}`, slug: `${marker.toLowerCase()}-${key}`, business_type: "dentistry",
+    });
+    const patient = await session.create<{ id: number; full_name: string }>("clients", {
+      business: clinic.id, full_name: `${marker} Patient ${key}`,
+    });
+    const field = await session.create<{ id: number; label: string }>("custom-fields", {
+      business: clinic.id, entity_type: "client", label: `${marker} Column ${key}`,
+      field_type: "text", options_json: { display: { in_table: true } },
+    });
+    const value = `${marker} Value ${key}`;
+    await session.action("custom-field-values/bulk-upsert", {
+      business: clinic.id, entity_type: "client", entity_id: String(patient.id),
+      values: [{ definition: field.id, value_json: { value } }],
+    });
+    fixtures.push({ clinic, patient, field, value });
+  }
+  const unscoped = await session.read("clients", { q: marker });
+  expect(unscoped.count).toBe(2);
+
+  for (const [index, { clinic, patient, field, value }] of fixtures.entries()) {
+    await page.evaluate(({ user, business }) => {
+      sessionStorage.setItem(`platforma:invitation-business:${user}`, String(business));
+    }, { user: session.userId, business: clinic.id });
+    const list = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return response.request().method() === "GET" &&
+        url.pathname === "/api/clients/" && url.searchParams.get("q") === marker;
+    });
+    const context = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return response.request().method() === "GET" && url.pathname === "/api/custom-field-values/context/" &&
+        url.searchParams.get("business") === String(clinic.id) && url.searchParams.has("ids");
+    });
+    await page.goto(`/app/patients?search=${marker}`);
+    const [listResponse, contextResponse] = await Promise.all([list, context]);
+    expect(listResponse.status()).toBe(200);
+    expect(new URL(listResponse.url()).searchParams.get("business")).toBe(String(clinic.id));
+    expect(await listResponse.json()).toMatchObject({
+      count: 1, summary: { total: 1 }, results: [{ id: patient.id, business: clinic.id }],
+    });
+    expect(contextResponse.status()).toBe(200);
+    expect(new URL(contextResponse.url()).searchParams.getAll("ids")).toEqual([String(patient.id)]);
+    expect(await contextResponse.json()).toMatchObject({
+      values: [{ definition: field.id, entity_id: String(patient.id), value_json: { value } }],
+    });
+    const workspace = page.getByTestId("clients-workspace-ready");
+    await expect(workspace.getByText(patient.full_name, { exact: true }).filter({ visible: true })).toBeVisible();
+    await expect(workspace.getByText(value, { exact: true }).filter({ visible: true })).toBeVisible();
+    await expect(workspace.getByText(fixtures[1 - index].patient.full_name, { exact: true })).toHaveCount(0);
+    await expect(workspace.getByRole("alert")).toHaveCount(0);
+  }
+});
+
 for (const [locale, copy] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
   test(`client custom filters ${locale}`, async ({ page }, info) => {
     const s = await crmSession(page);
