@@ -1,14 +1,27 @@
+import csv
 from decimal import Decimal
+from io import StringIO
+from zoneinfo import ZoneInfo
 
+from django.db import connection
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from apps.core.idempotency import run_idempotent_crm_command
+from apps.analytics.workspace import workspace_period
+from apps.branches.access import accessible_branches
+from apps.core.audit import write_audit_log
+from apps.core.csv_safety import safe_csv_cell
+from apps.core.idempotency import canonical_request_hash, run_idempotent_crm_command
+from apps.core.models import AuditLog
 from . import kpi_rules
+from .kpi_accrual_preview import draft_accrual_preview
+from .kpi_attribution_models import KPIAttributionRevision, KPIAttributionShare
 from .kpi_preview import simulation_business
 from .kpi_rule_models import KPIRewardRule, KPIRewardRuleDraft
 from .period_views import PeriodScope
@@ -20,6 +33,39 @@ class DraftList(PeriodScope):
 
 class DraftOverlapInput(PeriodScope):
     version = serializers.IntegerField(min_value=1, max_value=2147483647)
+
+
+class DraftAccrualInput(DraftOverlapInput):
+    start = serializers.DateField(required=False)
+    end = serializers.DateField(required=False)
+    branch = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
+    export_revision = serializers.RegexField(r"^[0-9a-f]{64}$", required=False)
+
+
+class DraftAccrualChanged(APIException):
+    status_code = 409
+    default_detail = "Refresh the reward preview before downloading."
+
+
+def _accrual_csv(request, business, report):
+    buffer = StringIO()
+    writer = csv.writer(buffer)
+    lines = ("fact", "source_date", "posting_date", "branch", "attribution_version", "member", "name", "share",
+             "basis_amount", "preview_amount")
+    totals = ("confirmed_count", "review_count", "unattributed_count")
+    writer.writerow(["type", "start", "end", "currency", "rule", "rule_version", "basis", "rate",
+                     "filter_branch", "rule_branch", "rule_performer", *lines, *totals])
+    scope = [report[field] for field in ("start", "end", "currency", "rule", "rule_version", "basis", "rate",
+                                        "filter_branch", "rule_branch", "rule_performer")]
+    writer.writerow(["total", *scope, *([None] * (len(lines) - 1)), report["preview_total"], *(report[key] for key in totals)])
+    for row in report["rows"]:
+        writer.writerow(["fact", *scope, *(safe_csv_cell(row[key]) for key in lines), *([None] * len(totals))])
+    response = HttpResponse(("\ufeff" + buffer.getvalue()).encode("utf-8"), content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = 'attachment; filename="kpi-reward-preview.csv"'
+    write_audit_log(request, AuditLog.Actions.CREATE, business, business=business,
+                    metadata={"kind": "export", "entity_type": "analytics_report", "report": "kpi_reward_preview",
+                              "count": len(report["rows"])})
+    return response
 
 
 class DraftContents(PeriodScope):
@@ -86,6 +132,38 @@ class KPIRewardRuleViewSet(viewsets.GenericViewSet):
     def overlaps(self, request, pk=None):
         _, business, data = self.scope(DraftOverlapInput)
         return Response(kpi_rules.draft_overlaps(business, pk, **data), headers={"Cache-Control": "private, no-store"})
+
+    @action(detail=True, methods=["get"], url_path="accrual-preview")
+    def accrual_preview(self, request, pk=None):
+        actor, business, data = self.scope(DraftAccrualInput)
+        start, end = workspace_period(business, data)
+        if end > timezone.localdate(timezone=ZoneInfo(business.timezone)):
+            raise ValidationError({"end": "Select an end date through today in the business timezone."})
+        draft = get_object_or_404(KPIRewardRuleDraft.objects.select_related("rule"),
+                                  rule__business=business, rule_id=pk, version=data["version"])
+        branches = accessible_branches(actor, business).order_by("name", "pk")
+        branch = data.get("branch")
+        selected = branches if branch is None else branches.filter(pk=branch)
+        if branch is not None and not selected.exists():
+            raise ValidationError({"branch": "Select a branch available to this business."})
+        required_tables = {KPIAttributionRevision._meta.db_table, KPIAttributionShare._meta.db_table}
+        if required_tables <= set(connection.introspection.table_names()):
+            report = draft_accrual_preview(business, draft, start=start, end=end, branches=selected)
+        else:
+            report = {"state": "setup_required"}
+        report.update(start=start.isoformat(), end=end.isoformat(), currency=business.currency, rule=draft.rule_id,
+                      rule_name=draft.rule.name, rule_version=draft.version, basis=draft.basis, rate=format(draft.rate, ".2f"),
+                      filter_branch=branch, rule_branch=draft.branch_id, rule_performer=draft.performer_id)
+        report["revision"] = canonical_request_hash([business.pk, report])
+        if "export_revision" in data:
+            if report["state"] != "ready" or data["export_revision"] != report["revision"]:
+                raise DraftAccrualChanged()
+            response = _accrual_csv(request, business, report)
+        else:
+            report["branches"] = list(branches.values("id", "name"))
+            response = Response(report)
+        response["Cache-Control"] = "private, no-store"
+        return response
 
     def create(self, request):
         actor, business, data = self.scope(NewDraft)

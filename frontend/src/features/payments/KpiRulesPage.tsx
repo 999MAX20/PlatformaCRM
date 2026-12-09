@@ -71,6 +71,7 @@ function RulesWorkspace({ business, user }: { business: Business; user: Id }) {
             <Link to="/app/finance/kpi-preview" state={{ basis: draft.basis, rate: draft.rate }} className={linkStyle}>
               {t("kpiRules.preview")}
             </Link>
+            <DraftAccrualLink draft={draft} />
           </div>
         </Surface>
       </li>)}</ul>}
@@ -109,6 +110,13 @@ function DraftTerms({ draft }: { draft: KpiRuleDraft }) {
   </div>;
 }
 
+function DraftAccrualLink({ draft }: { draft: KpiRuleDraft }) {
+  const { t } = useI18n();
+  return <Link to={`/app/kpi/accruals?rule=${draft.rule}&version=${draft.version}`} className={linkStyle}>
+    {t("kpiAccruals.open")}
+  </Link>;
+}
+
 function DraftHistory({ draft, business, user, onClose }: { draft: KpiRuleDraft; business: Id; user: Id; onClose: () => void }) {
   const { t } = useI18n();
   const [cursors, setCursors] = useState<(number | undefined)[]>([undefined]);
@@ -120,7 +128,10 @@ function DraftHistory({ draft, business, user, onClose }: { draft: KpiRuleDraft;
   return <Modal title={`${t("kpiRules.history")} · ${draft.name}`} open onClose={onClose}>
     {versions.isPending ? <LoadingState /> : versions.error ? <ErrorState error={versions.error} /> : <>
       <ul className="divide-y divide-platforma-border">
-        {versions.data.items.map(version => <li key={version.version} className="py-3"><DraftTerms draft={version} /></li>)}
+        {versions.data.items.map(version => <li key={version.version} className="py-3">
+          <DraftTerms draft={version} />
+          <DraftAccrualLink draft={version} />
+        </li>)}
       </ul>
       <CursorControls cursors={cursors} next={versions.data.next} update={setCursors} />
     </>}

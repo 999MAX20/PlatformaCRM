@@ -28,6 +28,7 @@ const FinanceMigrationPage = lazy(() => import("../features/payments/FinanceMigr
 const LoyaltyProgramsPage = lazy(() => import("../features/loyalty/LoyaltyProgramsPage"));
 const FinanceJournalPage = lazy(() => import("../features/analytics/FinanceJournalPage"));
 const KpiRulesPage = lazy(() => import("../features/payments/KpiRulesPage"));
+const KpiAccrualsPage = lazy(() => import("../features/payments/KpiAccrualsPage"));
 const KpiPreviewPage = lazy(() => import("../features/payments/KpiPreviewPage"));
 const PersonalKpiPage = lazy(() => import("../features/payments/PersonalKpiPage"));
 const TeamKpiPage = lazy(() => import("../features/payments/TeamKpiPage"));
@@ -115,6 +116,7 @@ export const merchantFeatureRoutes = [
 { path: "kpi/me", element: <PageLoader><PersonalKpiPage /></PageLoader> },
 { path: "kpi/team", resource: "analytics", element: <PageLoader><TeamKpiPage /></PageLoader> },
 { path: "kpi/rules", resource: "analytics", element: <PageLoader><KpiRulesPage /></PageLoader> },
+{ path: "kpi/accruals", resource: "analytics", element: <PageLoader><KpiAccrualsPage /></PageLoader> },
 { path: routeMetadata.clients.segment, ...merchantRoutePermission("clients"), element: (
       <PageLoader>
         <ClientsPage />

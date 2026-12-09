@@ -74,7 +74,13 @@ def calculate_preview(business, *, basis, event_id, rate, shares, verified):
     permitted = {member.pk for member in performers(business, event, people)}
     if set(people) - permitted:
         return result | {"review_reason": "ineligible_performer"}
-    total = (event.amount * rate / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    total, rows = allocate_preview_reward(event.amount, rate, shares)
+    return result | {"state": "ready", "total": format(total, ".2f"),
+                     "rows": [{"member": member, "amount": format(amount, ".2f")} for member, amount in rows]}
+
+
+def allocate_preview_reward(amount, rate, shares):
+    total = (amount * rate / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     cents = int(total * 100)
     allocations = []
     for share in shares:
@@ -82,6 +88,6 @@ def calculate_preview(business, *, basis, event_id, rate, shares, verified):
         allocations.append((share["member"], whole, remainder))
     allocations.sort(key=lambda row: (-row[2], row[0]))
     remainder_cents = cents - sum(row[1] for row in allocations)
-    result_rows = [{"member": member, "amount": format(Decimal(whole + int(index < remainder_cents)) / 100, ".2f")}
+    result_rows = [(member, Decimal(whole + int(index < remainder_cents)) / 100)
                    for index, (member, whole, _) in enumerate(allocations)]
-    return result | {"state": "ready", "total": format(total, ".2f"), "rows": result_rows}
+    return total, result_rows
