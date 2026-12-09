@@ -99,13 +99,25 @@ class CashflowReportTests(SelectedFinancialSourceFixtures, TestCase):
         self.assertEqual(self.report(**query).content, download.content)
         self.add_movement("2.00", at=self.next_month, branch=self.first)
         self.assertEqual(self.report(**query).status_code, 409)
-        current_revision = self.report(**filters).data["revision"]
+        current = self.report(**filters).data
+        audit = AuditLog.objects.filter(business=self.business, actor=self.other_owner, metadata__report="cashflow")
+        existing_records = list(audit.order_by("pk").values_list("pk", "created_at", "metadata"))
+        self.assertEqual(len(existing_records), 2)
+        self.assertEqual([(metadata["format"], metadata["count"]) for _, _, metadata in existing_records],
+                         [("csv", 1000), ("csv", 1000)])
         grant.all_branches = False
         grant.save(update_fields=["all_branches"])
         self.assertEqual(self.report(**filters).status_code, 403)
-        denied = self.report(**(filters | {"export_revision": current_revision}))
-        self.assertEqual(denied.status_code, 403)
-        self.assertNotIn("attachment", denied.get("Content-Disposition", ""))
+        group, = current["groups"]
+        for selection in ({"export_revision": current["revision"]},
+                          {"export_revision": group["revision"], "export_group": group["date"]}):
+            for export_format in ("csv", "xlsx", "pdf"):
+                denied = self.report(**filters, **selection, export_format=export_format)
+                self.assertEqual(denied.status_code, 403)
+                self.assertNotIn("Content-Disposition", denied)
+                self.assertNotIn("rows", denied.data)
+                self.assertNotIn("totals", denied.data)
+        self.assertEqual(list(audit.order_by("pk").values_list("pk", "created_at", "metadata")), existing_records)
 
     def test_report_sums_published_money_by_date_branch_and_method(self):
         plan = VisitPlan.objects.create(business=self.business, client=self.person,
