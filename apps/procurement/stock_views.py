@@ -59,6 +59,8 @@ class MaterialInput(BranchScope):
     barcode = serializers.CharField(max_length=80, allow_blank=True, default="")
     unit = serializers.ChoiceField(choices=StockMaterial.Units.choices)
     initial = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=Decimal(0), required=False)
+    first_receipt_quantity = serializers.DecimalField(max_digits=12, decimal_places=3,
+                                                      min_value=Decimal("0.001"), required=False)
 
 
 class MovementLine(StrictSerializer):
@@ -183,7 +185,8 @@ class StockViewSet(viewsets.GenericViewSet):
         stock.assert_catalog(actor, business, Actions.UPDATE)
         fields = {field: data[field] for field in ("name", "category", "sku", "barcode", "unit")}
         return self.command(business, "create", data,
-            lambda: stock.add_material(actor=actor, business=business, branch=branch, fields=fields, initial=data.get("initial")))
+            lambda: stock.add_material(actor=actor, business=business, branch=branch, fields=fields,
+                initial=data.get("initial"), first_receipt_quantity=data.get("first_receipt_quantity")))
 
     @action(detail=True, methods=["get"], url_path="history", url_name="history")
     def history(self, request, pk=None):

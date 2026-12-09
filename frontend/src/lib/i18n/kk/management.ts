@@ -130,6 +130,8 @@ export const management = {
   "stock.sku": "Артикул",
   "stock.barcode": "Штрихкод",
   "stock.initial": "Бастапқы қалдық",
+  "stock.firstReceipt": "Алғашқы кірісті өткізу",
+  "stock.firstReceiptSubmit": "Қосу және кірісті өткізу",
   "stock.search": "Атауы, артикулы немесе штрихкоды",
   "stock.noBranch": "Қойма есебіне қолжетімді филиал жоқ.",
   "stock.empty": "Бірінші материалды қосыңыз.",

@@ -97,6 +97,35 @@ class InternalStockTests(TestCase):
         self.assertEqual([row["kind"] for row in history], ["receipt", "count", "opening"])
         self.assertTrue(history[1]["actor"])
 
+    def test_material_creation_can_post_one_first_receipt_without_opening_balance(self):
+        fields = self.scope | {"name": "First receipt", "unit": "piece", "first_receipt_quantity": "3"}
+        result = self.post("", fields, key="first-receipt")
+        self.assertEqual(self.post("", fields, key="first-receipt"), result)
+        self.assertEqual(self.post("", fields | {"first_receipt_quantity": "4"}, key="first-receipt", expect=409)
+                         ["code"], "idempotency_conflict")
+        receipt = StockMovement.objects.get(material_id=result["id"])
+        self.assertEqual((receipt.pk, receipt.kind, receipt.previous, receipt.quantity),
+                         (result["receipt_id"], StockMovement.Kinds.RECEIPT, 0, 3))
+        self.assertEqual(Decimal(self.row(result["id"])["quantity"]), 3)
+        against_scope = self.row(result["id"], branch=self.other_branch.pk)
+        self.assertEqual(Decimal(against_scope["quantity"]), 0)
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
+
+    def test_first_receipt_validation_and_failure_leave_no_new_material(self):
+        fields = self.scope | {"name": "Rejected first receipt", "unit": "piece", "first_receipt_quantity": "2"}
+        self.post("", fields | {"first_receipt_quantity": "0"}, expect=400)
+        self.post("", fields | {"first_receipt_quantity": "0.5"}, expect=400)
+        self.post("", fields | {"initial": "1"}, expect=400)
+        with patch("apps.procurement.stock.write_actor_audit_log", side_effect=RuntimeError("Audit unavailable")):
+            self.post("", fields, key="failed-first-receipt", expect=500)
+        self.api.force_authenticate(self.doctor)
+        self.post("", fields, expect=403)
+        self.assertFalse(StockMovement.objects.exists())
+        self.assertFalse(self.business.stockmaterial_set.exists())
+        self.api.force_authenticate(self.owner)
+        self.assertIn("receipt_id", self.post("", fields, key="failed-first-receipt"))
+
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_material_history_filters_exact_receipt_and_uses_its_share_of_a_mixed_movement(self):
         material = self.add(initial="0")["id"]

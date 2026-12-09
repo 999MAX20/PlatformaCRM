@@ -130,6 +130,8 @@ export const management = {
   "stock.sku": "SKU",
   "stock.barcode": "Barcode",
   "stock.initial": "Opening quantity",
+  "stock.firstReceipt": "Post the first receipt",
+  "stock.firstReceiptSubmit": "Create and post receipt",
   "stock.search": "Name, SKU or barcode",
   "stock.noBranch": "You have no branch available for inventory.",
   "stock.empty": "Add the first material.",

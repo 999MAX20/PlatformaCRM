@@ -249,24 +249,31 @@ def quantity_valid(material, quantity):
         raise ValidationError({"quantity": "stock_whole_quantity"})
 
 
-def add_material(*, actor, business, branch, fields, initial=None):
+def add_material(*, actor, business, branch, fields, initial=None, first_receipt_quantity=None):
     assert_catalog(actor, business, Actions.UPDATE)
     assert_branch_access(actor, business, branch, active=True)
+    if initial is not None and first_receipt_quantity is not None:
+        raise ValidationError({"first_receipt_quantity": "Select either an opening balance or a first receipt."})
     sku_key = fields["sku"].casefold()
     try:
         with transaction.atomic():
             material = StockMaterial.objects.create(business=business, sku_key=sku_key, **fields)
+            result = {"id": material.pk}
             if initial is not None:
                 quantity_valid(material, initial)
                 StockMovement.objects.create(material=material, branch=branch, actor=actor,
                     kind=StockMovement.Kinds.OPENING, previous=ZERO, quantity=initial)
+            if first_receipt_quantity is not None:
+                receipt = post_movements(actor=actor, business=business, branch=branch, kind=StockMovement.Kinds.RECEIPT,
+                    lines=[{"material": material.pk, "quantity": first_receipt_quantity, "revision": 0}])
+                result["receipt_id"] = receipt.resource.pk
             write_actor_audit_log(actor=actor, action=AuditLog.Actions.CREATE, instance=material,
                 business=business, metadata={"kind": "stock_material", "opening_balance": initial is not None})
     except IntegrityError:
         if sku_key and StockMaterial.objects.filter(business=business, sku_key=sku_key).exists():
             raise ValidationError({"sku": "stock_duplicate_sku"}) from None
         raise
-    return CRMCommandResult(data={"id": material.pk}, status_code=201, resource=material)
+    return CRMCommandResult(data=result, status_code=201, resource=material)
 
 
 def appointment_for(actor, business, appointment_id, *, for_update=False):

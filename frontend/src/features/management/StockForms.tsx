@@ -61,6 +61,7 @@ export function MaterialEditor({ business, branch, categories, onClose, onExisti
   const { t } = useI18n();
   const [fields, setFields] = useState({ name: "", category: "", sku: "", barcode: "", unit: "" as StockUnit | "" });
   const [initial, setInitial] = useState("");
+  const [firstReceipt, setFirstReceipt] = useState(false);
   const categoryId = useId();
   const key = useStockKey();
   const message = useStockError();
@@ -81,9 +82,11 @@ export function MaterialEditor({ business, branch, categories, onClose, onExisti
     },
   });
   const similar = searching && duplicates.isSuccess ? duplicates.data : [];
-  return <FormShell title={t("stock.add")} canSubmit={Boolean(fields.unit)} queryKeys={["stock"]} onClose={onClose} errorMessage={message} save={() => {
+  return <FormShell title={t("stock.add")} submitLabel={firstReceipt ? t("stock.firstReceiptSubmit") : undefined}
+    canSubmit={Boolean(fields.unit) && (!firstReceipt || Number(initial) > 0)} queryKeys={["stock"]} onClose={onClose} errorMessage={message} save={() => {
     if (!fields.unit) throw new Error(t("stock.chooseUnit"));
-    const body = { ...fields, unit: fields.unit, ...(initial !== "" && { initial }) };
+    const quantity = firstReceipt ? { first_receipt_quantity: initial } : initial !== "" ? { initial } : {};
+    const body = { ...fields, unit: fields.unit, ...quantity };
     return stockApi.add(business, branch, body, key(body));
   }}>
     <Input label={t("management.name")} required maxLength={180} value={fields.name} onChange={event => setFields({ ...fields, name: event.target.value })} />
@@ -104,7 +107,13 @@ export function MaterialEditor({ business, branch, categories, onClose, onExisti
           aria-label={t("stock.useExistingReceipt", { name: row.name, sku: row.sku || row.id })}>{t("stock.receipt")}</Button>
       </li>)}</ul>
     </div>}
-    <Input label={t("stock.initial")} type="number" min="0" max="999999999.999" disabled={!fields.unit}
+    <label className="flex min-h-11 items-center gap-2 text-sm">
+      <input type="checkbox" className="size-4 accent-brand-600" checked={firstReceipt}
+        onChange={event => setFirstReceipt(event.target.checked)} />
+      {t("stock.firstReceipt")}
+    </label>
+    <Input label={t(firstReceipt ? "stock.incoming" : "stock.initial")} type="number" required={firstReceipt}
+      min={firstReceipt && fields.unit ? quantityStep(fields.unit) : "0"} max="999999999.999" disabled={!fields.unit}
       step={fields.unit ? quantityStep(fields.unit) : undefined} value={initial} onChange={event => setInitial(event.target.value)} />
   </FormShell>;
 }

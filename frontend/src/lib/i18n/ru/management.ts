@@ -130,6 +130,8 @@ export const management = {
   "stock.sku": "Артикул",
   "stock.barcode": "Штрихкод",
   "stock.initial": "Начальный остаток",
+  "stock.firstReceipt": "Провести первое поступление",
+  "stock.firstReceiptSubmit": "Создать и провести приход",
   "stock.search": "Название, артикул или штрихкод",
   "stock.noBranch": "Нет доступного филиала для учёта остатков.",
   "stock.empty": "Добавьте первый материал.",
