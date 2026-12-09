@@ -26,6 +26,32 @@ const methods: CashflowMethod[] = ["cash", "card", "transfer", "other"];
 const groups: CashflowGroup[] = ["day", "week", "month"];
 const formats: CashflowExportFormat[] = ["csv", "xlsx", "pdf"];
 
+function filterId(value: unknown) {
+  return typeof value === "string" && /^[1-9]\d{0,18}$/.test(value) ? value : undefined;
+}
+
+function readSavedFilters(key: string): CashflowFilters | null {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(key) || "null");
+    if (!value || typeof value !== "object") return null;
+    const { start, end, branch, method, group_by, doctor_id, registrar_id } = value as Record<string, unknown>;
+    const group = groups.find(item => item === group_by);
+    if (typeof start !== "string" || typeof end !== "string" || !isCalendarDate(start) ||
+      !isCalendarDate(end) || start < "0002-01-01" || start > end || !group) return null;
+    const filters = {
+      start, end, group_by: group,
+      branch: branch === "unassigned" ? branch : filterId(branch),
+      method: methods.find(item => item === method),
+      doctor_id: filterId(doctor_id), registrar_id: filterId(registrar_id),
+    };
+    if (filters.branch !== branch || filters.method !== method || filters.doctor_id !== doctor_id ||
+      filters.registrar_id !== registrar_id) return null;
+    return filters;
+  } catch {
+    return null;
+  }
+}
+
 export default function CashflowPage() {
   const { user } = useAuth();
   const { business, error, isLoading } = useActiveBusiness();
@@ -40,11 +66,13 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
   const { setPageHeader } = usePageHeader();
   const [params] = useSearchParams();
   const today = dateInTimeZone(new Date(), business.timezone);
+  const savedKey = `platforma.cashflow-filters.${business.id}.${userId}`;
+  const [savedFilters, setSavedFilters] = useState(() => readSavedFilters(savedKey));
+  const [saveStatus, setSaveStatus] = useState<"saved" | "saveFailed" | null>(null);
   const [filters, setFilters] = useState<CashflowFilters>(() => {
     const start = params.get("start") || "";
     const end = params.get("end") || "";
-    const requestedBranch = params.get("branch") || "";
-    const branch = /^[1-9]\d{0,18}$/.test(requestedBranch) ? requestedBranch : undefined;
+    const branch = filterId(params.get("branch"));
     if (params.get("period") === "today") return { start: today, end: today, branch, group_by: "day" };
     if (isCalendarDate(start) && isCalendarDate(end) && start >= "0002-01-01" && start <= end && end <= today) {
       return { start, end, branch, group_by: "day" };
@@ -81,10 +109,21 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
   const valid = isCalendarDate(draft.start) && isCalendarDate(draft.end) &&
     draft.start >= "0002-01-01" && draft.start <= draft.end && draft.end <= today;
   const data = report.isPlaceholderData || report.error ? undefined : report.data;
+  const busy = report.isFetching || download.isPending || backgroundExport.isPending;
+  const saveFilters = () => {
+    try {
+      localStorage.setItem(savedKey, JSON.stringify(filters));
+      setSavedFilters(filters);
+      setSaveStatus("saved");
+    } catch {
+      setSaveStatus("saveFailed");
+    }
+  };
   const show = (next: CashflowFilters) => {
     setDraft(next);
     setGroup("");
     setPage(1);
+    setSaveStatus(null);
     download.reset();
     backgroundExport.reset();
     if (next.start === filters.start && next.end === filters.end && next.branch === filters.branch
@@ -168,6 +207,14 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
             }}>{t("calendar.today")}</Button>
         </div>
       </form>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" disabled={busy || data?.state !== "ready"} onClick={saveFilters}>
+          {t("financeCashflow.saveFilters")}
+        </Button>
+        {savedFilters && savedFilters.end <= today && <Button variant="secondary" disabled={busy}
+          onClick={() => show(savedFilters)}>{t("financeCashflow.useSavedFilters")}</Button>}
+      </div>
+      {saveStatus && <p className="text-sm text-platforma-subtle" role="status">{t(`financeCashflow.${saveStatus}`)}</p>}
     </Surface>
     {report.isFetching && !data && <LoadingState />}
     {report.error && <ErrorState error={report.error} />}
