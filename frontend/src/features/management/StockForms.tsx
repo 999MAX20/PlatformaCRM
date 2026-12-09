@@ -35,6 +35,7 @@ export function useStockError() {
     const parsed = normalizeAppError(error);
     if (parsed.code === "stock_erp_read_only") return t("stock.erpReadOnly");
     if (parsed.code === "stock_receipt_expiry_review") return t("stock.expiryClarification.review");
+    if (parsed.code === "stock_receipt_opening_review") return t("stock.receiptOpening.review");
     if (parsed.status === 409) return t("stock.changed");
     const code = Object.values(parsed.fieldErrors).flat().find(value => value.startsWith("stock_"));
     return code ? t(`stock.error.${code}`) : undefined;
@@ -490,6 +491,12 @@ export function MovementList({ items, timezone, visit = false, onReturn, onLotHi
             ? formatDate(item.receipt_details.expires_on, "UTC", language) : t("stock.detailUnknown")}
             {item.expiry_clarified && <div>{t("stock.expiryClarification.recorded")}</div>}
           </dd>
+          {item.receipt_opening && <>
+            <dt>{t("stock.receiptOpening.openedOn")}</dt><dd>{formatDate(item.receipt_opening.opened_on, "UTC", language)}</dd>
+            <dt>{t("stock.receiptOpening.originalExpiry")}</dt><dd>{formatDate(item.receipt_opening.original_expires_on, "UTC", language)}</dd>
+            <dt>{t("stock.receiptOpening.usableThrough")}</dt><dd>{formatDate(item.receipt_opening.usable_through, "UTC", language)}</dd>
+            <dt>{t("stock.receiptOpening.source")}</dt><dd className="break-words">{item.receipt_opening.source}</dd>
+          </>}
           {item.receipt_details.unit_cost !== undefined && <>
             <dt>{t("stock.unitCost")}</dt><dd>{item.receipt_details.unit_cost !== null && item.receipt_details.currency
               ? new Intl.NumberFormat(language, { style: "currency", currency: item.receipt_details.currency, maximumFractionDigits: 4 }).format(Number(item.receipt_details.unit_cost))

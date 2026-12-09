@@ -9,6 +9,7 @@ from rest_framework.exceptions import APIException, PermissionDenied, Validation
 
 from apps.businesses.access import Actions
 from apps.core.idempotency import canonical_request_hash
+from apps.core.models import AuditLog
 
 from . import stock
 from .stock_lots import branch_remaining_lots
@@ -31,6 +32,12 @@ def _revision(business, branch, window, state, price, supplier, today, can_see_c
         latest=Max("id"), count=Count("id"),
     )
     scope = [business.pk, branch.pk, window, state, today, can_see_cost, totals, movements]
+    expiry_edit = AuditLog.objects.filter(
+        business=business, entity_type="StockMovement", metadata__branch_id=branch.pk,
+        metadata__kind__in=(stock.RECEIPT_EXPIRY_AUDIT_KIND, stock.RECEIPT_OPENING_AUDIT_KIND),
+    ).aggregate(latest=Max("id"))["latest"]
+    if expiry_edit is not None:
+        scope.append({"expiry_edit": expiry_edit})
     if price:
         scope.append(price)
     if supplier:

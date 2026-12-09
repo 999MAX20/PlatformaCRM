@@ -1,7 +1,10 @@
-"""Record a newly confirmed expiry for an unused, tracked receipt."""
+"""Confirm expiry or an opening condition for an unused, tracked receipt."""
+from zoneinfo import ZoneInfo
+
 from django.db import transaction
 from django.db.models import F, Q
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from apps.branches.access import assert_branch_access
@@ -22,6 +25,13 @@ class ReceiptExpiryReviewRequired(DomainAPIException):
     category = "conflict"
 
 
+class ReceiptOpeningReviewRequired(DomainAPIException):
+    status_code = 409
+    default_detail = "Check the original lot expiry and linked movements before recording opening."
+    error_code = "stock_receipt_opening_review"
+    category = "conflict"
+
+
 def assert_expiry_clarification_access(actor, business, branch):
     stock.assert_catalog(actor, business, Actions.UPDATE)
     assert_branch_access(actor, business, branch, active=True)
@@ -39,14 +49,7 @@ def clarify_receipt_expiry(*, actor, business, branch, material_id, receipt_id, 
     details = StockReceiptDetails.objects.filter(movement=receipt).first()
     if details is not None and details.expires_on is not None:
         raise ReceiptExpiryReviewRequired()
-    if details is not None and StockLotAllocation.objects.filter(receipt=details).exists():
-        raise ReceiptExpiryReviewRequired()
-
-    # A decreasing movement without a receipt cannot establish which untracked units it used.
-    later_decreases = StockMovement.objects.filter(
-        material=material, branch=branch, pk__gt=receipt.pk, quantity__lt=F("previous"),
-    )
-    if later_decreases.filter(Q(lot_tracking=False) | Q(lot_allocations__receipt__isnull=True)).exists():
+    if receipt_has_use(receipt, details):
         raise ReceiptExpiryReviewRequired()
 
     if details is None:
@@ -58,4 +61,46 @@ def clarify_receipt_expiry(*, actor, business, branch, material_id, receipt_id, 
         metadata={"kind": stock.RECEIPT_EXPIRY_AUDIT_KIND, "branch_id": branch.pk, "previous_expires_on": None,
                   "expires_on": expires_on.isoformat(), "reason": reason})
     return CRMCommandResult(data={"receipt_id": receipt.pk, "expires_on": expires_on.isoformat()},
+                            status_code=200, resource=receipt)
+
+
+def receipt_has_use(receipt, details):
+    if details is not None and StockLotAllocation.objects.filter(receipt=details).exists():
+        return True
+    # A decrease with no lot reference could have used part of this receipt.
+    return StockMovement.objects.filter(
+        material_id=receipt.material_id, branch_id=receipt.branch_id, pk__gt=receipt.pk, quantity__lt=F("previous"),
+    ).filter(Q(lot_tracking=False) | Q(lot_allocations__receipt__isnull=True)).exists()
+
+
+@transaction.atomic
+def record_receipt_opening(*, actor, business, branch, material_id, receipt_id, opened_on, usable_through, source,
+                           whole_receipt_confirmed):
+    assert_expiry_clarification_access(actor, business, branch)
+    if not whole_receipt_confirmed:
+        raise ValidationError({"whole_receipt_confirmed": "stock_receipt_opening_confirmation"})
+    material = get_object_or_404(StockMaterial.objects.select_for_update(), business=business, pk=material_id)
+    receipt = get_object_or_404(StockMovement, material=material, branch=branch, pk=receipt_id,
+                                kind=StockMovement.Kinds.RECEIPT, lot_tracking=True)
+    details = StockReceiptDetails.objects.filter(movement=receipt).first()
+    if details is None or not details.lot_code or details.expires_on is None or receipt_has_use(receipt, details):
+        raise ReceiptOpeningReviewRequired()
+    if AuditLog.objects.filter(business=business, entity_type="StockMovement", entity_id=str(receipt.pk),
+                              metadata__kind=stock.RECEIPT_OPENING_AUDIT_KIND).exists():
+        raise ReceiptOpeningReviewRequired()
+
+    zone = ZoneInfo(business.timezone)
+    if not (timezone.localdate(receipt.created_at, zone) <= opened_on <= timezone.localdate(timezone=zone)):
+        raise ValidationError({"opened_on": "stock_receipt_opening_date"})
+    if usable_through < opened_on or details.expires_on < opened_on:
+        raise ValidationError({"usable_through": "stock_receipt_opening_limit"})
+    expiry = min(details.expires_on, usable_through)
+    facts = {"opened_on": opened_on.isoformat(), "original_expires_on": details.expires_on.isoformat(),
+             "usable_through": usable_through.isoformat(), "source": source}
+    details.expires_on = expiry
+    details.save(update_fields=["expires_on"])
+    write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=receipt, business=business,
+        metadata={"kind": stock.RECEIPT_OPENING_AUDIT_KIND, "branch_id": branch.pk, "opening": facts,
+                  "expires_on": expiry.isoformat()})
+    return CRMCommandResult(data={"receipt_id": receipt.pk, "receipt_opening": facts, "expires_on": expiry.isoformat()},
                             status_code=200, resource=receipt)

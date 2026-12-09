@@ -221,6 +221,94 @@ class InternalStockTests(TestCase):
             self.assertEqual(Decimal(self.row(material)["quantity"]), 1)
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_receipt_opening_tightens_eligibility_and_invalidates_same_bucket_csv(self):
+        now = timezone.now()
+        today = timezone.localdate(now, ZoneInfo(self.business.timezone))
+        material = self.post("", self.scope | {"name": "Opened material", "unit": "piece", "requires_receipt_lot": True})["id"]
+        original = (today + timedelta(days=5)).isoformat()
+        usable = (today + timedelta(days=2)).isoformat()
+        receipt, = self.post("movements/", self.scope | {"kind": "receipt", "lines": [self.line(material, "3") | {
+            "receipt_details": {"lot_code": "OPEN-1", "expires_on": original, "unit_cost": "7.25"},
+        }]})["items"]
+        expiry_path = "/api/stock/expiry/"
+        report_scope = self.scope | {"window": 7, "state": "expiring"}
+        before = self.api.get(expiry_path, report_scope).data
+        path = f"{material}/receipt-opening/"
+        opening = self.scope | {"receipt": receipt["id"], "opened_on": today.isoformat(), "usable_through": usable,
+                                "source": "Synthetic manufacturer instruction", "whole_receipt_confirmed": True}
+        saved = self.post(path, opening, key="opening-1", expect=200)
+        self.assertEqual(saved["expires_on"], usable)
+        self.assertEqual(self.post(path, opening, key="opening-1", expect=200), saved)
+        self.post(path, opening | {"source": "Different document"}, key="opening-1", expect=409)
+        self.post(path, opening, expect=409)
+        after = self.api.get(expiry_path, report_scope).data
+        self.assertEqual(before["totals"], after["totals"])
+        self.assertNotEqual(before["revision"], after["revision"])
+        self.assertEqual(self.api.get(expiry_path, report_scope | {"export_revision": before["revision"]}).status_code, 409)
+        export = self.api.get(expiry_path, report_scope | {"export_revision": after["revision"]})
+        self.assertEqual(export.status_code, 200)
+        self.assertIn(usable, export.content.decode())
+
+        history, = self.api.get(f"/api/stock/{material}/history/", self.scope).data["items"]
+        self.assertEqual(history["receipt_opening"], saved["receipt_opening"])
+        self.assertEqual(history["receipt_opening"]["original_expires_on"], original)
+        self.assertNotIn("can_record_receipt_opening", history)
+        self.assertEqual(history["receipt_details"]["unit_cost"], "7.2500")
+        visit_scope = {"business": self.business.pk}
+        visit_path = f"visit/{self.visit.pk}/"
+        with patch("django.utils.timezone.now", return_value=now + timedelta(days=3)):
+            row = self.row(material)
+            self.assertEqual((Decimal(row["quantity"]), Decimal(row["quantity_without_expired_lots"])), (3, 0))
+            self.assertEqual(self.api.get(f"/api/stock/{visit_path}receipt-lots/", visit_scope | {"material": material}).data["items"], [])
+            self.post(visit_path, visit_scope | {"lines": [self.line(material, "1") | {"confirmed_receipt": receipt["id"]}]}, expect=400)
+        self.assertEqual(StockMovement.objects.count(), 1)
+        self.assertEqual(AuditLog.objects.filter(metadata__kind=stock.RECEIPT_OPENING_AUDIT_KIND).count(), 1)
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_receipt_opening_keeps_earlier_label_and_refuses_unsafe_or_unauthorized_changes(self):
+        today = timezone.localdate(timezone=ZoneInfo(self.business.timezone))
+        original = (today + timedelta(days=2)).isoformat()
+        material = self.post("", self.scope | {"name": "Whole receipt", "unit": "piece"})["id"]
+
+        def receive(lot, date):
+            details = {"lot_code": lot}
+            if date:
+                details["expires_on"] = date
+            return self.post("movements/", self.scope | {"kind": "receipt", "lines": [self.line(material, "2") | {
+                "receipt_details": details,
+            }]})["items"][0]["id"]
+
+        receipt = receive("KNOWN", original)
+        unknown = receive("UNKNOWN-DATE", None)
+        path = f"{material}/receipt-opening/"
+        base = self.scope | {"receipt": receipt, "opened_on": today.isoformat(),
+            "usable_through": (today + timedelta(days=7)).isoformat(), "source": "Manufacturer label sample",
+            "whole_receipt_confirmed": True}
+        for change in ({"whole_receipt_confirmed": False}, {"source": ""},
+                       {"opened_on": (today + timedelta(days=1)).isoformat()},
+                       {"usable_through": (today - timedelta(days=1)).isoformat()}):
+            with self.subTest(change=change):
+                self.post(path, base | change, expect=400)
+        self.post(path, base | {"receipt": unknown}, expect=409)
+        self.post(path, base | {"branch": self.other_branch.pk}, expect=404)
+        self.api.force_authenticate(self.doctor)
+        self.post(path, base, expect=403)
+        self.api.force_authenticate(self.foreign)
+        self.post(path, base, expect=404)
+        self.api.force_authenticate(self.owner)
+        self.assertEqual(self.post(path, base, expect=200)["expires_on"], original)
+
+        used = receive("USED", today.isoformat())
+        use_path = f"visit/{self.visit.pk}/"
+        self.post(use_path, {"business": self.business.pk, "lines": [self.line(material, "1")]})
+        self.assertEqual(StockLotAllocation.objects.get(movement__appointment=self.visit).receipt.movement_id, used)
+        self.post(path, base | {"receipt": used}, expect=409)
+        self.assertEqual(AuditLog.objects.filter(metadata__kind=stock.RECEIPT_OPENING_AUDIT_KIND).count(), 1)
+        self.assertEqual(StockReceiptDetails.objects.get(movement_id=used).expires_on, today)
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_receipt_expiry_clarification_updates_availability_without_movement_or_cost(self):
         material = self.add(initial="0")["id"]
         receipt = self.post("movements/", self.scope | {"kind": "receipt",
@@ -1127,6 +1215,42 @@ class InternalStockTests(TestCase):
 
 @skipUnless(connection.vendor == "postgresql", "Row locking requires PostgreSQL")
 class StockConcurrencyTests(TransactionTestCase):
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_recording_expired_opening_and_using_receipt_cannot_both_succeed(self):
+        InternalStockTests.setUpTestData.__func__(type(self))
+        now = timezone.now()
+        today = timezone.localdate(now, ZoneInfo(self.business.timezone))
+        material = stock.add_material(actor=self.owner, business=self.business, branch=self.branch,
+            fields={"name": "Concurrent opening", "sku": "", "barcode": "", "category": "", "unit": "piece"}).resource
+        with patch("django.utils.timezone.now", return_value=now - timedelta(days=3)):
+            received = stock.post_movements(actor=self.owner, business=self.business, branch=self.branch,
+                kind=StockMovement.Kinds.RECEIPT, lines=[{"material": material.pk, "quantity": Decimal(2), "revision": 0,
+                    "receipt_details": {"lot_code": "OPEN-RACE", "expires_on": today + timedelta(days=5)}}]).resource
+        opening = {"business": self.business.pk, "branch": self.branch.pk, "receipt": received.pk,
+            "opened_on": (today - timedelta(days=2)).isoformat(), "usable_through": (today - timedelta(days=1)).isoformat(),
+            "source": "Synthetic manufacturer instruction", "whole_receipt_confirmed": True}
+        use = {"business": self.business.pk, "lines": [{"material": material.pk, "quantity": "1", "revision": received.pk}]}
+        barrier = Barrier(2, timeout=10)
+
+        def post(endpoint, payload):
+            close_old_connections()
+            try:
+                api = APIClient()
+                api.force_authenticate(self.owner)
+                barrier.wait()
+                return api.post(f"/api/stock/{endpoint}/", payload, format="json",
+                                HTTP_IDEMPOTENCY_KEY=uuid4().hex).status_code
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            change = pool.submit(post, f"{material.pk}/receipt-opening", opening)
+            consume = pool.submit(post, f"visit/{self.visit.pk}", use)
+            result = (change.result(timeout=20), consume.result(timeout=20))
+        self.assertIn(result, ((200, 400), (409, 201)))
+        self.assertEqual(AuditLog.objects.filter(metadata__kind=stock.RECEIPT_OPENING_AUDIT_KIND).count(), int(result[0] == 200))
+        self.assertEqual(StockLotAllocation.objects.count(), int(result[1] == 201))
+
     def test_concurrent_first_writes_accept_only_one_catalog_packaging_version(self):
         InternalStockTests.setUpTestData.__func__(type(self))
         material = stock.add_material(actor=self.owner, business=self.business, branch=self.branch,

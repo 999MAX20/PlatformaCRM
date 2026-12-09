@@ -90,6 +90,14 @@ class ReceiptExpiryInput(BranchScope):
     reason = serializers.CharField(max_length=250)
 
 
+class ReceiptOpeningInput(BranchScope):
+    receipt = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
+    opened_on = serializers.DateField()
+    usable_through = serializers.DateField()
+    source = serializers.CharField(max_length=180)
+    whole_receipt_confirmed = serializers.BooleanField()
+
+
 class PurchasePackagingInput(BranchScope):
     expected_revision = serializers.IntegerField(min_value=0, max_value=2147483647)
     units_per_package = serializers.DecimalField(max_digits=12, decimal_places=3,
@@ -263,6 +271,17 @@ class StockViewSet(viewsets.GenericViewSet):
         return self.command(business, "clarify_receipt_expiry", data | {"material": material_id},
             lambda: stock_receipt_expiry.clarify_receipt_expiry(actor=actor, business=business, branch=branch,
                 material_id=material_id, receipt_id=data["receipt"], expires_on=data["expires_on"], reason=data["reason"]))
+
+    @action(detail=True, methods=["post"], url_path="receipt-opening")
+    def receipt_opening(self, request, pk=None):
+        material_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807).run_validation(pk)
+        data = validated(ReceiptOpeningInput, request.data)
+        actor, business, branch = self.scoped(data)
+        stock_receipt_expiry.assert_expiry_clarification_access(actor, business, branch)
+        return self.command(business, "record_receipt_opening", data | {"material": material_id},
+            lambda: stock_receipt_expiry.record_receipt_opening(actor=actor, business=business, branch=branch,
+                material_id=material_id, receipt_id=data["receipt"], opened_on=data["opened_on"],
+                usable_through=data["usable_through"], source=data["source"], whole_receipt_confirmed=data["whole_receipt_confirmed"]))
 
     @action(detail=True, methods=["get"])
     def lots(self, request, pk=None):

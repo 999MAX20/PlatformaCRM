@@ -34,6 +34,7 @@ MAX_QUANTITY = Decimal("999999999.999")
 RECEIPT_PACKAGING_AUDIT_KIND = "stock_receipt_packaging"
 WHOLE_UNITS = {StockMaterial.Units.PIECE, StockMaterial.Units.PAIR, StockMaterial.Units.PACK}
 RECEIPT_EXPIRY_AUDIT_KIND = "stock_receipt_expiry_clarified"
+RECEIPT_OPENING_AUDIT_KIND = "stock_receipt_opening_recorded"
 
 
 class StaleStock(DomainAPIException):
@@ -309,11 +310,14 @@ def material_history(actor, business, branch, material_id, before, *, receipt_id
     supplier_available = receipt_suppliers_available()
     if supplier_available:
         rows = rows.select_related("receipt_supplier")
-    expires_later = AuditLog.objects.filter(
+    receipt_audits = AuditLog.objects.filter(
         business=business, entity_type="StockMovement", entity_id=Cast(OuterRef("pk"), CharField()),
-        metadata__kind=RECEIPT_EXPIRY_AUDIT_KIND,
     )
-    rows = rows.annotate(expiry_clarified=Exists(expires_later))
+    opening = receipt_audits.filter(metadata__kind=RECEIPT_OPENING_AUDIT_KIND)
+    rows = rows.annotate(
+        expiry_clarified=Exists(receipt_audits.filter(metadata__kind=RECEIPT_EXPIRY_AUDIT_KIND)),
+        receipt_opening=Subquery(opening.values("metadata")[:1]),
+    )
     can_clarify_expiry = (receipt_details_enabled(business) and catalog_allowed(actor, business, Actions.UPDATE)
                          and not external_authority_enabled(business))
 
@@ -331,6 +335,10 @@ def material_history(actor, business, branch, material_id, before, *, receipt_id
                         item["expiry_clarified"] = True
                     if can_clarify_expiry and not item["receipt_details"]["expires_on"]:
                         item["can_clarify_expiry"] = True
+                    if row.receipt_opening:
+                        item["receipt_opening"] = row.receipt_opening["opening"]
+                    elif can_clarify_expiry and details and details.expires_on and details.lot_code:
+                        item["can_record_receipt_opening"] = True
             if details and row.lot_tracking:
                 item["lot_receipt_id"] = row.pk
             if can_see_cost:
