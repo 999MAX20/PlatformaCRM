@@ -9,7 +9,12 @@ class ReconciliationInput(models.Model):
         RECEIPT = "receipt", "Receipt"
         REFUND = "refund", "Refund"
 
+    class Origins(models.TextChoices):
+        MANUAL = "manual", "Manual row"
+        STATEMENT_CSV = "statement_csv", "Normalized statement CSV"
+
     branch = models.ForeignKey("branches.Branch", on_delete=models.PROTECT)
+    origin = models.CharField(max_length=16, choices=Origins.choices, default=Origins.MANUAL)
     reference = models.CharField(max_length=80)
     source_date = models.DateField()
     kind = models.CharField(max_length=16, choices=Kinds.choices)
@@ -20,6 +25,6 @@ class ReconciliationInput(models.Model):
     class Meta:
         indexes = [models.Index(fields=["branch", "source_date"], name="finance_review_branch_date")]
         constraints = [
-            models.UniqueConstraint(fields=["branch", "reference"], name="finance_review_branch_reference"),
+            models.UniqueConstraint(fields=["branch", "origin", "reference"], name="finance_review_source_ref"),
             models.CheckConstraint(condition=models.Q(amount__gt=0), name="finance_review_positive_amount"),
         ]

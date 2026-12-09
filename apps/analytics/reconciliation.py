@@ -5,7 +5,6 @@ import io
 
 from django.conf import settings
 from django.http import HttpResponse
-from rest_framework import serializers
 from rest_framework.exceptions import APIException
 
 from apps.branches.access import accessible_branches
@@ -14,7 +13,6 @@ from apps.core.idempotency import canonical_request_hash
 from apps.payments.history_reconciliation import reconcile_dental_history
 from apps.payments.models import Payment
 from apps.payments.reconciliation_inputs import SOURCE, can_add_reconciliation_input, normalized_reconciliation_rows
-from apps.payments.reconciliation_models import ReconciliationInput
 
 
 ISSUE_LIMIT = 50
@@ -23,15 +21,7 @@ ISSUE_TYPES = ("missing", "conflict", "source_conflict")
 ISSUE_FIELDS = (
     "section", "issue", "source_id", "fact_id", "branch", "occurred_at", "expected", "recorded", "difference",
 )
-INPUT_FIELDS = ("reference", "input_kind", "candidate_count", "candidate_payments")
-
-
-class ReconciliationInputSerializer(serializers.Serializer):
-    branch_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
-    reference = serializers.RegexField(r"\A[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}\Z")
-    source_date = serializers.DateField()
-    kind = serializers.ChoiceField(ReconciliationInput.Kinds.values)
-    amount = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"))
+INPUT_FIELDS = ("reference", "input_kind", "input_origin", "candidate_count", "candidate_payments")
 
 
 class ReconciliationChanged(APIException):

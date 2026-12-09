@@ -15,6 +15,7 @@ from apps.core.domain_errors import IdempotencyConflict
 from apps.core.models import AuditLog
 from .posted_facts import posted_facts_until
 from .reconciliation_models import ReconciliationInput
+from .reconciliation_payloads import read_reconciliation_statement
 
 
 SOURCE = "normalized_input"
@@ -31,23 +32,44 @@ def can_add_reconciliation_input(actor, business):
 
 @transaction.atomic
 def add_reconciliation_input(*, actor, business, branch_id, reference, source_date, kind, amount):
+    branch = _intake_branch(actor, business, branch_id)
+    return _add_input(actor=actor, business=business, branch=branch, reference=reference,
+                      source_date=source_date, kind=kind, amount=amount, origin=ReconciliationInput.Origins.MANUAL)
+
+
+def import_reconciliation_statement(*, actor, business, branch_id, statement):
+    branch = _intake_branch(actor, business, branch_id)
+    rows = read_reconciliation_statement(statement)
+    with transaction.atomic():
+        business.refresh_from_db(fields=["business_type", "currency", "financial_source_mode", "timezone"])
+        branch = _intake_branch(actor, business, branch.pk)
+        results = [_add_input(actor=actor, business=business, branch=branch,
+                              origin=ReconciliationInput.Origins.STATEMENT_CSV, **row) for row in rows]
+    return {"created": sum(created for _, created in results), "row_count": len(results)}
+
+
+def _intake_branch(actor, business, branch_id):
     if not can_add_reconciliation_input(actor, business):
         raise PermissionDenied("Financial reconciliation management is required.")
     branch = accessible_branches(actor, business, active_only=True).filter(pk=branch_id).first()
     if branch is None:
         raise ValidationError({"branch": "Select an available active branch."})
+    return branch
+
+
+def _add_input(*, actor, business, branch, reference, source_date, kind, amount, origin):
     if source_date.year < 2 or source_date > timezone.localdate(timezone=ZoneInfo(business.timezone)):
         raise ValidationError({"source_date": "Use a valid source date through today in the business timezone."})
 
     values = {"source_date": source_date, "kind": kind, "amount": amount}
     row, created = ReconciliationInput.objects.get_or_create(
-        branch=branch, reference=reference, defaults={**values, "submitted_by": actor},
+        branch=branch, origin=origin, reference=reference, defaults={**values, "submitted_by": actor},
     )
     if not created and any(getattr(row, key) != value for key, value in values.items()):
         raise IdempotencyConflict("This reference already exists for a different review input in this branch.")
     if created:
         write_actor_audit_log(actor=actor, business=business, instance=row, action=AuditLog.Actions.CREATE,
-                              metadata={"kind": "reconciliation_input", "branch_id": branch.pk})
+                              metadata={"kind": "reconciliation_input", "branch_id": branch.pk, "origin": origin})
     return row, created
 
 
@@ -67,7 +89,7 @@ def normalized_reconciliation_rows(business, *, start, end, branch_id, limit):
             "section": SOURCE, "issue": issue, "source_id": item.pk, "fact_id": None,
             "branch": item.branch.name, "occurred_at": item.source_date.isoformat(),
             "expected": format(item.amount, ".2f"), "recorded": None, "difference": None,
-            "reference": item.reference, "input_kind": item.kind,
+            "reference": item.reference, "input_kind": item.kind, "input_origin": item.origin,
             "candidate_count": candidate_count, "candidate_payments": ids,
         })
     return count, rows

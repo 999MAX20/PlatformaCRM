@@ -263,19 +263,25 @@ def report_accrual_register(request):
 def report_financial_reconciliation(request):
     from apps.analytics.manual_finance import can_view_manual_accruals
     from apps.analytics.reconciliation import (
-        CHARGE_SCAN_LIMIT, ISSUE_TYPES, ReconciliationChanged, ReconciliationInputSerializer,
-        build_normalized_reconciliation, build_reconciliation, reconciliation_csv,
+        CHARGE_SCAN_LIMIT, ISSUE_TYPES, ReconciliationChanged, build_normalized_reconciliation,
+        build_reconciliation, reconciliation_csv,
     )
     from apps.analytics.workspace import workspace_period
     from apps.branches.access import accessible_branches
     from apps.payments.charge_reconciliation import ReconciliationScanLimit
     from apps.payments.history_reconciliation import RECONCILIATION_SOURCES
-    from apps.payments.reconciliation_inputs import REVIEW_ISSUES, SOURCE, add_reconciliation_input
+    from apps.payments.reconciliation_inputs import REVIEW_ISSUES, SOURCE, add_reconciliation_input, import_reconciliation_statement
+    from apps.payments.reconciliation_payloads import ReconciliationInputSerializer, ReconciliationStatementSerializer
 
     business = _resolve_business(request)
     if not can_view_manual_accruals(business, request.user):
         raise PermissionDenied()
     if request.method == "POST":
+        if request.content_type.split(";", 1)[0].lower() == "multipart/form-data":
+            form = ReconciliationStatementSerializer(data=request.data)
+            form.is_valid(raise_exception=True)
+            result = import_reconciliation_statement(actor=request.user, business=business, **form.validated_data)
+            return Response(result, status=201 if result["created"] else 200, headers={"Cache-Control": "private, no-store"})
         form = ReconciliationInputSerializer(data=request.data)
         form.is_valid(raise_exception=True)
         row, created = add_reconciliation_input(actor=request.user, business=business, **form.validated_data)

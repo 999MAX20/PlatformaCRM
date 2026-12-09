@@ -105,6 +105,7 @@ export type ReconciliationInputDraft = {
   kind: "receipt" | "refund";
   amount: string;
 };
+export type ReconciliationStatementResult = { created: number; row_count: number };
 export type ReconciliationIssue = {
   section: string;
   issue: ReconciliationIssueKind;
@@ -118,6 +119,7 @@ export type ReconciliationIssue = {
   payment_reference?: { client: number; payment: number; original: number | null };
   reference?: string;
   input_kind?: ReconciliationInputDraft["kind"];
+  input_origin?: "manual" | "statement_csv";
   candidate_count?: number;
   candidate_payments?: number[];
 };

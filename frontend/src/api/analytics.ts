@@ -1,7 +1,7 @@
 import { createCrudApi } from "./crud";
 import { apiClient } from "./client";
 import type { AnalyticsEvent, AnalyticsReportSummary, Id, OwnerDashboardMetrics, ReportWidget, ScheduledReport, TeamPerformanceMetrics } from "../types";
-import type { AccrualRegister, AnalyticsPeriod, AnalyticsWorkspace, BalanceFilters, BalanceRegister, BalanceReport, CashflowFilters, CashflowReport, FinancialReconciliation, FinanceOverviewFilters, FinanceOverviewReport, MaterialCostFilters, MaterialCostReport, ReconciliationFilters, ReconciliationInputDraft, WorkspaceRecord, WorkspaceRecordFilter } from "../types/analyticsWorkspace";
+import type { AccrualRegister, AnalyticsPeriod, AnalyticsWorkspace, BalanceFilters, BalanceRegister, BalanceReport, CashflowFilters, CashflowReport, FinancialReconciliation, FinanceOverviewFilters, FinanceOverviewReport, MaterialCostFilters, MaterialCostReport, ReconciliationFilters, ReconciliationInputDraft, ReconciliationStatementResult, WorkspaceRecord, WorkspaceRecordFilter } from "../types/analyticsWorkspace";
 
 export const analyticsApi = {
   financeOverview: async (business: Id, filters: FinanceOverviewFilters, signal?: AbortSignal) => {
@@ -55,6 +55,15 @@ export const analyticsApi = {
   },
   addReconciliationInput: async (business: Id, input: ReconciliationInputDraft) => {
     const { data } = await apiClient.post<{ id: number }>("/api/analytics/reports/reconciliation/", input, { params: { business } });
+    return data;
+  },
+  importReconciliationStatement: async (business: Id, branch: string, statement: File) => {
+    const form = new FormData();
+    form.append("branch_id", branch);
+    form.append("statement", statement);
+    const { data } = await apiClient.post<ReconciliationStatementResult>("/api/analytics/reports/reconciliation/", form, {
+      params: { business }, headers: { "Content-Type": "multipart/form-data" },
+    });
     return data;
   },
   ...createCrudApi<AnalyticsEvent>("/api/analytics-events/"),

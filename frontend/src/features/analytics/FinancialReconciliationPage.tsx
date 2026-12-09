@@ -18,9 +18,10 @@ import { dateInTimeZone, formatDate, formatDateTime, formatMoney } from "../../l
 import { useI18n } from "../../lib/i18n";
 import type { Business, Id } from "../../types";
 import { reconciliationSources, type ReconciliationFilters, type ReconciliationIssue,
-  type ReconciliationIssueKind } from "../../types/analyticsWorkspace";
+  type ReconciliationIssueKind, type ReconciliationStatementResult } from "../../types/analyticsWorkspace";
 import { useAuth } from "../auth/AuthProvider";
 import { ReconciliationInputForm } from "./ReconciliationInputForm";
+import { ReconciliationStatementForm } from "./ReconciliationStatementForm";
 
 const issueKinds: ReconciliationIssueKind[] = ["missing", "conflict", "source_conflict"];
 const reviewKinds: ReconciliationIssueKind[] = ["no_candidate", "review_required", "ambiguous_candidates"];
@@ -50,7 +51,8 @@ function ReconciliationWorkspace({ business, userId }: { business: Business; use
   });
   const [draft, setDraft] = useState(selection);
   const [issueKind, setIssueKind] = useState<ReconciliationIssueKind | "">("");
-  const [inputOpen, setInputOpen] = useState(false);
+  const [inputMode, setInputMode] = useState<"row" | "statement" | null>(null);
+  const [statementResult, setStatementResult] = useState<ReconciliationStatementResult | null>(null);
   const report = useQuery({
     queryKey: ["financial-reconciliation", userId, business.id, selection],
     queryFn: ({ signal }) => analyticsApi.reconciliation(business.id, selection, signal),
@@ -75,6 +77,12 @@ function ReconciliationWorkspace({ business, userId }: { business: Business; use
   const rows = visible?.state === "ready" ? visible.rows.filter(row => !issueKind || row.issue === issueKind) : [];
   const normalized = selection.source === "normalized_input";
   const inputBranches = visible?.state === "ready" && visible.can_add_input ? visible.input_branches : undefined;
+  const refreshAfterInput = () => {
+    setInputMode(null);
+    setIssueKind("");
+    download.reset();
+    void report.refetch();
+  };
   const previousPage = `/app/analytics?${new URLSearchParams({ tab: "finance", start: selection.start, end: selection.end })}`;
   return <section className="min-w-0 space-y-4" data-testid="finance-reconciliation">
     <h1 className="sr-only">{t("financeReconciliation.title")}</h1>
@@ -88,6 +96,7 @@ function ReconciliationWorkspace({ business, userId }: { business: Business; use
           event.preventDefault();
           if (!valid) return;
           download.reset();
+          setStatementResult(null);
           if (draft.source !== selection.source) setIssueKind("");
           if (draft.start === selection.start && draft.end === selection.end && draft.branch === selection.branch
             && draft.source === selection.source) {
@@ -109,12 +118,19 @@ function ReconciliationWorkspace({ business, userId }: { business: Business; use
           }))]} onChange={event => setDraft({ ...draft, source: (event.target.value || undefined) as ReconciliationFilters["source"] })} />
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={!valid || download.isPending} isLoading={report.isFetching}>{t("financeReconciliation.run")}</Button>
-          {normalized && inputBranches?.length ? <Button type="button" className="min-h-11" variant="secondary"
-            disabled={selection.start > today} onClick={() => setInputOpen(true)}>{t("financeReconciliation.addInput")}</Button> : null}
+          {normalized && inputBranches?.length ? <>
+            <Button type="button" className="min-h-11" variant="secondary" disabled={selection.start > today}
+              onClick={() => setInputMode("row")}>{t("financeReconciliation.addInput")}</Button>
+            <Button type="button" className="min-h-11" variant="secondary"
+              onClick={() => setInputMode("statement")}>{t("financeReconciliation.importStatement")}</Button>
+          </> : null}
         </div>
       </form>
       {!valid && <p role="status" className="text-sm text-platforma-subtle">{t("financeReconciliation.periodInvalid")}</p>}
     </Surface>
+    {normalized && statementResult && <StatusNotice tone="info" title={t("financeReconciliation.statementResult", {
+      created: statementResult.created, count: statementResult.row_count,
+    })} />}
     {report.isFetching && !visible && <LoadingState />}
     {report.error && <ErrorState error={report.error} />}
     {visible?.state === "too_many" && <StatusNotice tone="info" title={t("financeReconciliation.tooMany", { limit: visible.limit })} />}
@@ -153,13 +169,13 @@ function ReconciliationWorkspace({ business, userId }: { business: Business; use
           <IssueList key={`${visible.revision}:${issueKind}`} rows={rows} currency={visible.currency} timezone={visible.timezone} />
         </Surface>}
     </>}
-    {inputOpen && normalized && inputBranches?.length ? <ReconciliationInputForm businessId={business.id}
+    {inputMode === "row" && normalized && inputBranches?.length ? <ReconciliationInputForm businessId={business.id}
       branches={inputBranches} start={selection.start} end={selection.end} today={today}
-      onClose={() => setInputOpen(false)} onSaved={() => {
-        setInputOpen(false);
-        setIssueKind("");
-        download.reset();
-        void report.refetch();
+      onClose={() => setInputMode(null)} onSaved={refreshAfterInput} /> : null}
+    {inputMode === "statement" && normalized && inputBranches?.length ? <ReconciliationStatementForm businessId={business.id}
+      branches={inputBranches} onClose={() => setInputMode(null)} onSaved={result => {
+        setStatementResult(result);
+        refreshAfterInput();
       }} /> : null}
   </section>;
 }
@@ -177,6 +193,7 @@ function IssueList({ rows, currency, timezone }: { rows: ReconciliationIssue[]; 
         <div className="min-w-0 break-words space-y-1">
           <p className="font-semibold">{row.reference ?? <>{t(`financeReconciliation.${row.section}`)} #{row.source_id ?? row.fact_id}</>}</p>
           <p className="text-sm text-platforma-subtle">{t(`financeReconciliation.${row.issue}`)}</p>
+          {row.input_origin === "statement_csv" && <p className="text-sm text-platforma-subtle">{t("financeReconciliation.statementOrigin")}</p>}
           <p className="text-sm text-platforma-subtle">{row.branch ?? t("financeReconciliation.noBranch")} · {row.reference
             ? formatDate(row.occurred_at, "UTC", language) : formatDateTime(row.occurred_at, timezone, true, language)}
             {row.input_kind && <> · {t(row.input_kind === "receipt" ? "financeReconciliation.receipts" : "financeReconciliation.refunds")}</>}
