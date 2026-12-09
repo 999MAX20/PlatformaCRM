@@ -42,6 +42,7 @@ export const crm: Record<string, string> = {
   "crmFilters.scope.deals.mine": "My deals",
   "crmFilters.sortActivity": "By activity",
   "crmFilters.filters": "Filters",
+  "crmFilters.advanced": "Advanced filters",
   "crmFilters.scope": "Work scope",
   "crmFilters.scope.all": "All",
   "crmFilters.scope.mine": "Mine",

@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { bankTariffMethods, bankTariffsApi, type TariffDraft, type TariffIdentity, type TariffTerms } from "../../api/bankTariffs";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
@@ -25,6 +25,7 @@ export function BankTariffEditor({ business, draft, branches, onClose, onSave }:
   onSave: () => void;
 }) {
   const { t } = useI18n();
+  const formId = useId();
   const [identity, setIdentity] = useState<TariffIdentity>(blankIdentity);
   const [terms, setTerms] = useState<EditableTerms>(() => draft ? {
     effective_from: draft.effective_from, effective_to: draft.effective_to, percent: draft.percent,
@@ -32,6 +33,7 @@ export function BankTariffEditor({ business, draft, branches, onClose, onSave }:
     rounding: draft.rounding, evidence: draft.evidence,
   } : blankTerms);
   const attempt = useRef<{ payload: string; key: string } | null>(null);
+  const saveError = useRef<HTMLDivElement>(null);
   const changeIdentity = <K extends keyof TariffIdentity,>(key: K, value: TariffIdentity[K]) =>
     setIdentity(current => ({ ...current, [key]: value }));
   const changeTerms = <K extends keyof EditableTerms,>(key: K, value: EditableTerms[K]) =>
@@ -47,9 +49,18 @@ export function BankTariffEditor({ business, draft, branches, onClose, onSave }:
     },
     onSuccess: onSave,
   });
+  useEffect(() => {
+    if (save.error) saveError.current?.focus();
+  }, [save.error]);
   const close = () => { if (!save.isPending) onClose(); };
-  return <Modal open title={t(draft ? "bankTariff.newVersion" : "bankTariff.add")} onClose={close} size="lg">
-    <form className="max-h-[65vh] space-y-4 overflow-y-auto px-1" onSubmit={event => { event.preventDefault(); if (!save.isPending && terms.rounding) save.mutate(); }}>
+  return <Modal open title={t(draft ? "bankTariff.newVersion" : "bankTariff.add")} onClose={close} size="lg" footer={
+    <div className="flex flex-wrap justify-end gap-2">
+      <Button variant="secondary" type="button" className="min-h-11" disabled={save.isPending} onClick={close}>{t("common.cancel")}</Button>
+      <Button type="submit" form={formId} className="min-h-11" isLoading={save.isPending} disabled={!terms.rounding}>{t("bankTariff.save")}</Button>
+    </div>
+  }>
+    <form id={formId} className="min-w-0 space-y-4" onSubmit={event => { event.preventDefault(); if (!save.isPending && terms.rounding) save.mutate(); }}>
+      {save.error && <div ref={saveError} tabIndex={-1}><ErrorState error={save.error} /></div>}
       {!draft && <div className="grid gap-3 sm:grid-cols-2">
         {(["bank", "agreement", "product"] as const).map(key => <Input key={key} label={t(`bankTariff.${key}`)} required maxLength={120}
           value={identity[key]} onChange={event => changeIdentity(key, event.target.value)} />)}
@@ -76,11 +87,6 @@ export function BankTariffEditor({ business, draft, branches, onClose, onSave }:
         }))]} onChange={event => changeTerms("rounding", event.target.value as EditableTerms["rounding"])} />
         <Input label={t("bankTariff.evidence")} required maxLength={300} value={terms.evidence}
           onChange={event => changeTerms("evidence", event.target.value)} />
-      </div>
-      {save.error && <ErrorState error={save.error} />}
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button variant="secondary" type="button" disabled={save.isPending} onClick={close}>{t("common.cancel")}</Button>
-        <Button type="submit" isLoading={save.isPending} disabled={!terms.rounding}>{t("bankTariff.save")}</Button>
       </div>
     </form>
   </Modal>;

@@ -42,6 +42,7 @@ export const crm: Record<string, string> = {
   "crmFilters.scope.deals.mine": "Менің мәмілелерім",
   "crmFilters.sortActivity": "Белсенділік бойынша",
   "crmFilters.filters": "Сүзгілер",
+  "crmFilters.advanced": "Қосымша сүзгілер",
   "crmFilters.scope": "Жұмыс ауқымы",
   "crmFilters.scope.all": "Барлығы",
   "crmFilters.scope.mine": "Менікі",

@@ -4,6 +4,7 @@ import { Link } from "react-router";
 
 import { normalizeAppError } from "../../api/appError";
 import { cashShiftsApi, shiftReportAmountFields, type CashShift, type CashShiftCommand, type CashShiftFilters } from "../../api/cashShifts";
+import { CrmListAppliedFilters, CrmListFilterDialog, CrmListToolbar, CrmListWorkspace } from "../../components/crm/CrmListWorkspace";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
 import { Surface } from "../../components/ui/Card";
@@ -14,8 +15,9 @@ import { Select } from "../../components/ui/Select";
 import { EmptyState, ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { StatusNotice } from "../../components/ui/StatusNotice";
 import { useActiveBusiness } from "../../hooks/useBusiness";
-import { formatDateTime, formatMoney } from "../../lib/format";
+import { formatDate, formatDateTime, formatMoney } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
+import { hasPermission } from "../../lib/permissions";
 import type { Business, Id } from "../../types";
 import type { CashflowExportFormat } from "../../types/analyticsWorkspace";
 import { exactFinanceAmounts } from "../analytics/financeAmounts";
@@ -29,10 +31,11 @@ export default function CashShiftsPage() {
   if (isLoading) return <LoadingState scope="page" />;
   if (error) return <ErrorState error={error} />;
   if (!business || !user) return null;
-  return <CashShiftsWorkspace key={`${business.id}:${user.id}`} business={business} userId={user.id} />;
+  return <CashShiftsWorkspace key={`${business.id}:${user.id}`} business={business} userId={user.id}
+    canViewPayments={hasPermission(user, business.id, "payments") && hasPermission(user, business.id, "clients")} />;
 }
 
-function CashShiftsWorkspace({ business, userId }: { business: Business; userId: Id }) {
+function CashShiftsWorkspace({ business, userId, canViewPayments }: { business: Business; userId: Id; canViewPayments: boolean }) {
   const { t, language } = useI18n();
   const { setPageHeader } = usePageHeader();
   const cache = useQueryClient();
@@ -44,6 +47,7 @@ function CashShiftsWorkspace({ business, userId }: { business: Business; userId:
   const [opening, setOpening] = useState("");
   const [filters, setFilters] = useState<CashShiftFilters>({});
   const [filterDraft, setFilterDraft] = useState<CashShiftFilters>({});
+  const [advanced, setAdvanced] = useState<Pick<CashShiftFilters, "branch_id" | "register_id" | "state" | "opened_by_id">>({});
   const lastSubmission = useRef<{ payload: string; key: string } | null>(null);
   const queryKey = ["cash-shifts", userId, business.id];
   const list = useQuery({
@@ -95,6 +99,13 @@ function CashShiftsWorkspace({ business, userId }: { business: Business; userId:
     setFilters({});
     setFilterDraft({});
   }
+  function applyFilters(next: CashShiftFilters) {
+    submit.reset();
+    download.reset();
+    setSelection(null);
+    if (JSON.stringify(next) === JSON.stringify(filters)) void list.refetch();
+    else setFilters(next);
+  }
 
   if (list.isPending) return <LoadingState scope="page" />;
   if (list.error) return <div className="space-y-3">
@@ -116,51 +127,73 @@ function CashShiftsWorkspace({ business, userId }: { business: Business; userId:
     ? register : String(availableRegisters[0]?.id ?? "");
   const money = (amount: string | null) => amount === null ? "—" : formatMoney(amount, "KZT", language);
   const reportMoney = exactFinanceAmounts(language).money;
-  return <section className="min-w-0 space-y-4">
-    <h1 className="sr-only">{t("cashShifts.title")}</h1>
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-platforma-border pb-3">
-      <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4" to="/app/payments">{t("payments.title")}</Link>
-      <div className="flex flex-wrap gap-2">
-        {data.can_manage && data.branches.length > 0 && <Button variant="secondary" onClick={() => openSetup("register")}>{t("cashShifts.addRegister")}</Button>}
-        {data.can_operate && <Button disabled={!availableRegisters.length || list.isPlaceholderData}
+  const applied = [
+    { key: "opened_from", value: filters.opened_from, label: filters.opened_from ? `${t("cashShifts.openedFrom")} ${formatDate(filters.opened_from, "UTC", language)}` : "" },
+    { key: "opened_to", value: filters.opened_to, label: filters.opened_to ? `${t("cashShifts.openedTo")} ${formatDate(filters.opened_to, "UTC", language)}` : "" },
+    { key: "branch_id", value: filters.branch_id, label: data.history_branches.find(item => item.id === filters.branch_id)?.name ?? `#${filters.branch_id}` },
+    { key: "register_id", value: filters.register_id, label: data.registers.find(item => item.id === filters.register_id)?.name ?? `#${filters.register_id}` },
+    { key: "state", value: filters.state, label: filters.state ? t(`cashShifts.state.${filters.state}`) : "" },
+    { key: "opened_by_id", value: data.history_openers ? filters.opened_by_id : undefined, label: data.history_openers?.find(item => item.id === filters.opened_by_id)?.name || `#${filters.opened_by_id}` },
+  ].filter(filter => filter.value).map(({ key, label }) => ({
+    key, label, clear: () => {
+      const cleared = key === "branch_id" ? { branch_id: undefined, register_id: undefined } : { [key]: undefined };
+      setFilterDraft(previous => ({ ...previous, ...cleared }));
+      applyFilters({ ...filters, ...cleared });
+    },
+  }));
+  const filterBusy = list.isFetching || download.isPending;
+  const hasFilters = Object.values(filterDraft).some(Boolean) || Object.values(filters).some(Boolean);
+  return <CrmListWorkspace title={t("cashShifts.title")} testId="cash-shifts"
+    backLink={canViewPayments && <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4" to="/app/payments">{t("payments.title")}</Link>}
+    actions={(data.can_operate || (data.can_manage && data.branches.length > 0)) && <div className="flex flex-wrap gap-2">
+        {data.can_manage && data.branches.length > 0 && <Button className="min-h-11" variant="secondary" onClick={() => openSetup("register")}>{t("cashShifts.addRegister")}</Button>}
+        {data.can_operate && <Button className="min-h-11" disabled={!availableRegisters.length || list.isPlaceholderData}
           onClick={() => openSetup("open")}>{t("cashShifts.open")}</Button>}
-      </div>
-    </div>
-    <Surface padding="md" as="section">
-      <form className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-3" onSubmit={event => {
+    </div>}>
+      <CrmListToolbar compactFilters testId="cash-shifts-toolbar" onSubmit={event => {
         event.preventDefault();
-        if (!validFilters) return;
-        submit.reset();
-        download.reset();
-        setSelection(null);
-        if (JSON.stringify(filterDraft) === JSON.stringify(filters)) void list.refetch();
-        else setFilters(filterDraft);
+        if (validFilters && !filterBusy) applyFilters(filterDraft);
       }}>
-        <Input type="date" label={t("cashShifts.openedFrom")} min="0002-01-01" max={to || "9998-12-31"} value={from ?? ""}
-          onChange={event => setFilterDraft({ ...filterDraft, opened_from: event.target.value || undefined })} />
-        <Input type="date" label={t("cashShifts.openedTo")} min={from || "0002-01-01"} max="9998-12-31" value={to ?? ""}
-          onChange={event => setFilterDraft({ ...filterDraft, opened_to: event.target.value || undefined })} />
-        <Select label={t("branches.branch")} value={filterDraft.branch_id ?? ""}
-          options={[emptyOption, ...data.history_branches.map(item => ({ value: item.id, label: item.name }))]}
-          onChange={event => setFilterDraft({ ...filterDraft, branch_id: Number(event.target.value) || undefined, register_id: undefined })} />
-        <Select label={t("cashShifts.register")} value={filterDraft.register_id ?? ""}
-          options={[emptyOption, ...filterRegisters.map(item => ({ value: item.id, label: `${item.name} · ${item.branch_name}` }))]}
-          onChange={event => setFilterDraft({ ...filterDraft, register_id: Number(event.target.value) || undefined })} />
-        <Select label={t("cashShifts.statusFilter")} value={filterDraft.state ?? ""}
-          options={[emptyOption, ...(["open", "review", "closed"] as const).map(value => ({ value, label: t(`cashShifts.state.${value}`) }))]}
-          onChange={event => setFilterDraft({ ...filterDraft, state: (event.target.value || undefined) as CashShiftFilters["state"] })} />
-        {data.history_openers && <Select label={t("cashShifts.openedByFilter")} value={filterDraft.opened_by_id ?? ""}
-          options={[emptyOption, ...data.history_openers.map(item => ({
-            value: item.id, label: item.name ? `№ ${item.id} · ${item.name}` : `№ ${item.id}`,
-          }))]} onChange={event => setFilterDraft({ ...filterDraft, opened_by_id: Number(event.target.value) || undefined })} />}
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit" variant="secondary" disabled={!validFilters || download.isPending} isLoading={list.isFetching}>{t("cashShifts.show")}</Button>
-          {Object.values(filterDraft).some(Boolean) || Object.values(filters).some(Boolean)
-            ? <Button variant="secondary" type="button" disabled={download.isPending} onClick={resetFilters}>{t("common.reset")}</Button> : null}
+        <div className="min-w-0 sm:w-40">
+          <Input type="date" label={t("cashShifts.openedFrom")} min="0002-01-01" max={to || "9998-12-31"} value={from ?? ""}
+            onChange={event => setFilterDraft({ ...filterDraft, opened_from: event.target.value || undefined })} />
         </div>
-      </form>
-    </Surface>
-    {exportStatus?.state === "ready" && <Surface as="section" padding="md" className="space-y-3">
+        <div className="min-w-0 sm:w-40">
+          <Input type="date" label={t("cashShifts.openedTo")} min={from || "0002-01-01"} max="9998-12-31" value={to ?? ""}
+            onChange={event => setFilterDraft({ ...filterDraft, opened_to: event.target.value || undefined })} />
+        </div>
+        <div className="col-span-2 min-w-0 sm:w-48">
+          <Select label={t("cashShifts.register")} value={filterDraft.register_id ?? ""}
+            options={[emptyOption, ...filterRegisters.map(item => ({ value: item.id, label: `${item.name} · ${item.branch_name}` }))]}
+            onChange={event => setFilterDraft({ ...filterDraft, register_id: Number(event.target.value) || undefined })} />
+        </div>
+        <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-2">
+          <CrmListFilterDialog disabled={download.isPending} applyDisabled={!validFilters || list.isFetching}
+            onOpen={() => setAdvanced({ branch_id: filterDraft.branch_id, register_id: filterDraft.register_id,
+              state: filterDraft.state, opened_by_id: filterDraft.opened_by_id })}
+            onApply={() => {
+              const next = { ...filterDraft, ...advanced, opened_by_id: data.history_openers ? advanced.opened_by_id : undefined };
+              setFilterDraft(next);
+              applyFilters(next);
+            }}>
+            <Select label={t("branches.branch")} value={advanced.branch_id ?? ""}
+              options={[emptyOption, ...data.history_branches.map(item => ({ value: item.id, label: item.name }))]}
+              onChange={event => setAdvanced({ ...advanced, branch_id: Number(event.target.value) || undefined, register_id: undefined })} />
+            <Select label={t("cashShifts.statusFilter")} value={advanced.state ?? ""}
+              options={[emptyOption, ...(["open", "review", "closed"] as const).map(value => ({ value, label: t(`cashShifts.state.${value}`) }))]}
+              onChange={event => setAdvanced({ ...advanced, state: (event.target.value || undefined) as CashShiftFilters["state"] })} />
+            {data.history_openers && <Select label={t("cashShifts.openedByFilter")} value={advanced.opened_by_id ?? ""}
+              options={[emptyOption, ...data.history_openers.map(item => ({
+                value: item.id, label: item.name ? `№ ${item.id} · ${item.name}` : `№ ${item.id}`,
+              }))]} onChange={event => setAdvanced({ ...advanced, opened_by_id: Number(event.target.value) || undefined })} />}
+          </CrmListFilterDialog>
+          <Button type="submit" variant="secondary" className="min-h-11" disabled={!validFilters || download.isPending}
+            isLoading={list.isFetching}>{t("cashShifts.show")}</Button>
+          {hasFilters && <Button variant="ghost" type="button" className="min-h-11" disabled={filterBusy} onClick={resetFilters}>{t("common.reset")}</Button>}
+        </div>
+      </CrmListToolbar>
+    <CrmListAppliedFilters filters={applied} disabled={filterBusy} />
+    {exportStatus?.state === "ready" && <Surface as="section" padding="md" className="space-y-3" data-testid="cash-shifts-results">
       <div>
         <h2 className="font-semibold">{t("cashShifts.reportSummary")}</h2>
         <p className="text-sm text-platforma-subtle">{t("cashShifts.reportCount", { count: exportStatus.count })}</p>
@@ -175,11 +208,13 @@ function CashShiftsWorkspace({ business, userId }: { business: Business; userId:
         {t("cashShifts.reportUncounted", { count: exportStatus.uncounted })}
       </p>}
       <div className="flex flex-wrap gap-2">
-        {reportFormats.map(format => <Button key={format} variant="secondary"
+        {reportFormats.map(format => <Button key={format} variant="secondary" className="min-h-11"
+          aria-label={t("financeCashflow.exportFormat", { format: format.toUpperCase() })}
           isLoading={download.isPending && download.variables?.format === format}
           disabled={list.isFetching || download.isPending || Boolean(exportChanged)}
           onClick={() => download.mutate({ revision: exportStatus.revision, format })}>
-          {t("financeCashflow.exportFormat", { format: format.toUpperCase() })}
+          <span className="sm:hidden">{format.toUpperCase()}</span>
+          <span className="hidden sm:inline">{t("financeCashflow.exportFormat", { format: format.toUpperCase() })}</span>
         </Button>)}
       </div>
     </Surface>}
@@ -189,8 +224,8 @@ function CashShiftsWorkspace({ business, userId }: { business: Business; userId:
         void list.refetch().then(result => { if (!result.error) download.reset(); });
       }}>{t("common.retry")}</Button>} /> : <ErrorState error={download.error} />)}
     {!displayedShifts ? <LoadingState /> :
-      displayedShifts.length === 0 ? <EmptyState title={t("cashShifts.empty")} description={t("cashShifts.scope")} /> :
-      <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(220px,1fr)_minmax(0,2fr)]">
+      displayedShifts.length === 0 ? <EmptyState title={t(applied.length ? "common.noResults" : "cashShifts.empty")} description={t("cashShifts.scope")} /> :
+      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(220px,1fr)_minmax(0,2fr)]">
         <Surface padding="md" as="section">
           <Select label={t("cashShifts.selectShift")} value={String(selected)} onChange={event => {
             submit.reset();
@@ -229,7 +264,7 @@ function CashShiftsWorkspace({ business, userId }: { business: Business; userId:
         </Button>
       </form>}
     </Dialog>
-  </section>;
+  </CrmListWorkspace>;
 }
 
 function CashShiftDetail({ shift, business, canOperate, canManage, busy, error, money, onRefresh, submit }: {

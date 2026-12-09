@@ -28,6 +28,7 @@ export const crm: Record<string, string> = {
   "crmFilters.scope.deals.mine": "Мои сделки",
   "crmFilters.sortActivity": "По активности",
   "crmFilters.filters": "Фильтры",
+  "crmFilters.advanced": "Дополнительные фильтры",
   "crmFilters.scope": "Область работы",
   "crmFilters.scope.all": "Все",
   "crmFilters.scope.mine": "Мои",
