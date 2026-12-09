@@ -67,6 +67,11 @@ class StockReceiptDetails(models.Model):
         ))]
 
 
+class StockReceiptSupplier(models.Model):
+    movement = models.OneToOneField(StockMovement, on_delete=models.PROTECT, related_name="receipt_supplier")
+    name = models.CharField(max_length=80)
+
+
 class StockLotAllocation(models.Model):
     movement = models.ForeignKey(StockMovement, on_delete=models.PROTECT, related_name="lot_allocations")
     receipt = models.ForeignKey(StockReceiptDetails, on_delete=models.PROTECT, null=True, related_name="allocations")

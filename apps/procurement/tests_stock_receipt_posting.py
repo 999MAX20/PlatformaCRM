@@ -17,7 +17,7 @@ from apps.core.domain_errors import InvalidTransition
 from apps.payments.models import FinancialEvent, Payment
 
 from . import stock
-from .stock_models import StockMovement, StockReceiptDetails
+from .stock_models import StockMovement, StockReceiptDetails, StockReceiptSupplier
 from .stock_receipt_preview_models import StockReceiptPostingLine
 from .tests_stock_receipt_preview import ReceiptPreviewFixtures
 
@@ -38,6 +38,7 @@ class StockReceiptPostingTests(ReceiptPostingFixtures, TestCase):
         document = self.file(*lines)
         before = self.preview(document).data
         self.assertFalse(StockMovement.objects.exists())
+        self.assertFalse(StockReceiptSupplier.objects.exists())
         self.assertEqual(self.confirm(document, before, [2, 4]).status_code, 400)
         self.assertEqual(self.confirm(document, before, [2, 2]).status_code, 400)
         self.assertFalse(StockMovement.objects.exists())
@@ -50,6 +51,8 @@ class StockReceiptPostingTests(ReceiptPostingFixtures, TestCase):
         self.assertEqual(StockMovement.objects.filter(branch=self.branch).latest("pk").quantity, Decimal(5))
         receipts = StockReceiptDetails.objects.order_by("movement_id").values_list("lot_code", "unit_cost", "currency")
         self.assertEqual(list(receipts), [("FIRST", Decimal("12.50"), "KZT"), ("SECOND", None, None)])
+        self.assertEqual(list(StockReceiptSupplier.objects.order_by("movement_id").values_list("name", flat=True)),
+                         [self.scope["supplier"], self.scope["supplier"]])
         self.assertEqual(self.preview(document, export_revision=before["export_revision"]).status_code, 409)
         report = self.preview(document, export_revision=result.data["export_revision"])
         self.assertEqual(report.status_code, 200)

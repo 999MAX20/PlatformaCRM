@@ -18,7 +18,7 @@ from apps.core.idempotency import CRMCommandResult
 from apps.core.models import AuditLog
 
 from . import stock, stock_receipt_preview as receipts
-from .stock_models import StockMaterial, StockMovement
+from .stock_models import StockMaterial, StockMovement, StockReceiptSupplier
 from .stock_receipt_preview_models import StockReceiptPostingLine, StockReceiptPreviewVersion
 
 
@@ -50,7 +50,7 @@ def _verify(token, actor, business, branch, report):
 
 
 @transaction.atomic
-def post_lines(actor, business, branch, *, key, source, token, selected):
+def post_lines(actor, business, branch, *, key, source, token, selected, supplier_name):
     stock.assert_catalog(actor, business, Actions.UPDATE)
     if not stock.receipt_details_enabled(business):
         raise PermissionDenied("Stock receipt posting is not available for this business.")
@@ -90,6 +90,10 @@ def post_lines(actor, business, branch, *, key, source, token, selected):
         stock_receipts.append(StockReceiptPostingLine.objects.create(
             original=first_version, document_id=document["id"], row_id=row["row_id"], movement=receipt,
         ))
+    if stock.receipt_suppliers_available():
+        StockReceiptSupplier.objects.bulk_create([
+            StockReceiptSupplier(movement_id=line.movement_id, name=supplier_name) for line in stock_receipts
+        ])
     write_actor_audit_log(actor=actor, business=business, instance=stock_receipts[0], action=AuditLog.Actions.CREATE,
         metadata={"kind": "stock_receipt_csv_posted", "branch": branch.pk, "document": document["id"],
                   "rows": selected, "movement_ids": [item.movement_id for item in stock_receipts]})

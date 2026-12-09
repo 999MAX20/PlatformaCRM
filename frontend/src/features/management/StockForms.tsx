@@ -118,9 +118,10 @@ export function MaterialEditor({ business, branch, categories, onClose, onExisti
   </FormShell>;
 }
 
-export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDetails = false, canAddReceiptCost = false, canCountLots = false, onClose }: {
+export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDetails = false, canAddReceiptCost = false,
+  canAddReceiptSupplier = false, canCountLots = false, onClose }: {
   business: Id; branch: Id; rows: StockMaterial[]; kind: "count" | "receipt";
-  canAddReceiptDetails?: boolean; canAddReceiptCost?: boolean; canCountLots?: boolean; onClose: () => void;
+  canAddReceiptDetails?: boolean; canAddReceiptCost?: boolean; canAddReceiptSupplier?: boolean; canCountLots?: boolean; onClose: () => void;
 }) {
   const { t, language } = useI18n();
   const { user } = useAuth();
@@ -134,7 +135,7 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
   const draftSlot = material && session?.sessionId && session.userId === String(user?.id)
     ? receiptDraftSlot(session.sessionId, business, branch, material.id) : null;
   const [localDraft, setLocalDraft] = useState(() => material
-    ? readReceiptDraft(draftSlot, material.id, showDetails, canAddReceiptCost) : null);
+    ? readReceiptDraft(draftSlot, material.id, showDetails, canAddReceiptCost, canAddReceiptSupplier) : null);
   const [draftStored, setDraftStored] = useState(Boolean(localDraft));
   const [storageError, setStorageError] = useState(false);
   const [staleReceipt, setStaleReceipt] = useState(false);
@@ -177,7 +178,7 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
   }
   function enteredDetails(value?: StockReceiptInput) {
     return showDetails ? Object.entries(value ?? {}).filter(([field, text]) =>
-      text.trim() && (field !== "unit_cost" || canAddReceiptCost)) : [];
+      text.trim() && (field !== "unit_cost" || canAddReceiptCost) && (field !== "supplier_name" || canAddReceiptSupplier)) : [];
   }
   const lines: StockLine[] = awaitingReceipt && localDraft ? [localDraft.line] : originalRows.filter(row => values[row.id] !== undefined && values[row.id] !== "")
     .map(row => {
@@ -300,6 +301,9 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
           }))} />}
         {showDetails && receiptMode === "standard" &&
           <div className="grid min-w-0 gap-3 sm:col-span-2 sm:grid-cols-2">
+            {canAddReceiptSupplier && <Input label={t("stock.receiptSupplier")} maxLength={80}
+              value={details[row.id]?.supplier_name ?? ""} readOnly={awaitingReceipt}
+              onChange={event => updateDetails(row.id, "supplier_name", event.target.value)} />}
             <Input label={t("stock.lotCode")} maxLength={80} value={details[row.id]?.lot_code ?? ""} readOnly={awaitingReceipt}
               onChange={event => updateDetails(row.id, "lot_code", event.target.value)} />
             <Input label={t("stock.expiresOn")} type="date" value={details[row.id]?.expires_on ?? ""} readOnly={awaitingReceipt}
@@ -362,6 +366,10 @@ export function MovementList({ items, timezone, visit = false, onReturn, onLotHi
         </p>}
         {item.reason && <p className="text-platforma-subtle">{item.reason}</p>}
         {item.receipt_details && <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-platforma-subtle">
+          {item.receipt_details.supplier_name !== undefined && <>
+            <dt>{t("stock.receiptSupplier")}</dt>
+            <dd className="break-words">{item.receipt_details.supplier_name ?? t("stock.detailUnknown")}</dd>
+          </>}
           <dt>{t("stock.lotCode")}</dt><dd>{item.receipt_details.lot_code ?? t("stock.detailUnknown")}
             {onLotHistory && item.lot_receipt_id != null && <div>{lotButton(item.lot_receipt_id, item.receipt_details.lot_code)}</div>}
           </dd>

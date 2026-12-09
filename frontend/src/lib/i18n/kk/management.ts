@@ -156,6 +156,7 @@ export const management = {
   "stock.receiptDraftClearTitle": "Сақталған кіріс жобасы өшірілсін бе?",
   "stock.receiptDraftClearDescription": "Жобаны өшіру сервердегі кірісті болдырмайды. Егер жіберген болсаңыз, алдымен қозғалыс тарихын тексеріңіз.",
   "stock.lotCode": "Өндіруші партиясы",
+  "stock.receiptSupplier": "Жеткізуші",
   "stock.expiresOn": "Жарамдылық мерзімі",
   "stock.unitCost": "Бірліктің өзіндік құны",
   "stock.detailUnknown": "Көрсетілмеген",

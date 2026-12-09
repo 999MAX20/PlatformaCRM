@@ -3,7 +3,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models import F, OuterRef, Prefetch, Q, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
@@ -16,13 +16,13 @@ from apps.businesses.capabilities import resource_is_enabled
 from apps.businesses.models import Business, RolePermission
 from apps.core.audit import write_actor_audit_log
 from apps.core.idempotency import CRMCommandResult, run_idempotent_crm_command
-from apps.core.domain_errors import DomainAPIException
+from apps.core.domain_errors import DomainAPIException, InvalidTransition
 from apps.core.models import AuditLog
 from apps.core.permissions import accessible_businesses
 from apps.scheduling.models import Appointment
 
 from .stock_consumption_outbox import record_consumption_delivery
-from .stock_models import LOT_STOCK_IN, StockLotAllocation, StockMaterial, StockMovement, StockReceiptDetails
+from .stock_models import LOT_STOCK_IN, StockLotAllocation, StockMaterial, StockMovement, StockReceiptDetails, StockReceiptSupplier
 from .stock_lots import net_allocated_quantity, plan_lot_allocations, remaining_lots, return_origins
 
 
@@ -59,6 +59,10 @@ def branch_for(actor, business, branch_id):
 def receipt_details_enabled(business):
     return (settings.DENTAL_FINANCIAL_EVENTS_ENABLED
             and business.business_type == Business.BusinessTypes.DENTISTRY and business.currency == "KZT")
+
+
+def receipt_suppliers_available():
+    return StockReceiptSupplier._meta.db_table in connection.introspection.table_names()
 
 
 def lot_tracking_enabled(business):
@@ -100,6 +104,7 @@ def inventory_context(actor, business):
     can_add_details = can_manage and receipt_details_enabled(business)
     return {"branches": list(accessible_branches(actor, business, active_only=True).order_by("name", "id").values("id", "name")),
             "can_manage": can_manage, "can_add_receipt_details": can_add_details,
+            "can_add_receipt_supplier": can_add_details and receipt_suppliers_available(),
             "can_view_receipt_files": receipt_cost_visible(actor, business),
             "can_count_lots": can_manage and lot_tracking_enabled(business),
             "can_add_receipt_cost": can_add_details and receipt_cost_manageable(actor, business),
@@ -205,6 +210,9 @@ def material_history(actor, business, branch, material_id, before, *, receipt_id
     if receipt_id is None and not lot_tracking_enabled(business):
         return page(rows, movement_item)
     can_see_cost = receipt_cost_visible(actor, business)
+    supplier_available = receipt_suppliers_available()
+    if supplier_available:
+        rows = rows.select_related("receipt_supplier")
 
     def render(row):
         item = movement_item(row)
@@ -212,6 +220,9 @@ def material_history(actor, business, branch, material_id, before, *, receipt_id
             details = getattr(row, "receipt_details", None)
             item["receipt_details"] = {"lot_code": details.lot_code if details else None,
                                        "expires_on": details.expires_on if details else None}
+            if row.kind == StockMovement.Kinds.RECEIPT:
+                supplier = getattr(row, "receipt_supplier", None) if supplier_available else None
+                item["receipt_details"]["supplier_name"] = supplier.name if supplier else None
             if details and row.lot_tracking:
                 item["lot_receipt_id"] = row.pk
             if can_see_cost:
@@ -375,10 +386,18 @@ def post_movements(*, actor, business, branch, kind, lines, reason="", appointme
             kind=kind, previous=previous, quantity=quantity, reason=reason, lot_tracking=tracked))
     items = StockMovement.objects.bulk_create(movements)
     details = []
+    suppliers = []
     for item, line in zip(items, lines, strict=True):
-        data = line.get("receipt_details")
+        data = dict(line.get("receipt_details") or {})
+        supplier_name = data.pop("supplier_name", None)
+        if supplier_name:
+            suppliers.append(StockReceiptSupplier(movement=item, name=supplier_name))
         if data:
             details.append(StockReceiptDetails(movement=item, currency="KZT" if data.get("unit_cost") is not None else None, **data))
+    if suppliers:
+        if not receipt_suppliers_available():
+            raise InvalidTransition("Receipt supplier storage is unavailable.")
+        StockReceiptSupplier.objects.bulk_create(suppliers)
     if details:
         StockReceiptDetails.objects.bulk_create(details)
     if tracked and any(item.previous > item.quantity for item in items):

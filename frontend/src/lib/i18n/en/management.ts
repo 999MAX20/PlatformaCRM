@@ -156,6 +156,7 @@ export const management = {
   "stock.receiptDraftClearTitle": "Remove the saved receipt draft?",
   "stock.receiptDraftClearDescription": "Removing the draft does not undo a server receipt. If you previously sent it, check movement history first.",
   "stock.lotCode": "Manufacturer lot",
+  "stock.receiptSupplier": "Supplier",
   "stock.expiresOn": "Expires on",
   "stock.unitCost": "Unit cost",
   "stock.detailUnknown": "Not recorded",

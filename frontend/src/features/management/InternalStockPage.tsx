@@ -57,15 +57,18 @@ export function InternalStockPage({ business, timezone }: { business: Id; timezo
   return <div className="space-y-5">
     {branch ? <StockCatalog key={`${business}:${branch.id}`} business={business} timezone={timezone} branch={branch.id} branches={branches} categories={categories}
       canManage={canManage} canViewFiles={canViewFiles} canAddReceiptDetails={context.data.can_add_receipt_details === true}
-      canAddReceiptCost={context.data.can_add_receipt_cost === true} canCountLots={context.data.can_count_lots === true}
+      canAddReceiptCost={context.data.can_add_receipt_cost === true} canAddReceiptSupplier={context.data.can_add_receipt_supplier === true}
+      canCountLots={context.data.can_count_lots === true}
       setBranch={setSelected} /> : <section className="space-y-3"><h2 className="text-xl font-semibold">{t("management.stock.title")}</h2>
       <p className="text-sm text-platforma-subtle">{t("stock.noBranch")}</p></section>}
   </div>;
 }
 
-function StockCatalog({ business, timezone, branch, branches, categories, canManage, canViewFiles, canAddReceiptDetails, canAddReceiptCost, canCountLots, setBranch }: {
+function StockCatalog({ business, timezone, branch, branches, categories, canManage, canViewFiles, canAddReceiptDetails,
+  canAddReceiptCost, canAddReceiptSupplier, canCountLots, setBranch }: {
   business: Id; timezone?: string; branch: Id; branches: { id: Id; name: string }[]; categories: string[]; canManage: boolean;
-  canViewFiles?: boolean; canAddReceiptDetails: boolean; canAddReceiptCost: boolean; canCountLots: boolean; setBranch: (id: Id) => void;
+  canViewFiles?: boolean; canAddReceiptDetails: boolean; canAddReceiptCost: boolean; canAddReceiptSupplier: boolean;
+  canCountLots: boolean; setBranch: (id: Id) => void;
 }) {
   const { t, language } = useI18n();
   const [search, setSearch] = useState("");
@@ -146,9 +149,10 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
       onExisting={material => setEditor({ kind: "receipt", material })} />}
     {editor?.kind === "count" && <StockCountEditor business={business} branch={branch} rows={rows} kind="count"
       canCountLots={canCountLots} onClose={close} />}
-    {canManage && editor?.kind === "receipt" && <StockCountEditor key={`${canAddReceiptDetails}:${canAddReceiptCost}`}
+    {canManage && editor?.kind === "receipt" && <StockCountEditor key={`${canAddReceiptDetails}:${canAddReceiptCost}:${canAddReceiptSupplier}`}
       business={business} branch={branch} rows={[editor.material]} kind="receipt"
-      canAddReceiptDetails={canAddReceiptDetails} canAddReceiptCost={canAddReceiptCost} onClose={close} />}
+      canAddReceiptDetails={canAddReceiptDetails} canAddReceiptCost={canAddReceiptCost}
+      canAddReceiptSupplier={canAddReceiptSupplier} onClose={close} />}
     {editor?.kind === "history" && <StockHistory business={business} branch={branch} timezone={timezone}
       canViewFiles={canViewFiles} canAddFiles={canManage}
       materialId={editor.material.id} materialName={editor.material.name} onClose={close} />}

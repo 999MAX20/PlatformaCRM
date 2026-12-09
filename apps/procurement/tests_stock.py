@@ -34,7 +34,7 @@ from apps.services.models import Service
 
 from . import stock
 from .stock_consumption_outbox import EVENT_TYPE, replay_consumption_audit
-from .stock_models import StockLotAllocation, StockMovement, StockReceiptDetails, StockReturnSource
+from .stock_models import StockLotAllocation, StockMovement, StockReceiptDetails, StockReceiptSupplier, StockReturnSource
 
 
 class InternalStockTests(TestCase):
@@ -649,18 +649,20 @@ class InternalStockTests(TestCase):
     def test_receipt_records_optional_details_once_and_keeps_cost_private(self):
         material = self.add()["id"]
         line = self.line(material, "5") | {"receipt_details": {
-            "lot_code": "LOT-17", "expires_on": "2027-06-30", "unit_cost": "4500.1250"}}
+            "lot_code": "LOT-17", "expires_on": "2027-06-30", "unit_cost": "4500.1250", "supplier_name": "Supplier A"}}
         receipt = self.scope | {"kind": "receipt", "lines": [line]}
         saved = self.post("movements/", receipt, key="lot-receipt")
         self.assertEqual(self.post("movements/", receipt, key="lot-receipt"), saved)
         self.assertEqual(Decimal(self.row(material)["quantity"]), Decimal("15"))
         details = StockReceiptDetails.objects.get()
         self.assertEqual(details.movement_id, saved["items"][0]["id"])
+        self.assertEqual(StockReceiptSupplier.objects.get(movement=details.movement).name, "Supplier A")
         self.assertNotIn("receipt_details", saved["items"][0])
         history_url = f"/api/stock/{material}/history/"
         history = self.api.get(history_url, self.scope)
         self.assertEqual(history.data["items"][0]["receipt_details"], {
-            "lot_code": "LOT-17", "expires_on": details.expires_on, "unit_cost": "4500.1250", "currency": "KZT"})
+            "lot_code": "LOT-17", "expires_on": details.expires_on, "supplier_name": "Supplier A",
+            "unit_cost": "4500.1250", "currency": "KZT"})
         self.assertIn("no-store", history["Cache-Control"])
 
         staff = get_user_model().objects.create_user(username="receiving-staff", role="business_manager")
@@ -672,10 +674,31 @@ class InternalStockTests(TestCase):
         hidden = self.api.get(history_url, self.scope)
         self.assertEqual(hidden.status_code, 200, hidden.data)
         self.assertNotIn("unit_cost", hidden.data["items"][0]["receipt_details"])
+        self.assertEqual(hidden.data["items"][0]["receipt_details"]["supplier_name"], "Supplier A")
+        self.assertEqual(self.api.get(history_url, self.scope | {"branch": self.other_branch.pk}).status_code, 404)
         self.count([next_line | {"receipt_details": {"lot_code": "LOT-17"}}], expect=400)
         self.post("movements/", receipt | {"lines": [next_line | {"receipt_details": {"unit_cost": "0.00"}}]}, expect=403)
         self.post("movements/", receipt | {"lines": [next_line]})
         self.assertEqual(StockReceiptDetails.objects.count(), 1)
+        unknown = self.api.get(history_url, self.scope).data["items"][0]
+        self.assertEqual(unknown["receipt_details"], {"lot_code": None, "expires_on": None, "supplier_name": None})
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_manual_receipt_before_optional_supplier_migration_keeps_unknown_fields(self):
+        material = self.add(initial="0")["id"]
+        with patch("apps.procurement.stock.receipt_suppliers_available", return_value=False):
+            context = self.api.get("/api/stock/context/", {"business": self.business.pk})
+            self.assertIs(context.data["can_add_receipt_supplier"], False)
+            scope = self.scope | {"kind": "receipt"}
+            line = self.line(material, "2")
+            self.post("movements/", scope | {"lines": [line | {"receipt_details": {"supplier_name": "Supplier B"}}]}, expect=409)
+            self.post("movements/", scope | {"lines": [line]})
+            payload = self.api.get(f"/api/stock/{material}/history/", self.scope).data["items"][0]
+            self.assertEqual(payload["receipt_details"], {
+                "lot_code": None, "expires_on": None, "supplier_name": None, "unit_cost": None, "currency": None,
+            })
+            self.assertEqual(Decimal(self.row(material)["quantity"]), 2)
+        self.assertFalse(StockReceiptSupplier.objects.exists())
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_receipt_details_roll_back_with_quantity_and_audit(self):

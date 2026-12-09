@@ -73,6 +73,12 @@ class ReceiptDetailsInput(StrictSerializer):
     lot_code = serializers.CharField(max_length=80, required=False)
     expires_on = serializers.DateField(required=False)
     unit_cost = serializers.DecimalField(max_digits=14, decimal_places=4, min_value=Decimal(0), required=False)
+    supplier_name = serializers.CharField(max_length=80, required=False, allow_null=True)
+
+    def validate_supplier_name(self, value):
+        if value is not None and not value.isprintable():
+            raise ValidationError("Use a single-line supplier name.")
+        return value
 
 
 class LotRemovalInput(StrictSerializer):

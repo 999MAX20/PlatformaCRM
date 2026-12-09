@@ -15,19 +15,20 @@ export function receiptDraftSlot(session: string, business: number, branch: numb
   return `${prefix}${session}:${business}:${branch}:${material}`;
 }
 
-export function readReceiptDraft(slot: string | null, material: number, canAddDetails: boolean, canAddCost: boolean) {
+export function readReceiptDraft(slot: string | null, material: number, canAddDetails: boolean, canAddCost: boolean, canAddSupplier = false) {
   if (!slot) return null;
   try {
     const draft: StockReceiptDraft | null = JSON.parse(sessionStorage.getItem(slot) ?? "null");
     if (draft === null) return null;
     const details = draft.line?.receipt_details;
     const validDetails = details === undefined || (details !== null && typeof details === "object" &&
-      Object.entries(details).every(([field, value]) => ["lot_code", "expires_on", "unit_cost"].includes(field) && typeof value === "string"));
+      Object.entries(details).every(([field, value]) => ["lot_code", "expires_on", "unit_cost", "supplier_name"].includes(field) && typeof value === "string"));
     if (draft.line?.material !== material || typeof draft.line.quantity !== "string" || !draft.line.quantity ||
         !Number.isSafeInteger(draft.line.revision) || typeof draft.reason !== "string" || draft.line.lot_removals !== undefined ||
         typeof draft.key !== "string" || !draft.key ||
         (draft.firstSentAt !== null && !Number.isFinite(draft.firstSentAt)) ||
-        !validDetails || (details && (!canAddDetails || (!canAddCost && details.unit_cost !== undefined)))) {
+        !validDetails || (details && (!canAddDetails || (!canAddCost && details.unit_cost !== undefined) ||
+                                     (!canAddSupplier && details.supplier_name !== undefined)))) {
       sessionStorage.removeItem(slot);
       return null;
     }

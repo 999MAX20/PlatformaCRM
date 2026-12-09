@@ -161,7 +161,8 @@ def stock_receipt_post_view(request):
     result = stock.idempotent_stock_command(actor=actor, business=business, action="receipt_lines_post",
         key=request.headers.get("Idempotency-Key"),
         payload=command_data | {"branch": branch.pk, "document_key": key, "fingerprint": source.fingerprint},
-        operation=lambda: stock_receipt_posting.post_lines(actor, business, branch, key=key, source=source, **command_data))
+        operation=lambda: stock_receipt_posting.post_lines(actor, business, branch, key=key, source=source,
+                                                           supplier_name=data["supplier"], **command_data))
     document = stock_receipt_preview.for_export(business, branch, key, source.fingerprint)
     report = stock_receipt_preview.preview_report(source, actor=actor, business=business, branch=branch,
                                                   today=today, key=key, document=document)

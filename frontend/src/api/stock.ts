@@ -5,14 +5,15 @@ export const stockUnits = ["piece", "pair", "pack", "ml", "gram"] as const;
 export type StockUnit = typeof stockUnits[number];
 export type StockMaterial = { id: Id; name: string; sku: string; barcode: string; category: string; unit: StockUnit;
   quantity: string; quantity_without_expired_lots?: string; revision: number };
-export type StockReceiptInput = { lot_code?: string; expires_on?: string; unit_cost?: string };
+export type StockReceiptInput = { lot_code?: string; expires_on?: string; unit_cost?: string; supplier_name?: string };
 export type StockLot = { lot_code: string | null; receipt_id: Id | null; expires_on: string | null; quantity: string };
 export type StockLine = { material: Id; quantity: string; revision: number; receipt_details?: StockReceiptInput;
   lot_removals?: { receipt_id: Id; quantity: string }[] };
 export type StockKind = "count" | "receipt";
 export type StockMovement = { id: Id; name: string; kind: StockKind | "opening" | "consumption" | "return" | "transfer_out" | "transfer_in"; unit: StockUnit; quantity: string; delta: string; reason: string; actor: string; created_at: string;
   lot_receipt_id?: Id; lot_delta?: string;
-  receipt_details?: { lot_code: string | null; expires_on: string | null; unit_cost?: string | null; currency?: string | null };
+  receipt_details?: { lot_code: string | null; expires_on: string | null; unit_cost?: string | null;
+    currency?: string | null; supplier_name?: string | null };
   lot_allocations?: StockLot[];
   cost_status?: "known" | "partial" | "unknown"; recorded_cost?: string | null; source_movement?: Id };
 type ReturnSource = { id: Id; lot_code: string | null; receipt_id: Id; expires_on: string | null; remaining: string };
@@ -41,7 +42,8 @@ type ExpiryReport = StockPage<ExpiryLot> & { today: string; cutoff: string; curr
   quality: LotFieldCoverage & { fields: Partial<Record<"lot_code" | "expiry" | "price", LotFieldCoverage>> };
   cost_coverage?: Record<LotPriceState, number> };
 type Context = { branches: { id: Id; name: string }[]; categories: string[]; can_manage: boolean;
-  can_add_receipt_details?: boolean; can_add_receipt_cost?: boolean; can_count_lots?: boolean; can_view_receipt_files?: boolean };
+  can_add_receipt_details?: boolean; can_add_receipt_cost?: boolean; can_add_receipt_supplier?: boolean;
+  can_count_lots?: boolean; can_view_receipt_files?: boolean };
 
 const root = "/api/stock/";
 const countRoot = "/api/stock-count-drafts/";

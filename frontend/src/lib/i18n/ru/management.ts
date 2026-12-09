@@ -156,6 +156,7 @@ export const management = {
   "stock.receiptDraftClearTitle": "Удалить сохранённый черновик прихода?",
   "stock.receiptDraftClearDescription": "Удаление черновика не отменяет операцию на сервере. Если вы уже отправляли приход, сначала проверьте историю движений.",
   "stock.lotCode": "Партия производителя",
+  "stock.receiptSupplier": "Поставщик",
   "stock.expiresOn": "Годен до",
   "stock.unitCost": "Себестоимость единицы",
   "stock.detailUnknown": "Не указано",
