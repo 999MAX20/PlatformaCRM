@@ -431,6 +431,7 @@ export const commerce: Record<string, string> = {
   "financeMaterialCosts.partial": "Some prices missing",
   "financeMaterialCosts.unknown": "Prices missing",
   "financeMaterialCosts.knownCost": "Subtotal of known costs",
+  "financeMaterialCosts.recognizedRevenue": "Recognized revenue for the period",
   "financeMaterialCosts.incomplete": "Visits with missing prices",
   "financeMaterialCosts.empty": "No confirmed material use in this period",
   "financeMaterialCosts.tooMany": "Narrow the date range. The report covers up to {limit} movements.",

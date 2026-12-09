@@ -19,9 +19,14 @@ from apps.branches.models import Branch, BranchAccess
 from apps.businesses.models import Business, BusinessMember
 from apps.clients.models import Client
 from apps.core.models import AuditLog
-from apps.payments.models import FinancialEvent, Payment
+from apps.medical.models import DentalMedicalRecord, MedicalEncounter, MedicalEncounterRevision, PatientProfile
+from apps.payments.financial_events import (
+    record_booked_visit_event, record_manual_payment_event, record_plan_charge_event, record_recognized_visit_event,
+    reverse_plan_charge_event,
+)
+from apps.payments.models import BookingPriceBasis, FinancialEvent, Payment, PlanCompletionCorrection, PlanTerms, VisitCalculation
 from apps.payments.period_models import FinancialPeriod
-from apps.scheduling.models import Appointment, AppointmentBookingPreparation, AppointmentResource, Resource
+from apps.scheduling.models import Appointment, AppointmentBookingPreparation, AppointmentResource, Resource, VisitPlan, VisitPlanStep
 from apps.services.models import Service
 
 from . import stock
@@ -310,6 +315,78 @@ class InternalStockTests(TestCase):
         self.assertEqual(cost_report().status_code, 403)
         self.api.force_authenticate(self.foreign)
         self.assertEqual(cost_report().status_code, 403)
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_visit_cost_revenue_matches_posted_charges_without_repeating_the_visit_amount_in_csv(self):
+        self.business.financial_source_mode = "manual"
+        self.business.save(update_fields=["financial_source_mode"])
+        material = self.add(initial="10")["id"]
+        for code, price in (("BOOKED-A", "4.00"), ("BOOKED-B", "5.00")):
+            self.post("movements/", self.scope | {"kind": "receipt", "lines": [
+                self.line(material, "1") | {"receipt_details": {"lot_code": code, "unit_cost": price}},
+            ]})
+        visits = [self.visit]
+        for _ in range(3):
+            visits.append(Appointment.objects.create(business=self.business, branch=self.branch, client=self.visit.client,
+                service=self.visit.service, start_at=self.visit.start_at, end_at=self.visit.end_at, status="completed"))
+        for visit, quantity in zip(visits, ("2", "1", "1", "1"), strict=True):
+            self.post(f"visit/{visit.pk}/", {"business": self.business.pk, "lines": [self.line(material, quantity)]})
+        profile = PatientProfile.objects.create(business=self.business, client=self.visit.client, created_by=self.owner)
+        record = DentalMedicalRecord.objects.create(business=self.business, patient=profile, number="COST-01", opened_by=self.owner)
+        clinician = BusinessMember.objects.get(business=self.business, user=self.doctor)
+
+        def source(visit):
+            encounter = MedicalEncounter.objects.create(
+                business=self.business, patient=profile, record=record, appointment=visit, branch=self.branch,
+                primary_clinician=clinician, started_at=visit.start_at, ended_at=visit.end_at,
+                finalized_at=visit.end_at, finalized_by=self.doctor, state="finalized",
+            )
+            return MedicalEncounterRevision.objects.create(encounter=encounter, revision=1, author=self.doctor,
+                                                           content_encrypted="synthetic")
+
+        booked, calculated, planned, unknown = visits
+        now = timezone.now()
+        day = timezone.localdate(now, timezone=ZoneInfo(self.business.timezone))
+        url = "/api/analytics/reports/material-costs/"
+        scope = self.scope | {"start": day, "end": day}
+        before = self.api.get(url, scope).data["revision"]
+        booked.booked_price = Decimal("180.00")
+        booked.save(update_fields=["booked_price"])
+        BookingPriceBasis.objects.create(appointment=booked, service=booked.service, amount=Decimal("180.00"), currency="KZT")
+        record_booked_visit_event(booked, version=source(booked), items=[{"service_id": booked.service_id}],
+                                  service_ended_at=now, actor=self.owner)
+        calculation = VisitCalculation.objects.create(appointment=calculated, source=source(calculated),
+            currency="KZT", total=Decimal("45.00"), lines=[], confirmed_by=self.owner)
+        record_recognized_visit_event(calculation)
+        plan = VisitPlan.objects.create(business=self.business, client=planned.client,
+                                       responsible_user=self.owner, created_by=self.owner)
+        terms = PlanTerms.objects.create(plan=plan, revision=1, mode="per_visit", currency="KZT", total=Decimal("80.00"),
+            lines=[], composition={}, reason="Synthetic price", consent=True, actor=self.owner)
+        step = VisitPlanStep.objects.create(plan=plan, appointment=planned, service=planned.service, position=1)
+        source(planned)
+        record_plan_charge_event(step, terms, amount=Decimal("80.00"), completed_at=now, actor=self.owner)
+        correction = PlanCompletionCorrection.objects.create(step=step, terms=terms, removed_price=Decimal("80.00"),
+                                                              released_amount=0, reason="Synthetic reversal", actor=self.owner)
+        reverse_plan_charge_event(correction)
+        paid = Payment.objects.create(business=self.business, client=unknown.client, appointment=unknown, amount=Decimal("40.00"),
+            kind="receipt", currency="KZT", method="cash", occurred_at=now, submission_id=uuid4(),
+            request_hash="synthetic cost report receipt")
+        record_manual_payment_event(paid)
+
+        report = self.api.get(url, scope)
+        self.assertEqual(report.status_code, 200, report.data)
+        self.assertEqual({row["visit"]: (row["recognized_revenue"], row["revenue_fact_count"]) for row in report.data["rows"]},
+                         {booked.pk: ("180.00", 1), calculated.pk: ("45.00", 1), planned.pk: ("0.00", 2), unknown.pk: (None, 0)})
+        self.assertEqual(self.api.get(url, scope | {"branch": self.other_branch.pk}).data["rows"], [])
+        self.assertEqual(self.api.get(url, scope | {"export_revision": before}).status_code, 409)
+        export_request = scope | {"export_revision": report.data["revision"]}
+        file = self.api.get(url, export_request)
+        lines = list(csv.DictReader(io.StringIO(file.content.decode("utf-8"))))
+        self.assertEqual([row["visit_recognized_revenue"] for row in lines if row["visit"] == str(booked.pk)], ["180.00", ""])
+        self.assertEqual(sum(Decimal(row["visit_recognized_revenue"]) for row in lines if row["visit_recognized_revenue"]),
+                         Decimal("225.00"))
+        self.api.force_authenticate(self.doctor)
+        self.assertEqual(self.api.get(url, export_request).status_code, 403)
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_visit_cost_report_distinguishes_zero_from_unknown_across_branches(self):

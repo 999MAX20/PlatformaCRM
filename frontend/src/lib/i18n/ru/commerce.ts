@@ -430,6 +430,7 @@ export const commerce: Record<string, string> = {
   "financeMaterialCosts.partial": "Часть цен неизвестна",
   "financeMaterialCosts.unknown": "Цены неизвестны",
   "financeMaterialCosts.knownCost": "Сумма по известным ценам",
+  "financeMaterialCosts.recognizedRevenue": "Признанная выручка за период",
   "financeMaterialCosts.incomplete": "Визиты с неизвестной ценой",
   "financeMaterialCosts.empty": "За выбранный период нет подтверждённого расхода",
   "financeMaterialCosts.tooMany": "Сузьте период. Лимит отчёта — {limit} движений.",

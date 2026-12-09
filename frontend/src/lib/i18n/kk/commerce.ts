@@ -430,6 +430,7 @@ export const commerce: Record<string, string> = {
   "financeMaterialCosts.partial": "Кейбір баға белгісіз",
   "financeMaterialCosts.unknown": "Бағалар белгісіз",
   "financeMaterialCosts.knownCost": "Белгілі бағалар бойынша сома",
+  "financeMaterialCosts.recognizedRevenue": "Кезеңде танылған түсім",
   "financeMaterialCosts.incomplete": "Бағасы белгісіз қабылдаулар",
   "financeMaterialCosts.empty": "Таңдалған кезеңде расталған шығын жоқ",
   "financeMaterialCosts.tooMany": "Кезеңді қысқартыңыз. Есеп {limit} қозғалыспен шектеледі.",

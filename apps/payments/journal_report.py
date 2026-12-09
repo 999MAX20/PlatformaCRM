@@ -42,17 +42,26 @@ def posted_journal_facts(business, *, start, end, branch):
     return scope
 
 
-def confirmed_journal(business, *, start, end, branch, kind, fact):
-    scope = posted_journal_facts(business, start=start, end=end, branch=branch).annotate(
+def journal_visit_scope(scope, business):
+    return scope.annotate(
         source_visit_id=Case(
             When(payment__business=business, payment__appointment__business=business, then=F("payment__appointment_id")),
             When(calculation__appointment__business=business, then=F("calculation__appointment_id")),
             When(booking_basis__appointment__business=business, then=F("booking_basis__appointment_id")),
             When(allocation__appointment__business=business, then=F("allocation__appointment_id")),
+            When(kind=ACCRUAL_REVERSAL, reverses_charge__business=business, reverses_charge__branch_id=F("branch_id"),
+                 reverses_charge__encounter_version__encounter__business=business,
+                 reverses_charge__encounter_version__encounter__appointment__business=business,
+                 then=F("reverses_charge__encounter_version__encounter__appointment_id")),
             When(encounter_version__encounter__business=business,
                  encounter_version__encounter__appointment__business=business,
                  then=F("encounter_version__encounter__appointment_id")),
         ),
+    )
+
+
+def confirmed_journal(business, *, start, end, branch, kind, fact):
+    scope = journal_visit_scope(posted_journal_facts(business, start=start, end=end, branch=branch), business).annotate(
         source_client_id=Case(
             When(payment__business=business, payment__client__business=business, then=F("payment__client_id")),
         ),

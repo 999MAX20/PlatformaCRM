@@ -3,9 +3,10 @@ from collections import defaultdict
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from django.db.models import Exists, OuterRef, Prefetch, Q
+from django.db.models import Count, Exists, OuterRef, Prefetch, Q, Sum
 
-from apps.analytics.manual_finance import business_period
+from apps.analytics.manual_finance import ACCRUAL_KINDS, ACCRUAL_REVERSAL, business_period
+from apps.payments.journal_report import journal_visit_scope, posted_journal_facts
 from apps.scheduling.models import AppointmentResource
 from .stock_lots import return_origins
 from .stock_models import StockLotAllocation, StockMovement
@@ -13,6 +14,25 @@ from .stock_models import StockLotAllocation, StockMovement
 
 MAX_MOVEMENTS = 1500
 ZERO = Decimal("0.00")
+
+
+def add_visit_revenue(business, rows, *, start, end, branch):
+    if not rows:
+        return
+    charges = Q(kind__in=ACCRUAL_KINDS)
+    reversals = Q(kind=ACCRUAL_REVERSAL)
+    scope = posted_journal_facts(business, start=start, end=end, branch=branch).filter(charges | reversals)
+    amounts = journal_visit_scope(scope, business).filter(
+        source_visit_id__in={row["visit"] for row in rows},
+        branch_id__in={row["branch"] for row in rows},
+    ).order_by().values("source_visit_id", "branch_id").annotate(
+        charges=Sum("amount", filter=charges), reversals=Sum("amount", filter=reversals), facts=Count("pk"),
+    )
+    by_visit = {(row["source_visit_id"], row["branch_id"]): row for row in amounts}
+    for row in rows:
+        amount = by_visit.get((row["visit"], row["branch"]))
+        row["recognized_revenue"] = format((amount["charges"] or ZERO) - (amount["reversals"] or ZERO), ".2f") if amount else None
+        row["revenue_fact_count"] = amount["facts"] if amount else 0
 
 
 def _parts(row):

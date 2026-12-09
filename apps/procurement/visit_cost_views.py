@@ -21,7 +21,7 @@ from apps.payments.period_views import PeriodScope
 from apps.scheduling.models import Appointment, Resource
 from apps.services.models import Service
 from .stock import assert_catalog
-from .visit_cost_report import material_visit_costs
+from .visit_cost_report import add_visit_revenue, material_visit_costs
 
 
 PART_FIELDS = ("movement", "date", "material", "unit", "quantity", "lot", "receipt", "unit_cost", "cost", "kind", "source_movement")
@@ -52,15 +52,16 @@ def _csv(payload):
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow(["start", "end", "coverage", "currency", "visit", "branch", "status", *PART_FIELDS,
-                     *(f"filter_{key}" for key in FILTER_FIELDS)])
+                     *(f"filter_{key}" for key in FILTER_FIELDS), "visit_recognized_revenue", "visit_revenue_fact_count"])
     count = 0
     for row in payload["rows"]:
-        for part in row["parts"]:
+        for index, part in enumerate(row["parts"]):
             writer.writerow([payload["start"], payload["end"], payload["coverage"], payload["currency"],
                 row["visit"], row["branch"], row["status"], *(
                     part[key] if key in NUMERIC else safe_csv_cell(part[key])
                     for key in PART_FIELDS
-                ), *(payload["filters"][key] for key in FILTER_FIELDS)])
+                ), *(payload["filters"][key] for key in FILTER_FIELDS),
+                row["recognized_revenue"] if index == 0 else None, row["revenue_fact_count"] if index == 0 else None])
             count += 1
     response = HttpResponse(buffer.getvalue(), content_type="text/csv; charset=utf-8")
     response["Content-Disposition"] = 'attachment; filename="finance-material-costs.csv"'
@@ -90,6 +91,8 @@ def visit_cost_report(request):
         if filters[field] is not None and not choices.filter(pk=filters[field]).exists():
             raise ValidationError({field: "Select a record available to this business."})
     payload = material_visit_costs(business, start=start, end=end, **filters)
+    if payload["state"] == "ready":
+        add_visit_revenue(business, payload["rows"], start=start, end=end, branch=filters["branch"])
     payload.update({"start": start.isoformat(), "end": end.isoformat(), "currency": "KZT", "filters": filters})
     payload["revision"] = canonical_request_hash([business.pk, payload])
     if "export_revision" in data:

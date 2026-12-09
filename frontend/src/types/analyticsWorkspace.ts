@@ -28,7 +28,8 @@ export type MaterialCostReport = {
   specialists: { id: number; name: string }[]; services: { id: number; name: string }[]; rooms: { id: number; name: string }[];
 } & ({ state: "too_many"; limit: number } | {
   state: "ready"; coverage: "issued_materials_only" | "issued_and_returned_materials"; known_cost: string | null; incomplete_visits: number;
-  rows: { visit: number; branch: number; status: MaterialCostStatus; known_cost: string | null; parts: MaterialCostPart[] }[];
+  rows: { visit: number; branch: number; status: MaterialCostStatus; known_cost: string | null;
+    recognized_revenue?: string | null; revenue_fact_count?: number; parts: MaterialCostPart[] }[];
 });
 
 export type CashflowMethod = "cash" | "card" | "transfer" | "other";

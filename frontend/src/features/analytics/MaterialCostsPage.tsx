@@ -149,7 +149,14 @@ function MaterialCostsWorkspace({ business, userId }: { business: Business; user
                 <p className="text-sm text-platforma-subtle">{data.branches.find(branch => branch.id === row.branch)?.name}</p>
                 <p className="text-sm">{t(`financeMaterialCosts.${row.status}`)}</p>
               </div>
-              <p className="font-semibold tabular-nums">{cost(row.known_cost)}</p>
+              <dl className="space-y-1 text-sm">
+                <div><dt className="text-platforma-subtle">{t("financeMaterialCosts.knownCost")}</dt>
+                  <dd className="font-semibold tabular-nums">{cost(row.known_cost)}</dd></div>
+                {"recognized_revenue" in row && <div>
+                  <dt className="text-platforma-subtle">{t("financeMaterialCosts.recognizedRevenue")}</dt>
+                  <dd className="font-semibold tabular-nums">{cost(row.recognized_revenue ?? null)}</dd>
+                </div>}
+              </dl>
             </div>
             <details>
               <summary className="platforma-focus-ring min-h-11 cursor-pointer py-3 text-sm">{t("financeMaterialCosts.movements")}</summary>
