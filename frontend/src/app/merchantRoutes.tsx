@@ -17,6 +17,7 @@ const BalanceRegisterPage = lazy(() => import("../features/analytics/BalanceRegi
 const CashflowPage = lazy(() => import("../features/analytics/CashflowPage"));
 const MaterialCostsPage = lazy(() => import("../features/analytics/MaterialCostsPage"));
 const FinanceOverviewPage = lazy(() => import("../features/analytics/FinanceOverviewPage"));
+const FinanceReportsPage = lazy(() => import("../features/analytics/FinanceReportsPage"));
 const ProfitLossPage = lazy(() => import("../features/analytics/ProfitLossPage"));
 const FinanceSourcesPage = lazy(() => import("../features/analytics/FinanceSourcesPage"));
 const BankTariffsPage = lazy(() => import("../features/payments/BankTariffsPage"));
@@ -115,6 +116,7 @@ export const merchantFeatureRoutes = [
 { path: "finance/cashflow", resource: "analytics", element: <PageLoader><CashflowPage /></PageLoader> },
 { path: "finance/costs", resource: "analytics", element: <PageLoader><MaterialCostsPage /></PageLoader> },
 { path: "finance", resource: "analytics", element: <PageLoader><FinanceOverviewPage /></PageLoader> },
+{ path: "finance/reports", resource: "analytics", element: <PageLoader><FinanceReportsPage /></PageLoader> },
 { path: "finance/profit-loss", resource: "analytics", element: <PageLoader><ProfitLossPage /></PageLoader> },
 { path: "finance/settings/integrations", resource: "integrations", element: <PageLoader><FinanceSourcesPage /></PageLoader> },
 { path: "finance/settings/tariffs", resource: "payments", element: <PageLoader><BankTariffsPage /></PageLoader> },

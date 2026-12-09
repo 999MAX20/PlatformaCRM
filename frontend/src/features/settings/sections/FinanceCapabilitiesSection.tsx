@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
-import { apiClient } from "../../../api/client";
 import { financePreferencesApi, payrollVisibilityKey, type PayrollVisibility } from "../../../api/financePreferences";
 import { Select } from "../../../components/ui/Select";
 import { EmptyState, ErrorState, LoadingState } from "../../../components/ui/StateViews";
@@ -21,14 +20,6 @@ const links = {
   tax_rules: ["taxRules.title", "/app/finance/settings/taxes"],
 } as const;
 
-type CapabilityState = "available" | "setup_required" | "needs_review" | "unavailable";
-type Capabilities = {
-  currency: string;
-  timezone: string;
-  capabilities: { key: keyof typeof links; state: CapabilityState; can_open: boolean }[];
-  payroll_visibility?: (PayrollVisibility & { can_change: boolean; can_open: boolean }) | null;
-};
-
 export function FinanceCapabilitiesSection({ model }: { model: SettingsModel }) {
   const { business, t, activeSettingsSection } = model;
   const id = "finance-capabilities";
@@ -36,8 +27,7 @@ export function FinanceCapabilitiesSection({ model }: { model: SettingsModel }) 
   const [filter, setFilter] = useState<"all" | "attention" | "available">("all");
   const report = useQuery({
     queryKey: ["finance-capabilities", business?.id],
-    queryFn: async ({ signal }) => (await apiClient.get<Capabilities>("/api/analytics/finance-capabilities/",
-      { params: { business: business!.id }, signal })).data,
+    queryFn: ({ signal }) => financePreferencesApi.capabilities(business!.id, signal),
     enabled: Boolean(business) && activeSettingsSection === id,
     retry: false,
     gcTime: 0,

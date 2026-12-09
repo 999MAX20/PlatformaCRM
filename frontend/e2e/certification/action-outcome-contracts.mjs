@@ -120,6 +120,9 @@ define("configure_developer_access", "Credential/access actions require current 
 define("notifications", "The bell shows due non-cancelled internal notifications, consistent unread counts and working entity links; read-all does not change future/outbound delivery rows.");
 define("inspect_event", "The selected activity displays its stored actor/time/entity/change and links to the same authorized CRM record.");
 define("inspect_report", "Displayed operational totals match authorized API data; no-data/provider-unavailable states are explicit and do not invent financial facts.");
+define("find_finance_report", "Search and category filters show matching reports available to the current business and permissions.");
+define("bookmark_finance_report", "Favorites and recently opened report IDs remain scoped to the current user and business in this browser.");
+define("open_finance_report", "The selected report opens its existing authorized route and applies that route's supported date preset.");
 define("change_period", "The selected report period reaches the API, changes the corresponding data and retains the user's other report filters.");
 define("ask", "An AI request uses allowed business/role context, returns supported sources or honest no-data/error, and does not execute a proposed critical action.");
 define("approve_action", "Explicit approval is checked again by the backend and executes the permitted proposed action once with audit; stale/revoked/foreign requests fail.");
