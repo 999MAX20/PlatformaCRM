@@ -459,6 +459,13 @@ class EncounterCompletionTests(TestCase):
         old_advance = api.get(advances, old_scope)
         self.assertEqual(old_advance.status_code, 200, old_advance.data)
         self.assertEqual(old_advance.data["total"], "60000.00")
+        current = str(timezone.localdate(timezone=ZoneInfo(self.business.timezone)))
+        current_period = report_scope | {"start": str(charge.effective_date), "end": current}
+        pnl_url = "/api/analytics/reports/profit-loss/"
+        pnl_before = api.get(pnl_url, current_period)
+        self.assertEqual(pnl_before.status_code, 200, pnl_before.data)
+        recognized_before = pnl_before.data["current"]["lines"]["recognized_net"]
+        self.assertEqual((recognized_before["amount"], recognized_before["count"]), ("100000.00", 1))
 
         plan_url = f"/api/visit-plans/{plan.pk}/"
         payload = {"expected_revision": plan.revision, "allocation_id": allocation.pk, "amount": "10000.00"}
@@ -475,8 +482,8 @@ class EncounterCompletionTests(TestCase):
         self.assertEqual(api.post(url, body, format="json", HTTP_IDEMPOTENCY_KEY=key).status_code, 200)
         self.assertEqual((Payment.objects.count(), FinancialEvent.objects.count()), counts)
         refund = Payment.objects.get(original=receipt)
+        self.assertEqual((refund.kind, refund.original_id, refund.amount), ("refund", receipt.pk, Decimal("10000.00")))
 
-        current = str(timezone.localdate())
         debt_scope = report_scope | {"as_of": current, "branch": self.appointment.branch_id}
         debt = api.get("/api/analytics/reports/balances/receivables/", debt_scope)
         self.assertEqual(debt.status_code, 200, debt.data)
@@ -484,7 +491,10 @@ class EncounterCompletionTests(TestCase):
         self.assertEqual(debt.data["rows"][0]["applied"], "50000.00")
         self.assertEqual(api.get(advances, old_scope).data, old_advance.data)
 
-        current_period = report_scope | {"start": str(charge.effective_date), "end": current}
+        pnl_after = api.get(pnl_url, current_period)
+        self.assertEqual(pnl_after.status_code, 200, pnl_after.data)
+        self.assertEqual(pnl_after.data["current"]["lines"]["recognized_net"], recognized_before)
+        self.assertFalse(FinancialEvent.objects.filter(reverses_charge=charge).exists())
         cashflow = api.get("/api/analytics/reports/cashflow/", current_period)
         self.assertEqual(cashflow.status_code, 200, cashflow.data)
         self.assertEqual([(row["payment"], row["kind"], row["amount"]) for row in cashflow.data["rows"]],
