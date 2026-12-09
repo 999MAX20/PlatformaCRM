@@ -77,6 +77,56 @@ class VisitCalculationTests(TestCase):
                         for pid, amount in zip(self.procedures, ("100.02", "50.01"))]}
         self.client.force_authenticate(self.owner)
 
+    def test_unpriced_completed_visit_confirms_one_accrual_without_receiving_money(self):
+        self.business.financial_source_mode = "manual"
+        self.business.save(update_fields=["financial_source_mode"])
+        BusinessCapability.objects.update_or_create(business=self.business, module_key="analytics",
+            defaults={"is_enabled": True})
+        self.appointment.refresh_from_db()
+        self.assertEqual(self.appointment.status, "completed")
+        self.assertIsNone(self.appointment.service_id)
+        self.assertIsNone(self.appointment.booked_price)
+        self.assertFalse(VisitPlanStep.objects.filter(appointment=self.appointment).exists())
+        self.assertFalse(FinancialEvent.objects.exists())
+
+        draft = self.client.get(self.url, self.params)
+        self.assertEqual(draft.status_code, 200, draft.data)
+        self.assertEqual(draft.data["state"], "pending")
+        self.assertEqual(draft.data["excluded"], 1)
+        payload = self.payload | {"amounts": [
+            {"procedure_id": row["procedure_id"], "amount": amount}
+            for row, amount in zip(draft.data["lines"], ("60000.00", "40000.00"), strict=True)
+        ]}
+        confirmed = self.client.post(self.url, payload, format="json")
+        self.assertEqual(confirmed.status_code, 200, confirmed.data)
+        self.assertEqual(confirmed.data["state"], "confirmed")
+        self.assertEqual([Decimal(confirmed.data[field]) for field in ("total", "paid", "remaining")],
+                         [Decimal("100000.00"), Decimal("0.00"), Decimal("100000.00")])
+        for response in (draft, confirmed):
+            self.assertEqual([line["name"] for line in response.data["lines"]], [self.service.name] * 2)
+            for private in ("teeth", "diagnosis", "Учебные данные", "Закрытый текст", "Клиническое описание"):
+                self.assertNotContains(response, private)
+
+        repeat = self.client.post(self.url, payload, format="json")
+        self.assertEqual(repeat.status_code, 200, repeat.data)
+        self.assertEqual(repeat.data, confirmed.data)
+        first, second = payload["amounts"]
+        changed = payload | {"amounts": [first | {"amount": "60001.00"}, second]}
+        self.assertEqual(self.client.post(self.url, changed, format="json").status_code, 409)
+        self.assertEqual(self.client.get(self.url, self.params).data, confirmed.data)
+        calculation = VisitCalculation.objects.get()
+        charge = FinancialEvent.objects.get()
+        self.assertEqual((charge.calculation_id, charge.kind, charge.amount),
+                         (calculation.pk, FinancialEvent.Kinds.CHARGE, Decimal("100000.00")))
+        self.assertEqual(charge.branch_id, self.appointment.branch_id)
+        self.assertFalse(Payment.objects.exists())
+        report = self.client.get("/api/analytics/reports/cashflow/", {
+            "business": self.business.pk, "branch": self.appointment.branch_id,
+            "start": str(charge.effective_date), "end": str(charge.effective_date),
+        })
+        self.assertEqual(report.status_code, 200, report.data)
+        self.assertEqual(report.data["rows"], [])
+
     def test_exact_source_amounts_existing_receipt_and_safe_repeat(self):
         draft = self.client.get(self.url, self.params)
         self.assertEqual(draft.status_code, 200, draft.data)

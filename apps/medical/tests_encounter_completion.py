@@ -118,7 +118,7 @@ class EncounterCompletionTests(TestCase):
         self.assertEqual(plan_only["recorded_charge_checks"]["issue_sample"], [])
         self.assertEqual(plan_only["recorded_charge_checks"]["totals"][FinancialEvent.Kinds.PLAN_CHARGE]["recorded_count"], 0)
 
-    def _complete_plan_after_prior_month_advance(self):
+    def _complete_plan_after_prior_month_advance(self, *, total="100.00", advance="60.00"):
         self.business.business_type = Business.BusinessTypes.DENTISTRY
         self.business.timezone = "UTC"
         self.business.financial_source_mode = "manual"
@@ -131,12 +131,12 @@ class EncounterCompletionTests(TestCase):
         step = VisitPlanStep.objects.create(plan=plan, position=1, service=self.appointment.service,
             appointment=self.appointment, branch=self.appointment.branch)
         terms = PlanTerms.objects.create(plan=plan, revision=plan.revision, mode="package", currency="KZT",
-            total="100.00", lines=[{"step": step.pk, "amount": "100.00"}], composition=composition(plan),
+            total=total, lines=[{"step": step.pk, "amount": total}], composition=composition(plan),
             actor=self.owner, consent=True, reason="Agreed plan")
         previous_month = timezone.now().replace(day=1) - timedelta(days=1)
         receipt, _ = record_payment(actor=self.owner, data={"business": self.business.pk,
             "client": plan.client_id, "plan": plan.pk, "expected_revision": plan.revision, "method": "cash",
-            "amount": "60.00", "currency": "KZT", "occurred_at": previous_month, "submission_id": uuid4()})
+            "amount": advance, "currency": "KZT", "occurred_at": previous_month, "submission_id": uuid4()})
         self.assertEqual(list(FinancialEvent.objects.values_list("kind", flat=True)), [FinancialEvent.Kinds.RECEIPT])
         version, _ = self.complete()
         return plan, terms, receipt, previous_month, version
@@ -218,7 +218,8 @@ class EncounterCompletionTests(TestCase):
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_refund_after_clinical_completion_preserves_accrual_stock_and_prior_advance(self):
-        plan, _, receipt, previous_month, _ = self._complete_plan_after_prior_month_advance()
+        plan, _, receipt, previous_month, _ = self._complete_plan_after_prior_month_advance(
+            total="100000.00", advance="60000.00")
         plan.refresh_from_db()
         charge = FinancialEvent.objects.get(kind=FinancialEvent.Kinds.PLAN_CHARGE)
         allocation = receipt.allocations.get()
@@ -243,13 +244,13 @@ class EncounterCompletionTests(TestCase):
         old_scope = report_scope | {"as_of": str(previous_month.date()), "branch": "unassigned"}
         old_advance = api.get(advances, old_scope)
         self.assertEqual(old_advance.status_code, 200, old_advance.data)
-        self.assertEqual(old_advance.data["total"], "60.00")
+        self.assertEqual(old_advance.data["total"], "60000.00")
 
         plan_url = f"/api/visit-plans/{plan.pk}/"
-        payload = {"expected_revision": plan.revision, "allocation_id": allocation.pk, "amount": "10.00"}
+        payload = {"expected_revision": plan.revision, "allocation_id": allocation.pk, "amount": "10000.00"}
         preview = api.post(f"{plan_url}preview-allocated-refund/?business={self.business.pk}", payload, format="json")
         self.assertEqual(preview.status_code, 200, preview.data)
-        self.assertEqual((preview.data["debt_before"], preview.data["debt_after"]), ("40.00", "50.00"))
+        self.assertEqual((preview.data["debt_before"], preview.data["debt_after"]), ("40000.00", "50000.00"))
         self.assertFalse(Payment.objects.filter(original=receipt).exists())
         url = f"{plan_url}commands/refund-allocation/?business={self.business.pk}"
         body = payload | {"preview_hash": preview.data["preview_hash"], "consent": True, "reason": "Synthetic refund"}
@@ -265,18 +266,18 @@ class EncounterCompletionTests(TestCase):
         debt_scope = report_scope | {"as_of": current, "branch": self.appointment.branch_id}
         debt = api.get("/api/analytics/reports/balances/receivables/", debt_scope)
         self.assertEqual(debt.status_code, 200, debt.data)
-        self.assertEqual(debt.data["total"], "50.00")
-        self.assertEqual(debt.data["rows"][0]["applied"], "50.00")
+        self.assertEqual(debt.data["total"], "50000.00")
+        self.assertEqual(debt.data["rows"][0]["applied"], "50000.00")
         self.assertEqual(api.get(advances, old_scope).data, old_advance.data)
 
         current_period = report_scope | {"start": str(charge.effective_date), "end": current}
         cashflow = api.get("/api/analytics/reports/cashflow/", current_period)
         self.assertEqual(cashflow.status_code, 200, cashflow.data)
         self.assertEqual([(row["payment"], row["kind"], row["amount"]) for row in cashflow.data["rows"]],
-                         [(refund.pk, "refund", "10.00")])
+                         [(refund.pk, "refund", "10000.00")])
         journal = api.get("/api/analytics/reports/finance-journal/", current_period | {"kind": "accruals"})
         self.assertEqual(journal.status_code, 200, journal.data)
-        self.assertEqual([(row["id"], row["amount"]) for row in journal.data["rows"]], [(charge.pk, "100.00")])
+        self.assertEqual([(row["id"], row["amount"]) for row in journal.data["rows"]], [(charge.pk, "100000.00")])
         self.assertEqual(list(StockMovement.objects.filter(material=material).order_by("pk").values_list("pk", flat=True)),
                          movement_ids)
         self.assertEqual(consumed.lot_allocations.get().unit_cost, Decimal("4.50"))
