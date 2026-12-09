@@ -230,6 +230,53 @@ class CashShiftTests(TestCase):
         owned = self.client.get(self.root, self.scope)
         self.assertEqual([row["id"] for row in owned.data["shifts"]], [first["id"]])
 
+    def test_branch_scope_protects_the_cash_shift_detail_export_and_commit_after_preview(self):
+        first_register = CashRegister.objects.create(branch=self.main, name="Scoped drawer")
+        second_register = CashRegister.objects.create(branch=self.second, name="Restricted drawer")
+        first = CashShift.objects.create(register=first_register, opening_amount=Decimal("101.00"), opened_by=self.owner)
+        second = CashShift.objects.create(register=second_register, opening_amount=Decimal("987654.32"), opened_by=self.owner)
+        second_scope = {"branch_id": self.second.pk}
+        first_scope = {"branch_id": self.main.pk}
+        detail = f"{self.root}{second.pk}/"
+        owner_preview = self.history_preview(**second_scope)
+        self.assertEqual(list(self.read_csv(self.download(owner_preview, **second_scope)))[0]["opening_amount"], "987654.32")
+
+        self.client.force_authenticate(self.cashier)
+        own = self.history_preview()
+        self.assertEqual([row["id"] for row in own["shifts"]], [first.pk])
+        local = self.client.get(f"{self.root}{first.pk}/", self.scope)
+        self.assertEqual(Decimal(local.data["expected_amount"]), Decimal("101.00"))
+        self.assertEqual([row["register"] for row in self.read_csv(self.download(own))], ["Scoped drawer"])
+        for response in (
+            self.client.get(detail, self.scope),
+            self.client.get(self.root, self.scope | second_scope),
+            self.download(owner_preview, **second_scope),
+        ):
+            self.assertIn(response.status_code, (400, 403, 404))
+            self.assertNotIn(b"987654.32", response.content)
+            self.assertNotIn("attachment", response.get("Content-Disposition", ""))
+
+        allowed = self.member.branch_access
+        allowed.branches.add(self.second)
+        count = self.client.get(detail, self.scope)
+        self.assertEqual(count.status_code, 200, count.data)
+        pending_export = self.history_preview(**second_scope)
+        snapshot = (Payment.objects.count(), FinancialEvent.objects.count(), CashShiftPayment.objects.count(),
+                    AuditLog.objects.filter(business=self.business, metadata__kind="cash_shift_counted").count())
+        allowed.branches.remove(self.second)
+
+        self.command(f"{second.pk}/count/", counted_amount=count.data["expected_amount"],
+                     revision=count.data["revision"], key="branch-revoked-after-preview", expected=404)
+        denied = self.download(pending_export, **second_scope)
+        self.assertEqual(denied.status_code, 400)
+        self.assertNotIn(b"987654.32", denied.content)
+        self.assertNotIn("attachment", denied.get("Content-Disposition", ""))
+        second.refresh_from_db()
+        self.assertEqual((second.state, second.revision, second.counted_amount), (CashShift.States.OPEN, 1, None))
+        self.assertEqual((Payment.objects.count(), FinancialEvent.objects.count(), CashShiftPayment.objects.count(),
+                          AuditLog.objects.filter(business=self.business, metadata__kind="cash_shift_counted").count()), snapshot)
+        self.assertEqual([row["id"] for row in self.history_preview(**first_scope)["shifts"]], [first.pk])
+
     def test_single_shift_confirmation_and_no_second_cash_post(self):
         shift = self.open(count="20000.00")
         shift_url = f"{shift['id']}/"
