@@ -158,6 +158,50 @@ class VisitCalculationTests(TestCase):
         changed = self.payload | {"amounts": [self.payload["amounts"][0] | {"amount": "80.00"}, self.payload["amounts"][1]]}
         self.assertEqual(self.client.post(self.url, changed, format="json").status_code, 409)
 
+    def test_mixed_confirmed_receipt_preserves_one_charge_and_correct_visit_debt(self):
+        self.business.financial_source_mode = "manual"
+        self.business.save(update_fields=["financial_source_mode"])
+        BusinessCapability.objects.update_or_create(business=self.business, module_key="analytics",
+            defaults={"is_enabled": True})
+        amounts = [{"procedure_id": row["procedure_id"], "amount": amount}
+                   for row, amount in zip(self.payload["amounts"], ("60000.00", "40000.00"), strict=True)]
+        calculation = self.client.post(self.url, self.payload | {"amounts": amounts}, format="json")
+        self.assertEqual(calculation.status_code, 200, calculation.data)
+        self.assertEqual(Decimal(calculation.data["remaining"]), Decimal("100000.00"))
+        charge = FinancialEvent.objects.get(
+            calculation__appointment=self.appointment, kind=FinancialEvent.Kinds.CHARGE)
+
+        endpoint = "/api/client-payments/mixed-receipt/"
+        payload = self.params | {"client": self.patient_client.pk, "currency": "KZT", "submission_id": str(uuid4()),
+            "occurred_at": timezone.now().isoformat(), "payments": [
+                {"method": "cash", "amount": "30000.00"}, {"method": "card", "amount": "40000.00"},
+            ]}
+        saved = self.client.post(endpoint, payload, format="json")
+        self.assertEqual(saved.status_code, 201, saved.data)
+        replay = self.client.post(endpoint, payload, format="json")
+        self.assertEqual(replay.status_code, 200, replay.data)
+        self.assertEqual(replay.data, saved.data)
+        payments = Payment.objects.filter(appointment=self.appointment)
+        self.assertEqual(payments.count(), 2)
+        self.assertEqual(dict(payments.values_list("method", "amount")),
+                         {"cash": Decimal("30000.00"), "card": Decimal("40000.00")})
+        settled = self.client.get(self.url, self.params)
+        self.assertEqual(settled.status_code, 200, settled.data)
+        self.assertEqual([Decimal(settled.data[key]) for key in ("total", "paid", "remaining")],
+                         [Decimal("100000.00"), Decimal("70000.00"), Decimal("30000.00")])
+
+        scope = {"business": self.business.pk, "branch": self.appointment.branch_id,
+                 "start": str(charge.effective_date), "end": str(charge.effective_date)}
+        cashflow = self.client.get("/api/analytics/reports/cashflow/", scope)
+        self.assertEqual(cashflow.status_code, 200, cashflow.data)
+        self.assertEqual(cashflow.data["totals"]["receipts"], "70000.00")
+        self.assertEqual({row["payment"] for row in cashflow.data["rows"]}, set(payments.values_list("pk", flat=True)))
+        pnl = self.client.get("/api/analytics/reports/profit-loss/", scope)
+        self.assertEqual(pnl.status_code, 200, pnl.data)
+        recognized = pnl.data["current"]["lines"]["recognized_net"]
+        self.assertEqual((recognized["amount"], recognized["count"]), ("100000.00", 1))
+        self.assertEqual(AuditLog.objects.filter(business=self.business, entity_type="VisitCalculation").count(), 1)
+
     def test_receivables_as_of_excludes_payment_first_recorded_later(self):
         self.business.financial_source_mode = "manual"
         self.business.save(update_fields=["financial_source_mode"])
