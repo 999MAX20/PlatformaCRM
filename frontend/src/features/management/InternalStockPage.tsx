@@ -17,7 +17,7 @@ import { StockExpiryReport } from "./StockExpiryReport";
 import { StockCountDraftsDialog } from "./StockCountDraftsDialog";
 import { StockReceiptPreviewDialog } from "./StockReceiptPreviewDialog";
 import { StockReceiptFiles } from "./StockReceiptFiles";
-import { StockReceiptExpiryEditor, StockReceiptOpeningEditor } from "./StockReceiptExpiryEditor";
+import { StockReceiptExpiryEditor, StockReceiptLotCodeEditor, StockReceiptOpeningEditor } from "./StockReceiptExpiryEditor";
 import { StockTransferDispatchDialog, StockTransfersDialog } from "./StockTransfersDialog";
 import { CursorButtons, MaterialEditor, MovementList, PurchasePackagingEditor, StockCountEditor, stockAmount, type ReceiptDocumentDraft } from "./StockForms";
 
@@ -226,7 +226,7 @@ function StockHistory({ business, branch, timezone, materialId, materialName, ta
   const { t } = useI18n();
   const [cursors, setCursors] = useState([0]);
   const [lot, setLot] = useState<{ id: Id; code: string | null }>();
-  const [receiptEditor, setReceiptEditor] = useState<{ kind: "expiry" | "opening"; id: Id }>();
+  const [receiptEditor, setReceiptEditor] = useState<{ kind: "expiry" | "lotCode" | "opening"; id: Id }>();
   const receipt = target?.receipt ?? lot?.id;
   const query = useQuery({ queryKey: ["stock", "history", business, branch, materialId, receipt, target?.movement, cursors.at(-1)],
     queryFn: ({ signal }) => stockApi.history(business, branch, materialId,
@@ -245,9 +245,11 @@ function StockHistory({ business, branch, timezone, materialId, materialName, ta
     </div>}
     {query.isPending ? <LoadingState /> : query.error ? <ErrorState error={query.error} onReadRetry={() => query.refetch()} /> : <>
       <MovementList items={query.data?.items || []} timezone={timezone}
-        receiptActions={item => canViewFiles || item.can_clarify_expiry || item.can_record_receipt_opening ? <div className="w-full min-w-0 space-y-1">
+        receiptActions={item => canViewFiles || item.can_clarify_expiry || item.can_clarify_lot_code || item.can_record_receipt_opening ? <div className="w-full min-w-0 space-y-1">
           {item.can_clarify_expiry && <Button type="button" variant="secondary"
             onClick={() => setReceiptEditor({ kind: "expiry", id: item.id })}>{t("stock.expiryClarification.action")}</Button>}
+          {item.can_clarify_lot_code && <Button type="button" variant="secondary"
+            onClick={() => setReceiptEditor({ kind: "lotCode", id: item.id })}>{t("stock.lotClarification.action")}</Button>}
           {item.can_record_receipt_opening && <Button type="button" variant="secondary"
             onClick={() => setReceiptEditor({ kind: "opening", id: item.id })}>{t("stock.receiptOpening.action")}</Button>}
           {canViewFiles && <StockReceiptFiles business={business} receipt={item.id} canAdd={canAddFiles} />}
@@ -257,6 +259,8 @@ function StockHistory({ business, branch, timezone, materialId, materialName, ta
     </>}
   </Modal>
     {receiptEditor?.kind === "expiry" && <StockReceiptExpiryEditor scope={{ business, branch, material: materialId }}
+      receipt={receiptEditor.id} onClose={() => setReceiptEditor(undefined)} />}
+    {receiptEditor?.kind === "lotCode" && <StockReceiptLotCodeEditor scope={{ business, branch, material: materialId }}
       receipt={receiptEditor.id} onClose={() => setReceiptEditor(undefined)} />}
     {receiptEditor?.kind === "opening" && <StockReceiptOpeningEditor scope={{ business, branch, material: materialId }}
       receipt={receiptEditor.id} onClose={() => setReceiptEditor(undefined)} />}

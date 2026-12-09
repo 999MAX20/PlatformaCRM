@@ -30,6 +30,29 @@ export function StockReceiptExpiryEditor({ scope, receipt, onClose }: {
   </FormShell>;
 }
 
+export function StockReceiptLotCodeEditor({ scope, receipt, onClose }: {
+  scope: StockCountScope; receipt: Id; onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const [lotCode, setLotCode] = useState("");
+  const [reason, setReason] = useState("");
+  const key = useStockKey();
+  const errorMessage = useStockError();
+  return <FormShell title={t("stock.lotClarification.action")} onClose={onClose}
+    queryKeys={["stock"]} errorMessage={errorMessage} fitVisualViewport
+    canSubmit={Boolean(lotCode.trim() && reason.trim())}
+    save={() => {
+      const data = { receipt, lot_code: lotCode.trim(), reason: reason.trim() };
+      return stockApi.clarifyLotCode(scope, data, key(data));
+    }}>
+    <p className="text-sm text-platforma-subtle">{t("stock.receiptReference", { id: receipt })}</p>
+    <Input label={t("stock.lotCode")} required value={lotCode} maxLength={80}
+      onChange={event => setLotCode(event.target.value)} />
+    <Textarea label={t("stock.lotClarification.reason")} value={reason} required maxLength={250}
+      onChange={event => setReason(event.target.value)} />
+  </FormShell>;
+}
+
 export function StockReceiptOpeningEditor({ scope, receipt, onClose }: {
   scope: StockCountScope; receipt: Id; onClose: () => void;
 }) {

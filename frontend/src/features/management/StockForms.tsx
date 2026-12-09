@@ -35,6 +35,7 @@ export function useStockError() {
     const parsed = normalizeAppError(error);
     if (parsed.code === "stock_erp_read_only") return t("stock.erpReadOnly");
     if (parsed.code === "stock_receipt_expiry_review") return t("stock.expiryClarification.review");
+    if (parsed.code === "stock_receipt_lot_code_review") return t("stock.lotClarification.review");
     if (parsed.code === "stock_receipt_opening_review") return t("stock.receiptOpening.review");
     if (parsed.status === 409) return t("stock.changed");
     const code = Object.values(parsed.fieldErrors).flat().find(value => value.startsWith("stock_"));
@@ -484,8 +485,9 @@ export function MovementList({ items, timezone, visit = false, onReturn, onLotHi
             <dt>{t("stock.receiptSupplier")}</dt>
             <dd className="break-words">{item.receipt_details.supplier_name ?? t("stock.detailUnknown")}</dd>
           </>}
-          <dt>{t("stock.lotCode")}</dt><dd>{item.receipt_details.lot_code ?? t("stock.detailUnknown")}
+          <dt>{t("stock.lotCode")}</dt><dd className="break-words">{item.receipt_details.lot_code ?? t("stock.detailUnknown")}
             {onLotHistory && item.lot_receipt_id != null && <div>{lotButton(item.lot_receipt_id, item.receipt_details.lot_code)}</div>}
+            {item.lot_code_clarified && <div>{t("stock.lotClarification.recorded")}</div>}
           </dd>
           <dt>{t("stock.expiresOn")}</dt><dd>{item.receipt_details.expires_on
             ? formatDate(item.receipt_details.expires_on, "UTC", language) : t("stock.detailUnknown")}

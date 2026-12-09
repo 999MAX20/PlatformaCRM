@@ -366,6 +366,92 @@ class InternalStockTests(TestCase):
         self.assertFalse(StockReceiptDetails.objects.filter(movement_id=receipt).exists())
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_lot_number_clarification_reuses_the_receipt_and_updates_report_and_eligibility(self):
+        material = self.post("", self.scope | {"name": "Numbered implant", "unit": "piece",
+            "requires_receipt_lot": True})["id"]
+        today = timezone.localdate(timezone=ZoneInfo(self.business.timezone))
+        details = {"expires_on": today.isoformat(), "unit_cost": "12.50"}
+        receipt = self.post("movements/", self.scope | {"kind": "receipt",
+            "lines": [self.line(material, "3") | {"receipt_details": details}]})["items"][0]["id"]
+        history_url = f"/api/stock/{material}/history/"
+        expiry_url = "/api/stock/expiry/"
+        before = self.api.get(expiry_url, self.scope).data
+        self.assertTrue(self.api.get(history_url, self.scope).data["items"][0]["can_clarify_lot_code"])
+        self.assertEqual(Decimal(self.row(material)["numbered_quantity"]), 0)
+        path = f"{material}/receipt-lot-code/"
+        change = self.scope | {"receipt": receipt, "lot_code": "LOT-042", "reason": "Package label checked"}
+        self.post(path, change | {"lot_code": "LOT\nINVALID"}, expect=400)
+        self.post(path, change | {"branch": self.other_branch.pk}, expect=404)
+        self.api.force_authenticate(self.doctor)
+        self.post(path, change, expect=403)
+        self.api.force_authenticate(self.owner)
+        movements = list(StockMovement.objects.values())
+        result = self.post(path, change, key="confirm-lot", expect=200)
+        self.assertEqual(result, {"receipt_id": receipt, "lot_code": "LOT-042"})
+        self.assertEqual(self.post(path, change, key="confirm-lot", expect=200), result)
+        self.post(path, change | {"lot_code": "OTHER"}, key="confirm-lot", expect=409)
+        self.assertEqual(self.post(path, change, expect=409)["code"], "stock_receipt_lot_code_review")
+        self.assertEqual(result["receipt_id"], self.row(material)["revision"])
+        row = self.row(material)
+        self.assertEqual((Decimal(row["quantity"]), Decimal(row["numbered_quantity"])), (3, 3))
+        history = self.api.get(history_url, self.scope).data["items"][0]
+        self.assertTrue(history["lot_code_clarified"])
+        self.assertNotIn("can_clarify_lot_code", history)
+        self.assertEqual((history["receipt_details"]["lot_code"], history["receipt_details"]["expires_on"],
+                          Decimal(history["receipt_details"]["unit_cost"])), ("LOT-042", today, Decimal("12.50")))
+        self.assertEqual(self.api.get(expiry_url, self.scope | {"export_revision": before["revision"]}).status_code, 409)
+        after = self.api.get(expiry_url, self.scope).data
+        csv_result = self.api.get(expiry_url, self.scope | {"export_revision": after["revision"]})
+        self.assertEqual(csv_result.status_code, 200)
+        exported, = csv.DictReader(io.StringIO(csv_result.content.decode("utf-8")))
+        self.assertEqual((exported["lot_code"], Decimal(exported["quantity"])), ("LOT-042", 3))
+        audit = AuditLog.objects.get(metadata__kind=stock.RECEIPT_LOT_CODE_AUDIT_KIND)
+        self.assertEqual((audit.actor, audit.entity_id, audit.metadata["previous_lot_code"], audit.metadata["reason"]),
+                         (self.owner, str(receipt), None, "Package label checked"))
+        self.assertEqual(list(StockMovement.objects.values()), movements)
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_lot_number_clarification_recovers_bare_receipt_but_rejects_prior_usage(self):
+        for issued in (False, True):
+            with self.subTest(issued=issued):
+                material = self.add(name=f"Bare receipt {issued}", sku=f"BARE-{issued}", initial="0")["id"]
+                receipt = self.post("movements/", self.scope | {"kind": "receipt",
+                    "lines": [self.line(material, "3")]})["items"][0]["id"]
+                self.assertFalse(StockReceiptDetails.objects.filter(movement_id=receipt).exists())
+                if issued:
+                    self.post(f"visit/{self.visit.pk}/", {"business": self.business.pk,
+                        "lines": [self.line(material, "1")]})
+                change = self.scope | {"receipt": receipt, "lot_code": "LATE", "reason": "Checked original label"}
+                result = self.post(f"{material}/receipt-lot-code/", change, expect=409 if issued else 200)
+                if issued:
+                    self.assertEqual(result["code"], "stock_receipt_lot_code_review")
+                    self.assertFalse(StockReceiptDetails.objects.filter(movement_id=receipt).exists())
+                else:
+                    self.assertEqual(StockReceiptDetails.objects.get(movement_id=receipt).lot_code, "LATE")
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_lot_number_clarification_respects_expiry_and_linked_consumption(self):
+        expired = timezone.localdate(timezone=ZoneInfo(self.business.timezone)) - timedelta(days=1)
+        material = self.post("", self.scope | {"name": "Expired implant", "unit": "piece",
+            "requires_receipt_lot": True})["id"]
+        receipt = self.post("movements/", self.scope | {"kind": "receipt",
+            "lines": [self.line(material, "3") | {"receipt_details": {"expires_on": expired.isoformat()}}]})["items"][0]["id"]
+        change = {"lot_code": "MARKING", "reason": "Package checked"}
+        self.post(f"{material}/receipt-lot-code/", self.scope | change | {"receipt": receipt}, expect=200)
+        self.assertEqual(Decimal(self.row(material)["numbered_quantity"]), 0)
+        material = self.add(name="Already issued", sku="USED-LOT", initial="0")["id"]
+        receipt = self.post("movements/", self.scope | {"kind": "receipt",
+            "lines": [self.line(material, "3") | {"receipt_details": {"unit_cost": "12.50"}}]})["items"][0]["id"]
+        issue = self.post(f"visit/{self.visit.pk}/", {"business": self.business.pk, "lines": [self.line(material, "1")]})
+        allocation = StockLotAllocation.objects.get(movement_id=issue["items"][0]["id"])
+        self.assertEqual(allocation.receipt.movement_id, receipt)
+        self.assertEqual(self.post(f"{material}/receipt-lot-code/", self.scope | change | {"receipt": receipt}, expect=409)
+                         ["code"], "stock_receipt_lot_code_review")
+        self.assertIsNone(StockReceiptDetails.objects.get(movement_id=receipt).lot_code)
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_external_authority_blocks_new_local_movements_but_keeps_visit_history(self):
         material = self.add(initial="0")["id"]
         line = self.line(material, "3") | {"receipt_details": {"lot_code": "BEFORE-ERP"}}
@@ -1376,6 +1462,38 @@ class StockConcurrencyTests(TransactionTestCase):
         self.assertIn(status, ((200, 400), (409, 201)))
         self.assertEqual(StockReceiptDetails.objects.get(movement=received).expires_on, date if status[0] == 200 else None)
         self.assertEqual(StockLotAllocation.objects.count(), int(status[1] == 201))
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_parallel_lot_number_clarifications_keep_single_confirmed_value(self):
+        InternalStockTests.setUpTestData.__func__(type(self))
+        material = stock.add_material(actor=self.owner, business=self.business, branch=self.branch,
+            fields={"name": "Concurrent lot number", "sku": "", "barcode": "", "category": "", "unit": "piece"}).resource
+        receipt = stock.post_movements(actor=self.owner, business=self.business, branch=self.branch,
+            kind=StockMovement.Kinds.RECEIPT, lines=[{"material": material.pk, "quantity": Decimal(2), "revision": 0}]).resource
+        barrier = Barrier(2, timeout=10)
+
+        def confirm(code):
+            close_old_connections()
+            try:
+                api = APIClient()
+                api.force_authenticate(self.owner)
+                barrier.wait()
+                response = api.post(f"/api/stock/{material.pk}/receipt-lot-code/", {
+                    "business": self.business.pk, "branch": self.branch.pk, "receipt": receipt.pk,
+                    "lot_code": code, "reason": "Original label",
+                }, format="json", HTTP_IDEMPOTENCY_KEY=uuid4().hex)
+                return response.status_code, code
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            changes = [pool.submit(confirm, code) for code in ("FIRST", "SECOND")]
+            accepted, rejected = sorted(change.result(timeout=20) for change in changes)
+        self.assertEqual((accepted[0], rejected[0]), (200, 409))
+        self.assertEqual(StockReceiptDetails.objects.get(movement=receipt).lot_code, accepted[1])
+        self.assertEqual(AuditLog.objects.get(metadata__kind=stock.RECEIPT_LOT_CODE_AUDIT_KIND)
+                         .metadata["lot_code"], accepted[1])
+        self.assertEqual(StockMovement.objects.count(), 1)
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_parallel_receipt_replay_posts_once_and_rejects_changed_payload(self):

@@ -1,4 +1,4 @@
-"""Confirm expiry or an opening condition for an unused, tracked receipt."""
+"""Confirm missing details or opening conditions for an unused, tracked receipt."""
 from zoneinfo import ZoneInfo
 
 from django.db import transaction
@@ -32,20 +32,31 @@ class ReceiptOpeningReviewRequired(DomainAPIException):
     category = "conflict"
 
 
-def assert_expiry_clarification_access(actor, business, branch):
+class ReceiptLotCodeReviewRequired(DomainAPIException):
+    status_code = 409
+    default_detail = "Review linked stock movements or the confirmed lot number before changing this receipt."
+    error_code = "stock_receipt_lot_code_review"
+    category = "conflict"
+
+
+def assert_receipt_metadata_access(actor, business, branch, *, field="expires_on"):
     stock.assert_catalog(actor, business, Actions.UPDATE)
     assert_branch_access(actor, business, branch, active=True)
     stock.assert_internal_authority(business)
     if not stock.receipt_details_enabled(business):
-        raise ValidationError({"expires_on": "stock_receipt_details_unavailable"})
+        raise ValidationError({field: "stock_receipt_details_unavailable"})
+
+
+def _locked_receipt(business, branch, material_id, receipt_id):
+    material = get_object_or_404(StockMaterial.objects.select_for_update(), business=business, pk=material_id)
+    return get_object_or_404(StockMovement, material=material, branch=branch, pk=receipt_id,
+                            kind=StockMovement.Kinds.RECEIPT, lot_tracking=True)
 
 
 @transaction.atomic
 def clarify_receipt_expiry(*, actor, business, branch, material_id, receipt_id, expires_on, reason):
-    assert_expiry_clarification_access(actor, business, branch)
-    material = get_object_or_404(StockMaterial.objects.select_for_update(), business=business, pk=material_id)
-    receipt = get_object_or_404(StockMovement, material=material, branch=branch, pk=receipt_id,
-                                kind=StockMovement.Kinds.RECEIPT, lot_tracking=True)
+    assert_receipt_metadata_access(actor, business, branch)
+    receipt = _locked_receipt(business, branch, material_id, receipt_id)
     details = StockReceiptDetails.objects.filter(movement=receipt).first()
     if details is not None and details.expires_on is not None:
         raise ReceiptExpiryReviewRequired()
@@ -64,6 +75,26 @@ def clarify_receipt_expiry(*, actor, business, branch, material_id, receipt_id, 
                             status_code=200, resource=receipt)
 
 
+@transaction.atomic
+def clarify_receipt_lot_code(*, actor, business, branch, material_id, receipt_id, lot_code, reason):
+    assert_receipt_metadata_access(actor, business, branch, field="lot_code")
+    receipt = _locked_receipt(business, branch, material_id, receipt_id)
+    details = StockReceiptDetails.objects.filter(movement=receipt).first()
+    previous = details.lot_code if details is not None else None
+    if previous or receipt_has_use(receipt, details):
+        raise ReceiptLotCodeReviewRequired()
+
+    if details is None:
+        StockReceiptDetails.objects.create(movement=receipt, lot_code=lot_code)
+    else:
+        details.lot_code = lot_code
+        details.save(update_fields=["lot_code"])
+    write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=receipt, business=business,
+        metadata={"kind": stock.RECEIPT_LOT_CODE_AUDIT_KIND, "branch_id": branch.pk, "previous_lot_code": previous,
+                  "lot_code": lot_code, "reason": reason})
+    return CRMCommandResult(data={"receipt_id": receipt.pk, "lot_code": lot_code}, status_code=200, resource=receipt)
+
+
 def receipt_has_use(receipt, details):
     if details is not None and StockLotAllocation.objects.filter(receipt=details).exists():
         return True
@@ -76,12 +107,10 @@ def receipt_has_use(receipt, details):
 @transaction.atomic
 def record_receipt_opening(*, actor, business, branch, material_id, receipt_id, opened_on, usable_through, source,
                            whole_receipt_confirmed):
-    assert_expiry_clarification_access(actor, business, branch)
+    assert_receipt_metadata_access(actor, business, branch)
     if not whole_receipt_confirmed:
         raise ValidationError({"whole_receipt_confirmed": "stock_receipt_opening_confirmation"})
-    material = get_object_or_404(StockMaterial.objects.select_for_update(), business=business, pk=material_id)
-    receipt = get_object_or_404(StockMovement, material=material, branch=branch, pk=receipt_id,
-                                kind=StockMovement.Kinds.RECEIPT, lot_tracking=True)
+    receipt = _locked_receipt(business, branch, material_id, receipt_id)
     details = StockReceiptDetails.objects.filter(movement=receipt).first()
     if details is None or not details.lot_code or details.expires_on is None or receipt_has_use(receipt, details):
         raise ReceiptOpeningReviewRequired()
