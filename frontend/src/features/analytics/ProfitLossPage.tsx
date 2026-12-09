@@ -21,6 +21,11 @@ import { exactFinanceAmounts } from "./financeAmounts";
 const linkStyle = "platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4";
 const comparisonOptions = ["none", "previous", "custom"] as const;
 type ComparisonOption = typeof comparisonOptions[number];
+const resultViews = [
+  { line: "operating_result", label: "profitLoss.beforeTax" },
+  { line: "net_result", label: "profitLoss.afterTax" },
+] as const;
+type ResultLine = typeof resultViews[number]["line"];
 
 function validRange(start: string, end: string, today: string) {
   return isCalendarDate(start) && isCalendarDate(end) && start >= "0002-01-01" && start <= end && end <= today;
@@ -54,6 +59,15 @@ function ProfitLossWorkspace({ business, user }: { business: Business; user: Id 
   });
   const [draft, setDraft] = useState(filters);
   const [comparison, setComparison] = useState<ComparisonOption>("none");
+  const resultPreference = `platforma.profit-loss.result:${business.id}:${user}`;
+  const [resultLine, setResultLine] = useState<ResultLine>(() => {
+    try {
+      if (localStorage.getItem(resultPreference) === "net_result") return "net_result";
+    } catch {
+      // The report remains usable when the browser blocks local preferences.
+    }
+    return "operating_result";
+  });
   const report = useQuery({ queryKey: ["finance-profit-loss", business.id, user, filters],
     queryFn: ({ signal }) => profitLossApi.report(business.id, filters, signal),
     retry: false, gcTime: 0, placeholderData: keepPreviousData });
@@ -104,6 +118,18 @@ function ProfitLossWorkspace({ business, user }: { business: Business; user: Id 
           onChange={({ from, to }) => setDraft({ ...draft, compare_start: from, compare_end: to })} />}
         <Button type="submit" isLoading={report.isFetching} disabled={!valid || download.isPending}>{t("financeOverview.show")}</Button>
       </form>
+      <div role="group" aria-label={t("profitLoss.resultView")} className="flex flex-wrap gap-2">
+        {resultViews.map(({ line, label }) => <Button key={line} type="button"
+          variant={line === resultLine ? "primary" : "secondary"} aria-pressed={line === resultLine}
+          onClick={() => {
+            setResultLine(line);
+            try {
+              localStorage.setItem(resultPreference, line);
+            } catch {
+              // Keep the active view for this visit.
+            }
+          }}>{t(label)}</Button>)}
+      </div>
     </Surface>
     {report.isFetching && !data && <LoadingState />}
     {report.error && <ErrorState error={report.error} onReadRetry={() => report.refetch()} />}
@@ -117,31 +143,36 @@ function ProfitLossWorkspace({ business, user }: { business: Business; user: Id 
         ? <StatusNotice tone="warning" title={t("financeBalances.changed")} /> : <ErrorState error={download.error} />)}
       {filters.compare && !data.previous && <StatusNotice tone="info" title={t("profitLoss.noComparison")} />}
       <div className={data.previous ? "grid gap-3 xl:grid-cols-2" : "grid gap-3"}>
-        <ProfitLossFigures period={data.current} branch={data.branch} title={t("profitLoss.current")} />
-        {data.previous && <ProfitLossFigures period={data.previous} branch={data.branch}
+        <ProfitLossFigures period={data.current} branch={data.branch} resultLine={resultLine} title={t("profitLoss.current")} />
+        {data.previous && <ProfitLossFigures period={data.previous} branch={data.branch} resultLine={resultLine}
           title={t(data.comparison_mode === "custom" ? "profitLoss.comparisonPeriod" : "profitLoss.previous")} />}
       </div>
     </>}
   </section>;
 }
 
-function ProfitLossFigures({ period, branch, title }: { period: ProfitLossPeriod; branch: Id | null; title: string }) {
+function ProfitLossFigures({ period, branch, title, resultLine }: {
+  period: ProfitLossPeriod; branch: Id | null; title: string; resultLine: ResultLine;
+}) {
   const { t, language } = useI18n();
   const { money } = exactFinanceAmounts(language);
   const periodParams = new URLSearchParams({ start: period.start, end: period.end });
   if (branch !== null) periodParams.set("branch", String(branch));
+  const lines = [resultLine, ...profitLossLines.filter(key => key !== resultLine)];
   return <Surface as="section" padding="md" className="min-w-0 space-y-3">
     <div>
       <h2 className="font-semibold">{title}</h2>
       <p className="text-sm text-platforma-subtle">{formatDate(period.start, "UTC", language)} – {formatDate(period.end, "UTC", language)}</p>
     </div>
     <dl className="divide-y divide-platforma-border">
-      {profitLossLines.map(key => {
+      {lines.map(key => {
         const line = period.lines[key];
         const source = key === "material_costs" ? `/app/finance/costs?${periodParams}`
           : key === "reversals" ? `/app/finance/operations?${periodParams}&kind=plan_charge_reversal`
             : key === "charges" || key === "recognized_net" ? `/app/finance/operations?${periodParams}&kind=${key === "charges" ? "charges" : "accruals"}` : null;
-        return <div key={key} className="grid min-w-0 gap-x-4 gap-y-1 py-2.5 sm:grid-cols-[minmax(0,1fr)_auto]">
+        return <div key={key} className={`grid min-w-0 gap-x-4 gap-y-1 py-2.5 sm:grid-cols-[minmax(0,1fr)_auto]${
+          key === resultLine ? " rounded-control bg-surface-muted px-3" : ""
+        }`}>
           <dt className="break-words font-medium">{t(`profitLoss.${key}`)}</dt>
           <dd className="break-words font-semibold tabular-nums">{money(line.amount)}</dd>
           <dd className="text-sm text-platforma-subtle">{t(line.state === "unknown" ? "profitLoss.unknown" : `financeOverview.${line.state}`)}
