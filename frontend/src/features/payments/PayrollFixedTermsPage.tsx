@@ -22,6 +22,7 @@ import { exactFinanceAmounts } from "../analytics/financeAmounts";
 import { useAuth } from "../auth/AuthProvider";
 import { FormShell } from "../management/FormShell";
 import { PayrollExampleDialog } from "./PayrollExampleDialog";
+import { PayrollContractsDialog } from "./PayrollContractsDialog";
 
 const settingsPath = "/app/settings#team-access";
 const linkStyle = "platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4";
@@ -55,6 +56,7 @@ function EmployeeTerms({ business, user, member }: { business: Business; user: I
   const { money } = exactFinanceAmounts(language);
   const [editing, setEditing] = useState(false);
   const [showExample, setShowExample] = useState(false);
+  const [showContracts, setShowContracts] = useState(false);
   const [cursors, setCursors] = useState<(number | undefined)[]>([undefined]);
   const queryKey = ["payroll-fixed-terms", business.id, user, member];
   const report = useQuery({
@@ -73,6 +75,9 @@ function EmployeeTerms({ business, user, member }: { business: Business; user: I
         {roleLabel && <p className="text-sm text-platforma-subtle">{t(roleLabel)}</p>}
       </div>
       <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" disabled={report.isFetching} onClick={() => setShowContracts(true)}>
+          {t("payrollContracts.title")}
+        </Button>
         <Button variant="secondary" disabled={report.isFetching} onClick={() => setShowExample(true)}>
           {t("payrollExample.title")}
         </Button>
@@ -82,6 +87,7 @@ function EmployeeTerms({ business, user, member }: { business: Business; user: I
       </div>
     </Surface>
     {showExample && <PayrollExampleDialog business={business.id} close={() => setShowExample(false)} />}
+    {showContracts && <PayrollContractsDialog business={business} user={user} member={member} close={() => setShowContracts(false)} />}
     {data.state === "setup_required"
       ? <StatusNotice tone="warning" title={t("payrollFixedTerms.setup")} />
       : <>

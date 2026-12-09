@@ -10,6 +10,7 @@ from .budget_models import BudgetForecastLine, BudgetScenario, BudgetScenarioDra
 from .kpi_rule_models import KPIRewardRule, KPIRewardRuleDraft  # noqa: F401
 from .kpi_attribution_models import KPIAttributionRevision, KPIAttributionShare  # noqa: F401
 from .payroll_terms_models import PayrollFixedTermsDraft  # noqa: F401
+from .payroll_contract_models import PayrollContractDraft  # noqa: F401
 from .period_models import ClosedFinancialPeriodFact, FinancialPeriod, LateFinancialPosting  # noqa: F401
 from .receivable_term_models import ReceivableTermRevision  # noqa: F401
 from .tax_rule_models import TaxRule, TaxRuleDraft  # noqa: F401
