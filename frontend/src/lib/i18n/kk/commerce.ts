@@ -581,6 +581,8 @@ export const commerce: Record<string, string> = {
   "kpiRules.overlapsTruncated": "Қабаттасатын алғашқы 50 жоба көрсетілген.",
   "kpiRules.scope": "Шарт нұсқаларын симуляторда тексеруге сақтаңыз. Сыйақы есептеу үшін ереже жариялануы керек.",
   "kpiRules.empty": "Жобалар әлі жоқ",
+  "kpiRules.effectiveDate": "Қолданылатын күн",
+  "kpiRules.exportChanged": "Таңдалған жобалар өзгерді. Жүктеп алу алдында тізімді жаңартыңыз.",
   "kpiRules.version": "{number}-нұсқа",
   "kpiRules.preview": "Симуляторда тексеру",
   "kpiRules.noEnd": "Аяқталу күні жоқ",

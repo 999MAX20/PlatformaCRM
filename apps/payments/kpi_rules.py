@@ -1,4 +1,5 @@
 """Versioned policy proposals. Drafts never generate accruals."""
+from django.conf import settings
 from django.db import transaction
 from django.db.models import OuterRef, Q, Subquery
 from django.shortcuts import get_object_or_404
@@ -8,7 +9,7 @@ from apps.branches.access import accessible_branches
 from apps.businesses.models import BusinessMember
 from apps.core.audit import write_actor_audit_log
 from apps.core.domain_errors import InvalidTransition
-from apps.core.idempotency import CRMCommandResult
+from apps.core.idempotency import CRMCommandResult, canonical_request_hash
 from apps.core.models import AuditLog
 from .kpi_rule_models import KPIRewardRule, KPIRewardRuleDraft
 
@@ -69,12 +70,43 @@ def _latest_drafts(business):
     return KPIRewardRuleDraft.objects.filter(rule__business=business, pk=Subquery(latest)).select_related("rule")
 
 
-def list_latest_drafts(business, before=None):
+def draft_selection(business, *, basis=None, effective_on=None, branch=None):
     queryset = _latest_drafts(business)
+    if basis is not None:
+        queryset = queryset.filter(basis=basis)
+    if effective_on is not None:
+        queryset = queryset.filter(starts_on__lte=effective_on).filter(Q(ends_on__isnull=True) | Q(ends_on__gte=effective_on))
+    if branch is not None:
+        queryset = queryset.filter(Q(branch_id=branch) | Q(branch__isnull=True, branch_name=""))
+    return queryset.order_by("-rule_id")
+
+
+def list_latest_drafts(business, before=None, include_export=False, **filters):
+    metadata = {}
+    if include_export:
+        export, drafts = draft_export_snapshot(business, **filters)
+        metadata["export"] = export
+        if export["state"] == "ready":
+            rows = [draft for draft in drafts if before is None or draft["rule"] < before][:101]
+            return metadata | draft_page(rows)
+    queryset = draft_selection(business, **filters)
     if before is not None:
         queryset = queryset.filter(rule_id__lt=before)
-    rows = list(queryset.order_by("-rule_id")[:101])
-    return {"items": [draft_data(row) for row in rows[:100]], "next": rows[99].rule_id if len(rows) > 100 else None}
+    return metadata | draft_page([draft_data(row) for row in queryset[:101]])
+
+
+def draft_page(rows):
+    return {"items": rows[:100], "next": rows[99]["rule"] if len(rows) > 100 else None}
+
+
+def draft_export_snapshot(business, **filters):
+    limit = settings.EXPORT_SYNC_MAX_ROWS
+    rows = list(draft_selection(business, **filters)[:limit + 1])
+    if len(rows) > limit:
+        return {"state": "too_many", "limit": limit}, []
+    drafts = [draft_data(row) for row in rows]
+    revision = canonical_request_hash([business.pk, filters, drafts])
+    return {"state": "ready", "revision": revision}, drafts
 
 
 def draft_overlaps(business, rule_id, version):

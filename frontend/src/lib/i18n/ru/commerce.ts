@@ -762,6 +762,8 @@ export const commerce: Record<string, string> = {
   "kpiRules.overlapsTruncated": "Показаны первые 50 пересекающихся черновиков.",
   "kpiRules.scope": "Сохраняйте версии условий для проверки в симуляторе. Начисление требует опубликованного правила.",
   "kpiRules.empty": "Черновиков пока нет",
+  "kpiRules.effectiveDate": "Действует на дату",
+  "kpiRules.exportChanged": "Выбранные черновики изменились. Обновите список перед выгрузкой.",
   "kpiRules.version": "Версия {number}",
   "kpiRules.preview": "Проверить в симуляторе",
   "kpiRules.noEnd": "Без даты окончания",

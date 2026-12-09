@@ -28,8 +28,27 @@ from .kpi_rule_models import KPIRewardRule, KPIRewardRuleDraft
 from .period_views import PeriodScope
 
 
-class DraftList(PeriodScope):
+class DraftCursor(PeriodScope):
     before = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
+
+
+class DraftFilters(PeriodScope):
+    basis = serializers.ChoiceField(KPIRewardRuleDraft.Bases.values, required=False)
+    effective_on = serializers.DateField(required=False)
+    branch = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
+
+
+class DraftList(DraftFilters, DraftCursor):
+    include_export = serializers.BooleanField(required=False, default=False)
+
+
+class DraftExport(DraftFilters):
+    revision = serializers.RegexField(r"^[0-9a-f]{64}$")
+
+
+class RuleDraftsChanged(APIException):
+    status_code = 409
+    default_detail = "Refresh the reward rules before downloading."
 
 
 class DraftOverlapInput(PeriodScope):
@@ -118,11 +137,38 @@ class KPIRewardRuleViewSet(viewsets.GenericViewSet):
         return Response(result.data, status=result.status_code, headers={"Cache-Control": "private, no-store"})
 
     def list(self, request):
-        _, business, data = self.scope(DraftList)
+        actor, business, data = self.scope(DraftList)
+        self.validate_draft_branch(actor, business, data.get("branch"))
         return Response(kpi_rules.list_latest_drafts(business, **data), headers={"Cache-Control": "private, no-store"})
 
+    @staticmethod
+    def validate_draft_branch(actor, business, branch):
+        if branch is not None and not accessible_branches(actor, business).filter(pk=branch).exists():
+            raise ValidationError({"branch": "Select an available branch."})
+
+    @action(detail=False, methods=["get"], url_path="csv")
+    def download_drafts(self, request):
+        actor, business, data = self.scope(DraftExport)
+        self.validate_draft_branch(actor, business, data.get("branch"))
+        revision = data.pop("revision")
+        snapshot, rows = kpi_rules.draft_export_snapshot(business, **data)
+        if snapshot.get("revision") != revision:
+            raise RuleDraftsChanged()
+        columns = ("rule", "name", "status", "version", "basis", "rate", "starts_on", "ends_on",
+                   "branch", "branch_name", "performer", "performer_name")
+        output = StringIO()
+        writer = csv.writer(output)
+        writer.writerow(columns)
+        writer.writerows([safe_csv_cell(row[column]) for column in columns] for row in rows)
+        response = HttpResponse(("\ufeff" + output.getvalue()).encode("utf-8"), content_type="text/csv; charset=utf-8",
+                                headers={"Cache-Control": "private, no-store"})
+        response["Content-Disposition"] = 'attachment; filename="kpi-rule-drafts.csv"'
+        write_audit_log(request, AuditLog.Actions.CREATE, business, business=business,
+                        metadata={"kind": "export", "entity_type": "kpi_rule_drafts", "count": len(rows)})
+        return response
+
     def retrieve(self, request, pk=None):
-        _, business, data = self.scope(DraftList)
+        _, business, data = self.scope(DraftCursor)
         rule = get_object_or_404(KPIRewardRule, business=business, pk=pk)
         versions = rule.drafts.select_related("rule").order_by("-version")
         if before := data.get("before"):

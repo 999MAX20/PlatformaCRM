@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import { saveCsv } from "./analyticsExports";
 import type { KpiBasis } from "./kpiPreview";
 import type { Id } from "../types";
 import type { AnalyticsPeriod } from "../types/analyticsWorkspace";
@@ -19,6 +20,8 @@ export type KpiRuleDraft = KpiDraftContents & {
 };
 
 type DraftPage = { items: KpiRuleDraft[]; next: number | null };
+type DraftExportState = { state: "ready"; revision: string } | { state: "too_many"; limit: number };
+export type KpiDraftFilters = { basis?: KpiBasis; effective_on?: string; branch?: Id };
 type DraftOverlap = { state: "ready" | "unavailable_scope"; items: KpiRuleDraft[]; truncated: boolean };
 export type KpiAccrualFilters = AnalyticsPeriod & { branch?: Id; member?: Id };
 type KpiAccrualScope = AnalyticsPeriod & {
@@ -38,8 +41,16 @@ type DraftCommand = { name: string } | { rule: Id; expected_version: number };
 const root = "/api/kpi-rule-drafts/";
 
 export const kpiRulesApi = {
-  list: async (business: Id, before?: number, signal?: AbortSignal) =>
-    (await apiClient.get<DraftPage>(root, { params: { business, before }, signal })).data,
+  list: async (business: Id, filters: KpiDraftFilters, before?: number, signal?: AbortSignal) =>
+    (await apiClient.get<DraftPage & { export: DraftExportState }>(root, {
+      params: { business, before, ...filters, include_export: true }, signal,
+    })).data,
+  downloadDrafts: async (business: Id, filters: KpiDraftFilters, revision: string) => {
+    const { data } = await apiClient.get<Blob>(`${root}csv/`, {
+      params: { business, ...filters, revision }, responseType: "blob",
+    });
+    saveCsv(data, "kpi-rule-drafts.csv");
+  },
   versions: async (business: Id, rule: Id, before?: number, signal?: AbortSignal) =>
     (await apiClient.get<DraftPage>(`${root}${rule}/`, { params: { business, before }, signal })).data,
   overlaps: async (business: Id, rule: Id, version: number, signal?: AbortSignal) =>

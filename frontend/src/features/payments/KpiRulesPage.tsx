@@ -1,10 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
+import { normalizeAppError } from "../../api/appError";
 import { branchesApi } from "../../api/branches";
 import type { KpiBasis } from "../../api/kpiPreview";
-import { kpiRulesApi, type KpiDraftContents, type KpiRuleDraft } from "../../api/kpiRules";
+import { kpiRulesApi, type KpiDraftContents, type KpiDraftFilters, type KpiRuleDraft } from "../../api/kpiRules";
 import { teamApi } from "../../api/team";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
@@ -42,11 +43,25 @@ function RulesWorkspace({ business, user }: { business: Business; user: Id }) {
   const [history, setHistory] = useState<KpiRuleDraft | null>(null);
   const [overlap, setOverlap] = useState<KpiRuleDraft | null>(null);
   const [cursors, setCursors] = useState<(number | undefined)[]>([undefined]);
+  const [filters, setFilters] = useState<KpiDraftFilters>({});
   const query = useQuery({
-    queryKey: ["kpi-rule-drafts", business.id, user, cursors.at(-1)],
-    queryFn: ({ signal }) => kpiRulesApi.list(business.id, cursors.at(-1), signal),
+    queryKey: ["kpi-rule-drafts", business.id, user, filters, cursors.at(-1)],
+    queryFn: ({ signal }) => kpiRulesApi.list(business.id, filters, cursors.at(-1), signal),
     retry: false, gcTime: 0,
   });
+  const downloads = useMutation({ mutationFn: (revision: string) => kpiRulesApi.downloadDrafts(business.id, filters, revision) });
+  const exportState = query.data?.export;
+  const changed = normalizeAppError(downloads.error).status === 409;
+  const branches = useQuery({
+    queryKey: ["kpi-rule-filter-branches", business.id, user],
+    queryFn: () => branchesApi.listAll({ business: business.id }),
+    enabled: query.isSuccess || Boolean(filters.branch), retry: false, gcTime: 0,
+  });
+  function updateFilter<K extends keyof KpiDraftFilters>(field: K, value: KpiDraftFilters[K]) {
+    setFilters({ ...filters, [field]: value });
+    setCursors([undefined]);
+    downloads.reset();
+  }
   useEffect(() => {
     setPageHeader({ title: t("kpiRules.title") });
     return () => setPageHeader(null);
@@ -55,9 +70,35 @@ function RulesWorkspace({ business, user }: { business: Business; user: Id }) {
     <h1 className="text-xl font-semibold lg:sr-only">{t("kpiRules.title")}</h1>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <Link className={linkStyle} to="/app/finance/kpi-preview">{t("kpiPreview.title")}</Link>
-      {query.isSuccess && <Button onClick={() => setEditor("new")}>{t("kpiRules.create")}</Button>}
+      <div className="flex flex-wrap items-center gap-2">
+        {exportState?.state === "ready" && <Button variant="secondary" isLoading={downloads.isPending}
+          disabled={query.isFetching || changed} onClick={() => downloads.mutate(exportState.revision)}>
+          {t("analyticsWorkspace.download")}
+        </Button>}
+        {query.isSuccess && <Button onClick={() => setEditor("new")}>{t("kpiRules.create")}</Button>}
+      </div>
     </div>
     <p className="text-sm text-platforma-subtle">{t("kpiRules.scope")}</p>
+    <div className="grid max-w-4xl gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <Select label={t("kpiPreview.basis")} value={filters.basis ?? ""} disabled={downloads.isPending}
+        options={[{value: "", label: t("common.all")}, ...bases.map(value => ({value, label: t(`kpiPreview.${value}`)}))]}
+        onChange={event => updateFilter("basis", (event.target.value || undefined) as KpiBasis | undefined)} />
+      <Input type="date" label={t("kpiRules.effectiveDate")} value={filters.effective_on ?? ""} disabled={downloads.isPending}
+        onChange={event => {
+          const value = event.target.value;
+          if (!value || isCalendarDate(value)) updateFilter("effective_on", value || undefined);
+        }} />
+      <Select label={t("financeReconciliation.branch")} value={filters.branch ?? ""}
+        disabled={downloads.isPending || !branches.data}
+        options={[{value: "", label: t("common.all")}, ...(branches.data ?? []).map(branch => ({value: branch.id, label: branch.name}))]}
+        onChange={event => updateFilter("branch", event.target.value ? Number(event.target.value) : undefined)} />
+    </div>
+    {branches.error && <ErrorState inFlow error={branches.error} onReadRetry={() => branches.refetch()} />}
+    {exportState?.state === "too_many" && <StatusNotice tone="info" title={t("financeAccounts.exportLimit", { limit: exportState.limit })} />}
+    {downloads.error && (changed ? <StatusNotice tone="warning" title={t("kpiRules.exportChanged")}
+      action={<Button variant="secondary" isLoading={query.isFetching} onClick={() => {
+        void query.refetch().then(result => { if (!result.error) downloads.reset(); });
+      }}>{t("common.retry")}</Button>} /> : <ErrorState inFlow error={downloads.error} />)}
     {query.isPending ? <LoadingState /> : query.error ? <ErrorState error={query.error} onReadRetry={() => query.refetch()} /> :
       query.data.items.length === 0 ? <EmptyState title={t("kpiRules.empty")} /> :
       <ul className="space-y-3">{query.data.items.map(draft => <li key={draft.rule}>

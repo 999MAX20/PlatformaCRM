@@ -582,6 +582,8 @@ export const commerce: Record<string, string> = {
   "kpiRules.overlapsTruncated": "Showing the first 50 overlapping drafts.",
   "kpiRules.scope": "Save versions of proposed terms to check in the simulator. Accrual requires a published rule.",
   "kpiRules.empty": "No drafts yet",
+  "kpiRules.effectiveDate": "Effective on",
+  "kpiRules.exportChanged": "The selected drafts changed. Refresh the list before downloading.",
   "kpiRules.version": "Version {number}",
   "kpiRules.preview": "Check in simulator",
   "kpiRules.noEnd": "No end date",
