@@ -599,6 +599,72 @@ class InternalStockTests(TestCase):
                           (third_receipt, "Confirmed Supplier")])
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_expiry_batch_previews_linked_or_unattributed_use_and_applies_only_fresh_receipts(self):
+        code = "BATCH-EXPIRY"
+        materials = [self.add(name=f"{code}-{index}", sku=f"{code}-{index}", initial="0")["id"] for index in range(5)]
+        first, second, used, changed, ambiguous = materials
+        receipt_ids = [
+            self.post("movements/", self.scope | {"kind": "receipt", "lines": [
+                self.line(material, "3") | {"receipt_details": {"lot_code": f"LOT-{material}", "unit_cost": "7"}},
+            ]})["items"][0]["id"]
+            for material in materials
+        ]
+        first_receipt, second_receipt, used_receipt, changed_receipt, ambiguous_receipt = receipt_ids
+        self.post(f"visit/{self.visit.pk}/", {"business": self.business.pk, "lines": [self.line(used, "1")]})
+        previous = self.row(ambiguous)["revision"]
+        StockMovement.objects.create(material_id=ambiguous, branch=self.branch, actor=self.owner,
+            kind=StockMovement.Kinds.COUNT, previous=3, quantity=2, lot_tracking=False)
+        self.assertEqual(previous, ambiguous_receipt)
+        day = timezone.localdate(timezone=ZoneInfo(self.business.timezone))
+        date = day - timedelta(days=1)
+        payload = self.scope | {"receipts": [first_receipt, second_receipt],
+                                "expires_on": date.isoformat(), "reason": "Original labels checked"}
+        preview_path = "receipt-expiries-preview/"
+        confirm_path = "receipt-expiries-confirm/"
+        for receipt in (used_receipt, ambiguous_receipt):
+            invalid = self.post(preview_path, payload | {"receipts": [first_receipt, receipt]}, expect=200)
+            self.assertIsNone(invalid["confirmation"])
+            self.assertTrue(next(row for row in invalid["items"] if row["receipt"] == receipt)["used"])
+
+        before = self.api.get("/api/stock/expiry/", self.scope | {"state": "unknown"}).data
+        mixed = payload | {"receipts": [first_receipt, changed_receipt]}
+        first_preview = self.post(preview_path, mixed, expect=200)
+        self.post(f"{changed}/receipt-expiry/", self.scope | {"receipt": changed_receipt, "expires_on": day.isoformat(),
+                                                              "reason": "Earlier validated expiry"}, expect=200)
+        self.post(confirm_path, mixed | {"confirmation": first_preview["confirmation"]}, expect=409)
+        self.assertIsNone(StockReceiptDetails.objects.get(movement_id=first_receipt).expires_on)
+        self.post(preview_path, payload | {"branch": self.other_branch.pk}, expect=404)
+        changes = self.post(preview_path, payload, expect=200)
+        self.assertEqual([(row["receipt"], row["expires_on"], row["used"]) for row in changes["items"]],
+                         [(first_receipt, None, False), (second_receipt, None, False)])
+        prior = list(StockMovement.objects.values())
+        confirmed = payload | {"confirmation": changes["confirmation"]}
+        self.api.force_authenticate(self.foreign)
+        self.post(confirm_path, confirmed, expect=404)
+        self.api.force_authenticate(self.owner)
+        incoming = self.post(confirm_path, confirmed, key="expiry-batch", expect=200)
+        self.assertEqual(incoming, {"receipts": [first_receipt, second_receipt], "expires_on": date.isoformat()})
+        self.assertEqual(self.post(confirm_path, confirmed, key="expiry-batch", expect=200), incoming)
+        self.post(confirm_path, confirmed, expect=409)
+        for material in (first, second):
+            item = self.row(material)
+            self.assertEqual((Decimal(item["quantity"]), Decimal(item["quantity_without_expired_lots"])), (3, 0))
+        self.assertEqual(list(StockMovement.objects.values()), prior)
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
+        self.assertEqual(AuditLog.objects.filter(metadata__kind=stock.RECEIPT_EXPIRY_AUDIT_KIND).count(), 3)
+        report_scope = self.scope | {"state": "expired"}
+        current = self.api.get("/api/stock/expiry/", report_scope).data
+        self.assertEqual([row["receipt_id"] for row in current["items"]], [first_receipt, second_receipt])
+        exported = self.api.get("/api/stock/expiry/", report_scope | {"export_revision": current["revision"]})
+        rows = csv.DictReader(io.StringIO(exported.content.decode("utf-8")))
+        self.assertEqual([(int(row["receipt_id"]), row["expires_on"], Decimal(row["unit_cost"])) for row in rows],
+                         [(first_receipt, date.isoformat(), 7), (second_receipt, date.isoformat(), 7)])
+        self.assertEqual(self.api.get("/api/stock/expiry/", self.scope | {
+            "state": "unknown", "export_revision": before["revision"],
+        }).status_code, 409)
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_external_authority_blocks_new_local_movements_but_keeps_visit_history(self):
         material = self.add(initial="0")["id"]
         line = self.line(material, "3") | {"receipt_details": {"lot_code": "BEFORE-ERP"}}
@@ -1686,6 +1752,52 @@ class StockConcurrencyTests(TransactionTestCase):
         self.assertEqual(StockMovement.objects.count(), 2)
         self.assertEqual(StockReceiptSupplier.objects.count(), 2)
         self.assertEqual(AuditLog.objects.filter(metadata__kind=stock.RECEIPT_SUPPLIER_AUDIT_KIND).count(), 2)
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_expiry_batch_and_linked_usage_cannot_both_change_the_same_receipt(self):
+        InternalStockTests.setUpTestData.__func__(type(self))
+        receipts = []
+        for code in ("EXPIRE-A", "EXPIRE-B"):
+            material = stock.add_material(actor=self.owner, business=self.business, branch=self.branch, fields={
+                "name": code, "sku": code, "barcode": "", "category": "", "unit": "piece",
+            }).resource
+            receipts.append(stock.post_movements(actor=self.owner, business=self.business, branch=self.branch,
+                kind=StockMovement.Kinds.RECEIPT, lines=[{"material": material.pk, "quantity": Decimal(2), "revision": 0,
+                                                         "receipt_details": {"lot_code": code}}]).resource)
+        expired = timezone.localdate(timezone=ZoneInfo(self.business.timezone)) - timedelta(days=1)
+        scope = {"business": self.business.pk}
+        payload = scope | {"branch": self.branch.pk, "receipts": [receipt.pk for receipt in receipts],
+                           "expires_on": expired.isoformat(), "reason": "Check packaging"}
+        api = APIClient()
+        api.force_authenticate(self.owner)
+        preview = api.post("/api/stock/receipt-expiries-preview/", payload, format="json")
+        self.assertEqual(preview.status_code, 200, preview.data)
+        payload["confirmation"] = preview.data["confirmation"]
+        barrier = Barrier(2, timeout=10)
+
+        def post(path, data):
+            close_old_connections()
+            try:
+                client = APIClient()
+                client.force_authenticate(self.owner)
+                barrier.wait()
+                return client.post(path, data, format="json", HTTP_IDEMPOTENCY_KEY=uuid4().hex).status_code
+            finally:
+                connections.close_all()
+
+        first = receipts[0]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            confirm = pool.submit(post, "/api/stock/receipt-expiries-confirm/", payload)
+            issue = pool.submit(post, f"/api/stock/visit/{self.visit.pk}/", scope | {
+                "lines": [{"material": first.material_id, "revision": first.pk, "quantity": "1"}],
+            })
+            result = (confirm.result(timeout=20), issue.result(timeout=20))
+        self.assertIn(result, ((200, 400), (409, 201)))
+        self.assertEqual(list(StockReceiptDetails.objects.filter(movement__in=receipts)
+                              .order_by("movement_id").values_list("expires_on", flat=True)),
+                         [expired, expired] if result[0] == 200 else [None, None])
+        self.assertEqual(AuditLog.objects.filter(metadata__kind=stock.RECEIPT_EXPIRY_AUDIT_KIND).count(),
+                         2 if result[0] == 200 else 0)
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_parallel_receipt_replay_posts_once_and_rejects_changed_payload(self):

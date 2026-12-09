@@ -129,7 +129,8 @@ def expiry_report(actor, business, branch, *, window, state, after, price="", su
         material = lot.movement.material
         row = {"receipt_id": lot.movement_id, "material": material.name, "sku": material.sku,
                "unit": material.unit, "lot_code": lot.lot_code, "expires_on": lot.expires_on,
-               "state": lot.expiry_state, "quantity": str(lot.remaining)}
+               "state": lot.expiry_state, "quantity": str(lot.remaining),
+               "is_receipt": lot.movement.kind == StockMovement.Kinds.RECEIPT}
         if restricted:
             row["restriction"] = "expired" if lot.expiry_state == "expired" else "required_lot_missing"
         if can_see_cost:

@@ -76,6 +76,13 @@ def clarify_receipt_expiry(*, actor, business, branch, material_id, receipt_id, 
     if receipt_has_use(receipt, details):
         raise ReceiptExpiryReviewRequired()
 
+    set_receipt_expiry(actor, business, branch, receipt, details, expires_on, reason)
+    return CRMCommandResult(data={"receipt_id": receipt.pk, "expires_on": expires_on.isoformat()},
+                            status_code=200, resource=receipt)
+
+
+def set_receipt_expiry(actor, business, branch, receipt, details, expires_on, reason):
+    """Store a checked, previously unknown expiry while the material is locked."""
     if details is None:
         StockReceiptDetails.objects.create(movement=receipt, expires_on=expires_on)
     else:
@@ -84,8 +91,6 @@ def clarify_receipt_expiry(*, actor, business, branch, material_id, receipt_id, 
     write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=receipt, business=business,
         metadata={"kind": stock.RECEIPT_EXPIRY_AUDIT_KIND, "branch_id": branch.pk, "previous_expires_on": None,
                   "expires_on": expires_on.isoformat(), "reason": reason})
-    return CRMCommandResult(data={"receipt_id": receipt.pk, "expires_on": expires_on.isoformat()},
-                            status_code=200, resource=receipt)
 
 
 @transaction.atomic
@@ -136,10 +141,14 @@ def set_receipt_supplier(actor, business, branch, receipt, supplier_name, reason
 def receipt_has_use(receipt, details):
     if details is not None and StockLotAllocation.objects.filter(receipt=details).exists():
         return True
+    return unattributed_receipt_decreases(receipt.material_id, receipt.branch_id, receipt.pk).exists()
+
+
+def unattributed_receipt_decreases(material_id, branch_id, receipt_id):
     # A decrease with no lot reference could have used part of this receipt.
     return StockMovement.objects.filter(
-        material_id=receipt.material_id, branch_id=receipt.branch_id, pk__gt=receipt.pk, quantity__lt=F("previous"),
-    ).filter(Q(lot_tracking=False) | Q(lot_allocations__receipt__isnull=True)).exists()
+        material_id=material_id, branch_id=branch_id, pk__gt=receipt_id, quantity__lt=F("previous"),
+    ).filter(Q(lot_tracking=False) | Q(lot_allocations__receipt__isnull=True))
 
 
 @transaction.atomic

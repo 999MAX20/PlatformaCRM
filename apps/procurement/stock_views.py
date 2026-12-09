@@ -15,7 +15,7 @@ from apps.core.audit import write_audit_log
 from apps.core.csv_safety import safe_csv_cell
 from apps.core.models import AuditLog
 
-from . import stock, stock_receipt_expiry, stock_returns, stock_supplier_batch
+from . import stock, stock_receipt_expiry, stock_receipt_metadata_batch, stock_returns
 from .stock_expiry import EXPIRY_STATES, EXPIRY_WINDOWS, PRICE_STATES, expiry_report
 from .stock_models import StockMaterial, StockMovement
 from .views import StrictSerializer
@@ -112,10 +112,9 @@ class ReceiptSupplierInput(BranchScope):
     reason = serializers.CharField(max_length=250)
 
 
-class ReceiptSupplierBatchInput(BranchScope):
+class ReceiptMetadataBatchInput(BranchScope):
     receipts = serializers.ListField(child=serializers.IntegerField(min_value=1, max_value=9223372036854775807),
-                                     min_length=2, max_length=stock_supplier_batch.MAX_RECEIPTS)
-    supplier_name = serializers.CharField(max_length=80, validators=[validate_printable_supplier_name])
+                                     min_length=2, max_length=stock_receipt_metadata_batch.MAX_RECEIPTS)
     reason = serializers.CharField(max_length=250)
 
     def validate_receipts(self, value):
@@ -124,7 +123,19 @@ class ReceiptSupplierBatchInput(BranchScope):
         return sorted(value)
 
 
+class ReceiptSupplierBatchInput(ReceiptMetadataBatchInput):
+    supplier_name = serializers.CharField(max_length=80, validators=[validate_printable_supplier_name])
+
+
 class ReceiptSupplierBatchConfirmInput(ReceiptSupplierBatchInput):
+    confirmation = serializers.CharField(max_length=256)
+
+
+class ReceiptExpiryBatchInput(ReceiptMetadataBatchInput):
+    expires_on = serializers.DateField()
+
+
+class ReceiptExpiryBatchConfirmInput(ReceiptExpiryBatchInput):
     confirmation = serializers.CharField(max_length=256)
 
 
@@ -327,19 +338,34 @@ class StockViewSet(viewsets.GenericViewSet):
 
     @action(detail=False, methods=["post"], url_path="receipt-suppliers-preview")
     def receipt_suppliers_preview(self, request):
-        data = validated(ReceiptSupplierBatchInput, request.data)
-        actor, business, branch = self.scoped(data)
-        payload = stock_supplier_batch.preview(actor, business, branch, receipts=data["receipts"],
-                                               supplier_name=data["supplier_name"], reason=data["reason"])
-        return Response(payload, headers={"Cache-Control": "private, no-store"})
+        return self.preview_receipt_metadata(request, ReceiptSupplierBatchInput, stock_receipt_metadata_batch.SUPPLIER)
 
     @action(detail=False, methods=["post"], url_path="receipt-suppliers-confirm")
     def receipt_suppliers_confirm(self, request):
-        data = validated(ReceiptSupplierBatchConfirmInput, request.data)
+        return self.confirm_receipt_metadata(request, ReceiptSupplierBatchConfirmInput, stock_receipt_metadata_batch.SUPPLIER)
+
+    @action(detail=False, methods=["post"], url_path="receipt-expiries-preview")
+    def receipt_expiries_preview(self, request):
+        return self.preview_receipt_metadata(request, ReceiptExpiryBatchInput, stock_receipt_metadata_batch.EXPIRY)
+
+    @action(detail=False, methods=["post"], url_path="receipt-expiries-confirm")
+    def receipt_expiries_confirm(self, request):
+        return self.confirm_receipt_metadata(request, ReceiptExpiryBatchConfirmInput, stock_receipt_metadata_batch.EXPIRY)
+
+    def preview_receipt_metadata(self, request, serializer, field):
+        data = validated(serializer, request.data)
         actor, business, branch = self.scoped(data)
-        stock_receipt_expiry.assert_receipt_supplier_access(actor, business, branch)
-        return self.command(business, "clarify_receipt_suppliers", data, lambda: stock_supplier_batch.confirm(
-            actor, business, branch, receipts=data["receipts"], supplier_name=data["supplier_name"], reason=data["reason"],
+        payload = stock_receipt_metadata_batch.preview(actor, business, branch, receipts=data["receipts"],
+                                                       field=field, value=data[field], reason=data["reason"])
+        return Response(payload, headers={"Cache-Control": "private, no-store"})
+
+    def confirm_receipt_metadata(self, request, serializer, field):
+        data = validated(serializer, request.data)
+        actor, business, branch = self.scoped(data)
+        stock_receipt_metadata_batch.assert_update_access(actor, business, branch, field)
+        action = "clarify_receipt_suppliers" if field == stock_receipt_metadata_batch.SUPPLIER else "clarify_receipt_expiries"
+        return self.command(business, action, data, lambda: stock_receipt_metadata_batch.confirm(
+            actor, business, branch, receipts=data["receipts"], field=field, value=data[field], reason=data["reason"],
             confirmation=data["confirmation"],
         ))
 

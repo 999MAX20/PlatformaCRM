@@ -66,6 +66,7 @@ export function InternalStockPage({ business, timezone }: { business: Id; timezo
     if (!reportBranch && params.has("branch")) return <ForbiddenState />;
     if (reportBranch) return <StockExpiryReport key={reportBranch.id} business={business} branch={reportBranch.id}
       branches={branches} canAddReceiptSupplier={context.data.can_add_receipt_supplier === true}
+      canAddReceiptDetails={context.data.can_add_receipt_details === true}
       setBranch={id => { setSelected(id); setParams({ view: "expiry", branch: String(id) }); }} />;
   }
   return <div className="space-y-5">
