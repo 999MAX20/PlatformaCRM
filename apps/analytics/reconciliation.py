@@ -5,12 +5,16 @@ import io
 
 from django.conf import settings
 from django.http import HttpResponse
+from rest_framework import serializers
 from rest_framework.exceptions import APIException
 
+from apps.branches.access import accessible_branches
 from apps.core.csv_safety import safe_csv_cell
 from apps.core.idempotency import canonical_request_hash
 from apps.payments.history_reconciliation import reconcile_dental_history
 from apps.payments.models import Payment
+from apps.payments.reconciliation_inputs import SOURCE, can_add_reconciliation_input, normalized_reconciliation_rows
+from apps.payments.reconciliation_models import ReconciliationInput
 
 
 ISSUE_LIMIT = 50
@@ -19,6 +23,15 @@ ISSUE_TYPES = ("missing", "conflict", "source_conflict")
 ISSUE_FIELDS = (
     "section", "issue", "source_id", "fact_id", "branch", "occurred_at", "expected", "recorded", "difference",
 )
+INPUT_FIELDS = ("reference", "input_kind", "candidate_count", "candidate_payments")
+
+
+class ReconciliationInputSerializer(serializers.Serializer):
+    branch_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
+    reference = serializers.RegexField(r"\A[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}\Z")
+    source_date = serializers.DateField()
+    kind = serializers.ChoiceField(ReconciliationInput.Kinds.values)
+    amount = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"))
 
 
 class ReconciliationChanged(APIException):
@@ -103,13 +116,41 @@ def reconciliation_csv(report, *, revision, start, end, branch_id, issue_type):
         raise ReconciliationChanged()
     rows = [row for row in report["rows"] if issue_type is None or row["issue"] == issue_type]
     buffer = io.StringIO()
+    fields = ISSUE_FIELDS
+    if report.get("source") == SOURCE:
+        buffer.write("\ufeff")
+        fields += INPUT_FIELDS
     writer = csv.writer(buffer)
-    writer.writerow(["period_start", "period_end", "branch_filter", "currency", *ISSUE_FIELDS])
+    writer.writerow(["period_start", "period_end", "branch_filter", "currency", *fields])
     for row in rows:
         writer.writerow([start, end, branch_id, report["currency"], *(
-            Decimal(row[key]) if key in ("expected", "recorded", "difference") and row[key] is not None
-            else safe_csv_cell(row[key]) for key in ISSUE_FIELDS
+            _csv_cell(row, key) for key in fields
         )])
     response = HttpResponse(buffer.getvalue(), content_type="text/csv; charset=utf-8")
     response["Content-Disposition"] = 'attachment; filename="crm-financial-reconciliation.csv"'
     return response, len(rows)
+
+
+def _csv_cell(row, key):
+    if key == "candidate_payments":
+        return " ".join(str(payment) for payment in row[key])
+    if key in ("expected", "recorded", "difference") and row[key] is not None:
+        return Decimal(row[key])
+    return safe_csv_cell(row[key])
+
+
+def build_normalized_reconciliation(business, *, actor, start, end, branches, branch_id):
+    count, rows = normalized_reconciliation_rows(business, start=start, end=end, branch_id=branch_id,
+                                                limit=min(ISSUE_LIMIT, settings.EXPORT_SYNC_MAX_ROWS))
+    report = {
+        "currency": business.currency, "timezone": business.timezone, "source": SOURCE,
+        "branches": branches, "rows": rows, "issue_count": count, "other_currency_count": 0,
+        "sections": [{"key": SOURCE, "checked_count": count, "matched_count": 0,
+                      "conflicting_count": 0, "missing_count": None}],
+    }
+    revision = canonical_request_hash([business.pk, start.isoformat(), end.isoformat(), branch_id, report])
+    input_filters = accessible_branches(actor, business, active_only=True)
+    if branch_id is not None:
+        input_filters = input_filters.filter(pk=branch_id)
+    allowed = list(input_filters.order_by("name", "pk").values("id", "name")) if can_add_reconciliation_input(actor, business) else []
+    return report | {"revision": revision, "can_add_input": bool(allowed), "input_branches": allowed}

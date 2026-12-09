@@ -258,29 +258,36 @@ def report_accrual_register(request):
     return response
 
 
-@api_view(["GET"])
+@api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
 def report_financial_reconciliation(request):
     from apps.analytics.manual_finance import can_view_manual_accruals
     from apps.analytics.reconciliation import (
-        CHARGE_SCAN_LIMIT, ISSUE_TYPES, ReconciliationChanged, build_reconciliation, reconciliation_csv,
+        CHARGE_SCAN_LIMIT, ISSUE_TYPES, ReconciliationChanged, ReconciliationInputSerializer,
+        build_normalized_reconciliation, build_reconciliation, reconciliation_csv,
     )
     from apps.analytics.workspace import workspace_period
     from apps.branches.access import accessible_branches
     from apps.payments.charge_reconciliation import ReconciliationScanLimit
     from apps.payments.history_reconciliation import RECONCILIATION_SOURCES
+    from apps.payments.reconciliation_inputs import REVIEW_ISSUES, SOURCE, add_reconciliation_input
 
     business = _resolve_business(request)
     if not can_view_manual_accruals(business, request.user):
         raise PermissionDenied()
+    if request.method == "POST":
+        form = ReconciliationInputSerializer(data=request.data)
+        form.is_valid(raise_exception=True)
+        row, created = add_reconciliation_input(actor=request.user, business=business, **form.validated_data)
+        return Response({"id": row.pk}, status=201 if created else 200, headers={"Cache-Control": "private, no-store"})
     start, end = workspace_period(business, request.query_params)
+    source = request.query_params.get("source")
+    if source is not None and source not in (*RECONCILIATION_SOURCES, SOURCE):
+        raise ValidationError({"source": "Select an available reconciliation source."})
     revision = request.query_params.get("export_revision")
     issue_type = request.query_params.get("issue")
-    if issue_type is not None and (revision is None or issue_type not in ISSUE_TYPES):
+    if issue_type is not None and (revision is None or issue_type not in (REVIEW_ISSUES if source == SOURCE else ISSUE_TYPES)):
         raise ValidationError({"issue": "Select a valid discrepancy type for export."})
-    source = request.query_params.get("source")
-    if source is not None and source not in RECONCILIATION_SOURCES:
-        raise ValidationError({"source": "Select an available reconciliation source."})
     branch_id = request.query_params.get("branch")
     branches = list(accessible_branches(request.user, business).order_by("name", "id").values("id", "name"))
     if branch_id is not None:
@@ -288,8 +295,12 @@ def report_financial_reconciliation(request):
         if not any(branch["id"] == branch_id for branch in branches):
             raise ValidationError({"branch": "Select an available branch."})
     try:
-        report = build_reconciliation(business, start=start, end_exclusive=end + timedelta(days=1),
-                                      branches=branches, branch_id=branch_id, source=source)
+        if source == SOURCE:
+            report = build_normalized_reconciliation(business, actor=request.user, start=start, end=end,
+                                                     branches=branches, branch_id=branch_id)
+        else:
+            report = build_reconciliation(business, start=start, end_exclusive=end + timedelta(days=1),
+                                          branches=branches, branch_id=branch_id, source=source)
     except ReconciliationScanLimit:
         if revision is not None:
             raise ReconciliationChanged() from None

@@ -13,6 +13,7 @@ from .payroll_terms_models import PayrollFixedTermsDraft  # noqa: F401
 from .payroll_contract_models import PayrollContractDraft  # noqa: F401
 from .period_models import ClosedFinancialPeriodFact, FinancialPeriod, LateFinancialPosting  # noqa: F401
 from .receivable_term_models import ReceivableTermRevision  # noqa: F401
+from .reconciliation_models import ReconciliationInput  # noqa: F401
 from .tax_rule_models import TaxRule, TaxRuleDraft  # noqa: F401
 
 

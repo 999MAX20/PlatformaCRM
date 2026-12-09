@@ -92,11 +92,19 @@ export type BalanceReport = {
 
 export const reconciliationSources = [
   "receipts", "refunds", "charges", "allocations", "allocation_reversals",
-  "booked_charge", "plan_charge", "plan_charge_reversal",
+  "booked_charge", "plan_charge", "plan_charge_reversal", "normalized_input",
 ] as const;
 type ReconciliationSource = typeof reconciliationSources[number];
 export type ReconciliationFilters = AnalyticsPeriod & { branch?: number; source?: ReconciliationSource };
-export type ReconciliationIssueKind = "missing" | "conflict" | "source_conflict";
+export type ReconciliationIssueKind = "missing" | "conflict" | "source_conflict"
+  | "no_candidate" | "review_required" | "ambiguous_candidates";
+export type ReconciliationInputDraft = {
+  branch_id: number;
+  reference: string;
+  source_date: string;
+  kind: "receipt" | "refund";
+  amount: string;
+};
 export type ReconciliationIssue = {
   section: string;
   issue: ReconciliationIssueKind;
@@ -108,6 +116,10 @@ export type ReconciliationIssue = {
   recorded: string | null;
   difference: string | null;
   payment_reference?: { client: number; payment: number; original: number | null };
+  reference?: string;
+  input_kind?: ReconciliationInputDraft["kind"];
+  candidate_count?: number;
+  candidate_payments?: number[];
 };
 type ReconciliationBranch = { id: number; name: string };
 export type FinancialReconciliation =
@@ -122,6 +134,8 @@ export type FinancialReconciliation =
     issue_count: number;
     other_currency_count: number;
     revision: string;
+    can_add_input?: boolean;
+    input_branches?: ReconciliationBranch[];
   };
 
 export type AccrualRow = {
