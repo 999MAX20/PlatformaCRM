@@ -9,7 +9,7 @@ from .kpi_preview import allocate_preview_reward
 from .personal_kpi import ROW_LIMIT, attributed_fact_query
 
 
-def draft_accrual_preview(business, draft, *, start, end, branches):
+def draft_accrual_preview(business, draft, *, start, end, branches, member=None):
     if (draft.branch_id is None and draft.branch_name) or (draft.performer_id is None and draft.performer_name):
         return {"state": "unavailable_scope"}
     if draft.branch_id is not None:
@@ -21,12 +21,15 @@ def draft_accrual_preview(business, draft, *, start, end, branches):
              "unattributed_count": 0}
     if applicable_start > applicable_end:
         return empty
+    if member is not None and draft.performer_id not in (None, member):
+        return empty
+    selected_member = draft.performer_id if draft.performer_id is not None else member
 
     facts = attributed_fact_query(business, start=applicable_start, end=end, basis=draft.basis, branches=branches)
     facts = facts.filter(posting_day__lte=applicable_end)
-    if draft.performer_id is not None:
+    if selected_member is not None:
         member_shares = KPIAttributionShare.objects.filter(attribution_id=OuterRef("attribution_id"),
-                                                          member_id=draft.performer_id, member__business=business)
+                                                          member_id=selected_member, member__business=business)
         facts = facts.filter(Exists(member_shares))
     facts = list(facts.order_by("posting_day", "pk").values(
         "id", "effective_date", "posting_day", "branch_id", "amount", "attribution_id",
@@ -56,14 +59,14 @@ def draft_accrual_preview(business, draft, *, start, end, branches):
         _, amounts = allocate_preview_reward(fact["amount"], draft.rate,
                                              [{"member": pk, "percent": share.percent} for pk, share in fact_shares.items()])
         confirmed_count += 1
-        for member, amount in amounts:
-            if draft.performer_id is not None and member != draft.performer_id:
+        for member_id, amount in amounts:
+            if selected_member is not None and member_id != selected_member:
                 continue
-            share = fact_shares[member]
+            share = fact_shares[member_id]
             rows.append({
                 "fact": fact["id"], "source_date": fact["effective_date"].isoformat(),
                 "posting_date": fact["posting_day"].isoformat(), "branch": fact["branch_id"],
-                "attribution_version": share.attribution.revision, "member": member,
+                "attribution_version": share.attribution.revision, "member": member_id,
                 "name": share.member.user.full_name or share.member.user.username, "share": format(share.percent, ".2f"),
                 "basis_amount": format(fact["amount"] * share.percent / 100, "f"), "preview_amount": format(amount, ".2f"),
             })

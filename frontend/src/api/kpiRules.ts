@@ -20,7 +20,7 @@ export type KpiRuleDraft = KpiDraftContents & {
 
 type DraftPage = { items: KpiRuleDraft[]; next: number | null };
 type DraftOverlap = { state: "ready" | "unavailable_scope"; items: KpiRuleDraft[]; truncated: boolean };
-export type KpiAccrualFilters = AnalyticsPeriod & { branch?: number };
+export type KpiAccrualFilters = AnalyticsPeriod & { branch?: Id; member?: Id };
 type KpiAccrualScope = AnalyticsPeriod & {
   branches: { id: Id; name: string }[]; basis: KpiBasis; currency: string;
   rule_name: string; rule_version: number; rate: string; revision: string;

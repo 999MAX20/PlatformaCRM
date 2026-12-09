@@ -15,6 +15,7 @@ from rest_framework.response import Response
 
 from apps.analytics.workspace import workspace_period
 from apps.branches.access import accessible_branches
+from apps.businesses.models import BusinessMember
 from apps.core.audit import write_audit_log
 from apps.core.csv_safety import safe_csv_cell
 from apps.core.idempotency import canonical_request_hash, run_idempotent_crm_command
@@ -39,6 +40,7 @@ class DraftAccrualInput(DraftOverlapInput):
     start = serializers.DateField(required=False)
     end = serializers.DateField(required=False)
     branch = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
+    member = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
     export_revision = serializers.RegexField(r"^[0-9a-f]{64}$", required=False)
 
 
@@ -53,13 +55,16 @@ def _accrual_csv(request, business, report):
     lines = ("fact", "source_date", "posting_date", "branch", "attribution_version", "member", "name", "share",
              "basis_amount", "preview_amount")
     totals = ("confirmed_count", "review_count", "unattributed_count")
+    member = [report["filter_member"]] if "filter_member" in report else []
     writer.writerow(["type", "start", "end", "currency", "rule", "rule_version", "basis", "rate",
-                     "filter_branch", "rule_branch", "rule_performer", *lines, *totals])
+                     "filter_branch", "rule_branch", "rule_performer", *lines, *totals,
+                     *(["filter_member"] if member else [])])
     scope = [report[field] for field in ("start", "end", "currency", "rule", "rule_version", "basis", "rate",
                                         "filter_branch", "rule_branch", "rule_performer")]
-    writer.writerow(["total", *scope, *([None] * (len(lines) - 1)), report["preview_total"], *(report[key] for key in totals)])
+    writer.writerow(["total", *scope, *([None] * (len(lines) - 1)), report["preview_total"],
+                     *(report[key] for key in totals), *member])
     for row in report["rows"]:
-        writer.writerow(["fact", *scope, *(safe_csv_cell(row[key]) for key in lines), *([None] * len(totals))])
+        writer.writerow(["fact", *scope, *(safe_csv_cell(row[key]) for key in lines), *([None] * len(totals)), *member])
     response = HttpResponse(("\ufeff" + buffer.getvalue()).encode("utf-8"), content_type="text/csv; charset=utf-8")
     response["Content-Disposition"] = 'attachment; filename="kpi-reward-preview.csv"'
     write_audit_log(request, AuditLog.Actions.CREATE, business, business=business,
@@ -146,14 +151,19 @@ class KPIRewardRuleViewSet(viewsets.GenericViewSet):
         selected = branches if branch is None else branches.filter(pk=branch)
         if branch is not None and not selected.exists():
             raise ValidationError({"branch": "Select a branch available to this business."})
+        member = data.get("member")
+        if member is not None and not BusinessMember.objects.filter(business=business, pk=member).exists():
+            raise ValidationError({"member": "Select a member available to this business."})
         required_tables = {KPIAttributionRevision._meta.db_table, KPIAttributionShare._meta.db_table}
         if required_tables <= set(connection.introspection.table_names()):
-            report = draft_accrual_preview(business, draft, start=start, end=end, branches=selected)
+            report = draft_accrual_preview(business, draft, start=start, end=end, branches=selected, member=member)
         else:
             report = {"state": "setup_required"}
         report.update(start=start.isoformat(), end=end.isoformat(), currency=business.currency, rule=draft.rule_id,
                       rule_name=draft.rule.name, rule_version=draft.version, basis=draft.basis, rate=format(draft.rate, ".2f"),
                       filter_branch=branch, rule_branch=draft.branch_id, rule_performer=draft.performer_id)
+        if member is not None:
+            report["filter_member"] = member
         report["revision"] = canonical_request_hash([business.pk, report])
         if "export_revision" in data:
             if report["state"] != "ready" or data["export_revision"] != report["revision"]:

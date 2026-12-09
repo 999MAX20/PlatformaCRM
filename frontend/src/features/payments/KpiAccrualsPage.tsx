@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router";
 
 import { saveCsv } from "../../api/analyticsExports";
 import { kpiRulesApi, type KpiAccrualFilters } from "../../api/kpiRules";
+import { teamApi } from "../../api/team";
 import { CrmPagination } from "../../components/crm/CrmPagination";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
@@ -60,6 +61,11 @@ function AccrualWorkspace({ business, user, rule, version }: { business: Busines
   const [draft, setDraft] = useState(applied);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const staff = useQuery({
+    queryKey: ["kpi-accrual-staff", business.id, user],
+    queryFn: () => teamApi.allMembers(business.id),
+    retry: false, gcTime: 0,
+  });
   const report = useQuery({
     queryKey: ["kpi-accrual-preview", business.id, user, rule, version, applied],
     queryFn: ({ signal }) => kpiRulesApi.accrualPreview(business.id, rule, version, applied, signal),
@@ -78,12 +84,13 @@ function AccrualWorkspace({ business, user, rule, version }: { business: Busines
         <h2 className="break-words font-semibold">{data.rule_name} · {t("kpiRules.version", { number: data.rule_version })}</h2>
         <p className="text-sm text-platforma-subtle">{t(`kpiPreview.${data.basis}`)} · {decimal(data.rate)} %</p>
       </div>}
-      <form className="grid items-end gap-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto]" onSubmit={event => {
+      <form className="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_auto]" onSubmit={event => {
         event.preventDefault();
         if (!valid) return;
         download.reset();
         setPage(1);
-        if (draft.start === applied.start && draft.end === applied.end && draft.branch === applied.branch) void report.refetch();
+        if (draft.start === applied.start && draft.end === applied.end && draft.branch === applied.branch
+          && draft.member === applied.member) void report.refetch();
         else setApplied(draft);
       }}>
         <DateRangePicker label={t("analyticsWorkspace.period")} today={today} max={today} allowClear={false}
@@ -92,8 +99,15 @@ function AccrualWorkspace({ business, user, rule, version }: { business: Busines
           options={[{ value: "", label: t("branches.all") }, ...(data?.branches ?? []).map(branch => ({
             value: branch.id, label: branch.name,
           }))]} onChange={event => setDraft({ ...draft, branch: Number(event.target.value) || undefined })} />
+        <Select label={t("kpiPreview.performer")} value={draft.member ?? ""}
+          options={[{ value: "", label: t("kpiRules.allPerformers") }, ...(staff.data ?? []).map(member => ({
+            value: member.id, label: member.user.full_name
+              ? `${member.user.full_name} · № ${member.id}` : `№ ${member.id}`,
+          }))]} disabled={staff.isPending || Boolean(staff.error) || download.isPending}
+          onChange={event => setDraft({ ...draft, member: Number(event.target.value) || undefined })} />
         <Button type="submit" isLoading={report.isFetching} disabled={!valid || download.isPending}>{t("kpiAccruals.calculate")}</Button>
       </form>
+      {staff.error && <ErrorState error={staff.error} onReadRetry={() => staff.refetch()} />}
     </Surface>
     {report.isPending && <LoadingState />}
     {report.error && <ErrorState error={report.error} onReadRetry={() => report.refetch()} />}
@@ -120,7 +134,7 @@ function AccrualWorkspace({ business, user, rule, version }: { business: Busines
         {data.rows.slice((page - 1) * pageSize, page * pageSize).map(row => <li key={`${row.fact}:${row.member}`}>
           <Surface padding="md" className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <strong className="break-words">{row.name}</strong>
+              <strong className="break-words">{row.name} · № {row.member}</strong>
               <span className="font-semibold">{money(row.preview_amount)}</span>
             </div>
             <p className="text-sm">{t("kpiAccruals.fact", { id: row.fact })} · {formatDay(row.posting_date)} · {
