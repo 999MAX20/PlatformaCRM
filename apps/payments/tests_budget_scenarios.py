@@ -124,7 +124,8 @@ class BudgetScenarioTests(BudgetScenarioFixtures, TestCase):
                 record_manual_payment_event(row)
             return row
 
-        terms = {"starts_on": str(today), "ends_on": str(today + timedelta(days=1)),
+        previous_day = today - timedelta(days=1)
+        terms = {"starts_on": str(previous_day), "ends_on": str(today + timedelta(days=1)),
                  "lines": [{"day": str(today), "direction": "receipt", "title": "Expected receipts", "amount": "120.00"}]}
         scenario = self.post(self.root, self.scenario | terms, "current-forecast")
         self.assertEqual(scenario.status_code, 201, scenario.data)
@@ -133,6 +134,7 @@ class BudgetScenarioTests(BudgetScenarioFixtures, TestCase):
         self.assertEqual(self.api.get(url, scope).data["cash_activity"]["state"], "empty")
         receipt = cash(visit, "90.00")
         cash(visit, "10.00", original=receipt)
+        cash(visit, "25.00", at=now - timedelta(days=1))
         cash(other_visit, "500.00")
         cash(visit, "123.00", confirmed=False)
         cash(visit, "200.00", at=now + timedelta(days=1))
@@ -147,16 +149,26 @@ class BudgetScenarioTests(BudgetScenarioFixtures, TestCase):
         detail = self.api.get(url, scope).data
         activity = detail["cash_activity"]
         self.assertEqual((activity["state"], activity["start"], activity["end"], activity["count"]),
-                         ("ready", str(today), str(today), 2))
-        self.assertEqual((activity["receipts"], activity["refunds"], activity["net"]), ("90.00", "10.00", "80.00"))
+                         ("ready", str(previous_day), str(today), 3))
+        self.assertEqual((activity["receipts"], activity["refunds"], activity["net"]), ("115.00", "10.00", "105.00"))
+        self.assertEqual(activity["days"], [
+            {"day": str(previous_day), "count": 1, "receipts": "25.00", "refunds": "0.00", "net": "25.00"},
+            {"day": str(today), "count": 2, "receipts": "90.00", "refunds": "10.00", "net": "80.00"},
+        ])
         self.assertEqual((detail["forecast_net"], detail["closing_estimate"], detail["obligations"]), ("120.00", "200.50", None))
         export = url + "export/"
         export_scope = scope | {"revision": 1, "cash_revision": activity["revision"]}
         downloaded = self.api.get(export, export_scope)
         self.assertEqual(downloaded.status_code, 200)
-        actual = next(row for row in csv.DictReader(StringIO(downloaded.content.decode("utf-8"))) if row["type"] == "crm_cash_activity")
-        self.assertEqual((actual["receipt"], actual["refund"], actual["net"], actual["expense"]), ("90.00", "10.00", "80.00", ""))
+        rows = list(csv.DictReader(StringIO(downloaded.content.decode("utf-8"))))
+        actual = next(row for row in rows if row["type"] == "crm_cash_activity")
+        self.assertEqual((actual["receipt"], actual["refund"], actual["net"], actual["expense"]), ("115.00", "10.00", "105.00", ""))
+        self.assertEqual([(row["date"], row["receipt"], row["refund"], row["net"], row["cash_count"])
+                          for row in rows if row["type"] == "crm_cash_day"], [
+            (item["day"], item["receipts"], item["refunds"], item["net"], str(item["count"])) for item in activity["days"]
+        ])
         self.assertNotIn(b"crm_cash_activity", self.api.get(export, scope | {"revision": 1}).content)
+        self.assertNotIn(b"crm_cash_day", self.api.get(export, scope | {"revision": 1}).content)
 
         with patch("apps.payments.budget_cash_activity.can_view_manual_accruals", return_value=False):
             self.assertEqual(self.api.get(url, scope).data["cash_activity"]["state"], "access_limited")
@@ -166,7 +178,7 @@ class BudgetScenarioTests(BudgetScenarioFixtures, TestCase):
         future = self.post(self.root, self.scenario | {"starts_on": str(today + timedelta(days=1)),
             "ends_on": str(today + timedelta(days=2)), "lines": []}, "future-forecast")
         self.assertEqual(self.api.get(f"{self.root}{future.data['id']}/", scope).data["cash_activity"]["state"], "future")
-        self.assertEqual(FinancialEvent.objects.count(), 6)
+        self.assertEqual(FinancialEvent.objects.count(), 7)
 
     def test_failed_audit_rolls_back_data_and_retry_reuses_command(self):
         with patch("apps.payments.budget_scenarios.write_actor_audit_log", side_effect=RuntimeError("audit unavailable")):

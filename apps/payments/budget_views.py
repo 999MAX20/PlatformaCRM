@@ -174,6 +174,9 @@ class BudgetScenarioViewSet(viewsets.GenericViewSet):
         else:
             writer.writerow([*base, "crm_cash_activity", actual.get("end"), None, actual.get("receipts"), None,
                              actual.get("net"), None, actual.get("refunds"), actual.get("start"), actual["state"], actual.get("count")])
+            for day in actual.get("days", ()):
+                writer.writerow([*base, "crm_cash_day", day["day"], None, day["receipts"], None,
+                                 day["net"], None, day["refunds"], day["day"], actual["state"], day["count"]])
         write_audit_log(request, AuditLog.Actions.CREATE, draft, business=business, metadata={"kind": "budget_forecast_export"})
         return HttpResponse(out.getvalue(), content_type="text/csv; charset=utf-8", headers=NO_STORE | {
             "Content-Disposition": 'attachment; filename="budget-forecast.csv"',

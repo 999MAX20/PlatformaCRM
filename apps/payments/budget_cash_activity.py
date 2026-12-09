@@ -1,4 +1,5 @@
 """Read the known CRM cash activity alongside, independently of the forecast."""
+from collections import Counter
 from zoneinfo import ZoneInfo
 
 from django.utils import timezone
@@ -29,5 +30,11 @@ def confirmed_budget_cash(business, actor, draft):
             rows = cashflow["rows"]
             activity = period | {"state": "ready", "count": len(rows)}
             activity.update({key: cashflow["totals"][key] for key in ("receipts", "refunds", "net")})
+            counts = Counter(row["group"] for row in rows)
+            activity["days"] = [
+                {"day": group["date"], "count": counts[group["date"]],
+                 **{key: group[key] for key in ("receipts", "refunds", "net")}}
+                for group in cashflow["groups"]
+            ]
     revision = canonical_request_hash([business.pk, draft.scenario_id, draft.revision, activity, rows])
     return activity | {"revision": revision}

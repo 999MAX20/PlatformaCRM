@@ -12,8 +12,9 @@ export type ForecastTerms = {
 type Scenario = Omit<ForecastTerms, "lines"> & {
   id: Id; revision: number; state: "draft"; kind: BudgetKind; branch: Id | null; branch_name: string | null;
 };
+type BudgetCashDay = { day: string; count: number; receipts: string; refunds: string; net: string };
 type BudgetCashActivity = { revision: string } & (
-  { state: "ready"; start: string; end: string; count: number; receipts: string; refunds: string; net: string }
+  { state: "ready"; start: string; end: string; count: number; receipts: string; refunds: string; net: string; days?: BudgetCashDay[] }
   | { state: "too_many"; start: string; end: string; limit: number }
   | { state: "empty"; start: string; end: string }
   | { state: "access_limited" | "future" }

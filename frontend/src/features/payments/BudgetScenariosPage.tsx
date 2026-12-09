@@ -168,6 +168,23 @@ function ForecastPanel({ row, onSelect, onEdit, onExport, exporting, exportError
           <dd className="font-semibold tabular-nums">{money(actual[key])}</dd>
         </div>)}
       </dl>
+      {!!actual.days?.length && <details className="border-t border-platforma-border pt-3">
+        <summary className="platforma-focus-ring cursor-pointer rounded-control font-medium">{t("budget.cashDays")}</summary>
+        <ul className="divide-y divide-platforma-border">{actual.days.map(day => {
+          const params = new URLSearchParams({ start: day.day, end: day.day });
+          if (row.branch !== null) params.set("branch", String(row.branch));
+          return <li key={day.day} className="grid gap-2 py-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+            <div className="min-w-0">
+              <p className="font-medium">{date(day.day)}</p>
+              <Link className={linkStyle} to={`/app/finance/cashflow?${params}`}
+                aria-label={t("budget.cashDayMovementDate", { date: date(day.day) })}>{t("budget.cashDayMovement", { count: day.count })}</Link>
+            </div>
+            {(["receipts", "refunds", "net"] as const).map(key => <p className="min-w-0 break-words" key={key}>
+              {t(`financeCashflow.${key}`)} · {money(day[key])}
+            </p>)}
+          </li>;
+        })}</ul>
+      </details>}
     </section> : <StatusNotice tone="info" title={actual
       ? t(`budget.cashStates.${actual.state}`, { limit: actual.state === "too_many" ? actual.limit : 0 })
       : t("budget.noActuals")} />}
