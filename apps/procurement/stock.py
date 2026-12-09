@@ -8,7 +8,7 @@ from django.db.models import F, OuterRef, Prefetch, Q, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.branches.access import accessible_branches, assert_branch_access
 from apps.businesses.access import Actions, Resources, assert_can, can, can_view_sensitive_field
@@ -16,6 +16,7 @@ from apps.businesses.capabilities import resource_is_enabled
 from apps.businesses.models import Business, RolePermission
 from apps.core.audit import write_actor_audit_log
 from apps.core.idempotency import CRMCommandResult, run_idempotent_crm_command
+from apps.core.domain_errors import DomainAPIException
 from apps.core.models import AuditLog
 from apps.core.permissions import accessible_businesses
 from apps.scheduling.models import Appointment
@@ -29,9 +30,11 @@ MAX_QUANTITY = Decimal("999999999.999")
 WHOLE_UNITS = {StockMaterial.Units.PIECE, StockMaterial.Units.PAIR, StockMaterial.Units.PACK}
 
 
-class StaleStock(APIException):
+class StaleStock(DomainAPIException):
     status_code = 409
     default_detail = "stock_changed"
+    error_code = "stock_changed"
+    category = "conflict"
 
 
 def stock_business(actor, business_id):

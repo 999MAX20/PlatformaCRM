@@ -1,13 +1,18 @@
-import { useId, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useId, useRef, useState, useSyncExternalStore } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { isAxiosError } from "axios";
 import { normalizeAppError } from "../../api/appError";
+import { readSessionIdentity } from "../../api/sessionIdentity";
 import { stockApi, stockUnits, type StockLine, type StockMaterial, type StockMovement, type StockReceiptInput, type StockUnit } from "../../api/stock";
 import { Button } from "../../components/ui/Button";
+import { useActionConfirm } from "../../components/actions/ActionConfirmProvider";
 import { Input } from "../../components/ui/Input";
 import { Select } from "../../components/ui/Select";
 import { ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { formatDate, formatDateTime } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
+import { receiptDraftSlot, receiptRetryWindow, readReceiptDraft, writeReceiptDraft, type StockReceiptDraft } from "../../lib/stockReceiptDraft";
+import { tokenStorage } from "../../lib/storage";
 import type { Id } from "../../types";
 import { useAuth } from "../auth/AuthProvider";
 import { FormShell } from "./FormShell";
@@ -37,6 +42,15 @@ export function quantityStep(unit: StockUnit) {
 
 export function stockAmount(value: string, locale: string) {
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(Number(value));
+}
+
+function subscribeToConnection(refresh: () => void) {
+  window.addEventListener("online", refresh);
+  window.addEventListener("offline", refresh);
+  return () => {
+    window.removeEventListener("online", refresh);
+    window.removeEventListener("offline", refresh);
+  };
 }
 
 export function MaterialEditor({ business, branch, categories, onClose }: { business: Id; branch: Id; categories: string[]; onClose: () => void }) {
@@ -69,21 +83,37 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
 }) {
   const { t, language } = useI18n();
   const { user } = useAuth();
+  const confirm = useActionConfirm();
+  const cache = useQueryClient();
+  const online = useSyncExternalStore(subscribeToConnection, () => navigator.onLine);
   const showDetails = kind === "receipt" && canAddReceiptDetails;
+  const material = kind === "receipt" && rows.length === 1 ? rows[0] : undefined;
+  const session = user ? readSessionIdentity(tokenStorage.getAccess()) : null;
+  const draftSlot = material && session?.sessionId && session.userId === String(user?.id)
+    ? receiptDraftSlot(session.sessionId, business, branch, material.id) : null;
+  const [localDraft, setLocalDraft] = useState(() => material
+    ? readReceiptDraft(draftSlot, material.id, showDetails, canAddReceiptCost) : null);
+  const [draftStored, setDraftStored] = useState(Boolean(localDraft));
+  const [storageError, setStorageError] = useState(false);
+  const [staleReceipt, setStaleReceipt] = useState(false);
+  const firstSentAt = localDraft?.firstSentAt ?? null;
+  const awaitingReceipt = firstSentAt !== null;
+  const expiredRetry = firstSentAt !== null && Date.now() - firstSentAt >= receiptRetryWindow;
   const receiptPreference = `platforma.stock.receipt-mode:${business}:${user?.id ?? ""}`;
   const [receiptMode, setReceiptMode] = useState<"quick" | "standard">(() => {
     try {
-      if (showDetails && user && localStorage.getItem(receiptPreference) === "standard") return "standard";
+      if (showDetails && (localDraft?.line.receipt_details || (user && localStorage.getItem(receiptPreference) === "standard"))) return "standard";
     } catch {
       // The form still works with session-only settings.
     }
     return "quick";
   });
   const [originalRows] = useState(rows);
-  const [values, setValues] = useState<Record<number, string>>({});
-  const [details, setDetails] = useState<Record<number, StockReceiptInput>>({});
+  const [values, setValues] = useState<Record<number, string>>(() => localDraft ? {[localDraft.line.material]: localDraft.line.quantity} : {});
+  const [details, setDetails] = useState<Record<number, StockReceiptInput>>(() => localDraft?.line.receipt_details
+    ? { [localDraft.line.material]: localDraft.line.receipt_details } : {});
   const [lotCounts, setLotCounts] = useState<Record<number, Record<number, string>>>({});
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState(localDraft?.reason ?? "");
   const key = useStockKey();
   const message = useStockError();
   const hasDecrease = (row: StockMaterial) => Boolean(values[row.id]) && Number(values[row.id]) < Number(row.quantity);
@@ -103,7 +133,7 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
     return showDetails ? Object.entries(value ?? {}).filter(([field, text]) =>
       text.trim() && (field !== "unit_cost" || canAddReceiptCost)) : [];
   }
-  const lines: StockLine[] = originalRows.filter(row => values[row.id] !== undefined && values[row.id] !== "")
+  const lines: StockLine[] = awaitingReceipt && localDraft ? [localDraft.line] : originalRows.filter(row => values[row.id] !== undefined && values[row.id] !== "")
     .map(row => {
       const line = { material: row.id, quantity: values[row.id], revision: row.revision };
       const entered = enteredDetails(details[row.id]);
@@ -114,16 +144,93 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
       return entered.length ? { ...line, receipt_details: Object.fromEntries(entered) } : line;
     });
   const needsReason = lines.some(line => line.lot_removals?.length);
-  return <FormShell title={t(`stock.${kind}`)} submitLabel={t("stock.post")} canSubmit={lines.length > 0 && (!needsReason || Boolean(reason.trim()))} queryKeys={["stock"]} errorMessage={message} onClose={onClose}
+  const valid = lines.length > 0 && (!needsReason || Boolean(reason.trim()));
+  const matchesDraft = Boolean(localDraft && JSON.stringify([localDraft.line, localDraft.reason]) === JSON.stringify([lines[0], reason]));
+  function receiptDraft(firstSentAt: number | null) {
+    return {
+      line: lines[0], reason, firstSentAt,
+      key: matchesDraft && localDraft ? localDraft.key : key({ lines, reason }),
+    };
+  }
+  function storeLocally() {
+    const draft = receiptDraft(null);
+    const stored = writeReceiptDraft(draftSlot, draft);
+    setStorageError(!stored);
+    if (stored) {
+      setDraftStored(true);
+      setLocalDraft(draft);
+    }
+  }
+  async function clearLocalCopy() {
+    if (!(await confirm({ title: t("stock.receiptDraftClearTitle"),
+      description: t("stock.receiptDraftClearDescription"), confirmLabel: t("actions.discardChanges"), tone: "warning" })).confirmed) return;
+    const removed = !draftSlot || writeReceiptDraft(draftSlot, null);
+    setStorageError(!removed);
+    if (!removed) return;
+    setDraftStored(false);
+    if (awaitingReceipt) onClose();
+    else setLocalDraft(null);
+  }
+  return <FormShell title={t(`stock.${kind}`)} submitLabel={t(awaitingReceipt ? "stock.receiptRetry" : "stock.post")}
+    canSubmit={valid && (!material || (online && !expiredRetry && !staleReceipt))} queryKeys={["stock"]}
+    localDraftSaved={draftStored && matchesDraft} errorMessage={staleReceipt ? () => t("stock.receiptRefresh") : message} onClose={onClose}
     save={async () => {
+      const draft = material && (awaitingReceipt ? localDraft : receiptDraft(Date.now()));
+      if (draft?.firstSentAt != null && Date.now() - draft.firstSentAt >= receiptRetryWindow) throw new Error(t("stock.receiptRetryExpired"));
+      const generation = tokenStorage.getGeneration();
+      if (draft) {
+        setDraftStored(writeReceiptDraft(draftSlot, draft));
+        setLocalDraft(draft);
+      }
       try {
-        return await stockApi.move(business, branch, kind, lines, reason, key({ lines, reason }));
+        const result = await stockApi.move(business, branch, kind, lines, reason, draft?.key ?? key({ lines, reason }));
+        if (draft && generation === tokenStorage.getGeneration()) writeReceiptDraft(draftSlot, null);
+        return result;
       } catch (error) {
+        if (draft && generation === tokenStorage.getGeneration()) {
+          const { status } = normalizeAppError(error);
+          if (status === 401 || status === 403 || status === 404) {
+            writeReceiptDraft(draftSlot, null);
+            setLocalDraft(null);
+            setDraftStored(false);
+            setValues({});
+            setDetails({});
+            setReason("");
+            void cache.invalidateQueries({ queryKey: ["stock", "context", business] });
+          } else if (status === 400 || status === 422 ||
+              (status === 409 && isAxiosError(error) && error.response?.data?.code === "stock_changed")) {
+            const rejected = { ...draft, firstSentAt: null };
+            const stored = writeReceiptDraft(draftSlot, rejected);
+            setStorageError(!stored);
+            setDraftStored(stored);
+            setLocalDraft(rejected);
+            if (status === 409) {
+              setStaleReceipt(true);
+              void cache.invalidateQueries({ queryKey: ["stock", "catalog", business, branch] });
+            }
+          }
+        }
         if (receiptMode === "quick" && lines.some(line => line.receipt_details)) setReceiptMode("standard");
         throw error;
       }
     }}>
     {kind === "count" && <p className="text-sm text-platforma-subtle">{t("stock.countHelp")}</p>}
+    {material && <div className="space-y-2 text-sm text-platforma-subtle" role="status">
+      {!online && <p>{t("stock.receiptOffline")}</p>}
+      {awaitingReceipt ? <p>{t(expiredRetry ? "stock.receiptRetryExpired" : "stock.receiptUnconfirmed")}</p> :
+        localDraft && (localDraft.line.revision !== material.revision
+          ? <p>{t("stock.receiptDraftUpdated")}</p>
+          : matchesDraft && <p>{t("stock.receiptDraftSaved")}</p>)}
+      {storageError && <p>{t("stock.receiptDraftUnavailable")}</p>}
+    </div>}
+    {material && <div className="flex flex-wrap gap-2">
+      {!awaitingReceipt && <Button type="button" variant="secondary" disabled={!valid} onClick={storeLocally}>
+        {t("stock.receiptSaveDraft")}
+      </Button>}
+      {localDraft && <Button type="button" variant="ghost" onClick={() => void clearLocalCopy()}>
+        {t("stock.receiptDraftClear")}
+      </Button>}
+    </div>}
     {showDetails && <div role="group" aria-label={t("stock.receiptDetails")} className="flex flex-wrap gap-2">
       <Button type="button" variant={receiptMode === "quick" ? "primary" : "secondary"}
         aria-pressed={receiptMode === "quick"} onClick={() => chooseReceiptMode("quick")}>{t("stock.receiptQuick")}</Button>
@@ -135,7 +242,7 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
     <div className="max-h-[50vh] space-y-3 overflow-y-auto">
       {originalRows.map(row => <div key={row.id} className="grid gap-2 border-b border-platforma-border pb-3 sm:grid-cols-2 sm:items-end">
         <div><span className="font-medium">{row.name}</span><p className="text-sm text-platforma-subtle">{t("management.stock.quantity")} {stockAmount(row.quantity, language)} {t(`stock.unit.${row.unit}`)}</p></div>
-        <Input label={`${t(kind === "count" ? "stock.actual" : "stock.incoming")} · ${row.name}`} type="number" min={kind === "count" ? "0" : quantityStep(row.unit)} step={quantityStep(row.unit)} max="999999999.999"
+        <Input label={`${t(kind === "count" ? "stock.actual" : "stock.incoming")} · ${row.name}`} type="number" min={kind === "count" ? "0" : quantityStep(row.unit)} step={quantityStep(row.unit)} max="999999999.999" readOnly={awaitingReceipt}
           value={values[row.id] ?? ""} onChange={event => setValues(current => ({ ...current, [row.id]: event.target.value }))} />
         {canCountLots && hasDecrease(row) && <CountLotFields business={business} branch={branch} material={row}
           counts={lotCounts[row.id]} setCount={(lot, quantity) => setLotCounts(current => ({
@@ -143,16 +250,16 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
           }))} />}
         {showDetails && receiptMode === "standard" &&
           <div className="grid min-w-0 gap-3 sm:col-span-2 sm:grid-cols-2">
-            <Input label={t("stock.lotCode")} maxLength={80} value={details[row.id]?.lot_code ?? ""}
+            <Input label={t("stock.lotCode")} maxLength={80} value={details[row.id]?.lot_code ?? ""} readOnly={awaitingReceipt}
               onChange={event => updateDetails(row.id, "lot_code", event.target.value)} />
-            <Input label={t("stock.expiresOn")} type="date" value={details[row.id]?.expires_on ?? ""}
+            <Input label={t("stock.expiresOn")} type="date" value={details[row.id]?.expires_on ?? ""} readOnly={awaitingReceipt}
               onChange={event => updateDetails(row.id, "expires_on", event.target.value)} />
-            {canAddReceiptCost && <Input label={`${t("stock.unitCost")} (KZT)`} type="number" min="0" max="9999999999.9999" step="0.0001"
+            {canAddReceiptCost && <Input label={`${t("stock.unitCost")} (KZT)`} type="number" min="0" max="9999999999.9999" step="0.0001" readOnly={awaitingReceipt}
               value={details[row.id]?.unit_cost ?? ""} onChange={event => updateDetails(row.id, "unit_cost", event.target.value)} />}
           </div>}
       </div>)}
     </div>
-    <Input label={t("stock.reason")} required={needsReason} value={reason} maxLength={250} onChange={event => setReason(event.target.value)} />
+    <Input label={t("stock.reason")} required={needsReason} value={reason} maxLength={250} readOnly={awaitingReceipt} onChange={event => setReason(event.target.value)} />
   </FormShell>;
 }
 

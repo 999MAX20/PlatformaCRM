@@ -33,7 +33,7 @@ export function InternalStockPage({ business, timezone }: { business: Id; timezo
     return <StockExpiryReport key={branch.id} business={business} branch={branch.id} branches={branches} setBranch={setSelected} />;
   }
   return <div className="space-y-5">
-    {branch ? <StockCatalog key={branch.id} business={business} timezone={timezone} branch={branch.id} branches={branches} categories={categories}
+    {branch ? <StockCatalog key={`${business}:${branch.id}`} business={business} timezone={timezone} branch={branch.id} branches={branches} categories={categories}
       canManage={canManage} canAddReceiptDetails={context.data.can_add_receipt_details === true}
       canAddReceiptCost={context.data.can_add_receipt_cost === true} canCountLots={context.data.can_count_lots === true}
       setBranch={setSelected} /> : <section className="space-y-3"><h2 className="text-xl font-semibold">{t("management.stock.title")}</h2>
@@ -103,7 +103,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
     {editor?.kind === "add" && <MaterialEditor business={business} branch={branch} categories={categories} onClose={close} />}
     {editor?.kind === "count" && <StockCountEditor business={business} branch={branch} rows={rows} kind="count"
       canCountLots={canCountLots} onClose={close} />}
-    {editor?.kind === "receipt" && <StockCountEditor business={business} branch={branch} rows={[editor.material]} kind="receipt"
+    {canManage && editor?.kind === "receipt" && <StockCountEditor key={`${canAddReceiptDetails}:${canAddReceiptCost}`}
+      business={business} branch={branch} rows={[editor.material]} kind="receipt"
       canAddReceiptDetails={canAddReceiptDetails} canAddReceiptCost={canAddReceiptCost} onClose={close} />}
     {editor?.kind === "history" && <StockHistory business={business} branch={branch} timezone={timezone} material={editor.material} onClose={close} />}
     {editor?.kind === "count-drafts" && <StockCountDraftsDialog business={business} branch={branch}

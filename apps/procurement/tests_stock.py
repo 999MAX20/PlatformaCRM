@@ -85,7 +85,8 @@ class InternalStockTests(TestCase):
         lines = [self.line(material, "8")]
         self.count(lines, key="same-count")
         self.count(lines, key="same-count")
-        self.count(lines, expect=409)
+        stale = self.count(lines, expect=409)
+        self.assertEqual(stale["code"], "stock_changed")
         self.post("movements/", self.scope | {"kind": "receipt", "lines": [self.line(material, "5")]})
         self.assertEqual(Decimal(self.row(material, search="gl-m")["quantity"]), 13)
         history = self.api.get(f"/api/stock/{material}/history/", self.scope).data["items"]

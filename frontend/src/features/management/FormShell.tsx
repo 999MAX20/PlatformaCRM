@@ -11,13 +11,13 @@ import type { Id } from "../../types";
 
 export const managementQueryKeys = ["management", "branches", "services", "resources", "branch-configuration", "branch-catalog", "working-hours", "available-slots"];
 
-export function FormShell({ title, onClose, save, children, dirty: controlledDirty = false, queryKeys = managementQueryKeys, submitLabel, canSubmit = true, errorMessage, onDirtyChange, onPendingChange }: { title: string; onClose: () => void; save: () => Promise<unknown>; children: ReactNode; dirty?: boolean; queryKeys?: string[]; submitLabel?: string; canSubmit?: boolean; errorMessage?: (error: unknown) => string | undefined; onDirtyChange?: (dirty: boolean) => void; onPendingChange?: (pending: boolean) => void }) {
+export function FormShell({ title, onClose, save, children, dirty: controlledDirty = false, localDraftSaved = false, queryKeys = managementQueryKeys, submitLabel, canSubmit = true, errorMessage, onDirtyChange, onPendingChange }: { title: string; onClose: () => void; save: () => Promise<unknown>; children: ReactNode; dirty?: boolean; localDraftSaved?: boolean; queryKeys?: string[]; submitLabel?: string; canSubmit?: boolean; errorMessage?: (error: unknown) => string | undefined; onDirtyChange?: (dirty: boolean) => void; onPendingChange?: (pending: boolean) => void }) {
   const { t } = useI18n();
   const formId = useId();
   const [dirty, setDirty] = useState(false);
   const [saved, setSaved] = useState(false);
   const savedRef = useRef(false);
-  const hasChanges = !saved && (dirty || controlledDirty);
+  const hasChanges = !saved && !localDraftSaved && (dirty || controlledDirty);
   const confirm = useActionConfirm();
   const cache = useQueryClient();
   const mutation = useMutation({ mutationFn: save, onSuccess: async () => {

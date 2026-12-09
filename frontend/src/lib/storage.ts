@@ -1,5 +1,6 @@
 import { readSessionIdentity } from "../api/sessionIdentity";
 import { clearLeadOfflineStorage } from "./leadOfflineStorage";
+import { clearStockReceiptDrafts } from "./stockReceiptDraft";
 
 const ACCESS_TOKEN_KEY = "ai_smb_access_token";
 const USER_EMAIL_KEY = "ai_smb_user_email";
@@ -43,6 +44,7 @@ export const tokenStorage = {
     userId = null;
     accessToken = null;
     clearLeadOfflineStorage();
+    clearStockReceiptDrafts();
     localStorage.removeItem(ACCESS_TOKEN_KEY);
     localStorage.removeItem(USER_EMAIL_KEY);
   },
