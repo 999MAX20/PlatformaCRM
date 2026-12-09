@@ -265,6 +265,10 @@ export const settings: Record<string, string> = {
   "financeCapabilities.unavailable": "Unavailable",
   "financeCapabilities.empty": "No capabilities match the selected status.",
   "financeCapabilities.open": "Open",
+  "financeCapabilities.payrollVisible": "Draft entry point is visible",
+  "financeCapabilities.payrollHidden": "Draft entry point is hidden",
+  "financeCapabilities.showPayroll": "Show payroll workspace",
+  "financeCapabilities.openPayroll": "Open employees to view payroll drafts",
   "settings.description":
     "Business, team, access and system settings for PlatformaCRM.",
   "settings.navigationTitle": "Settings sections",

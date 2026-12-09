@@ -7,6 +7,7 @@ from apps.core.domain_errors import InvalidTransition, ModuleDisabled
 
 
 MODULE_REGISTRY = PROFILE_MODULES
+PAYROLL_VISIBILITY_PREFERENCE = "finance_payroll_visibility"
 
 RESOURCE_MODULES = {
     "visit_plans": "visit_plans",

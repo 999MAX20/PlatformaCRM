@@ -265,6 +265,10 @@ export const settings: Record<string, string> = {
   "financeCapabilities.unavailable": "Недоступно",
   "financeCapabilities.empty": "По выбранному состоянию возможностей нет.",
   "financeCapabilities.open": "Открыть",
+  "financeCapabilities.payrollVisible": "Вход в черновики показан",
+  "financeCapabilities.payrollHidden": "Вход в черновики скрыт",
+  "financeCapabilities.showPayroll": "Показывать раздел вознаграждений",
+  "financeCapabilities.openPayroll": "Открыть сотрудников для просмотра вознаграждений",
   "settings.description":
     "Бизнес, команда, доступы и системные настройки PlatformaCRM.",
   "settings.navigationTitle": "Разделы настроек",

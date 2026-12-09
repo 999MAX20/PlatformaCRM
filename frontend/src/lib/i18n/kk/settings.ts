@@ -265,6 +265,10 @@ export const settings: Record<string, string> = {
   "financeCapabilities.unavailable": "Қолжетімсіз",
   "financeCapabilities.empty": "Таңдалған күйге сай мүмкіндіктер жоқ.",
   "financeCapabilities.open": "Ашу",
+  "financeCapabilities.payrollVisible": "Жобаға өту жолы көрінеді",
+  "financeCapabilities.payrollHidden": "Жобаға өту жолы жасырылған",
+  "financeCapabilities.showPayroll": "Сыйақылар бөлімін көрсету",
+  "financeCapabilities.openPayroll": "Сыйақылар жобасын көру үшін қызметкерлерді ашу",
   "settings.description":
     "PlatformaCRM бизнесі, командасы, рұқсаттары және жүйелік баптаулары.",
   "settings.navigationTitle": "Баптау бөлімдері",

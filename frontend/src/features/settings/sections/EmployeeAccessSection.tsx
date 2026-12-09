@@ -3,6 +3,7 @@ import { History, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { branchesApi } from "../../../api/branches";
+import { financePreferencesApi, payrollVisibilityKey } from "../../../api/financePreferences";
 import { teamApi, type AccessCell } from "../../../api/team";
 import { DraftGuard } from "../../../components/actions/DraftGuard";
 import { useActionConfirm } from "../../../components/actions/ActionConfirmProvider";
@@ -198,6 +199,12 @@ function PersonAccessDialog({ business, member, employees = [], canManage, canGr
     branches.all_branches || branches.branch_ids.length);
   const canOpenPayroll = canGrant && business.currency === "KZT" &&
     getPermissionScope(user, business.id, "payments", "manage") === "business";
+  const payrollVisibility = useQuery({
+    queryKey: payrollVisibilityKey(business.id),
+    queryFn: ({ signal }) => financePreferencesApi.payrollVisibility(business.id, signal),
+    enabled: Boolean(member) && canOpenPayroll,
+    retry: false,
+  });
   const save = useMutation({
     mutationFn: async () => member && revision
       ? teamApi.updateIndividualAccess({ id: member.id, updatedAt: revision, cells: changes,
@@ -247,7 +254,7 @@ function PersonAccessDialog({ business, member, employees = [], canManage, canGr
           {delivery === "whatsapp" && <Input label={t("invite.phone")} type="tel" required value={phone} onChange={event => setPhone(event.target.value)} />}
           {delivery === "telegram" && <Input label="Telegram" required value={telegram} onChange={event => setTelegram(event.target.value)} />}
         </fieldset>}
-      {member && canOpenPayroll && !dirty && !save.isPending &&
+      {member && canOpenPayroll && !payrollVisibility.isPending && payrollVisibility.data?.visible !== false && !dirty && !save.isPending &&
         <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
           to={`/app/finance/payroll/terms?member=${member.id}`}>{t("payrollFixedTerms.title")}</Link>}
       {!member && canGrant && <fieldset disabled={save.isPending}>

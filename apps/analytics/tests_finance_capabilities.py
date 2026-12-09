@@ -6,8 +6,9 @@ from rest_framework.test import APIClient
 
 from apps.accounts.google_auth_signup import create_owner_account
 from apps.branches.models import Branch, BranchAccess
-from apps.businesses.models import Business, BusinessMember
+from apps.businesses.models import Business, BusinessCapability, BusinessMember
 from apps.clients.models import Client
+from apps.core.models import AuditLog
 from apps.payments.cash_models import CashRegister
 from apps.payments.models import FinancialEvent, Payment
 from apps.payments.period_models import FinancialPeriod
@@ -18,6 +19,7 @@ from .tests_manual_finance import SelectedFinancialSourceFixtures
 @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
 class FinanceCapabilitiesTests(SelectedFinancialSourceFixtures, TestCase):
     url = "/api/analytics/finance-capabilities/"
+    preference_url = "/api/analytics/finance-capabilities/payroll-visibility/"
 
     def setUp(self):
         super().setUp()
@@ -59,9 +61,70 @@ class FinanceCapabilitiesTests(SelectedFinancialSourceFixtures, TestCase):
         self.assertEqual(allowed["kpi"], ("unavailable", False))
         self.assertEqual(allowed["tax_rules"], ("needs_review", True))
         self.assertEqual(self.api.patch(self.url, self.scope).status_code, 405)
+        preference = self.api.get(self.url, self.scope).data["payroll_visibility"]
+        self.assertEqual((preference["visible"], preference["can_change"], preference["can_open"]), (True, False, False))
+        self.assertEqual(self.api.patch(self.preference_url,
+            self.scope | {"visible": False, "revision": None}, format="json").status_code, 403)
         access.all_branches = False
         access.save(update_fields=["all_branches"])
         self.assertEqual(self.api.get(self.url, self.scope).status_code, 403)
+        member.crm_access["payments"]["manage"] = "business"
+        member.save(update_fields=["crm_access"])
+        self.assertEqual(self.api.patch(self.preference_url,
+            self.scope | {"visible": False, "revision": None}, format="json").status_code, 403)
+        access.all_branches = True
+        access.save(update_fields=["all_branches"])
+        delegated = self.api.get(self.url, self.scope).data["payroll_visibility"]
+        self.assertTrue(delegated["can_change"])
+        self.assertFalse(delegated["can_open"])
+        hidden = self.api.patch(self.preference_url, self.scope | {"visible": False, "revision": None}, format="json")
+        self.assertEqual(hidden.status_code, 200, hidden.data)
+        self.assertFalse(hidden.data["visible"])
+        self.assertEqual(self.api.get(self.preference_url, self.scope).status_code, 403)
+
+    def test_toggling_payroll_visibility_preserves_drafts_and_existing_access(self):
+        member = BusinessMember.objects.create(business=self.business, user=self.other_owner,
+            role=BusinessMember.Roles.SPECIALIST)
+        terms_url = "/api/payroll/fixed-terms/"
+        terms_scope = self.scope | {"member": member.pk}
+        for revision, amount in enumerate(("200000", "225000")):
+            saved = self.api.post(terms_url, terms_scope | {"expected_revision": revision,
+                "fixed_amount": amount, "basis": "gross", "effective_on": "2026-12-10", "reason": "Synthetic terms"},
+                format="json", HTTP_IDEMPOTENCY_KEY=uuid4().hex)
+            self.assertEqual(saved.status_code, 201, saved.data)
+        history = self.api.get(terms_url, terms_scope).data
+        self.assertEqual(history["current_revision"], 2)
+        self.assertEqual(self.api.get(self.preference_url, self.scope).data, {"visible": True, "revision": None})
+        hidden = self.api.patch(self.preference_url, self.scope | {"visible": False, "revision": None}, format="json")
+        self.assertEqual(hidden.status_code, 200, hidden.data)
+        self.assertFalse(hidden.data["visible"])
+        self.assertEqual(self.api.get(self.preference_url, self.scope).data, hidden.data)
+        self.assertFalse(self.api.get(self.url, self.scope).data["payroll_visibility"]["visible"])
+        preference_id = BusinessCapability.objects.get(business=self.business, module_key="finance_payroll_visibility").pk
+        generic_url = f"/api/business-capabilities/{preference_id}/"
+        self.assertEqual(self.api.get(generic_url, self.scope).status_code, 404)
+        self.assertEqual(self.api.patch(generic_url, {"is_enabled": True}, format="json").status_code, 404)
+        self.assertEqual(self.api.get(terms_url, terms_scope).data, history)
+        stale = self.api.patch(self.preference_url, self.scope | {"visible": True, "revision": None}, format="json")
+        self.assertEqual(stale.status_code, 409)
+        visible = self.api.patch(self.preference_url,
+            self.scope | {"visible": True, "revision": hidden.data["revision"]}, format="json")
+        self.assertEqual(visible.status_code, 200, visible.data)
+        self.assertTrue(visible.data["visible"])
+        self.assertEqual(self.api.get(terms_url, terms_scope).data, history)
+        self.assertEqual(AuditLog.objects.filter(business=self.business,
+            metadata__kind="finance_payroll_visibility").count(), 2)
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
+        self.business.refresh_from_db()
+        self.assertEqual(self.business.financial_source_mode, "manual")
+        self.assertIsNone(self.business.financial_connector_id)
+
+        self.api.force_authenticate(self.other_owner)
+        self.assertEqual(self.api.get(terms_url, terms_scope).status_code, 403)
+        self.assertEqual(self.api.get(self.preference_url, self.scope).status_code, 403)
+        self.assertEqual(self.api.get(self.preference_url, {"business": self.other_business.pk}).data,
+                         {"visible": True, "revision": None})
 
 
 @override_settings(DENTAL_MEDICAL_RELEASE_ENABLED=True, DENTAL_FINANCIAL_EVENTS_ENABLED=True)

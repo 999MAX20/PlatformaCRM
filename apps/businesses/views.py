@@ -12,7 +12,9 @@ from rest_framework.viewsets import ModelViewSet
 from apps.accounts.models import User
 from apps.billing.entitlements import EntitlementMetrics, assert_entitlement_allows
 from apps.businesses.access import employee_scope, Actions, Resources, assert_can, can, scope_queryset
-from apps.businesses.capabilities import assert_resource_enabled, ensure_business_capabilities, resource_is_enabled
+from apps.businesses.capabilities import (
+    PAYROLL_VISIBILITY_PREFERENCE, assert_resource_enabled, ensure_business_capabilities, resource_is_enabled,
+)
 from apps.businesses.models import Business, BusinessCapability, BusinessInvitation, BusinessMember, RoutingPolicy, Team, TeamMember
 from apps.businesses.member_writes import assert_member_deletable, lock_member
 from apps.businesses.serializers import (
@@ -295,7 +297,7 @@ class TeamMembershipViewSet(TeamAccessMixin, ModelViewSet):
 
 
 class BusinessCapabilityViewSet(TenantModelViewSet):
-    queryset = BusinessCapability.objects.select_related("business", "configured_by")
+    queryset = BusinessCapability.objects.exclude(module_key=PAYROLL_VISIBILITY_PREFERENCE).select_related("business", "configured_by")
     serializer_class = BusinessCapabilitySerializer
     access_resource = Resources.SETTINGS
     http_method_names = ["get", "patch", "head", "options"]

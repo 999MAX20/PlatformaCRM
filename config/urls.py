@@ -85,7 +85,7 @@ from apps.analytics.tax_preview_views import tax_example_view
 from apps.procurement.visit_cost_views import visit_cost_report
 from apps.analytics.finance_overview_views import finance_overview
 from apps.analytics.finance_sources_views import finance_sources_view
-from apps.analytics.finance_capabilities_views import finance_capabilities_view
+from apps.analytics.finance_capabilities_views import finance_capabilities_view, payroll_visibility_view
 from apps.payments.period_views import FinancialPeriodViewSet
 from apps.payments.kpi_views import kpi_simulation
 from apps.payments.kpi_rule_views import KPIRewardRuleViewSet
@@ -415,6 +415,7 @@ urlpatterns = [
     path("api/analytics/reports/finance-sources/", finance_sources_view, name="financial_sources_report"),
     path("api/analytics/reports/finance-journal/", journal_report, name="financial_operations_report"),
     path("api/analytics/finance-capabilities/", finance_capabilities_view, name="finance_capabilities"),
+    path("api/analytics/finance-capabilities/payroll-visibility/", payroll_visibility_view, name="payroll_visibility"),
     path("api/analytics/reports/kpi-preview/", kpi_simulation, name="analytics_kpi_preview"),
     path("api/analytics/reports/personal-kpi/", personal_kpi_view, name="personal_kpi"),
     path("api/analytics/reports/team-kpi/", team_kpi_view, name="team_kpi"),
