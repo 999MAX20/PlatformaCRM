@@ -32,6 +32,7 @@ export const commerce: Record<string, string> = {
   "budget.cashStates.empty": "No confirmed CRM cash activity for the elapsed dates",
   "budget.cashStates.too_many": "The window exceeds {limit} cash movements. Open Cash flow for a smaller period.",
   "budget.calendar": "Forecast by date",
+  "budget.plannedEntries": "Plan entries ({count})",
   "budget.balance": "Estimated balance",
   "budget.name": "Scenario name",
   "budget.start": "Forecast start",

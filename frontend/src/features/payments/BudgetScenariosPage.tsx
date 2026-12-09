@@ -190,13 +190,28 @@ function ForecastPanel({ row, onSelect, onEdit, onExport, exporting, exportError
       : t("budget.noActuals")} />}
     {!!row.calendar.length && <div className="space-y-2">
       <h3 className="font-semibold">{t("budget.calendar")}</h3>
-      <ul className="divide-y divide-platforma-border">{row.calendar.map(day => <li key={day.day}
-        className="grid gap-2 py-2 text-sm sm:grid-cols-[minmax(0,0.9fr)_repeat(3,minmax(0,1fr))]">
-        <p className="font-medium">{date(day.day)}</p>
-        <p>{t("budget.receipt")} · {money(day.receipt)}</p>
-        <p>{t("budget.expense")} · {money(day.expense)}</p>
-        <p>{t("budget.balance")} · {day.balance === null ? t("budget.unknown") : money(day.balance)}</p>
-      </li>)}</ul>
+      <ul className="divide-y divide-platforma-border">{row.calendar.map(day => {
+        const entries = row.lines.filter(line => line.day === day.day);
+        return <li key={`${row.id}:${row.revision}:${day.day}`} className="py-2 text-sm">
+          <details>
+            <summary className="platforma-focus-ring cursor-pointer rounded-control">
+              <span className="font-medium">{date(day.day)}</span>
+              <span className="ms-2 text-platforma-subtle">{t("budget.plannedEntries", { count: entries.length })}</span>
+            </summary>
+            <ul className="mt-2 space-y-2 border-s border-platforma-border ps-3">
+              {entries.map((entry, index) => <li key={index} className="grid gap-1 sm:grid-cols-[minmax(0,1fr)_auto]">
+                <p className="min-w-0 break-words">{entry.title}</p>
+                <p className="text-platforma-subtle">{t(`budget.${entry.direction}`)} · {money(entry.amount)}</p>
+              </li>)}
+            </ul>
+          </details>
+          <div className="mt-2 grid gap-2 sm:grid-cols-3">
+            <p>{t("budget.receipt")} · {money(day.receipt)}</p>
+            <p>{t("budget.expense")} · {money(day.expense)}</p>
+            <p>{t("budget.balance")} · {day.balance === null ? t("budget.unknown") : money(day.balance)}</p>
+          </div>
+        </li>;
+      })}</ul>
     </div>}
   </Surface>;
 }

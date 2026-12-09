@@ -32,6 +32,7 @@ export const commerce: Record<string, string> = {
   "budget.cashStates.empty": "За прошедшие даты нет подтверждённого движения денег CRM",
   "budget.cashStates.too_many": "За период больше {limit} движений. Выберите короткий интервал в ДДС.",
   "budget.calendar": "Прогноз по датам",
+  "budget.plannedEntries": "Строки плана ({count})",
   "budget.balance": "Оценка остатка",
   "budget.name": "Название сценария",
   "budget.start": "Начало прогноза",

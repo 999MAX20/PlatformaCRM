@@ -32,6 +32,7 @@ export const commerce: Record<string, string> = {
   "budget.cashStates.empty": "Өткен күндерде CRM жүйесінде расталған ақша қозғалысы жоқ",
   "budget.cashStates.too_many": "Кезеңде {limit} ақша қозғалысынан көп. Ақша қозғалысы есебінде қысқа кезеңді таңдаңыз.",
   "budget.calendar": "Күндер бойынша болжам",
+  "budget.plannedEntries": "Жоспар жолдары ({count})",
   "budget.balance": "Қалдық бағасы",
   "budget.name": "Сценарий атауы",
   "budget.start": "Болжамның басталуы",
