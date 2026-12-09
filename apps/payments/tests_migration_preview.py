@@ -11,7 +11,7 @@ from apps.branches.models import Branch, BranchAccess
 from apps.businesses.models import BusinessMember
 from apps.core.models import AuditLog
 
-from .migration_preview import FIELDS, MAX_ROWS
+from .migration_preview import CONTROL_FIELDS, FIELDS, MAX_ROWS
 from .models import FinancialEvent, Payment
 
 
@@ -75,6 +75,46 @@ class FinanceHistoryPreviewTests(SelectedFinancialSourceFixtures, TestCase):
         self.assertEqual(self.check("name,amount\nSample,50").status_code, 400)
         self.assertEqual(self.check(self.file(self.line("A1", "receipt", "1")) + '"unclosed').status_code, 400)
         self.assertEqual(self.check(self.file(*(self.line("A1", "receipt", "1") for _ in range(MAX_ROWS + 1)))).status_code, 400)
+
+    def test_compares_independent_totals_without_importing_and_ties_export_to_both_files(self):
+        second = Branch.objects.create(business=self.business, name="Synthetic second branch")
+        content = self.file(self.line("R1", "receipt", "150.10"), self.line("R2", "refund", "30.25"),
+                            self.line("R3", "receipt", "55", branch=second.pk),
+                            self.line("R4", "receipt", "25").replace(",cash-1,", ",bank-2,"))
+        header = ",".join(CONTROL_FIELDS)
+        expected = f"{header}\n{self.branch.pk},cash-1,2,150.10,30.25\n{second.pk},cash-1,1,54,0\n{second.pk},bank-2,0,0,0\n"
+        response = self.check(content, controls_csv=expected)
+        self.assertEqual(response.status_code, 200, response.data)
+        report = response.data
+        self.assertEqual(self.check(content, controls_csv=expected).data, report)
+        self.assertNotIn("comparison", self.check(content).data)
+        groups = {(row["branch"], row["account_key"]): row for row in report["comparison"]}
+        self.assertEqual({key: row["state"] for key, row in groups.items()}, {
+            (self.branch.pk, "bank-2"): "missing_expected", (self.branch.pk, "cash-1"): "matched",
+            (second.pk, "bank-2"): "missing_calculated", (second.pk, "cash-1"): "different",
+        })
+        self.assertEqual(groups[(second.pk, "bank-2")]["expected"], {"rows": 0, "received": "0.00", "refunded": "0.00"})
+        self.assertEqual(self.check(content, controls_csv=f"{header}\n").data["comparison"][0]["state"], "missing_expected")
+        for invalid in (f"{expected}{second.pk},bank-2,0,0,0\n",
+                        f"{header}\n{self.other_branch.pk},cash-1,1,50,0\n",
+                        f"{header}\n{second.pk},=bad,1,1,0\n",
+                        f"{header}\n{second.pk},cash-1,1,-1,0\n"):
+            denied = self.check(content, controls_csv=invalid)
+            self.assertEqual(denied.status_code, 400, denied.data)
+            self.assertIn("controls_csv", denied.data)
+        revision = report["revision"]
+        self.assertEqual(self.check(content, export_revision=revision).status_code, 409)
+        self.assertEqual(self.check(content, controls_csv=expected.replace(",54,", ",55,"), export_revision=revision).status_code, 409)
+        export = self.check(content, controls_csv=expected, export_revision=revision)
+        self.assertEqual(export.status_code, 200, export.data if hasattr(export, "data") else "")
+        comparisons = [row for row in csv.DictReader(StringIO(export.content.decode("utf-8"))) if row["type"] == "comparison"]
+        self.assertEqual({row["control_fingerprint"] for row in comparisons}, {report["control_fingerprint"]})
+        different = next(row for row in comparisons if row["comparison_state"] == "different")
+        self.assertEqual((different["received"], different["expected_received"]), ("55.00", "54.00"))
+        missing = next(row for row in comparisons if row["comparison_state"] == "missing_calculated")
+        self.assertEqual((missing["received"], missing["expected_received"]), ("", "0.00"))
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
 
     def test_finance_viewer_cannot_submit_or_export_history(self):
         submitted = self.file(self.line("A1", "receipt", "150"))
