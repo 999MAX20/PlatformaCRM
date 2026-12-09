@@ -148,7 +148,11 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
   const key = useStockKey();
   const message = useStockError();
   const hasDecrease = (row: StockMaterial) => Boolean(values[row.id]) && Number(values[row.id]) < Number(row.quantity);
-  function chooseReceiptMode(mode: "quick" | "standard") {
+  function reportReceiptExpiryValidity(form: HTMLFormElement | null) {
+    return form?.querySelector<HTMLInputElement>('input[type="date"]:invalid')?.reportValidity() ?? true;
+  }
+  function chooseReceiptMode(mode: "quick" | "standard", form: HTMLFormElement | null) {
+    if (mode === "quick" && !reportReceiptExpiryValidity(form)) return;
     setReceiptMode(mode);
     if (!user) return;
     try {
@@ -183,7 +187,8 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
       key: matchesDraft && localDraft ? localDraft.key : key({ lines, reason }),
     };
   }
-  function storeLocally() {
+  function storeLocally(form: HTMLFormElement | null) {
+    if (!reportReceiptExpiryValidity(form)) return;
     const draft = receiptDraft(null);
     const stored = writeReceiptDraft(draftSlot, draft);
     setStorageError(!stored);
@@ -255,7 +260,7 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
       {storageError && <p>{t("stock.receiptDraftUnavailable")}</p>}
     </div>}
     {material && <div className="flex flex-wrap gap-2">
-      {!awaitingReceipt && <Button type="button" variant="secondary" disabled={!valid} onClick={storeLocally}>
+      {!awaitingReceipt && <Button type="button" variant="secondary" disabled={!valid} onClick={event => storeLocally(event.currentTarget.form)}>
         {t("stock.receiptSaveDraft")}
       </Button>}
       {localDraft && <Button type="button" variant="ghost" onClick={() => void clearLocalCopy()}>
@@ -264,9 +269,9 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
     </div>}
     {showDetails && <div role="group" aria-label={t("stock.receiptDetails")} className="flex flex-wrap gap-2">
       <Button type="button" variant={receiptMode === "quick" ? "primary" : "secondary"}
-        aria-pressed={receiptMode === "quick"} onClick={() => chooseReceiptMode("quick")}>{t("stock.receiptQuick")}</Button>
+        aria-pressed={receiptMode === "quick"} onClick={event => chooseReceiptMode("quick", event.currentTarget.form)}>{t("stock.receiptQuick")}</Button>
       <Button type="button" variant={receiptMode === "standard" ? "primary" : "secondary"}
-        aria-pressed={receiptMode === "standard"} onClick={() => chooseReceiptMode("standard")}>{t("stock.receiptStandard")}</Button>
+        aria-pressed={receiptMode === "standard"} onClick={event => chooseReceiptMode("standard", event.currentTarget.form)}>{t("stock.receiptStandard")}</Button>
     </div>}
     {showDetails && receiptMode === "quick" && Object.values(details).some(value => enteredDetails(value).length) &&
       <p className="text-sm text-platforma-subtle">{t("stock.receiptDetailsKept")}</p>}
