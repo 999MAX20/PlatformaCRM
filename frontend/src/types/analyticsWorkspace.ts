@@ -34,15 +34,20 @@ export type MaterialCostReport = {
 
 export type CashflowMethod = "cash" | "card" | "transfer" | "other";
 export type CashflowGroup = "day" | "week" | "month";
-export type CashflowFilters = AnalyticsPeriod & { branch?: string; method?: CashflowMethod; group_by: CashflowGroup };
+export type CashflowFilters = AnalyticsPeriod & { branch?: string; method?: CashflowMethod; group_by: CashflowGroup;
+  doctor_id?: string; registrar_id?: string };
 export type CashflowTotals = { opening: null; closing: null; receipts: string; refunds: string; net: string };
 export type CashflowMovement = {
   id: number; payment: number; client: number; branch: number | null; method: CashflowMethod;
   kind: "receipt" | "refund"; amount: string; source_date: string; posting_date: string; group: string;
+  doctor_id: number | null; doctor_name: string | null; fiscal_status: "unknown";
+  registrar_id?: number | null; registrar_name?: string | null;
 };
 export type CashflowReport = {
   start: string; end: string; currency: string; group_by: CashflowGroup; revision: string;
   branches: { id: number; name: string }[];
+  doctors: { id: number; name: string | null }[];
+  registrars?: { id: number; name: string | null }[];
 } & ({ state: "too_many"; limit: number } | {
   state: "ready"; coverage: "confirmed_crm_movements"; totals: CashflowTotals;
   groups: (CashflowTotals & { date: string; revision: string })[]; rows: CashflowMovement[];

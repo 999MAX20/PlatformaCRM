@@ -17,7 +17,7 @@ import { useActiveBusiness } from "../../hooks/useBusiness";
 import { dateInTimeZone, formatDate, formatMoney } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import type { Business, Id } from "../../types";
-import type { CashflowFilters, CashflowGroup, CashflowMethod, CashflowTotals } from "../../types/analyticsWorkspace";
+import type { CashflowFilters, CashflowGroup, CashflowMethod, CashflowReport, CashflowTotals } from "../../types/analyticsWorkspace";
 import { useAuth } from "../auth/AuthProvider";
 
 const methods: CashflowMethod[] = ["cash", "card", "transfer", "other"];
@@ -77,6 +77,15 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
   const date = (value: string) => formatDate(value, "UTC", language);
   const method = (value: CashflowMethod) => t(`payments.method.${value}`);
   const money = (amount: string | null) => amount === null ? "—" : formatMoney(amount, data?.currency, language);
+  const peopleOptions = (people: CashflowReport["registrars"], selected?: string) => {
+    const options = (people ?? []).map(({ id, name }) => ({
+      value: String(id), label: name ? `${name} · #${id}` : `#${id}`,
+    }));
+    if (selected && !options.some(option => option.value === selected)) {
+      options.push({ value: selected, label: `#${selected}` });
+    }
+    return [{ value: "", label: t("common.all") }, ...options];
+  };
   const totals = (values: CashflowTotals, fields: (keyof CashflowTotals)[]) => <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
     {fields.map(key => <div key={key} className="min-w-0">
       <dt className="text-sm text-platforma-subtle">{t(`financeCashflow.${key}`)}</dt>
@@ -90,7 +99,7 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
     </Link>
     <Surface as="section" padding="md" className="space-y-3">
       <p className="text-sm text-platforma-subtle">{t("financeCashflow.scope")}</p>
-      <form className="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_repeat(3,minmax(0,1fr))_auto]"
+      <form className="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-3"
         onSubmit={event => {
           event.preventDefault();
           if (!valid) return;
@@ -98,7 +107,8 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
           setPage(1);
           download.reset();
           if (draft.start === filters.start && draft.end === filters.end && draft.branch === filters.branch
-            && draft.method === filters.method && draft.group_by === filters.group_by) void report.refetch();
+            && draft.method === filters.method && draft.group_by === filters.group_by
+            && draft.doctor_id === filters.doctor_id && draft.registrar_id === filters.registrar_id) void report.refetch();
           else setFilters(draft);
         }}>
         <DateRangePicker label={t("analyticsWorkspace.period")} today={today} max={today} allowClear={false}
@@ -114,6 +124,12 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
         <Select label={t("financeCashflow.group")} value={draft.group_by}
           options={groups.map(value => ({ value, label: t(`financeCashflow.${value}`) }))}
           onChange={event => setDraft({ ...draft, group_by: event.target.value as CashflowGroup })} />
+        <Select label={t("financeCashflow.doctor")} value={draft.doctor_id || ""}
+          options={peopleOptions(report.data?.doctors, draft.doctor_id)}
+          onChange={event => setDraft({ ...draft, doctor_id: event.target.value || undefined })} />
+        {report.data?.registrars && <Select label={t("financeCashflow.registrar")} value={draft.registrar_id || ""}
+          options={peopleOptions(report.data.registrars, draft.registrar_id)}
+          onChange={event => setDraft({ ...draft, registrar_id: event.target.value || undefined })} />}
         <Button type="submit" isLoading={report.isFetching} disabled={!valid || download.isPending}>{t("financeCashflow.show")}</Button>
       </form>
     </Surface>
@@ -128,7 +144,10 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
       {data.rows.length === 0 ? <EmptyState title={t("financeCashflow.empty")} /> :
         <Surface as="section" padding="md" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-semibold">{t("financeCashflow.movements")}</h2>
+            <div>
+              <h2 className="font-semibold">{t("financeCashflow.movements")}</h2>
+              <p className="text-sm text-platforma-subtle">{t("payments.count", { count: filtered.length })}</p>
+            </div>
             <Button variant="secondary" isLoading={download.isPending && !download.variables?.group}
               disabled={download.isPending || report.isFetching || Boolean(download.error)}
               onClick={() => download.mutate({ revision: data.revision })}>{t("financeCashflow.export")}</Button>
@@ -156,8 +175,18 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
                 {row.source_date !== row.posting_date && <p className="text-sm text-platforma-subtle">
                   {t("financePeriods.sourceDate")} {date(row.source_date)}
                 </p>}
+                {row.doctor_name && <p className="text-sm text-platforma-subtle">
+                  {t("financeCashflow.doctor")} · {row.doctor_name}
+                </p>}
+                {row.registrar_name && <p className="text-sm text-platforma-subtle">
+                  {t("financeCashflow.registrar")} · {row.registrar_name}
+                </p>}
+                {row.fiscal_status === "unknown" &&
+                  <p className="text-sm text-platforma-subtle">{t("financeCashflow.unknownFiscalStatus")}</p>}
                 <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
-                  to={`/app/payments?client=${row.client}`}>{t("financeCashflow.paymentJournal")}</Link>
+                  to={`/app/payments?client=${row.client}&payment=${row.payment}`}>
+                  {t("financeReconciliation.openPayment", { id: row.payment })}
+                </Link>
               </div>
               <p className="font-semibold tabular-nums">{money(row.kind === "refund" ? `-${row.amount}` : row.amount)}</p>
             </li>)}

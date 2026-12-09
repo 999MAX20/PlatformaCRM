@@ -12,7 +12,7 @@ from apps.analytics.tests_manual_finance import SelectedFinancialSourceFixtures
 from apps.branches.models import Branch, BranchAccess
 from apps.businesses.models import BusinessMember
 from apps.core.models import AuditLog
-from apps.scheduling.models import Appointment, VisitPlan
+from apps.scheduling.models import Appointment, Resource, VisitPlan
 from .financial_events import record_manual_payment_event, record_plan_allocation_event
 from .models import FinancialEvent, Payment, PlanAllocation, PlanTerms
 
@@ -31,14 +31,16 @@ class CashflowReportTests(SelectedFinancialSourceFixtures, TestCase):
         self.previous = datetime(2025, 12, 31, 18, 40, tzinfo=UTC)
         self.next_month = datetime(2025, 12, 31, 19, 10, tzinfo=UTC)
 
-    def add_movement(self, amount, *, at, branch, kind="receipt", original=None, plan=None, method="cash"):
+    def add_movement(self, amount, *, at, branch, kind="receipt", original=None, plan=None, method="cash",
+                     doctor=None, registrar=None):
         payment = self.payment(amount, occurred_at=at, kind=kind, original=original)
-        appt = Appointment.objects.create(business=self.business, client=self.person, branch=branch,
+        appt = Appointment.objects.create(business=self.business, client=self.person, branch=branch, resource=doctor,
             start_at=at, end_at=at + timedelta(minutes=30))
         payment.appointment = appt
         payment.method = method
         payment.plan = plan
-        payment.save(update_fields=["appointment", "method", "plan"])
+        payment.created_by = registrar or self.owner
+        payment.save(update_fields=["appointment", "method", "plan", "created_by"])
         record_manual_payment_event(payment)
         FinancialEvent.objects.filter(payment=payment).update(recorded_at=at)
         return payment
@@ -139,6 +141,57 @@ class CashflowReportTests(SelectedFinancialSourceFixtures, TestCase):
         self.assertEqual(self.report(branch=foreign.pk).status_code, 400)
         self.api.force_authenticate(self.other_owner)
         self.assertEqual(self.report().status_code, 403)
+
+    def test_daily_payment_filters_and_csv_follow_appointment_and_registrar_permissions(self):
+        doctor = Resource.objects.create(business=self.business, name="First clinician")
+        other_doctor = Resource.objects.create(business=self.business, name="Second clinician")
+        foreign_doctor = Resource.objects.create(business=self.other_business, name="Foreign clinician")
+        member = BusinessMember.objects.create(business=self.business, user=self.other_owner, role="manager",
+            crm_access={resource: {"view": "business"} for resource in
+                        ("analytics", "appointments", "billing", "clients", "payments", "team")})
+        BranchAccess.objects.create(member=member, all_branches=True)
+        cash = self.add_movement("90", at=self.next_month, branch=self.first, doctor=doctor)
+        refund = self.add_movement("15", at=self.next_month, branch=self.first, doctor=doctor,
+                                   kind="refund", original=cash)
+        self.add_movement("12", at=self.next_month, branch=self.first, doctor=other_doctor)
+        self.add_movement("18", at=self.next_month, branch=self.first, doctor=doctor, registrar=self.other_owner)
+        self.add_movement("22", at=self.next_month, branch=self.first, doctor=doctor, method="card")
+        self.add_movement("39", at=self.next_month, branch=self.second, doctor=doctor)
+
+        self.api.force_authenticate(self.other_owner)
+        filters = {"start": "2026-01-01", "end": "2026-01-01", "branch": self.first.pk, "method": "cash",
+                   "doctor_id": doctor.pk, "registrar_id": self.owner.pk}
+        response = self.report(**filters)
+        self.assertEqual(response.status_code, 200, response.data)
+        report = response.data
+        self.assertEqual((report["totals"]["receipts"], report["totals"]["refunds"], report["totals"]["net"]),
+                         ("90.00", "15.00", "75.00"))
+        self.assertEqual([item["payment"] for item in report["rows"]], [cash.pk, refund.pk])
+        self.assertEqual({item["fiscal_status"] for item in report["rows"]}, {"unknown"})
+        self.assertEqual({item["id"] for item in report["doctors"]}, {doctor.pk, other_doctor.pk})
+        self.assertEqual({item["id"] for item in report["registrars"]}, {self.owner.pk, self.other_owner.pk})
+        export = filters | {"export_revision": report["revision"]}
+        download = self.report(**export)
+        self.assertEqual(download.status_code, 200)
+        self.assertEqual(
+            [(row["payment"], row["doctor_id"], row["registrar_id"], row["fiscal_status"])
+             for row in csv.DictReader(StringIO(download.content.decode("utf-8")))],
+            [(str(payment.pk), str(doctor.pk), str(self.owner.pk), "unknown") for payment in (cash, refund)],
+        )
+        self.assertEqual(self.report(**(export | {"doctor_id": other_doctor.pk})).status_code, 409)
+        self.assertEqual(self.report(**(filters | {"doctor_id": foreign_doctor.pk})).data["rows"], [])
+
+        member.crm_access["team"] = {"view": "none"}
+        member.save(update_fields=["crm_access"])
+        self.assertEqual(self.report(**export).status_code, 403)
+        filters.pop("registrar_id")
+        visible = self.report(**filters)
+        self.assertEqual(visible.status_code, 200, visible.data)
+        self.assertNotIn("registrars", visible.data)
+        self.assertNotIn("registrar_name", visible.data["rows"][0])
+        restricted = self.report(**filters, export_revision=visible.data["revision"])
+        self.assertEqual(restricted.status_code, 200)
+        self.assertNotIn(b"registrar_id", restricted.content.splitlines()[0])
 
     def test_group_download_matches_exact_visible_movements_and_validates_version(self):
         december = self.add_movement("60.00", at=self.previous, branch=self.first)

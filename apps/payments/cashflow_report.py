@@ -3,8 +3,9 @@ from collections import defaultdict
 from datetime import timedelta
 from decimal import Decimal
 
-from django.db.models import F, Q
+from django.db.models import Case, F, Q, When
 
+from apps.scheduling.models import Resource
 from .models import FinancialEvent, Payment
 from .posted_facts import posted_facts_until
 
@@ -33,7 +34,8 @@ def _money_summary(amounts):
     }
 
 
-def confirmed_cashflow(business, *, start, end, branch, method, group_by):
+def confirmed_cashflow(business, *, start, end, branch, method, group_by,
+                       doctor_id=None, registrar_id=None, show_registrar=False, include_people=False, include_details=False):
     scope = posted_facts_until(business, end).filter(
         kind__in=(FinancialEvent.Kinds.RECEIPT, FinancialEvent.Kinds.REFUND),
         payment__business=business, payment__client__business=business, payment__source="manual",
@@ -45,24 +47,54 @@ def confirmed_cashflow(business, *, start, end, branch, method, group_by):
         scope = scope.filter(branch_id=branch)
     if method is not None:
         scope = scope.filter(payment__method=method)
+    if include_details:
+        appointment = Q(payment__appointment__business=business, payment__appointment__client_id=F("payment__client_id"),
+                        payment__appointment__resource__business=business,
+                        payment__appointment__resource__resource_type=Resource.ResourceTypes.STAFF)
+        scope = scope.annotate(
+            doctor=Case(When(appointment, then=F("payment__appointment__resource_id"))),
+            doctor_name=Case(When(appointment, then=F("payment__appointment__resource__name"))),
+        )
+    people = {}
+    if include_people:
+        people["doctors"] = _people(scope, "doctor", "doctor_name")
+        if show_registrar:
+            people["registrars"] = _people(scope, "payment__created_by_id", "payment__created_by__full_name")
+    if doctor_id is not None:
+        scope = scope.filter(doctor=doctor_id)
+    if registrar_id is not None:
+        scope = scope.filter(payment__created_by_id=registrar_id)
+    doctor_fields = ("doctor", "doctor_name") if include_details else ()
+    registrar_fields = ("payment__created_by_id", "payment__created_by__full_name") if show_registrar else ()
     facts = list(scope.order_by("posting_day", "id").values_list(
         "id", "payment_id", "kind", "amount", "branch_id", "payment__method",
-        "effective_date", "posting_day", "payment__client_id",
+        "effective_date", "posting_day", "payment__client_id", *doctor_fields, *registrar_fields,
     )[:MAX_MOVEMENTS + 1])
     if len(facts) > MAX_MOVEMENTS:
-        return {"state": "too_many", "limit": MAX_MOVEMENTS}
+        return people | {"state": "too_many", "limit": MAX_MOVEMENTS}
     total, buckets, rows = _sums(), defaultdict(_sums), []
-    for fact, payment, kind, amount, location, channel, source_day, posting_day, client in facts:
+    for fact, payment, kind, amount, location, channel, source_day, posting_day, client, *details in facts:
         bucket = _bucket_start(posting_day, group_by)
         total[kind] += amount
         buckets[bucket][kind] += amount
-        rows.append({
+        row = {
             "id": fact, "payment": payment, "kind": kind, "amount": format(amount, ".2f"), "branch": location,
             "method": channel, "source_date": source_day.isoformat(), "posting_date": posting_day.isoformat(),
             "group": bucket.isoformat(), "client": client,
-        })
-    return {
+        }
+        if include_details:
+            doctor, doctor_name, *registrar = details
+            row.update({"doctor_id": doctor, "doctor_name": doctor_name, "fiscal_status": "unknown"})
+            if show_registrar:
+                row.update(zip(("registrar_id", "registrar_name"), registrar, strict=True))
+        rows.append(row)
+    return people | {
         "state": "ready", "coverage": "confirmed_crm_movements", "totals": _money_summary(total),
         "groups": [{"date": day.isoformat(), **_money_summary(amounts)} for day, amounts in buckets.items()],
         "rows": rows,
     }
+
+
+def _people(scope, identifier, name):
+    return [{"id": pk, "name": label} for pk, label in scope.exclude(**{f"{identifier}__isnull": True})
+            .order_by(name, identifier).values_list(identifier, name).distinct()[:MAX_MOVEMENTS]]
