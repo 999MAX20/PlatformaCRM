@@ -2,10 +2,12 @@ import csv
 from datetime import UTC, date, datetime, timedelta
 from io import StringIO
 
+from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 
 from apps.analytics.tests_manual_finance import SelectedFinancialSourceFixtures
-from apps.branches.models import Branch
+from apps.branches.models import Branch, BranchAccess
+from apps.businesses.models import BusinessMember
 from apps.scheduling.models import Appointment, VisitPlan
 from .financial_events import record_manual_payment_event, record_plan_allocation_event
 from .models import FinancialEvent, PlanAllocation, PlanTerms
@@ -70,6 +72,52 @@ class FinanceJournalTests(SelectedFinancialSourceFixtures, TestCase):
         self.assertEqual(self.api.get(self.url, download | {"kind": "allocation"}).status_code, 409)
         self.api.force_authenticate(self.other_owner)
         self.assertEqual(self.api.get(self.url, download).status_code, 403)
+
+    def test_journal_filters_exact_author_and_requires_team_scope_for_author_export(self):
+        self.owner.full_name = "=Same author"
+        self.owner.save(update_fields=["full_name"])
+        other = get_user_model().objects.create_user(username="journal-author", email="journal-author@example.test",
+            full_name=self.owner.full_name)
+        BusinessMember.objects.create(business=self.business, user=other, role=BusinessMember.Roles.ACCOUNTANT)
+        _, first = self.payment_for("31.00", when=self.before, branch=self.first)
+        _, second = self.payment_for("41.00", when=self.before, branch=self.first)
+        _, unknown = self.payment_for("51.00", when=self.after, branch=self.second)
+        FinancialEvent.objects.filter(pk=second.pk).update(actor=other)
+        FinancialEvent.objects.filter(pk=unknown.pk).update(actor=None)
+
+        full = self.api.get(self.url, self.scope)
+        self.assertEqual(full.status_code, 200, full.data)
+        self.assertEqual(full.data["authors"], [{"id": actor.pk, "name": "=Same author"}
+            for actor in sorted((self.owner, other), key=lambda user: user.pk)])
+        self.assertIsNone(next(row for row in full.data["rows"] if row["id"] == unknown.pk)["author_id"])
+        filters = self.scope | {"kind": "receipt", "branch": self.first.pk, "author_id": other.pk}
+        chosen = self.api.get(self.url, filters).data
+        self.assertEqual([(row["id"], row["author_id"], row["amount"]) for row in chosen["rows"]],
+                         [(second.pk, other.pk, "41.00")])
+        self.assertEqual([row["id"] for row in self.api.get(self.url, filters | {"author_id": self.owner.pk}).data["rows"]],
+                         [first.pk])
+        self.assertFalse(self.api.get(self.url, filters | {"branch": self.second.pk}).data["rows"])
+        file_params = filters | {"export_revision": chosen["revision"]}
+        exported = self.api.get(self.url, file_params)
+        self.assertEqual(exported.status_code, 200)
+        rows = list(csv.DictReader(StringIO(exported.content.decode("utf-8"))))
+        self.assertEqual([(row["id"], row["author_id"], row["author_name"]) for row in rows],
+                         [(str(second.pk), str(other.pk), "'=Same author")])
+        self.assertEqual(self.api.get(self.url, file_params | {"author_id": self.owner.pk}).status_code, 409)
+
+        permissions = {key: {"view": "business"} for key in ("payments", "clients", "billing", "analytics", "appointments")}
+        member = BusinessMember.objects.create(business=self.business, user=self.other_owner,
+            role=BusinessMember.Roles.ACCOUNTANT, crm_access=permissions | {"team": {"view": "business"}})
+        BranchAccess.objects.create(member=member, all_branches=True)
+        self.api.force_authenticate(self.other_owner)
+        self.assertEqual(self.api.get(self.url, file_params).status_code, 200)
+        member.crm_access = permissions | {"team": {"view": "none"}}
+        member.save(update_fields=["crm_access"])
+        self.assertEqual(self.api.get(self.url, file_params).status_code, 403)
+        plain = self.api.get(self.url, self.scope)
+        self.assertEqual(plain.status_code, 200, plain.data)
+        self.assertNotIn("authors", plain.data)
+        self.assertNotIn("author_id", plain.data["rows"][0])
 
     def test_late_operation_only_appears_in_the_selected_posting_period(self):
         payment, fact = self.payment_for("15.00", when=self.before, branch=self.first)

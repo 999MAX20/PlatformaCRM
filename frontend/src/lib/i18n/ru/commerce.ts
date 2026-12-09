@@ -374,6 +374,8 @@ export const commerce: Record<string, string> = {
   "financeJournal.scope": "Проведённые факты CRM. В реестре отдельно указаны поступления, возвраты, начисления и зачёты.",
   "financeJournal.kind": "Тип операции",
   "financeJournal.number": "Номер записи",
+  "financeJournal.author": "Автор записи",
+  "financeJournal.authorUnknown": "Автор не указан",
   "financeJournal.empty": "За выбранный период нет проведённых фактов",
   "financeJournal.entries": "Проведённые операции",
   "financeJournal.receipt": "Поступление",

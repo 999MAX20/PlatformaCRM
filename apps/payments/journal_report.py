@@ -60,7 +60,7 @@ def journal_visit_scope(scope, business):
     )
 
 
-def confirmed_journal(business, *, start, end, branch, kind, fact):
+def confirmed_journal(business, *, start, end, branch, kind, fact, author_id=None, show_author=False, include_authors=False):
     scope = journal_visit_scope(posted_journal_facts(business, start=start, end=end, branch=branch), business).annotate(
         source_client_id=Case(
             When(payment__business=business, payment__client__business=business, then=F("payment__client_id")),
@@ -70,22 +70,34 @@ def confirmed_journal(business, *, start, end, branch, kind, fact):
         scope = scope.filter(kind__in=JOURNAL_GROUPS[kind])
     elif kind is not None:
         scope = scope.filter(kind=kind)
+    metadata = {}
+    if include_authors:
+        candidates = scope.exclude(actor_id__isnull=True).order_by("actor__full_name", "actor_id").values_list(
+            "actor_id", "actor__full_name",
+        ).distinct()[:MAX_JOURNAL_ROWS]
+        metadata["authors"] = [{"id": pk, "name": name} for pk, name in candidates]
     if fact is not None:
         scope = scope.filter(pk=fact)
+    if author_id is not None:
+        scope = scope.filter(actor_id=author_id)
     fields = list(dict.fromkeys(field for _, field in SOURCES.values()))
+    author_fields = ("actor_id", "actor__full_name") if show_author else ()
     facts = list(scope.order_by("-posting_day", "-pk").values(
         "id", "kind", "amount", "branch_id", "effective_date", "posting_day", "source_visit_id",
-        "source_client_id", *fields,
+        "source_client_id", *fields, *author_fields,
     )[:MAX_JOURNAL_ROWS + 1])
     if len(facts) > MAX_JOURNAL_ROWS:
-        return {"state": "too_many", "limit": MAX_JOURNAL_ROWS}
+        return metadata | {"state": "too_many", "limit": MAX_JOURNAL_ROWS}
     rows = []
     for row in facts:
         source, field = SOURCES[row["kind"]]
-        rows.append({
+        item = {
             "id": row["id"], "kind": row["kind"], "amount": format(row["amount"], ".2f"),
             "branch": row["branch_id"], "source": source, "source_id": row[field],
             "source_date": row["effective_date"].isoformat(), "posting_date": row["posting_day"].isoformat(),
             "visit": row["source_visit_id"], "client": row["source_client_id"],
-        })
-    return {"state": "ready", "coverage": "confirmed_crm_facts", "rows": rows}
+        }
+        if show_author:
+            item.update({"author_id": row["actor_id"], "author_name": row["actor__full_name"]})
+        rows.append(item)
+    return metadata | {"state": "ready", "coverage": "confirmed_crm_facts", "rows": rows}

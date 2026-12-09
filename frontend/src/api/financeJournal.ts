@@ -6,14 +6,16 @@ const rowKinds = [
   "receipt", "refund", "charge", "booked_charge", "plan_charge", "plan_charge_reversal", "allocation", "allocation_reversal",
 ] as const;
 export const journalKinds = [...rowKinds, "charges", "accruals"] as const;
-export type JournalFilters = AnalyticsPeriod & { branch?: string; kind?: typeof journalKinds[number]; fact?: string };
+export type JournalFilters = AnalyticsPeriod & { branch?: string; kind?: typeof journalKinds[number]; fact?: string; author_id?: string };
 export type JournalRow = {
   id: Id; kind: typeof rowKinds[number]; amount: string; branch: Id | null; visit: Id | null; client: Id | null;
   source: "payment" | "calculation" | "booking_basis" | "plan_step" | "correction" | "allocation";
   source_id: Id; source_date: string; posting_date: string;
+  author_id?: Id | null; author_name?: string | null;
 };
 type JournalReport = AnalyticsPeriod & {
   currency: string; revision: string; branches: { id: Id; name: string }[];
+  authors?: { id: Id; name: string }[];
 } & ({ state: "ready"; rows: JournalRow[] } | { state: "too_many"; limit: number });
 const url = "/api/analytics/reports/finance-journal/";
 

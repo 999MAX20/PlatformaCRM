@@ -72,19 +72,25 @@ function JournalWorkspace({ business, user }: { business: Business; user: Id }) 
     draft.start <= draft.end && draft.end <= today && (!draft.fact || /^[1-9]\d{0,18}$/.test(draft.fact));
   const data = report.isPlaceholderData || report.error ? undefined : report.data;
   const rows = data?.state === "ready" ? data.rows.slice((page - 1) * pageSize, page * pageSize) : [];
+  const authorOptions = report.data?.authors?.map(({ id, name }) => ({
+    value: String(id), label: name ? `${name} · #${id}` : `#${id}`,
+  }));
+  if (authorOptions && draft.author_id && !authorOptions.some(option => option.value === draft.author_id)) {
+    authorOptions.push({ value: draft.author_id, label: `#${draft.author_id}` });
+  }
   return <section className="min-w-0 space-y-4" data-testid="finance-journal">
     <h1 className="text-xl font-semibold lg:sr-only">{t("financeJournal.title")}</h1>
     <Link className={linkStyle} to="/app/analytics?tab=finance">{t("analyticsWorkspace.finance")}</Link>
     <Surface as="section" padding="md" className="space-y-3">
       <p className="text-sm text-platforma-subtle">{t("financeJournal.scope")}</p>
-      <form className="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_repeat(3,minmax(0,1fr))_auto]"
+      <form className={`grid items-end gap-3 md:grid-cols-2 ${authorOptions ? "xl:grid-cols-3" : "xl:grid-cols-[minmax(0,1.2fr)_repeat(3,minmax(0,1fr))_auto]"}`}
         onSubmit={event => {
           event.preventDefault();
           if (!valid) return;
           setPage(1);
           download.reset();
           if (draft.start === filters.start && draft.end === filters.end && draft.branch === filters.branch
-            && draft.kind === filters.kind && draft.fact === filters.fact) void report.refetch();
+            && draft.kind === filters.kind && draft.fact === filters.fact && draft.author_id === filters.author_id) void report.refetch();
           else setFilters(draft);
         }}>
         <DateRangePicker label={t("analyticsWorkspace.period")} today={today} max={today} allowClear={false}
@@ -100,6 +106,9 @@ function JournalWorkspace({ business, user }: { business: Business; user: Id }) 
           }))]} onChange={event => setDraft({ ...draft, kind: (event.target.value || undefined) as JournalFilters["kind"] })} />
         <Input label={t("financeJournal.number")} type="text" inputMode="numeric" maxLength={19} value={draft.fact || ""}
           onChange={event => setDraft({ ...draft, fact: event.target.value.trim() || undefined })} />
+        {authorOptions && <Select label={t("financeJournal.author")} value={draft.author_id || ""}
+          options={[{ value: "", label: t("common.all") }, ...authorOptions]}
+          onChange={event => setDraft({ ...draft, author_id: event.target.value || undefined })} />}
         <Button type="submit" isLoading={report.isFetching} disabled={!valid || download.isPending}>{t("financeCashflow.show")}</Button>
       </form>
     </Surface>
@@ -127,6 +136,9 @@ function JournalWorkspace({ business, user }: { business: Business; user: Id }) 
                 <p className="text-sm text-platforma-subtle">{formatDate(row.posting_date, "UTC", language)} · {branch || t("financeReconciliation.noBranch")}</p>
                 {row.source_date !== row.posting_date && <p className="text-sm">{t("financePeriods.sourceDate")} {formatDate(row.source_date, "UTC", language)}</p>}
                 <p className="text-sm">{t(`financeJournal.source.${row.source}`, { id: row.source_id })}</p>
+                {row.author_id !== undefined && <p className="text-sm text-platforma-subtle">
+                  {row.author_id === null ? t("financeJournal.authorUnknown") : `${row.author_name ? `${row.author_name} · ` : ""}#${row.author_id}`}
+                </p>}
                 {to && <Link className={linkStyle} to={to}>
                   {t(row.client ? "financeCashflow.paymentJournal" : "financeMaterialCosts.openVisit")}
                 </Link>}
