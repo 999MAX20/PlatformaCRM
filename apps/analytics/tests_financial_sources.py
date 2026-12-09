@@ -1,6 +1,6 @@
 from dataclasses import replace
 import csv
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from io import StringIO
 from unittest.mock import patch
@@ -226,7 +226,49 @@ class FinancialSourceContractTests(TestCase):
         self.assertEqual(payload["last_successful_sync_at"], self.updated_at.isoformat())
         self.assertEqual(payload["net_receipts"], "300.00")
         self.snapshots = []
-        self.assert_unavailable(self.financial(), "no_verified_snapshot")
+        self.assert_unavailable(self.financial(), "sync_failed")
+
+    def test_selected_failed_source_retains_only_its_verified_snapshot_and_reason(self):
+        client = Client.objects.create(business=self.business, full_name="Synthetic manual client")
+        Payment.objects.create(business=self.business, client=client, amount=Decimal("9876.54"), currency="KZT",
+            kind="receipt", method="cash", occurred_at=datetime.combine(self.start + timedelta(days=6), time(9), UTC),
+            submission_id=uuid4(), request_hash="manual-ignored")
+        other = BusinessConnector.objects.create(
+            business=self.business, provider="1c", name="Independent source", capability="finance", status="connected")
+        verified_other = ConnectorSyncRun.objects.create(business=self.business, connector=other, mode="pull",
+            status="succeeded", finished_at=self.updated_at)
+        other_snapshot = replace(self.snapshot, connector_id=other.pk, sync_run_id=verified_other.pk, receipts=Decimal("7654.32"))
+        failed = ConnectorSyncRun.objects.create(business=self.business, connector=self.connector, mode="pull",
+            status="failed", finished_at=timezone.now(), error="Private synthetic failure diagnostic")
+        partial = replace(self.snapshot, sync_run_id=failed.pk, complete=False, receipts=Decimal("6543.21"))
+        self.snapshots = [self.snapshot, partial, other_snapshot]
+
+        finance = self.financial()
+        self.assertEqual((finance["state"], finance["reason"], finance["net_receipts"]), ("stale", "sync_failed", "300.00"))
+        self.assertEqual(finance["source"]["id"], self.connector.pk)
+        endpoint = "reports/finance-sources"
+        previous = self.response(endpoint).data
+        self.assertEqual(previous["accounting"]["verified_at"], self.updated_at.isoformat())
+
+        self.snapshots = [partial, other_snapshot]
+        self.assert_unavailable(self.financial(), "sync_failed")
+        current = self.response(endpoint)
+        self.assertEqual(current.status_code, 200, current.data)
+        self.assertEqual(current.data["accounting"], {"state": "unavailable", "reason": "sync_failed", "verified_at": None})
+        self.assertNotContains(current, "Private synthetic failure diagnostic")
+        self.assertEqual(self.response(endpoint, export_revision=previous["revision"]).status_code, 409)
+        exported = self.response(endpoint, export_revision=current.data["revision"])
+        self.assertEqual(exported.status_code, 200)
+        coverage = next(csv.DictReader(StringIO(exported.content.decode("utf-8"))))
+        self.assertEqual((coverage["selected_connector"], coverage["accounting_state"], coverage["accounting_reason"]),
+                         (str(self.connector.pk), "unavailable", "sync_failed"))
+        for private in (b"9876.54", b"7654.32", b"6543.21", b"Private synthetic failure diagnostic"):
+            self.assertNotIn(private, exported.content)
+
+    def test_connector_for_another_capability_cannot_become_accounting_source(self):
+        self.connector.capability = BusinessConnector.Capabilities.SALES
+        self.connector.save(update_fields=["capability"])
+        self.assert_unavailable(self.financial(), "no_source")
 
     def test_stopped_and_overdue_refresh_retain_data_without_invented_ttl(self):
         for status in ("disconnected", "disabled"):

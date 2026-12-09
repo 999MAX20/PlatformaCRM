@@ -12,6 +12,12 @@ from apps.integrations.models import BusinessConnector, ConnectorSyncRun
 from apps.integrations.providers.registry import get_financial_source_reader
 
 
+FAILED_SOURCE_STATUSES = {
+    BusinessConnector.Statuses.ERROR, BusinessConnector.Statuses.FAILED,
+    BusinessConnector.Statuses.EXPIRED_CREDENTIALS, BusinessConnector.Statuses.NEEDS_ATTENTION,
+}
+
+
 def financial_report(business, *, user, start_date, end_date, now=None):
     now = now or timezone.now()
     result = {
@@ -32,7 +38,9 @@ def financial_report(business, *, user, start_date, end_date, now=None):
 
     if not business.financial_connector_id:
         return {**result, "reason": "no_source"}
-    connectors = list(BusinessConnector.objects.filter(business=business, pk=business.financial_connector_id))
+    connectors = list(BusinessConnector.objects.filter(
+        business=business, pk=business.financial_connector_id, capability=BusinessConnector.Capabilities.FINANCE,
+    ))
     supported = [(connector, get_financial_source_reader(connector.provider)) for connector in connectors]
     supported = [(connector, reader) for connector, reader in supported if reader is not None]
     if not supported:
@@ -63,6 +71,8 @@ def financial_report(business, *, user, start_date, end_date, now=None):
                 and run.finished_at is not None and run.finished_at <= now):
             verified.append((run, snapshot))
     if not verified:
+        if _sync_failed(connector, latest_run):
+            return {**result, "reason": "sync_failed"}
         loading = connector.status == BusinessConnector.Statuses.SYNCING or (
             latest_run is not None and latest_run.status in {ConnectorSyncRun.Statuses.QUEUED, ConnectorSyncRun.Statuses.RUNNING}
         )
@@ -95,12 +105,12 @@ def _valid_snapshot(snapshot, business, connector, start_date, end_date):
     return True
 
 
+def _sync_failed(connector, run=None):
+    return connector.status in FAILED_SOURCE_STATUSES or (run is not None and run.status == ConnectorSyncRun.Statuses.FAILED)
+
+
 def _stale_reason(connector, snapshot_run, latest_run, now):
-    failed = {
-        BusinessConnector.Statuses.ERROR, BusinessConnector.Statuses.FAILED,
-        BusinessConnector.Statuses.EXPIRED_CREDENTIALS, BusinessConnector.Statuses.NEEDS_ATTENTION,
-    }
-    if connector.status in failed:
+    if _sync_failed(connector):
         return "sync_failed"
     if connector.status not in {BusinessConnector.Statuses.CONNECTED, BusinessConnector.Statuses.SYNCING}:
         return "sync_stopped"
