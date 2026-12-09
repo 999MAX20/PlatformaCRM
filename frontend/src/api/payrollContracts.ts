@@ -14,6 +14,14 @@ export type PayrollContractDraft = Omit<PayrollContractTerms, "signed_on" | "end
   created_by: Id | null; created_at: string;
 };
 
+type PayrollContractReview = {
+  contract: Id;
+  revision: number;
+  state: "review_required";
+  reason: "conflicting_basis" | "basis_unconfirmed" | "basis_not_found" | "text_unavailable";
+  signals: { basis: "gross" | "net"; paragraph: number }[];
+};
+
 type ContractList = {
   state: "ready" | "setup_required"; member: Id; can_upload: boolean; items: PayrollContractDraft[]; next: number | null;
 };
@@ -33,6 +41,8 @@ export const payrollContractsApi = {
       headers: { "Content-Type": "multipart/form-data", "Idempotency-Key": key },
     })).data;
   },
+  review: async (business: Id, member: Id, contract: Id) =>
+    (await apiClient.get<PayrollContractReview>(`${root}${contract}/review/`, { params: { business, member } })).data,
   download: async (business: Id, member: Id, contract: PayrollContractDraft) => {
     const { data } = await apiClient.get<Blob>(`${root}${contract.id}/download/`, {
       params: { business, member }, responseType: "blob",

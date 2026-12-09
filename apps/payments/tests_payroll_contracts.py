@@ -16,6 +16,7 @@ from apps.core.tests_file_scanning import clean_result
 
 from .models import FinancialEvent, Payment
 from .payroll_contract_models import PayrollContractDraft
+from .payroll_terms_models import PayrollFixedTermsDraft
 from .tests_payroll_terms import FixedTermsFixture
 
 
@@ -25,6 +26,17 @@ def synthetic_pdf(width=100):
     result = BytesIO()
     document.write(result)
     return result.getvalue()
+
+
+def synthetic_docx(*paragraphs):
+    from docx import Document
+
+    document = Document()
+    for paragraph in paragraphs:
+        document.add_paragraph(paragraph)
+    output = BytesIO()
+    document.save(output)
+    return output.getvalue()
 
 
 class PayrollContractsTests(FixedTermsFixture, TestCase):
@@ -46,6 +58,61 @@ class PayrollContractsTests(FixedTermsFixture, TestCase):
 
     def download(self, draft, **scope):
         return self.api.get(f"{self.url}{draft['id']}/download/", self.scope | scope)
+
+    def review(self, draft, **scope):
+        return self.api.get(f"{self.url}{draft['id']}/review/", self.scope | scope)
+
+    @patch("apps.core.file_scanning.scan_stream", side_effect=clean_result)
+    def test_conflicting_salary_basis_is_private_read_only_and_requires_review(self, scanner):
+        result = self.upload(filename="Terms.docx", mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                             content=synthetic_docx("Оклад gross 123456", "Тот же оклад 123456 на руки"))
+        self.assertEqual(result.status_code, 201, result.data)
+        draft = result.data
+        attachment = PayrollContractDraft.objects.get(pk=draft["id"]).attachment
+        self.assertEqual(self.review(draft).status_code, 423)
+        self.assertEqual(scan_attachment(attachment.pk, self.business.pk), "clean")
+        scanner.assert_called_once()
+
+        response = self.review(draft)
+        expected = {"contract": draft["id"], "revision": 1, "state": "review_required", "reason": "conflicting_basis",
+                    "signals": [{"basis": "gross", "paragraph": 1}, {"basis": "net", "paragraph": 2}]}
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data, expected)
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        self.assertEqual(self.review(draft).data, expected)
+        self.assertEqual(self.api.post(f"{self.url}{draft['id']}/review/", self.scope, format="json").status_code, 405)
+        self.assertEqual(self.review(draft, member=self.namesake.pk).status_code, 404)
+        foreign = BusinessMember.objects.get(business=self.other_business, user=self.other_owner)
+        self.api.force_authenticate(self.other_owner)
+        self.assertEqual(self.review(draft, business=self.other_business.pk, member=foreign.pk).status_code, 404)
+        self.employee.crm_access = {"payments": {"view": "business", "manage": "business"}}
+        self.employee.save(update_fields=["crm_access"])
+        self.api.force_authenticate(self.employee.user)
+        self.assertEqual(self.review(draft).status_code, 403)
+        self.assertEqual(PayrollContractDraft.objects.count(), 1)
+        self.assertFalse(PayrollFixedTermsDraft.objects.exists())
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
+
+    @patch("apps.core.file_scanning.scan_stream", side_effect=clean_result)
+    def test_contract_review_does_not_confirm_a_single_signal_or_guess_missing_text(self, _scanner):
+        word_mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        samples = [
+            ("Basis.docx", word_mime, synthetic_docx("До удержаний"), "basis_unconfirmed", [{"basis": "gross", "paragraph": 1}]),
+            ("Unknown.docx", word_mime, synthetic_docx("Оклад согласуем отдельно"), "basis_not_found", []),
+            ("Image.pdf", "application/pdf", synthetic_pdf(), "text_unavailable", []),
+        ]
+        for filename, mime, content, reason, signals in samples:
+            with self.subTest(filename=filename):
+                result = self.upload(filename=filename, mime=mime, content=content)
+                self.assertEqual(result.status_code, 201, result.data)
+                attachment = PayrollContractDraft.objects.get(pk=result.data["id"]).attachment
+                self.assertEqual(scan_attachment(attachment.pk, self.business.pk), "clean")
+                review = self.review(result.data)
+                self.assertEqual(review.status_code, 200, review.data)
+                self.assertEqual(review.data["state"], "review_required")
+                self.assertEqual(review.data["reason"], reason)
+                self.assertEqual(review.data["signals"], signals)
 
     def test_versions_file_replay_and_duplicate_contents_are_private_drafts(self):
         token = uuid4().hex

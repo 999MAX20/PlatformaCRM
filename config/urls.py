@@ -97,7 +97,7 @@ from apps.payments.budget_views import BudgetScenarioViewSet
 from apps.payments.payables_views import payables_preview, payables_preview_csv
 from apps.payments.payroll_terms_views import payroll_fixed_terms_view
 from apps.payments.payroll_preview_views import payroll_example_view
-from apps.payments.payroll_contract_views import payroll_contract_download, payroll_contracts_view
+from apps.payments.payroll_contract_views import payroll_contract_download, payroll_contract_review, payroll_contracts_view
 from apps.payments.tax_rule_views import TaxRulesViewSet
 from apps.payments.journal_views import journal_report
 from apps.analytics.workspace_records import report_records
@@ -405,6 +405,7 @@ urlpatterns = [
     path("api/payroll/example/", payroll_example_view, name="payroll_example"),
     path("api/payroll/contracts/", payroll_contracts_view, name="payroll_contracts"),
     path("api/payroll/contracts/<int:contract_id>/download/", payroll_contract_download, name="payroll_contract_download"),
+    path("api/payroll/contracts/<int:contract_id>/review/", payroll_contract_review, name="payroll_contract_review"),
     path("api/analytics/reports/material-costs/", visit_cost_report, name="financial_material_costs"),
     path("api/analytics/reports/finance-overview/", finance_overview, name="financial_overview"),
     path("api/analytics/reports/profit-loss/", profit_loss_report, name="financial_profit_loss"),

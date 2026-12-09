@@ -12,6 +12,7 @@ from apps.core.file_scanning import open_clean_attachment
 from apps.core.models import AuditLog
 
 from .payroll_contract_models import PayrollContractDraft
+from .payroll_contract_review import review_contract_basis
 from .payroll_contracts import (
     ContractStorageUnavailable, contracts_available, draft_data, payroll_contract_selection, upload_contract,
 )
@@ -69,9 +70,7 @@ def payroll_contracts_view(request):
     return Response(draft_data(draft), status=code, headers=NO_STORE)
 
 
-@api_view(["GET"])
-@permission_classes([IsAuthenticated])
-def payroll_contract_download(request, contract_id):
+def _private_contract(request, contract_id):
     form = PayrollFixedTermsScope(data=request.query_params)
     form.is_valid(raise_exception=True)
     business = payroll_terms_business(request.user, form.validated_data["business"])
@@ -79,6 +78,13 @@ def payroll_contract_download(request, contract_id):
     if not contracts_available():
         raise ContractStorageUnavailable()
     draft = get_object_or_404(payroll_contract_selection(business, member), pk=contract_id)
+    return business, member, draft
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def payroll_contract_download(request, contract_id):
+    business, member, draft = _private_contract(request, contract_id)
     blob = draft.attachment
     source = open_clean_attachment(blob)
     try:
@@ -89,3 +95,13 @@ def payroll_contract_download(request, contract_id):
         raise
     return FileResponse(source, as_attachment=True, filename=draft.filename, content_type=blob.content_type,
                         headers=NO_STORE | {"X-Content-Type-Options": "nosniff"})
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def payroll_contract_review(request, contract_id):
+    business, member, draft = _private_contract(request, contract_id)
+    result = review_contract_basis(draft)
+    write_actor_audit_log(actor=request.user, business=business, instance=draft, action=AuditLog.Actions.DOWNLOAD,
+        metadata={"kind": "payroll_contract_basis_review", "member": member.pk, "revision": draft.revision})
+    return Response(result, headers=NO_STORE)

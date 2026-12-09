@@ -45,6 +45,7 @@ export function PayrollContractsDialog({ business, user, member, close }: { busi
   });
   const download = useMutation({ mutationFn: (draft: Parameters<typeof payrollContractsApi.download>[2]) =>
     payrollContractsApi.download(business.id, member, draft) });
+  const review = useMutation({ mutationFn: (contract: Id) => payrollContractsApi.review(business.id, member, contract) });
   const date = (value: string) => formatDate(value, "UTC", language);
   const data = contracts.isSuccess ? contracts.data : undefined;
   const saving = upload.isPending;
@@ -92,8 +93,24 @@ export function PayrollContractsDialog({ business, user, member, close }: { busi
             </p>}
             <p className="text-sm text-platforma-subtle">{formatDateTime(draft.created_at, business.timezone, true, language)}</p>
             <p className="text-sm">{t(`payrollContracts.scan.${draft.scan_status}`)}</p>
-            {draft.can_download && <Button variant="secondary" isLoading={download.isPending && download.variables?.id === draft.id}
-              disabled={download.isPending} onClick={() => download.mutate(draft)}>{t("payrollContracts.download")}</Button>}
+            {draft.can_download && <>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="secondary" isLoading={review.isPending && review.variables === draft.id}
+                  disabled={review.isPending} onClick={() => review.mutate(draft.id)}>{t("payrollContracts.review.action")}</Button>
+                <Button variant="secondary" isLoading={download.isPending && download.variables?.id === draft.id}
+                  disabled={download.isPending} onClick={() => download.mutate(draft)}>{t("payrollContracts.download")}</Button>
+              </div>
+              {review.variables === draft.id && review.error && <ErrorState inFlow error={review.error} />}
+              {review.data?.contract === draft.id && <StatusNotice tone="warning" title={t("payrollContracts.review.required")}
+                description={<>
+                  <p>{t(`payrollContracts.review.${review.data.reason}`)}</p>
+                  {review.data.signals.length > 0 && <ul className="mt-2 space-y-1">
+                    {review.data.signals.map(signal => <li key={signal.basis}>
+                      {t(`payrollFixedTerms.${signal.basis}`)} · {t("payrollContracts.review.paragraph", { number: signal.paragraph })}
+                    </li>)}
+                  </ul>}
+                </>} />}
+            </>}
           </li>)}
         </ul>}
         {(cursors.length > 1 || data.next !== null) && <div className="flex flex-wrap gap-2">
