@@ -2,11 +2,15 @@ import csv
 from datetime import date, datetime, UTC, timedelta
 from decimal import Decimal
 from io import StringIO
+from unittest.mock import patch
+from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from django.test import TestCase, override_settings
 
 from apps.analytics.tests_manual_finance import SelectedFinancialSourceFixtures
-from apps.branches.models import Branch
+from apps.branches.models import Branch, BranchAccess
+from apps.businesses.models import BusinessMember
 from apps.core.models import AuditLog
 from apps.scheduling.models import Appointment, VisitPlan
 from .financial_events import record_manual_payment_event, record_plan_allocation_event
@@ -42,6 +46,59 @@ class CashflowReportTests(SelectedFinancialSourceFixtures, TestCase):
     def report(self, **params):
         return self.api.get(self.url, {"business": self.business.pk, "start": "2025-12-01",
             "end": "2026-01-31", **params})
+
+    def add_bulk_test_receipts(self, count):
+        at = self.next_month
+        day = at.astimezone(ZoneInfo(self.business.timezone)).date()
+        visit = Appointment.objects.create(business=self.business, client=self.person, branch=self.first,
+            start_at=at, end_at=at + timedelta(minutes=30))
+        payments = Payment.objects.bulk_create([
+            Payment(business=self.business, client=self.person, appointment=visit, kind=Payment.Kinds.RECEIPT,
+                amount=Decimal("1.25"), currency="KZT", occurred_at=at, method=Payment.Methods.CASH,
+                submission_id=uuid4(), request_hash="synthetic-cashflow", created_by=self.owner)
+            for _ in range(count)
+        ])
+        with patch("django.utils.timezone.now", return_value=at):
+            FinancialEvent.objects.bulk_create([
+                FinancialEvent(business=self.business, branch=self.first, payment=payment, kind=payment.kind,
+                    amount=payment.amount, currency=payment.currency, occurred_at=at, effective_date=day,
+                    business_timezone=self.business.timezone, correlation_id=str(payment.submission_id), actor=self.owner)
+                for payment in payments
+            ])
+
+    def test_versioned_cashflow_export_matches_all_thousand_rows_and_rechecks_scope(self):
+        self.add_bulk_test_receipts(1000)
+        self.add_movement("73.00", at=self.next_month, branch=self.second)
+        member = BusinessMember.objects.create(business=self.business, user=self.other_owner, role="manager",
+            crm_access={resource: {"view": "business"} for resource in
+                        ("analytics", "appointments", "billing", "clients", "payments")})
+        grant = BranchAccess.objects.create(member=member, all_branches=True)
+        grant.branches.add(self.first)
+        self.api.force_authenticate(self.other_owner)
+        filters = {"branch": self.first.pk}
+        response = self.report(**filters)
+        self.assertEqual(response.status_code, 200, response.data)
+        report = response.data
+        self.assertEqual(len(report["rows"]), 1000)
+        self.assertEqual(report["totals"]["net"], "1250.00")
+        query = filters | {"export_revision": report["revision"]}
+        download = self.report(**query)
+        self.assertEqual(download.status_code, 200, download.content[:500])
+        rows = list(csv.DictReader(StringIO(download.content.decode("utf-8"))))
+        self.assertEqual([row["id"] for row in rows], [str(row["id"]) for row in report["rows"]])
+        self.assertEqual({row["branch"] for row in rows}, {str(self.first.pk)})
+        self.assertEqual(sum(Decimal(row["amount"]) for row in rows), Decimal(report["totals"]["net"]))
+        self.add_movement("2.00", at=self.next_month, branch=self.second)
+        self.assertEqual(self.report(**query).content, download.content)
+        self.add_movement("2.00", at=self.next_month, branch=self.first)
+        self.assertEqual(self.report(**query).status_code, 409)
+        current_revision = self.report(**filters).data["revision"]
+        grant.all_branches = False
+        grant.save(update_fields=["all_branches"])
+        self.assertEqual(self.report(**filters).status_code, 403)
+        denied = self.report(**(filters | {"export_revision": current_revision}))
+        self.assertEqual(denied.status_code, 403)
+        self.assertNotIn("attachment", denied.get("Content-Disposition", ""))
 
     def test_report_sums_published_money_by_date_branch_and_method(self):
         plan = VisitPlan.objects.create(business=self.business, client=self.person,
