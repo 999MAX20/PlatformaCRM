@@ -1,5 +1,7 @@
 from django.test import TestCase
 
+from apps.businesses.models import BusinessMember
+
 from .models import FinancialEvent, Payment
 from .payroll_terms_models import PayrollFixedTermsDraft
 from .tests_payroll_terms import FixedTermsFixture
@@ -49,3 +51,45 @@ class PayrollExampleApiTests(FixedTermsFixture, TestCase):
             denied = self.calculate()
             self.assertEqual(denied.status_code, 403)
             self.assertNotIn("gross", denied.data)
+
+    def calculate_on(self, day, **changes):
+        inputs = {"business": self.business.pk, "guarantee_mode": "none", "piece_earned": "0",
+                  "kpi_earned": "0", "supplements": "0", "reversals": "0",
+                  "terms": {"member": self.employee.pk, "as_of": day}}
+        return self.api.post(self.example_url, inputs | changes, format="json")
+
+    def test_january_fixed_terms_keep_the_december_calculation(self):
+        self.assertEqual(self.save_terms(effective_on="2026-12-01").status_code, 201)
+        before = self.calculate_on("2026-12-31")
+        self.assertEqual(before.status_code, 200, before.data)
+        self.assertEqual(before.data["gross"], "200000.00")
+        self.assertEqual(before.data["fixed_terms"], {"revision": 1, "basis": "gross", "amount": "200000.00",
+                                                       "effective_on": "2026-12-01"})
+        self.assertEqual(self.save_terms(expected_revision=1, effective_on="2027-01-01", fixed_amount="225000").status_code, 201)
+        self.assertEqual(self.save_terms(member=self.namesake.pk, fixed_amount="999000").status_code, 201)
+        self.assertEqual(self.calculate_on("2026-12-31").data, before.data)
+        january = self.calculate_on("2027-01-01")
+        self.assertEqual(january.status_code, 200, january.data)
+        self.assertEqual(january.data["fixed_terms"], {"revision": 2, "basis": "gross", "amount": "225000.00",
+                                                        "effective_on": "2027-01-01"})
+        self.assertEqual(january.data["gross"], "225000.00")
+        self.assertIsNone(january.data["net"])
+        self.assertEqual(PayrollFixedTermsDraft.objects.count(), 3)
+        self.assertFalse(FinancialEvent.objects.exists())
+        self.assertFalse(Payment.objects.exists())
+
+    def test_dated_calculation_requires_current_access_and_rejects_salary_overrides(self):
+        self.assertEqual(self.save_terms(basis="net").status_code, 201)
+        missing = self.calculate_on("2026-12-31")
+        self.assertEqual(missing.status_code, 200, missing.data)
+        self.assertIsNone(missing.data["fixed_terms"])
+        self.assertIsNone(missing.data["gross"])
+        net_terms = self.calculate_on("2027-01-01")
+        self.assertIsNone(net_terms.data["gross"])
+        self.assertEqual(net_terms.data["fixed_terms"]["basis"], "net")
+        self.assertEqual(self.calculate_on("2027-01-01", fixed_earned="2").status_code, 400)
+        self.assertEqual(self.calculate_on("2027-01-01", fixed_basis="gross").status_code, 400)
+        foreign = BusinessMember.objects.get(business=self.other_business, user=self.other_owner)
+        self.assertEqual(self.calculate_on("2027-01-01", terms={"member": foreign.pk, "as_of": "2027-01-01"}).status_code, 404)
+        self.api.force_authenticate(self.employee.user)
+        self.assertEqual(self.calculate_on("2027-01-01").status_code, 403)

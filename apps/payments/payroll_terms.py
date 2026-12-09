@@ -1,6 +1,6 @@
 """Keep salary proposals separate from payroll and payable amounts."""
 
-from django.db import transaction
+from django.db import connection, transaction
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import PermissionDenied
 
@@ -25,6 +25,15 @@ def payroll_terms_business(actor, business_id):
 def employee_terms_member(business, member_number, *, for_update=False):
     members = BusinessMember.objects.select_for_update() if for_update else BusinessMember.objects.select_related("user")
     return get_object_or_404(members, business=business, pk=member_number)
+
+
+def fixed_terms_available():
+    return PayrollFixedTermsDraft._meta.db_table in connection.introspection.table_names()
+
+
+def fixed_terms_on(business, member, day):
+    return PayrollFixedTermsDraft.objects.filter(business=business, member_number=member.pk,
+                                                 effective_on__lte=day).order_by("-effective_on", "-revision").first()
 
 
 def draft_data(draft):

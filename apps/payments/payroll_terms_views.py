@@ -1,6 +1,5 @@
 from decimal import Decimal
 
-from django.db import connection
 from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import APIException, ValidationError
@@ -10,7 +9,9 @@ from rest_framework.response import Response
 from apps.core.domain_errors import InvalidTransition
 from apps.core.idempotency import run_idempotent_crm_command
 
-from .payroll_terms import employee_terms_member, fixed_terms_history, payroll_terms_business, save_fixed_terms_draft
+from .payroll_terms import (
+    employee_terms_member, fixed_terms_available, fixed_terms_history, payroll_terms_business, save_fixed_terms_draft,
+)
 from .payroll_terms_models import PayrollFixedTermsDraft
 from .period_views import PeriodScope
 
@@ -50,7 +51,7 @@ def payroll_fixed_terms_view(request):
     data = dict(form.validated_data)
     business = payroll_terms_business(request.user, data.pop("business"))
     member = employee_terms_member(business, data.pop("member"))
-    available = PayrollFixedTermsDraft._meta.db_table in connection.introspection.table_names()
+    available = fixed_terms_available()
     if reading:
         member_data = {"member": member.pk, "name": member.user.full_name or member.user.username,
                        "role": member.role, "currency": business.currency, "can_edit": member.is_active and available}

@@ -86,7 +86,7 @@ function EmployeeTerms({ business, user, member }: { business: Business; user: I
         </Button>}
       </div>
     </Surface>
-    {showExample && <PayrollExampleDialog business={business.id} close={() => setShowExample(false)} />}
+    {showExample && <PayrollExampleDialog business={business.id} member={member} close={() => setShowExample(false)} />}
     {showContracts && <PayrollContractsDialog business={business} user={user} member={member} close={() => setShowContracts(false)} />}
     {data.state === "setup_required"
       ? <StatusNotice tone="warning" title={t("payrollFixedTerms.setup")} />
