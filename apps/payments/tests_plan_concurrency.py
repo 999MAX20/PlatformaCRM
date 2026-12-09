@@ -1,17 +1,20 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from decimal import Decimal
 from threading import Barrier
+from unittest.mock import patch
 from uuid import uuid4
 
 from django.db import connections
-from django.test import TransactionTestCase, skipUnlessDBFeature
+from django.test import TransactionTestCase, override_settings, skipUnlessDBFeature
 from django.utils import timezone
 from rest_framework.exceptions import APIException
 
+from apps.businesses.models import Business, BusinessCapability
 from apps.scheduling.models import Appointment
 from .tests_plan_payments import PlanPaymentTests
-from .models import Payment, PlanAllocation
-from .plan_balances import net_allocated, refundable
+from .models import FinancialEvent, Payment, PlanAllocation
+from .plan_balances import net_allocated, refundable, source_balance
 from .services import record_payment
 
 
@@ -59,6 +62,60 @@ class PlanMoneyConcurrencyTests(TransactionTestCase):
         self.assertEqual(sorted(self.parallel([self.completion, self.completion])), [200, 409])
         self.assertEqual(PlanAllocation.objects.count(), 1)
         self.assertEqual(net_allocated(PlanAllocation.objects.all()), Decimal(100))
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True, GOOGLE_CALENDAR_ENABLED=False)
+    def test_two_visit_completions_cannot_spend_more_than_the_shared_advance(self):
+        self.business.business_type = Business.BusinessTypes.DENTISTRY
+        self.business.save(update_fields=["business_type"])
+        BusinessCapability.objects.update_or_create(business=self.business, module_key="medical_records",
+            defaults={"is_enabled": False})
+        plan = self.terms(self.plan(2), amount="100000.00")
+        source = self.receipt(plan, amount="60000.00")
+        for step in plan.steps.all():
+            self.command(plan, "schedule", {"step_id": step.pk, "resource": self.specialist,
+                "start_at": self.visit.start_at + timedelta(days=step.position),
+                "expected_price": Decimal("100"), "expected_duration_minutes": 30})
+        first, second = [step.appointment for step in plan.steps.select_related("appointment").all()]
+
+        with patch("apps.scheduling.services.create_appointment_activity", side_effect=RuntimeError("Timeline unavailable")):
+            with self.assertRaisesMessage(RuntimeError, "Timeline unavailable"):
+                self.complete(first)
+        first.refresh_from_db()
+        self.assertNotEqual(first.status, Appointment.Statuses.COMPLETED)
+        self.assertFalse(source.allocations.exists())
+        self.assertFalse(FinancialEvent.objects.filter(allocation__receipt=source).exists())
+        self.assertEqual(source_balance(plan, source), Decimal("60000.00"))
+
+        self.assertEqual(self.parallel([lambda: self.complete(first), lambda: self.complete(second)]), [200, 200])
+        self.assertEqual(set(Appointment.objects.filter(pk__in=(first.pk, second.pk)).values_list("status", flat=True)),
+                         {Appointment.Statuses.COMPLETED})
+        self.assertEqual(sorted(source.allocations.values_list("amount", flat=True)), [Decimal("10000"), Decimal("50000")])
+        self.assertEqual(net_allocated(source.allocations.all()), Decimal("60000.00"))
+        self.assertEqual(source_balance(plan, source), Decimal("0.00"))
+        self.assertEqual(Payment.objects.get(plan=plan).pk, source.pk)
+        facts = FinancialEvent.objects.filter(allocation__receipt=source, kind=FinancialEvent.Kinds.ALLOCATION)
+        self.assertEqual(set(facts.values_list("allocation_id", flat=True)), set(source.allocations.values_list("pk", flat=True)))
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_two_refunds_of_seventy_thousand_cannot_overdraw_a_hundred_thousand(self):
+        self.business.business_type = Business.BusinessTypes.DENTISTRY
+        self.business.save(update_fields=["business_type"])
+        plan = self.terms(self.plan(1), amount="100000.00")
+        source = self.receipt(plan, amount="100000.00")
+
+        def refund():
+            record_payment(actor=self.owner, data={"business": self.business.pk, "original": source.pk,
+                "amount": "70000.00", "method": "cash", "occurred_at": timezone.now(),
+                "reason": "Synthetic refund", "submission_id": uuid4()})
+
+        self.assertEqual(sorted(self.parallel([refund, refund])), [200, 400])
+        source.refresh_from_db()
+        self.assertEqual(source.refunded_amount, Decimal("70000.00"))
+        self.assertEqual(refundable(source), Decimal("30000.00"))
+        refund_payment = Payment.objects.get(original=source)
+        refund_event = FinancialEvent.objects.get(payment__original=source)
+        self.assertEqual((refund_payment.pk, refund_event.kind, refund_event.amount),
+                         (refund_event.payment_id, FinancialEvent.Kinds.REFUND, Decimal("70000.00")))
 
     def test_refund_against_complete_never_overspends(self):
         results = self.parallel([self.refund, self.completion])
