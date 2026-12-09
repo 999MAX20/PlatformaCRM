@@ -29,11 +29,7 @@ from .balance_register import (
 )
 from .financial_periods import scoped_period_business
 from .period_views import PeriodScope
-
-
-FIELDS = ("id", "client", "client_name", "branch", "source_fact", "source_date", "posting_date",
-          "principal", "applied", "reversed", "balance", "issue")
-AMOUNTS = {"principal", "applied", "reversed", "balance"}
+from .receivables_exports import POINT_AMOUNTS, POINT_FIELDS, RECEIVABLE_FIELDS, receivables_export
 
 
 class BalanceScope(PeriodScope):
@@ -49,8 +45,8 @@ class BalanceScope(PeriodScope):
     export_language = serializers.ChoiceField(("ru", "kk", "en"), required=False)
 
     def validate(self, data):
-        if ("export_format" in data or "export_language" in data) and ("start" not in data or "export_revision" not in data):
-            raise ValidationError("Report formats require an advances period and its revision.")
+        if ("export_format" in data or "export_language" in data) and "export_revision" not in data:
+            raise ValidationError("Report formats require a report revision.")
         return data
 
 
@@ -62,11 +58,11 @@ class BalanceChanged(APIException):
 def _download(register, payload):
     buf = io.StringIO()
     writer = csv.writer(buf)
-    fields = (*FIELDS, "due_date", "days_overdue") if register == "receivables" else FIELDS
+    fields = RECEIVABLE_FIELDS if register == "receivables" else POINT_FIELDS
     writer.writerow(["as_of", "coverage", "currency", *fields])
     for row in payload["rows"]:
         writer.writerow([payload["as_of"], payload["coverage"], payload["currency"], *(
-            Decimal(row[key]) if key in AMOUNTS and row[key] is not None else safe_csv_cell(row.get(key))
+            Decimal(row[key]) if key in POINT_AMOUNTS and row[key] is not None else safe_csv_cell(row.get(key))
             for key in fields
         )])
     response = HttpResponse(buf.getvalue(), content_type="text/csv; charset=utf-8")
@@ -87,6 +83,8 @@ def balance_register(request, register):
     plan = data.get("plan")
     balance_state = data.get("balance_state")
     start = data.get("start")
+    if register == "advances" and start is None and ("export_format" in data or "export_language" in data):
+        raise ValidationError("Report formats require an advances period and its revision.")
     if aging is not None and register != "receivables":
         raise ValidationError({"aging": "Aging applies only to receivables."})
     if plan is not None and register != "advances":
@@ -143,15 +141,19 @@ def balance_register(request, register):
     if "export_revision" in data:
         if payload["state"] != "ready" or payload["revision"] != data["export_revision"]:
             raise BalanceChanged()
-        if start is None:
-            response = _download(register, payload)
-        else:
+        export_format = data.get("export_format", "csv")
+        language = data.get("export_language", "ru")
+        if start is not None:
             from .advance_period_exports import advance_period_export
 
-            response = advance_period_export(payload, data.get("export_format", "csv"), data.get("export_language", "ru"))
+            response = advance_period_export(payload, export_format, language)
+        elif register == "receivables" and export_format != "csv":
+            response = receivables_export(payload, export_format, language)
+        else:
+            response = _download(register, payload)
         write_audit_log(request, AuditLog.Actions.CREATE, business, business=business, metadata={
             "kind": "export", "entity_type": "analytics_report", "report": register, "count": len(payload["rows"]),
-            **({"format": data.get("export_format", "csv")} if start is not None else {}),
+            **({"format": export_format} if start is not None or "export_format" in data else {}),
         })
     else:
         response = Response(payload)

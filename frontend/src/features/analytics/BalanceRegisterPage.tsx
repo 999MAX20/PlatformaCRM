@@ -96,6 +96,7 @@ function BalanceWorkspace({ register, business, userId, canPickPlan }: {
   const money = (amount: string | null) => amount === null ? "—" : formatMoney(amount, data?.currency, language);
   const periodMoney = exactFinanceAmounts(language).money;
   const periodTotals = data?.state === "ready" ? data.period_totals : undefined;
+  const showReportFormats = isDebt || Boolean(periodTotals);
   const periodAmounts = (values: Partial<AdvancePeriodAmounts>) => <dl className="grid min-w-0 grid-cols-2 gap-2 text-sm sm:grid-cols-3 xl:grid-cols-5">
     {advancePeriodFields.map(key => <div key={key} className="min-w-0">
       <dt className="text-platforma-subtle break-words">{t(periodLabels[key])}</dt>
@@ -171,11 +172,11 @@ function BalanceWorkspace({ register, business, userId, canPickPlan }: {
             </dt>
               <dd className="text-xl font-semibold tabular-nums">{money(data.total)}</dd></dl>}
             <div className="flex flex-wrap gap-2">
-              {(periodTotals ? reportFormats : ["csv"] as const).map(format => <Button key={format} variant="secondary"
+              {(showReportFormats ? reportFormats : ["csv"] as const).map(format => <Button key={format} variant="secondary"
                 className="min-h-11" isLoading={download.isPending && download.variables?.format === format}
                 disabled={result.isFetching || download.isPending || Boolean(download.error)}
                 onClick={() => download.mutate({ revision: data.revision, format })}>
-                {periodTotals ? t("financeCashflow.exportFormat", { format: format.toUpperCase() }) : t("analyticsWorkspace.download")}
+                {showReportFormats ? t("financeCashflow.exportFormat", { format: format.toUpperCase() }) : t("analyticsWorkspace.download")}
               </Button>)}
             </div>
           </div>

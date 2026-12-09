@@ -49,10 +49,12 @@ export const analyticsExports = {
     const { revision, format, language } = options;
     const { data } = await apiClient.get<Blob>(`/api/analytics/reports/balances/${register}/`, {
       params: { business, ...filters, export_revision: revision,
-        ...(filters.start ? { export_format: format, export_language: language } : {}) }, responseType: "blob",
+        ...(filters.start || (register === "receivables" && format !== "csv")
+          ? { export_format: format, export_language: language } : {}) }, responseType: "blob",
     });
     if (filters.start) saveReportFile(data, `${register}-${filters.start}-${filters.as_of}.${format}`);
-    else saveCsv(data, `${register}-${filters.as_of}.csv`);
+    else if (format === "csv") saveCsv(data, `${register}-${filters.as_of}.csv`);
+    else saveReportFile(data, `${register}-${filters.as_of}.${format}`);
   },
   history: async (params: { business: Id; page: number; page_size: number; kind?: string; status?: string }) => {
     const { data } = await apiClient.get<{ count: number; results: AnalyticsExportJob[] }>("/api/export-jobs/", { params });

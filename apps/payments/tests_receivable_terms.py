@@ -86,6 +86,54 @@ class ReceivableTermTests(TestCase):
         FinancialEvent.objects.filter(pk=fact.pk).update(recorded_at=ended)
         return fact, appointment
 
+    def test_receivables_export_formats_use_the_same_snapshot_and_current_access(self):
+        from openpyxl import load_workbook
+        from pypdf import PdfReader
+
+        patient = Client.objects.create(business=self.business, full_name="=Учебный & пациент")
+        fact, appointment = self.booked_charge(Decimal("150.03"), client=patient)
+        term = self.client.post(f"/api/receivables/{fact.pk}/terms/", self.scope | {
+            "expected_revision": 0, "due_date": self.yesterday.isoformat(), "evidence": "Synthetic patient agreement",
+        }, format="json", HTTP_IDEMPOTENCY_KEY=uuid4().hex)
+        self.assertEqual(term.status_code, 201, term.data)
+        selection = {"branch": appointment.branch_id, "client": patient.pk, "aging": "overdue"}
+        projected = self.register(self.today, **selection).data
+        row, = projected["rows"]
+        export = selection | {"export_revision": projected["revision"]}
+        csv_file = self.register(self.today, **export)
+        csv_row, = csv.DictReader(StringIO(csv_file.content.decode()))
+        self.assertEqual((csv_row["balance"], csv_row["due_date"]), (row["balance"], row["due_date"]))
+        self.assertEqual(csv_row["client_name"], "'" + patient.full_name)
+
+        xlsx = self.register(self.today, **export, export_format="xlsx")
+        self.assertEqual(xlsx.status_code, 200)
+        workbook = load_workbook(BytesIO(xlsx.content), read_only=True)
+        summary = dict(workbook["Summary"].values)
+        fields, values = workbook["Receivables"].values
+        exported = dict(zip(fields, values, strict=True))
+        self.assertEqual(summary["revision"], projected["revision"])
+        self.assertEqual(Decimal(str(summary["total"])), Decimal(projected["total"]))
+        self.assertEqual(Decimal(str(exported["balance"])), Decimal(row["balance"]))
+        self.assertEqual(exported["due_date"].date().isoformat(), row["due_date"])
+        self.assertEqual(exported["days_overdue"], row["days_overdue"])
+        self.assertEqual(exported["client_name"], patient.full_name)
+        self.assertEqual(list(workbook["Receivables"].rows)[1][2].data_type, "s")
+        workbook.close()
+        pdf = self.register(self.today, **export, export_format="pdf", export_language="kk")
+        self.assertEqual(pdf.status_code, 200)
+        self.assertEqual(pdf.headers["Cache-Control"], "private, no-store")
+        text = PdfReader(BytesIO(pdf.content)).pages[0].extract_text()
+        for expected in ("Дебиторлық берешек", projected["revision"], row["due_date"], row["balance"],
+                         patient.full_name, f'#{row["source_fact"]}'):
+            self.assertIn(expected, text)
+
+        self.assertEqual(self.register(self.today, **selection, export_format="pdf").status_code, 400)
+        for export_format in ("csv", "xlsx", "pdf"):
+            self.assertEqual(self.register(self.yesterday, **export, export_format=export_format).status_code, 409)
+        self.client.force_authenticate(self.doctor)
+        for export_format in ("csv", "xlsx", "pdf"):
+            self.assertEqual(self.register(self.today, **export, export_format=export_format).status_code, 403)
+
     def test_client_selection_is_exact_and_intersects_the_historical_filters_and_csv(self):
         another_branch = Branch.objects.create(business=self.business, name="Другой филиал")
         other_charge, _ = self.booked_charge(Decimal("40"), branch=another_branch)
