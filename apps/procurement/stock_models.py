@@ -28,6 +28,18 @@ class StockMaterialLotRequirement(models.Model):
     material = models.OneToOneField(StockMaterial, on_delete=models.PROTECT, related_name="lot_requirement")
 
 
+class StockMaterialPurchasePackaging(models.Model):
+    material = models.OneToOneField(StockMaterial, on_delete=models.PROTECT, related_name="purchase_packaging")
+    units_per_package = models.DecimalField(max_digits=12, decimal_places=3, null=True)
+    revision = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        constraints = [models.CheckConstraint(
+            condition=models.Q(units_per_package__gt=0) | models.Q(units_per_package__isnull=True),
+            name="stock_purchase_package_positive",
+        )]
+
+
 class StockExternalAuthority(models.Model):
     business = models.OneToOneField("businesses.Business", on_delete=models.PROTECT, related_name="stock_external_authority")
 

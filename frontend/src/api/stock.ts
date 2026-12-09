@@ -3,9 +3,10 @@ import type { Id } from "../types";
 
 export const stockUnits = ["piece", "pair", "pack", "ml", "gram"] as const;
 export type StockUnit = typeof stockUnits[number];
+export type StockPurchasePackaging = { units_per_package: string | null; revision: number };
 export type StockMaterial = { id: Id; name: string; sku: string; barcode: string; category: string; unit: StockUnit;
   quantity: string; quantity_without_expired_lots?: string; numbered_quantity?: string; requires_receipt_lot?: boolean;
-  revision: number };
+  revision: number; purchase_packaging?: StockPurchasePackaging };
 export type StockReceiptInput = { lot_code?: string; expires_on?: string; unit_cost?: string; supplier_name?: string };
 export type StockLot = { lot_code: string | null; receipt_id: Id | null; expires_on: string | null; quantity: string };
 export type VisitReceiptLot = StockLot & { id: Id; receipt_id: Id; lot_code: string };
@@ -56,6 +57,7 @@ type ExpiryReport = StockPage<ExpiryLot> & { today: string; cutoff: string; curr
 type Context = { branches: { id: Id; name: string }[]; categories: string[]; can_manage: boolean;
   can_add_receipt_details?: boolean; can_add_receipt_cost?: boolean; can_add_receipt_supplier?: boolean;
   can_count_lots?: boolean; can_view_receipt_files?: boolean; can_require_receipt_lot?: boolean;
+  can_manage_purchase_packaging?: boolean;
   external_authority?: boolean; can_prepare_receipt?: boolean };
 
 const root = "/api/stock/";
@@ -116,6 +118,9 @@ export const stockApi = {
   add: async (business: Id, branch: Id, material: Pick<StockMaterial, "name" | "sku" | "barcode" | "category" | "unit"> & {
     initial?: string; first_receipt_quantity?: string; requires_receipt_lot?: boolean;
   }, key: string) => (await apiClient.post<{ id: Id; receipt_id?: Id }>(root, { business, branch, ...material }, keyHeaders(key))).data,
+  savePurchasePackaging: async (scope: StockCountScope, body: { expected_revision: number; units_per_package: string | null }, key: string) =>
+    (await apiClient.post<StockPurchasePackaging>(`${root}${scope.material}/purchase-packaging/`,
+      { business: scope.business, branch: scope.branch, ...body }, keyHeaders(key))).data,
   history: async (business: Id, branch: Id, material: Id, filters: { before?: number; receipt?: Id; movement?: Id }, signal?: AbortSignal) =>
     (await apiClient.get<StockPage<StockMovement>>(`${root}${material}/history/`, { params: { business, branch, ...filters }, signal })).data,
   countLots: async (business: Id, branch: Id, material: Id, after: number, signal?: AbortSignal) =>

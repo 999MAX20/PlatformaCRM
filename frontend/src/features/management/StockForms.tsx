@@ -141,6 +141,34 @@ export function MaterialEditor({ business, branch, categories, canRequireReceipt
 type ReceiptMode = "quick" | "standard" | "advanced";
 export type ReceiptDocumentDraft = { receipt: Id; file: File };
 
+export function PurchasePackagingEditor({ business, branch, material, onClose }: {
+  business: Id; branch: Id; material: StockMaterial; onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const key = useStockKey();
+  const message = useStockError();
+  const cache = useQueryClient();
+  const original = material.purchase_packaging?.units_per_package ?? "";
+  const [value, setValue] = useState(original);
+  const unit = quantityStep(material.unit);
+  return <FormShell title={t("stock.purchasePackaging")} fitVisualViewport onClose={onClose} queryKeys={["stock"]}
+    canSubmit={Number(value) !== Number(original) && (value === "" || packagedQuantity("1", value, material.unit) !== null)}
+    errorMessage={message} save={async () => {
+      const body = { expected_revision: material.purchase_packaging?.revision ?? 0, units_per_package: value || null };
+      try {
+        return await stockApi.savePurchasePackaging({ business, branch, material: material.id }, body, key(body));
+      } catch (error) {
+        if (normalizeAppError(error).status === 409) await cache.invalidateQueries({ queryKey: ["stock", "catalog", business] });
+        throw error;
+      }
+    }}>
+    <p className="font-medium">{material.name}</p>
+    <Input label={t("stock.unitsPerPackage", { unit: t(`stock.unit.${material.unit}`) })} type="number"
+      min={unit} step={unit} max="999999999.999" value={value} onChange={event => setValue(event.target.value)} />
+    <p className="text-sm text-platforma-subtle">{t("stock.purchasePackagingHelp")}</p>
+  </FormShell>;
+}
+
 export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDetails = false, canAddReceiptCost = false,
   canAddReceiptSupplier = false, canCountLots = false, onClose, onReceiptDocument }: {
   business: Id; branch: Id; rows: StockMaterial[]; kind: "count" | "receipt";
@@ -185,7 +213,8 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
   const [originalRows] = useState(rows);
   const [values, setValues] = useState<Record<number, string>>(() => localDraft ? {[localDraft.line.material]: localDraft.line.quantity} : {});
   const [inPackages, setInPackages] = useState(localDraft?.line.units_per_package !== undefined);
-  const [unitsPerPackage, setUnitsPerPackage] = useState(localDraft?.line.units_per_package ?? "");
+  const [unitsPerPackage, setUnitsPerPackage] = useState(() =>
+    localDraft?.line.units_per_package ?? material?.purchase_packaging?.units_per_package ?? "");
   const [details, setDetails] = useState<Record<number, StockReceiptInput>>(() => localDraft?.line.receipt_details
     ? { [localDraft.line.material]: localDraft.line.receipt_details } : {});
   const [lotCounts, setLotCounts] = useState<Record<number, Record<number, string>>>({});

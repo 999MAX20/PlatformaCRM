@@ -90,6 +90,12 @@ class ReceiptExpiryInput(BranchScope):
     reason = serializers.CharField(max_length=250)
 
 
+class PurchasePackagingInput(BranchScope):
+    expected_revision = serializers.IntegerField(min_value=0, max_value=2147483647)
+    units_per_package = serializers.DecimalField(max_digits=12, decimal_places=3,
+                                                 min_value=Decimal("0.001"), allow_null=True)
+
+
 class LotRemovalInput(StrictSerializer):
     receipt_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
     quantity = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=Decimal("0.001"))
@@ -203,7 +209,10 @@ class StockViewSet(viewsets.GenericViewSet):
         if stock.lot_tracking_enabled(business):
             rows = stock.with_usable_quantity(rows, business, branch)
         rows = stock.with_numbered_quantity(rows, business, branch)
-        return Response(stock.page(rows, stock.catalog_material_item))
+        include_packaging = stock.purchase_packaging_available()
+        if include_packaging:
+            rows = rows.select_related("purchase_packaging")
+        return Response(stock.page(rows, lambda row: stock.catalog_material_item(row, include_purchase_packaging=include_packaging)))
 
     @action(detail=False, methods=["get"])
     def expiry(self, request):
@@ -234,6 +243,16 @@ class StockViewSet(viewsets.GenericViewSet):
         history = stock.material_history(actor, business, branch, pk, data.get("before"),
                                          receipt_id=data.get("receipt"), movement_id=data.get("movement"))
         return Response(history, headers={"Cache-Control": "private, no-store"})
+
+    @action(detail=True, methods=["post"], url_path="purchase-packaging")
+    def purchase_packaging(self, request, pk=None):
+        material_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807).run_validation(pk)
+        data = validated(PurchasePackagingInput, request.data)
+        actor, business, branch = self.scoped(data)
+        stock.assert_purchase_packaging_access(actor, business, branch)
+        return self.command(business, "save_purchase_packaging", data | {"material": material_id},
+            lambda: stock.save_purchase_packaging(actor=actor, business=business, branch=branch, material_id=material_id,
+                expected_revision=data["expected_revision"], units_per_package=data["units_per_package"]))
 
     @action(detail=True, methods=["post"], url_path="receipt-expiry")
     def receipt_expiry(self, request, pk=None):

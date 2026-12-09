@@ -10,7 +10,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
-from apps.branches.access import accessible_branches, assert_branch_access
+from apps.branches.access import accessible_branches, assert_all_branch_access, assert_branch_access, has_all_branch_access
 from apps.businesses.access import Actions, Resources, assert_can, can, can_view_sensitive_field
 from apps.businesses.capabilities import resource_is_enabled
 from apps.businesses.models import Business, RolePermission
@@ -23,8 +23,8 @@ from apps.scheduling.models import Appointment
 
 from .stock_consumption_outbox import record_consumption_delivery
 from .stock_models import (
-    LOT_STOCK_IN, StockExternalAuthority, StockLotAllocation, StockMaterial, StockMaterialLotRequirement, StockMovement, StockReceiptDetails,
-    StockReceiptSupplier,
+    LOT_STOCK_IN, StockExternalAuthority, StockLotAllocation, StockMaterial, StockMaterialLotRequirement,
+    StockMaterialPurchasePackaging, StockMovement, StockReceiptDetails, StockReceiptSupplier,
 )
 from .stock_lots import net_allocated_quantity, numbered_usable_lot, plan_lot_allocations, remaining_lots, return_origins
 
@@ -91,6 +91,10 @@ def lot_requirements_available():
     return StockMaterialLotRequirement._meta.db_table in connection.introspection.table_names()
 
 
+def purchase_packaging_available():
+    return StockMaterialPurchasePackaging._meta.db_table in connection.introspection.table_names()
+
+
 def lot_tracking_enabled(business):
     if settings.DENTAL_FINANCIAL_EVENTS_ENABLED and business.business_type == Business.BusinessTypes.DENTISTRY:
         return True
@@ -134,6 +138,7 @@ def inventory_context(actor, business):
             "can_manage": can_manage, "can_add_receipt_details": can_add_details,
             "external_authority": external_authority, "can_prepare_receipt": can_prepare,
             "can_require_receipt_lot": can_add_details and lot_requirements_available(),
+            "can_manage_purchase_packaging": can_manage and purchase_packaging_available() and has_all_branch_access(actor, business),
             "can_add_receipt_supplier": can_add_details and receipt_suppliers_available(),
             "can_view_receipt_files": receipt_cost_visible(actor, business),
             "can_count_lots": can_manage and lot_tracking_enabled(business),
@@ -169,13 +174,20 @@ def material_item(material):
     return item
 
 
-def catalog_material_item(material):
+def purchase_packaging_data(packaging):
+    factor = packaging.units_per_package if packaging else None
+    return {"units_per_package": str(factor) if factor is not None else None, "revision": packaging.revision if packaging else 0}
+
+
+def catalog_material_item(material, *, include_purchase_packaging=False):
     item = material_item(material)
     if hasattr(material, "usable"):
         item["quantity_without_expired_lots"] = str(max(material.usable or ZERO, ZERO))
         item["quantity"] = str(material.balance or ZERO)
     if item.get("requires_receipt_lot"):
         item["numbered_quantity"] = str(material.numbered_quantity or ZERO)
+    if include_purchase_packaging:
+        item["purchase_packaging"] = purchase_packaging_data(getattr(material, "purchase_packaging", None))
     return item
 
 
@@ -356,6 +368,46 @@ def quantity_valid(material, quantity):
         raise ValidationError({"quantity": "stock_whole_quantity"})
 
 
+def validate_packaging_factor(material, factor):
+    quantity_valid(material, factor)
+    if factor == ZERO or factor != factor.quantize(Decimal("0.001")):
+        raise ValidationError({"units_per_package": "stock_packaging_factor"})
+
+
+def assert_purchase_packaging_access(actor, business, branch):
+    assert_catalog(actor, business, Actions.UPDATE)
+    assert_branch_access(actor, business, branch, active=True)
+    assert_all_branch_access(actor, business)
+    assert_internal_authority(business)
+    if not purchase_packaging_available():
+        raise InvalidTransition("Purchase packaging is unavailable until its catalog migration is applied.")
+
+
+@transaction.atomic
+def save_purchase_packaging(*, actor, business, branch, material_id, expected_revision, units_per_package):
+    assert_purchase_packaging_access(actor, business, branch)
+    material = get_object_or_404(StockMaterial.objects.select_for_update(), business=business, pk=material_id)
+    if units_per_package is not None:
+        validate_packaging_factor(material, units_per_package)
+    current = StockMaterialPurchasePackaging.objects.filter(material=material).first()
+    before = purchase_packaging_data(current)
+    if expected_revision != before["revision"]:
+        raise StaleStock()
+    if units_per_package == (current.units_per_package if current else None):
+        return CRMCommandResult(data=before, status_code=200, resource=material)
+    next_revision = expected_revision + 1
+    if current is None:
+        current = StockMaterialPurchasePackaging.objects.create(material=material, units_per_package=units_per_package)
+    else:
+        current.units_per_package = units_per_package
+        current.revision = next_revision
+        current.save(update_fields=["units_per_package", "revision"])
+    after = purchase_packaging_data(current)
+    write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=material, business=business,
+        metadata={"kind": "stock_purchase_packaging_changed", "branch_id": branch.pk, "before": before, "after": after})
+    return CRMCommandResult(data=after, status_code=200, resource=material)
+
+
 def receipt_quantity(material, kind, line):
     entered = line["quantity"]
     factor = line.get("units_per_package")
@@ -365,9 +417,7 @@ def receipt_quantity(material, kind, line):
         raise ValidationError({"units_per_package": "stock_packaging_receipt_only"})
     if entered <= ZERO or entered != entered.to_integral_value():
         raise ValidationError({"quantity": "stock_whole_quantity"})
-    quantity_valid(material, factor)
-    if factor == ZERO or factor != factor.quantize(Decimal("0.001")):
-        raise ValidationError({"units_per_package": "stock_packaging_factor"})
+    validate_packaging_factor(material, factor)
     return entered * factor
 
 

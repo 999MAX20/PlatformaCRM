@@ -155,6 +155,71 @@ class InternalStockTests(TestCase):
         history = self.api.get(f"/api/stock/{gram}/history/", self.scope).data["items"]
         self.assertEqual(history[1]["receipt_packaging"], {"package_count": 3, "units_per_package": "0.333"})
 
+    def test_catalog_packaging_changes_and_clears_without_rewriting_receipts(self):
+        material = self.post("", self.scope | {"name": "Catalog box", "unit": "piece"})["id"]
+        path = f"{material}/purchase-packaging/"
+        config = self.scope | {"expected_revision": 0, "units_per_package": "10"}
+        self.assertEqual(self.row(material)["purchase_packaging"], {"units_per_package": None, "revision": 0})
+        self.post(path, config | {"units_per_package": "0.5"}, expect=400)
+        first = self.post(path, config, key="catalog-pack-10", expect=200)
+        self.assertEqual(self.post(path, config, key="catalog-pack-10", expect=200), first)
+        self.assertEqual(first, {"units_per_package": "10.000", "revision": 1})
+        self.assertEqual(self.row(material, branch=self.other_branch.pk)["purchase_packaging"], first)
+        self.assertFalse(StockMovement.objects.exists())
+        old_line = self.line(material, "1") | {"units_per_package": "10"}
+        self.post(path, config | {"units_per_package": "12"}, expect=409)
+        updated = self.post(path, config | {"expected_revision": 1, "units_per_package": "12"}, expect=200)
+        self.assertEqual(updated, {"units_per_package": "12.000", "revision": 2})
+
+        receipt_scope = self.scope | {"kind": "receipt"}
+        self.post("movements/", receipt_scope | {"lines": [old_line]})
+        self.post("movements/", receipt_scope | {"lines": [self.line(material, "1") | {"units_per_package": "12"}]})
+        cleared = self.post(path, config | {"expected_revision": 2, "units_per_package": None}, expect=200)
+        self.assertEqual(cleared, {"units_per_package": None, "revision": 3})
+        self.post(path, config | {"units_per_package": "7"}, expect=409)
+        self.post(path, config | {"expected_revision": 3, "units_per_package": None}, expect=200)
+        history = self.api.get(f"/api/stock/{material}/history/", self.scope).data["items"]
+        self.assertEqual([item["receipt_packaging"]["units_per_package"] for item in history], ["12.000", "10.000"])
+        self.assertEqual(Decimal(self.row(material)["quantity"]), 22)
+        self.assertEqual(AuditLog.objects.filter(metadata__kind="stock_purchase_packaging_changed").count(), 3)
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
+
+    def test_catalog_packaging_checks_network_scope_on_write_and_replay(self):
+        material = self.post("", self.scope | {"name": "Catalog grams", "unit": "gram"})["id"]
+        employee = get_user_model().objects.create_user(username="package-manager")
+        member = BusinessMember.objects.create(business=self.business, user=employee, role="manager",
+            crm_access={"clinic_services": {"view": "business", "update": "business"}})
+        access = BranchAccess.objects.create(member=member)
+        access.branches.add(self.branch)
+        self.api.force_authenticate(employee)
+        params = {"business": self.business.pk}
+        path = f"{material}/purchase-packaging/"
+        payload = self.scope | {"expected_revision": 0, "units_per_package": "0.333"}
+        self.assertFalse(self.api.get("/api/stock/context/", params).data["can_manage_purchase_packaging"])
+        self.post(path, payload, expect=403)
+        access.all_branches = True
+        access.save(update_fields=["all_branches"])
+        self.assertTrue(self.api.get("/api/stock/context/", params).data["can_manage_purchase_packaging"])
+        self.post(path, payload, key="network-packaging", expect=200)
+        access.all_branches = False
+        access.save(update_fields=["all_branches"])
+        self.post(path, payload, key="network-packaging", expect=403)
+        self.assertEqual(self.row(material)["purchase_packaging"], {"units_per_package": "0.333", "revision": 1})
+        self.api.force_authenticate(self.foreign)
+        self.post(path, payload, expect=404)
+        self.assertFalse(StockMovement.objects.exists())
+
+    def test_catalog_receipt_remains_available_before_packaging_migration(self):
+        material = self.post("", self.scope | {"name": "Existing material", "unit": "piece"})["id"]
+        with patch.object(stock, "purchase_packaging_available", return_value=False):
+            context = self.api.get("/api/stock/context/", {"business": self.business.pk}).data
+            self.assertFalse(context["can_manage_purchase_packaging"])
+            self.assertNotIn("purchase_packaging", self.row(material))
+            self.post(f"{material}/purchase-packaging/", self.scope | {"expected_revision": 0, "units_per_package": "10"}, expect=409)
+            self.post("movements/", self.scope | {"kind": "receipt", "lines": [self.line(material, "1")]})
+            self.assertEqual(Decimal(self.row(material)["quantity"]), 1)
+
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_receipt_expiry_clarification_updates_availability_without_movement_or_cost(self):
         material = self.add(initial="0")["id"]
@@ -1062,6 +1127,33 @@ class InternalStockTests(TestCase):
 
 @skipUnless(connection.vendor == "postgresql", "Row locking requires PostgreSQL")
 class StockConcurrencyTests(TransactionTestCase):
+    def test_concurrent_first_writes_accept_only_one_catalog_packaging_version(self):
+        InternalStockTests.setUpTestData.__func__(type(self))
+        material = stock.add_material(actor=self.owner, business=self.business, branch=self.branch,
+            fields={"name": "Concurrent package", "sku": "", "barcode": "", "category": "", "unit": "piece"}).resource
+        barrier = Barrier(2, timeout=10)
+
+        def change(factor):
+            close_old_connections()
+            try:
+                api = APIClient()
+                api.force_authenticate(self.owner)
+                barrier.wait()
+                response = api.post(f"/api/stock/{material.pk}/purchase-packaging/", {
+                    "business": self.business.pk, "branch": self.branch.pk, "expected_revision": 0, "units_per_package": factor,
+                }, format="json", HTTP_IDEMPOTENCY_KEY=uuid4().hex)
+                return response.status_code
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = [pool.submit(change, factor) for factor in ("10", "12")]
+            self.assertEqual(sorted(result.result(timeout=20) for result in results), [200, 409])
+        audit = AuditLog.objects.get(metadata__kind="stock_purchase_packaging_changed")
+        material.refresh_from_db()
+        self.assertEqual((audit.metadata["after"]["revision"], material.purchase_packaging.revision), (1, 1))
+        self.assertFalse(StockMovement.objects.exists())
+
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_confirming_expired_lot_and_issuing_it_cannot_both_succeed(self):
         InternalStockTests.setUpTestData.__func__(type(self))

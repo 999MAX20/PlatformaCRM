@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRightLeft, CalendarClock, ClipboardList, FileUp, History, PackagePlus, Plus } from "lucide-react";
+import { ArrowRightLeft, CalendarClock, ClipboardList, FileUp, History, Package, PackagePlus, Plus } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { stockApi, stockExpiryPath, type StockMaterial } from "../../api/stock";
@@ -19,11 +19,11 @@ import { StockReceiptPreviewDialog } from "./StockReceiptPreviewDialog";
 import { StockReceiptFiles } from "./StockReceiptFiles";
 import { StockReceiptExpiryEditor } from "./StockReceiptExpiryEditor";
 import { StockTransferDispatchDialog, StockTransfersDialog } from "./StockTransfersDialog";
-import { CursorButtons, MaterialEditor, MovementList, StockCountEditor, stockAmount, type ReceiptDocumentDraft } from "./StockForms";
+import { CursorButtons, MaterialEditor, MovementList, PurchasePackagingEditor, StockCountEditor, stockAmount, type ReceiptDocumentDraft } from "./StockForms";
 
 type Editor = { kind: "add" | "count" | "receipt-preview" | "transfers" } |
   ({ kind: "receipt-document" } & ReceiptDocumentDraft) |
-  { kind: "history" | "receipt" | "count-drafts" | "transfer"; material: StockMaterial };
+  { kind: "history" | "receipt" | "count-drafts" | "transfer" | "purchase-packaging"; material: StockMaterial };
 
 function stockId(value: string | null) {
   const id = Number(value);
@@ -72,6 +72,7 @@ export function InternalStockPage({ business, timezone }: { business: Id; timezo
       canManage={canManage} canViewFiles={canViewFiles} canAddReceiptDetails={context.data.can_add_receipt_details === true}
       canAddReceiptCost={context.data.can_add_receipt_cost === true} canAddReceiptSupplier={context.data.can_add_receipt_supplier === true}
       canRequireReceiptLot={context.data.can_require_receipt_lot === true}
+      canManagePurchasePackaging={context.data.can_manage_purchase_packaging === true}
       canCountLots={context.data.can_count_lots === true}
       setBranch={id => { setSelected(id); setParams({ branch: String(id) }); }} /> : <section className="space-y-3"><h2 className="text-xl font-semibold">{t("management.stock.title")}</h2>
       <p className="text-sm text-platforma-subtle">{t("stock.noBranch")}</p></section>}
@@ -99,10 +100,10 @@ function StockExternalReceiptWorkspace({ business, branch, branches, timezone, c
 }
 
 function StockCatalog({ business, timezone, branch, branches, categories, canManage, canViewFiles, canAddReceiptDetails,
-  canAddReceiptCost, canAddReceiptSupplier, canRequireReceiptLot, canCountLots, setBranch }: {
+  canAddReceiptCost, canAddReceiptSupplier, canRequireReceiptLot, canManagePurchasePackaging, canCountLots, setBranch }: {
   business: Id; timezone?: string; branch: Id; branches: { id: Id; name: string }[]; categories: string[]; canManage: boolean;
   canViewFiles?: boolean; canAddReceiptDetails: boolean; canAddReceiptCost: boolean; canAddReceiptSupplier: boolean;
-  canRequireReceiptLot: boolean; canCountLots: boolean; setBranch: (id: Id) => void;
+  canRequireReceiptLot: boolean; canManagePurchasePackaging: boolean; canCountLots: boolean; setBranch: (id: Id) => void;
 }) {
   const { t, language } = useI18n();
   const [search, setSearch] = useState("");
@@ -158,7 +159,11 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
             className="platforma-focus-ring management-cell-text text-left font-semibold hover:underline" title={row.name}>{row.name}</button>
             {(row.sku || row.barcode) && <p className="management-cell-text mt-1 text-xs text-platforma-subtle" title={[row.sku, row.barcode].filter(Boolean).join(" · ")}>{[row.sku, row.barcode].filter(Boolean).join(" · ")}</p>}</td>
           <td data-label={t(headers[1])}><span className="management-cell-text" title={row.category || undefined}>{row.category || "—"}</span></td>
-          <td data-label={t(headers[2])}>{t(`stock.unit.${row.unit}`)}</td>
+          <td data-label={t(headers[2])}>{t(`stock.unit.${row.unit}`)}
+            {row.purchase_packaging?.units_per_package && <span className="block text-xs text-platforma-subtle">{t("stock.purchasePackagingValue", {
+              factor: stockAmount(row.purchase_packaging.units_per_package, language), unit: t(`stock.unit.${row.unit}`),
+            })}</span>}
+          </td>
           <td data-label={t(headers[3])} className="management-number">
             <span>{stockAmount(row.quantity, language)}</span>
             {row.quantity_without_expired_lots !== undefined && Number(row.quantity_without_expired_lots) < Number(row.quantity) &&
@@ -173,6 +178,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
             { key: "history", label: t("stock.history"), icon: History, onSelect: () => setEditor({ kind: "history", material: row }) },
             { key: "count-drafts", label: t("stockCount.title"), icon: ClipboardList,
               onSelect: () => setEditor({ kind: "count-drafts", material: row }) },
+            ...(canManagePurchasePackaging ? [{ key: "purchase-packaging", label: t("stock.purchasePackaging"), icon: Package,
+              onSelect: () => setEditor({ kind: "purchase-packaging", material: row }) }] : []),
             ...(canManage ? [{ key: "receipt", label: t("stock.receipt"), icon: PackagePlus, onSelect: () => setEditor({ kind: "receipt", material: row }) }] : []),
             ...(canAddReceiptDetails && branches.length > 1 && Number(row.quantity) > 0 ? [{
               key: "transfer", label: t("stockTransfer.dispatch"), icon: ArrowRightLeft, onSelect: () => setEditor({ kind: "transfer", material: row }),
@@ -187,6 +194,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
       onExisting={material => setEditor({ kind: "receipt", material })} />}
     {editor?.kind === "count" && <StockCountEditor business={business} branch={branch} rows={rows} kind="count"
       canCountLots={canCountLots} onClose={close} />}
+    {canManagePurchasePackaging && editor?.kind === "purchase-packaging" && <PurchasePackagingEditor business={business}
+      branch={branch} material={editor.material} onClose={close} />}
     {canManage && editor?.kind === "receipt" && <StockCountEditor key={`${canAddReceiptDetails}:${canAddReceiptCost}:${canAddReceiptSupplier}`}
       business={business} branch={branch} rows={[editor.material]} kind="receipt"
       canAddReceiptDetails={canAddReceiptDetails} canAddReceiptCost={canAddReceiptCost}
