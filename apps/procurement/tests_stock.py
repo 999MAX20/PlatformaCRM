@@ -790,6 +790,52 @@ class InternalStockTests(TestCase):
 
 @skipUnless(connection.vendor == "postgresql", "Row locking requires PostgreSQL")
 class StockConcurrencyTests(TransactionTestCase):
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_parallel_receipt_replay_posts_once_and_rejects_changed_payload(self):
+        InternalStockTests.setUpTestData.__func__(type(self))
+        material = stock.add_material(actor=self.owner, business=self.business, branch=self.branch,
+            fields={"name": "Concurrent receipt", "sku": "", "barcode": "", "category": "", "unit": "piece"}).resource
+        line = {"material": material.pk, "quantity": "2", "revision": 0, "receipt_details": {"lot_code": "ONE-RECEIPT"}}
+        payload = {"business": self.business.pk, "branch": self.branch.pk, "kind": "receipt", "lines": [line]}
+        barrier = Barrier(2, timeout=10)
+
+        def post(data, *, concurrently=False):
+            close_old_connections()
+            try:
+                client = APIClient()
+                client.force_authenticate(self.owner)
+                if concurrently:
+                    barrier.wait()
+                response = client.post("/api/stock/movements/", data, format="json",
+                                       HTTP_IDEMPOTENCY_KEY="same-receipt-two-devices")
+                return response.status_code, response.data
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            replies = [pool.submit(post, payload, concurrently=True) for _ in range(2)]
+            first, second = (reply.result(timeout=20) for reply in replies)
+
+        self.assertIn(sorted([first[0], second[0]]), [[201, 201], [201, 409]])
+        receipt = StockMovement.objects.get(material=material, branch=self.branch, kind="receipt")
+        self.assertEqual(receipt.quantity, Decimal("2"))
+        self.assertEqual(StockReceiptDetails.objects.get(movement=receipt).lot_code, "ONE-RECEIPT")
+        saved_reply = post(payload)
+        self.assertEqual(saved_reply[0], 201)
+        self.assertEqual(saved_reply[1]["items"][0]["id"], receipt.pk)
+        for status, result in (first, second):
+            if status == 201:
+                self.assertEqual(result, saved_reply[1])
+            else:
+                self.assertEqual(result["code"], "idempotency_conflict")
+        self.assertEqual(StockMovement.objects.filter(material=material).count(), 1)
+        conflict_status, conflict = post(payload | {"lines": [line | {"quantity": "3"}]})
+        self.assertEqual((conflict_status, conflict["code"]), (409, "idempotency_conflict"))
+        self.assertEqual(StockMovement.objects.filter(material=material).count(), 1)
+        self.assertEqual(AuditLog.objects.filter(business=self.business, metadata__kind="stock_receipt").count(), 1)
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
+
     def test_only_one_write_from_the_same_version_can_change_stock(self):
         InternalStockTests.setUpTestData.__func__(type(self))
         material = stock.add_material(actor=self.owner, business=self.business, branch=self.branch,
