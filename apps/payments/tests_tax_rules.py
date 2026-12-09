@@ -38,6 +38,10 @@ class TaxRuleFixtures(SelectedFinancialSourceFixtures):
             self.scope | {"expected_revision": revision, "terms": self.terms | terms},
             format="json", HTTP_IDEMPOTENCY_KEY=key)
 
+    def vat_example(self, rule, revision, **values):
+        return self.api.post(f"{self.url}{rule}/vat-example/",
+            self.scope | {"revision": revision, "price": "110250.00"} | values, format="json")
+
 
 @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
 class TaxRuleDraftTests(TaxRuleFixtures, TestCase):
@@ -86,15 +90,56 @@ class TaxRuleDraftTests(TaxRuleFixtures, TestCase):
         result = self.create_rule(key="accountant", rate=None, fixed_amount="500.50")
         self.assertEqual(result.status_code, 201, result.data)
         self.assertEqual(result.data["fixed_amount"], "500.50")
+        self.assertEqual(self.vat_example(owner_rule, 1).status_code, 200)
         branches.all_branches = False
         branches.save(update_fields=["all_branches"])
         self.assertEqual(self.create_rule(key="accountant", rate=None, fixed_amount="500.50").status_code, 403)
+        self.assertEqual(self.vat_example(owner_rule, 1).status_code, 403)
         branches.all_branches = True
         branches.save(update_fields=["all_branches"])
         member.role = BusinessMember.Roles.ADMIN
         member.save(update_fields=["role"])
         self.assertEqual(self.api.get(self.url, self.scope).status_code, 403)
         self.assertEqual(self.revise(owner_rule, key="admin-denied").status_code, 403)
+
+    def test_vat_example_reads_exact_draft_without_posting_or_assuming_terms(self):
+        rule = self.create_rule().data["rule"]
+        new = self.revise(rule, key="excluded", rate="12", vat_price="excluded")
+        self.assertEqual(new.status_code, 201, new.data)
+        keys = ("state", "revenue_without_vat", "output_vat", "price_with_vat")
+        cases = (
+            (1, ("example", "100000.00", "10250.00", "110250.00")),
+            (2, ("example", "110250.00", "13230.00", "123480.00")),
+        )
+        self.assertEqual(self.vat_example(rule, 1, rate="99").status_code, 400)
+        for revision, expected in cases:
+            response = self.vat_example(rule, revision)
+            self.assertEqual(response.status_code, 200, response.data)
+            self.assertEqual(response["Cache-Control"], "private, no-store")
+            self.assertEqual(response.data["draft"]["revision"], revision)
+            self.assertEqual(tuple(response.data[key] for key in keys), expected)
+        for revision, applicability in ((3, "zero_rate"), (4, "exempt"), (5, "unknown")):
+            saved = self.revise(rule, key=applicability, revision=revision - 1,
+                applicability=applicability, rate=None, vat_price="")
+            self.assertEqual(saved.status_code, 201, saved.data)
+            body = self.vat_example(rule, revision).data
+            self.assertEqual(body["draft"]["applicability"], applicability)
+            expected = ("insufficient_rule", None, None, None) if applicability == "unknown" else (
+                "example", "110250.00", "0.00", "110250.00")
+            self.assertEqual(tuple(body[key] for key in keys), expected)
+        incomplete = self.revise(rule, key="no-mode", revision=5, vat_price="")
+        self.assertEqual(incomplete.status_code, 201, incomplete.data)
+        self.assertEqual(self.vat_example(rule, 6).data["state"], "insufficient_rule")
+        foreign = TaxRule.objects.create(business=self.other_business, kind="vat", name="Foreign VAT")
+        other_tax = TaxRule.objects.create(business=self.business, kind="income", name="Other synthetic tax")
+        for candidate in (foreign, other_tax):
+            TaxRuleDraft.objects.create(rule=candidate, revision=1, **self.terms | {"vat_price": ""})
+            self.assertEqual(self.vat_example(candidate.pk, 1).status_code, 404)
+        self.assertEqual(self.vat_example(rule, 99).status_code, 404)
+        self.assertEqual(self.vat_example(rule, 1, price="-1").status_code, 400)
+        self.assertEqual(AuditLog.objects.filter(business=self.business, metadata__kind="tax_rule_draft").count(), 6)
+        self.assertFalse(FinancialEvent.objects.exists())
+        self.assertFalse(Payment.objects.exists())
 
     def test_audit_failure_leaves_no_draft_and_retries(self):
         with patch("apps.payments.tax_rules.write_actor_audit_log", side_effect=RuntimeError("Synthetic audit failure")):

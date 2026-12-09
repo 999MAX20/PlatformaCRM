@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { taxApplicability, taxKinds, taxRulesApi, type TaxKind, type TaxRuleDraft, type TaxTerms } from "../../api/taxRules";
@@ -43,6 +43,7 @@ function TaxRulesWorkspace({ business, user }: { business: Business; user: Id })
   const [cursors, setCursors] = useState<(number | undefined)[]>([undefined]);
   const [editing, setEditing] = useState<TaxRuleDraft | "new">();
   const [history, setHistory] = useState<TaxRuleDraft>();
+  const [example, setExample] = useState<TaxRuleDraft>();
   const query = useQuery({ queryKey: ["tax-rule-drafts", business.id, user, kind, cursors.at(-1)],
     queryFn: ({ signal }) => taxRulesApi.list(business.id, kind, cursors.at(-1), signal), retry: false, gcTime: 0 });
   const data = query.isSuccess ? query.data : undefined;
@@ -68,6 +69,7 @@ function TaxRulesWorkspace({ business, user }: { business: Business; user: Id })
             <div className="flex flex-wrap gap-2">
               <Button variant="secondary" onClick={() => setEditing(draft)}>{t("taxRules.revise")}</Button>
               <Button variant="ghost" onClick={() => setHistory(draft)}>{t("bankTariff.history")}</Button>
+              {draft.tax_kind === "vat" && <Button variant="ghost" onClick={() => setExample(draft)}>{t("taxRules.vatExample")}</Button>}
             </div>
           </Surface></li>)}
         </ul>}
@@ -76,7 +78,10 @@ function TaxRulesWorkspace({ business, user }: { business: Business; user: Id })
     </>}
     {editing && <TaxRuleEditor business={business} current={editing === "new" ? undefined : editing} close={() => setEditing(undefined)}
       saved={() => { setEditing(undefined); setCursors([undefined]); }} />}
-    {history && <TaxRuleHistory business={business} user={user} draft={history} close={() => setHistory(undefined)} key={history.rule} />}
+    {history && !example && <TaxRuleHistory business={business} user={user} draft={history} close={() => setHistory(undefined)}
+      onExample={setExample} key={history.rule} />}
+    {example && <VATRuleExample business={business} draft={example} close={() => setExample(undefined)}
+      key={`${example.rule}:${example.revision}`} />}
   </section>;
 }
 
@@ -107,7 +112,9 @@ function PageButtons({ cursors, next, update }: {
   </div>;
 }
 
-function TaxRuleHistory({ business, user, draft, close }: { business: Business; user: Id; draft: TaxRuleDraft; close: () => void }) {
+function TaxRuleHistory({ business, user, draft, close, onExample }: {
+  business: Business; user: Id; draft: TaxRuleDraft; close: () => void; onExample: (draft: TaxRuleDraft) => void;
+}) {
   const { t } = useI18n();
   const [cursors, setCursors] = useState<(number | undefined)[]>([undefined]);
   const query = useQuery({ queryKey: ["tax-rule-drafts", business.id, user, "history", draft.rule, cursors.at(-1)],
@@ -117,9 +124,45 @@ function TaxRuleHistory({ business, user, draft, close }: { business: Business; 
     {query.isPending ? <LoadingState /> : query.error ? <ErrorState error={query.error} /> : <>
       <ul className="divide-y divide-platforma-border">{query.data.items.map(item => <li className="py-3" key={item.revision}>
         <TermsSummary draft={item} timeZone={business.timezone} />
+        {item.tax_kind === "vat" && <Button variant="ghost" onClick={() => onExample(item)}>{t("taxRules.vatExample")}</Button>}
       </li>)}</ul>
       <PageButtons cursors={cursors} update={setCursors} next={query.data.next} />
     </>}
+  </Modal>;
+}
+
+const vatResultKeys = ["revenue_without_vat", "output_vat", "price_with_vat"] as const;
+
+function VATRuleExample({ business, draft, close }: { business: Business; draft: TaxRuleDraft; close: () => void }) {
+  const { t, language } = useI18n();
+  const { money } = exactFinanceAmounts(language);
+  const [price, setPrice] = useState("");
+  const example = useMutation({ mutationFn: (amount: string) => taxRulesApi.vatExample(business.id, draft.rule, draft.revision, amount) });
+  return <Modal open size="lg" title={t("taxRules.vatExample")} onClose={close}>
+    <div className="space-y-4">
+      <div className="space-y-1">
+        <h3 className="break-words font-semibold">{draft.name}</h3>
+        <TermsSummary draft={example.data?.draft ?? draft} timeZone={business.timezone} />
+      </div>
+      <p className="text-sm text-platforma-subtle">{t("taxRules.vatExampleHint")}</p>
+      <form className="space-y-3" onSubmit={event => {
+        event.preventDefault();
+        if (!example.isPending) example.mutate(price.replace(",", "."));
+      }}>
+        <Input label={t("taxExample.price")} value={price} inputMode="decimal" required maxLength={15}
+          disabled={example.isPending} pattern="[0-9]{1,12}([.,][0-9]{1,2})?"
+          onChange={event => { setPrice(event.target.value); example.reset(); }} />
+        <Button type="submit" disabled={!price} isLoading={example.isPending}>{t("payablesPreview.calculate")}</Button>
+      </form>
+      {example.error && <ErrorState inFlow error={example.error} />}
+      {example.data?.state === "insufficient_rule" && <StatusNotice tone="warning" title={t("taxRules.vatExampleIncomplete")} />}
+      {example.data?.state === "example" && <dl className="space-y-2">
+        {vatResultKeys.map(key => <div className="flex items-baseline justify-between gap-2" key={key}>
+          <dt className="text-sm text-platforma-subtle">{t(`taxExample.${key}`)}</dt>
+          <dd className="shrink-0 font-semibold">{money(example.data?.[key] ?? null)}</dd>
+        </div>)}
+      </dl>}
+    </div>
   </Modal>;
 }
 

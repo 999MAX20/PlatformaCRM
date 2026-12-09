@@ -1,9 +1,12 @@
 """Store auditable proposals while tax postings use confirmed sources."""
+from decimal import Decimal
+
 from django.db import connection, transaction
 from django.db.models import OuterRef, Subquery
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from apps.analytics.tax_preview import tax_example
 from apps.businesses.access import get_membership, user_is_business_owner
 from apps.businesses.models import Business, BusinessMember
 from apps.core.audit import write_actor_audit_log
@@ -56,6 +59,27 @@ def rule_history(business, rule_id, *, before=None):
         history = history.filter(revision__lt=before)
     rows = list(history[:51])
     return {"items": [draft_data(draft) for draft in rows[:50]], "next": rows[49].revision if len(rows) > 50 else None}
+
+
+def vat_draft_example(business, rule_id, *, revision, price):
+    draft = get_object_or_404(TaxRuleDraft.objects.select_related("rule"),
+        rule__business=business, rule_id=rule_id, rule__kind=TaxRule.Kinds.VAT, revision=revision)
+    applicability = draft.applicability
+    states = TaxRuleDraft.Applicability
+    if applicability in (states.EXEMPT, states.NOT_APPLICABLE):
+        mode, rate = "not_applicable", None
+    elif applicability == states.ZERO_RATE:
+        mode, rate = draft.vat_price or TaxRuleDraft.VATPrice.EXCLUDED, Decimal(0)
+    else:
+        mode, rate = draft.vat_price, draft.rate
+    ready = applicability != states.UNKNOWN and (mode == "not_applicable" or bool(mode and rate is not None))
+    values = tax_example(price=price, price_mode=mode, vat_rate=rate) if ready else {}
+    return {
+        "state": "example" if ready else "insufficient_rule", "currency": business.currency,
+        "draft": draft_data(draft), "price": format(price, ".2f"),
+        **{key: format(value, ".2f") if (value := values.get(key)) is not None else None
+           for key in ("revenue_without_vat", "output_vat", "price_with_vat")},
+    }
 
 
 def _lock_editor(actor, business):

@@ -16,6 +16,10 @@ export type TaxRuleDraft = TaxTerms & {
 type DraftPage = { items: TaxRuleDraft[]; next: number | null };
 type RuleList = DraftPage & { state: "ready" | "setup_required"; currency: "KZT"; organization: string };
 type TaxRuleCommand = { name: string; tax_kind: TaxKind } | { rule: Id; expected_revision: number };
+type VATDraftExample = {
+  state: "example" | "insufficient_rule"; currency: "KZT"; draft: TaxRuleDraft; price: string;
+  revenue_without_vat: string | null; output_vat: string | null; price_with_vat: string | null;
+};
 
 const path = "/api/tax-rule-drafts/";
 
@@ -24,6 +28,8 @@ export const taxRulesApi = {
     (await apiClient.get<RuleList>(path, { params: { business, tax_kind, before }, signal })).data,
   history: async (business: Id, rule: Id, before?: number, signal?: AbortSignal) =>
     (await apiClient.get<DraftPage>(`${path}${rule}/`, { params: { business, before }, signal })).data,
+  vatExample: async (business: Id, rule: Id, revision: number, price: string) =>
+    (await apiClient.post<VATDraftExample>(`${path}${rule}/vat-example/`, { business, revision, price })).data,
   save: async (business: Id, terms: TaxTerms, input: TaxRuleCommand, key: string) => {
     const route = "rule" in input ? `${path}${input.rule}/revisions/` : path;
     const data = "rule" in input ? { expected_revision: input.expected_revision } : input;

@@ -60,6 +60,11 @@ class ReviseTaxRule(PeriodScope):
     terms = TaxTerms()
 
 
+class VATDraftExample(PeriodScope):
+    revision = serializers.IntegerField(min_value=1, max_value=2147483647)
+    price = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal(0))
+
+
 class TaxRulesUnavailable(DomainAPIException):
     status_code = 503
     default_detail = "Tax draft storage requires setup."
@@ -119,3 +124,10 @@ class TaxRulesViewSet(viewsets.GenericViewSet):
     @action(detail=True, methods=["post"])
     def revisions(self, request, pk=None):
         return self._run(ReviseTaxRule, "revise", tax_rules.revise_rule, rule_id=self.rule_id(pk))
+
+    @action(detail=True, methods=["post"], url_path="vat-example")
+    def vat_example(self, request, pk=None):
+        _, business, data = self.scope(VATDraftExample)
+        if not tax_rules.tax_rules_available():
+            raise TaxRulesUnavailable()
+        return Response(tax_rules.vat_draft_example(business, self.rule_id(pk), **data), headers=NO_STORE)
