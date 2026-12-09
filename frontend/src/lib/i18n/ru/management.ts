@@ -94,6 +94,8 @@ export const management = {
   "stock.expiry.quality.lot_code": "Номер партии",
   "stock.expiry.quality.expiry": "Срок годности",
   "stock.expiry.quality.price": "Учётная цена",
+  "stock.expiry.quality.supplier": "Поставщик",
+  "stock.expiry.supplierMissing": "Без поставщика",
   "stock.receiptFiles.title": "Документы прихода №{id}",
   "stock.receiptFiles.empty": "Документы ещё не приложены.",
   "stock.receiptFiles.file": "Файл документа",

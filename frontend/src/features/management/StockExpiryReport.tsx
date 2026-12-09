@@ -24,17 +24,18 @@ export function StockExpiryReport({ business, branch, branches, setBranch }: {
   const [window, setWindow] = useState(30);
   const [state, setState] = useState<ExpiryState | "">("");
   const [price, setPrice] = useState<LotPriceState | "">("");
+  const [supplier, setSupplier] = useState<"missing" | "">("");
   const [cursors, setCursors] = useState([0]);
   const after = cursors.at(-1) ?? 0;
   const report = useQuery({
-    queryKey: ["stock", "expiry", business, branch, window, state, price, after],
-    queryFn: ({ signal }) => stockApi.expiry(business, branch, window, state, price, after, signal),
+    queryKey: ["stock", "expiry", business, branch, window, state, price, supplier, after],
+    queryFn: ({ signal }) => stockApi.expiry(business, branch, window, state, price, supplier, after, signal),
     retry: false,
     gcTime: 0,
     placeholderData: keepPreviousData,
   });
   const download = useMutation({ mutationFn: async (revision: string) => {
-    saveCsv(await stockApi.exportExpiry(business, branch, window, state, price, revision), `stock-expiry-${branch}.csv`);
+    saveCsv(await stockApi.exportExpiry(business, branch, window, state, price, supplier, revision), `stock-expiry-${branch}.csv`);
   }});
   const changed = normalizeAppError(download.error).status === 409;
   const date = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeZone: "UTC" });
@@ -64,6 +65,10 @@ export function StockExpiryReport({ business, branch, branches, setBranch }: {
         options={[{ value: "", label: t("management.all") },
           ...lotPriceStates.map(value => ({ value, label: t(`stock.expiry.price.${value}`) }))]}
         onChange={event => { setPrice(event.target.value as LotPriceState | ""); setCursors([0]); download.reset(); }} />}
+      {(report.data?.supplier_available || supplier) && <Select label={t("stock.receiptSupplier")} value={supplier}
+        disabled={download.isPending} options={[{ value: "", label: t("management.all") },
+          { value: "missing", label: t("stock.expiry.supplierMissing") }]}
+        onChange={event => { setSupplier(event.target.value === "missing" ? "missing" : ""); setCursors([0]); download.reset(); }} />}
     </div>
     {report.isFetching && !data && <LoadingState />}
     {report.error && <ErrorState error={report.error} onReadRetry={() => {
@@ -98,9 +103,9 @@ export function StockExpiryReport({ business, branch, branches, setBranch }: {
           <dl className="grid gap-3 sm:grid-cols-3">
             {Object.entries(data.quality.fields).map(([field, counts]) => <div key={field} className="min-w-0">
               <dt className="font-medium">{t(`stock.expiry.quality.${field}`)}</dt>
-              <dd className="text-sm text-platforma-subtle">{t("stock.expiry.quality.details", {
+              <dd className="text-sm text-platforma-subtle">{counts.applicable ? t("stock.expiry.quality.details", {
                 known: counts.known, applicable: counts.applicable, missing: counts.applicable - counts.known,
-              })}</dd>
+              }) : t("stock.expiry.quality.empty")}</dd>
             </div>)}
           </dl>
         </> : <p className="text-sm text-platforma-subtle">{t("stock.expiry.quality.empty")}</p>}
@@ -126,6 +131,8 @@ export function StockExpiryReport({ business, branch, branches, setBranch }: {
               <p className="mt-1 break-words text-platforma-subtle">
                 {[lot.sku, lot.lot_code, t("stock.receiptReference", { id: lot.receipt_id })].filter(Boolean).join(" · ")}
               </p>
+              {lot.supplier_status && lot.supplier_status !== "not_applicable" &&
+                <p className="mt-1 break-words text-platforma-subtle">{t("stock.receiptSupplier")} · {lot.supplier_name ?? t("stock.detailUnknown")}</p>}
             </div>
             <div>
               <p className="font-medium">{t(`stock.expiry.${lot.state}`)}</p>

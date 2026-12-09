@@ -94,6 +94,8 @@ export const management = {
   "stock.expiry.quality.lot_code": "Lot number",
   "stock.expiry.quality.expiry": "Expiry date",
   "stock.expiry.quality.price": "Recorded unit cost",
+  "stock.expiry.quality.supplier": "Supplier",
+  "stock.expiry.supplierMissing": "Missing supplier",
   "stock.receiptFiles.title": "Goods receipt #{id} documents",
   "stock.receiptFiles.empty": "No documents attached yet.",
   "stock.receiptFiles.file": "Document file",

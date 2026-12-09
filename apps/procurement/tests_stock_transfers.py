@@ -105,6 +105,9 @@ class StockTransferTests(StockTransferFixtures, TestCase):
         scope = {"business": self.business.pk, "branch": self.other_branch.pk, "state": "expired"}
         report = self.api.get("/api/stock/expiry/", scope)
         self.assertEqual([(row["lot_code"], row["state"]) for row in report.data["items"]], [("SHORT", "expired")])
+        self.assertEqual(report.data["items"][0]["supplier_status"], "not_applicable")
+        self.assertEqual(report.data["quality"]["fields"]["supplier"], {"known": 0, "applicable": 0})
+        self.assertEqual(self.api.get("/api/stock/expiry/", scope | {"supplier": "missing"}).data["items"], [])
 
     def test_wrong_branch_revoked_access_invalid_numbers_and_audit_rollback(self):
         foreign = Branch.objects.create(business=self.other_business, name="Other business")

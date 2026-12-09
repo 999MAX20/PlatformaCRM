@@ -94,6 +94,8 @@ export const management = {
   "stock.expiry.quality.lot_code": "Партия нөмірі",
   "stock.expiry.quality.expiry": "Жарамдылық мерзімі",
   "stock.expiry.quality.price": "Есептік баға",
+  "stock.expiry.quality.supplier": "Жеткізуші",
+  "stock.expiry.supplierMissing": "Жеткізуші көрсетілмеген",
   "stock.receiptFiles.title": "№{id} кірістің құжаттары",
   "stock.receiptFiles.empty": "Құжаттар әлі тіркелмеген.",
   "stock.receiptFiles.file": "Құжат файлы",

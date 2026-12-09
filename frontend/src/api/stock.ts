@@ -35,11 +35,13 @@ export type ExpiryState = typeof expiryStates[number];
 export const lotPriceStates = ["known", "missing"] as const;
 export type LotPriceState = typeof lotPriceStates[number];
 type ExpiryLot = StockLot & { receipt_id: Id; material: string; sku: string; unit: StockUnit;
-  state: ExpiryState; unit_cost?: string | null };
+  state: ExpiryState; unit_cost?: string | null; supplier_name?: string | null;
+  supplier_status?: "known" | "missing" | "not_applicable" };
 type LotFieldCoverage = { known: number; applicable: number };
 type ExpiryReport = StockPage<ExpiryLot> & { today: string; cutoff: string; currency: string | null; revision: string; export_available: boolean;
   totals: Record<ExpiryState, number> & { priced_risk_lots?: number; known_risk_cost?: string | null };
-  quality: LotFieldCoverage & { fields: Partial<Record<"lot_code" | "expiry" | "price", LotFieldCoverage>> };
+  quality: LotFieldCoverage & { fields: Partial<Record<"lot_code" | "expiry" | "price" | "supplier", LotFieldCoverage>> };
+  supplier_available?: boolean;
   cost_coverage?: Record<LotPriceState, number> };
 type Context = { branches: { id: Id; name: string }[]; categories: string[]; can_manage: boolean;
   can_add_receipt_details?: boolean; can_add_receipt_cost?: boolean; can_add_receipt_supplier?: boolean;
@@ -104,11 +106,12 @@ export const stockApi = {
   countLots: async (business: Id, branch: Id, material: Id, after: number, signal?: AbortSignal) =>
     (await apiClient.get<StockPage<StockLot & { receipt_id: Id }>>(`${root}${material}/lots/`, { params: { business, branch, after }, signal })).data,
   expiry: async (business: Id, branch: Id, window: number, state: ExpiryState | "", price: LotPriceState | "",
-    after: number, signal?: AbortSignal) =>
-    (await apiClient.get<ExpiryReport>(`${root}expiry/`, { params: { business, branch, window, state, price, after }, signal })).data,
-  exportExpiry: async (business: Id, branch: Id, window: number, state: ExpiryState | "", price: LotPriceState | "", revision: string) =>
+    supplier: "missing" | "", after: number, signal?: AbortSignal) =>
+    (await apiClient.get<ExpiryReport>(`${root}expiry/`, { params: { business, branch, window, state, price, supplier, after }, signal })).data,
+  exportExpiry: async (business: Id, branch: Id, window: number, state: ExpiryState | "", price: LotPriceState | "",
+    supplier: "missing" | "", revision: string) =>
     (await apiClient.get<Blob>(`${root}expiry/`, {
-      params: { business, branch, window, state, price, export_revision: revision }, responseType: "blob",
+      params: { business, branch, window, state, price, supplier, export_revision: revision }, responseType: "blob",
     })).data,
   move: async (business: Id, branch: Id, kind: StockKind, lines: StockLine[], reason: string, key: string) =>
     (await apiClient.post(`${root}movements/`, { business, branch, kind, lines, reason }, keyHeaders(key))).data,

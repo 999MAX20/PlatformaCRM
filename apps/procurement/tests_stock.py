@@ -186,16 +186,18 @@ class InternalStockTests(TestCase):
         material = self.add(name="=Gloves M", initial="5")["id"]
         day = timezone.localdate(timezone=ZoneInfo(self.business.timezone))
 
-        def receive(code, expires, cost):
+        def receive(code, expires, cost, supplier_name=None):
             details = {"lot_code": code}
             if expires is not None:
                 details["expires_on"] = str(day + timedelta(days=expires))
             if cost is not None:
                 details["unit_cost"] = cost
+            if supplier_name is not None:
+                details["supplier_name"] = supplier_name
             line = self.line(material, "4") | {"receipt_details": details}
             return self.post("movements/", self.scope | {"kind": "receipt", "lines": [line]})["items"][0]["id"]
 
-        expired = receive("PAST", -1, "2")
+        expired = receive("PAST", -1, "2", supplier_name="=Supplier A")
         receive("TODAY", 0, "3")
         receive("WEEK", 7, None)
         receive("LATER", 8, "99")
@@ -207,9 +209,9 @@ class InternalStockTests(TestCase):
         report = self.api.get(url, filters)
         self.assertEqual(report.status_code, 200, report.data)
         self.assertEqual(report.data["cost_coverage"], {"known": 3, "missing": 2})
-        self.assertEqual(report.data["quality"], {"known": 12, "applicable": 15, "fields": {
+        self.assertEqual(report.data["quality"], {"known": 13, "applicable": 20, "fields": {
             "lot_code": {"known": 5, "applicable": 5}, "expiry": {"known": 4, "applicable": 5},
-            "price": {"known": 3, "applicable": 5},
+            "price": {"known": 3, "applicable": 5}, "supplier": {"known": 1, "applicable": 5},
         }})
         self.assertEqual(report.data["totals"], {"expired": 1, "expiring": 2, "later": 1, "unknown": 1,
                                                "priced_risk_lots": 2, "known_risk_cost": "12.00"})
@@ -222,7 +224,7 @@ class InternalStockTests(TestCase):
         empty = self.api.get(url, empty_scope).data
         self.assertEqual(empty["items"], [])
         self.assertEqual(empty["quality"], {"known": 0, "applicable": 0, "fields": {
-            name: {"known": 0, "applicable": 0} for name in ("lot_code", "expiry", "price")
+            name: {"known": 0, "applicable": 0} for name in ("lot_code", "expiry", "price", "supplier")
         }})
         empty_export = self.api.get(url, empty_scope | {"export_revision": empty["revision"]})
         self.assertEqual(empty_export.status_code, 200)
@@ -235,6 +237,23 @@ class InternalStockTests(TestCase):
         self.assertEqual([row["lot_code"] for row in export_rows], [row["lot_code"] for row in report.data["items"]])
         self.assertEqual(export_rows[0]["material"], "'=Gloves M")
         self.assertEqual(Decimal(export_rows[0]["unit_cost"]), Decimal("2"))
+        self.assertEqual((export_rows[0]["supplier_name"], export_rows[0]["supplier_status"]), ("'=Supplier A", "known"))
+        self.assertEqual(self.api.get(url, export_scope | {"supplier": "missing"}).status_code, 409)
+        missing_supplier = filters | {"supplier": "missing"}
+        without_supplier = self.api.get(url, missing_supplier).data
+        lots_without_supplier = ["TODAY", "WEEK", "LATER", "NO-DATE"]
+        self.assertEqual([row["lot_code"] for row in without_supplier["items"]], lots_without_supplier)
+        self.assertEqual(without_supplier["quality"]["fields"]["supplier"], {"known": 0, "applicable": 4})
+        supplier_csv = self.api.get(url, missing_supplier | {"export_revision": without_supplier["revision"]})
+        self.assertEqual(supplier_csv.status_code, 200)
+        supplier_rows = csv.DictReader(io.StringIO(supplier_csv.content.decode("utf-8")))
+        self.assertEqual([(row["lot_code"], row["supplier_status"]) for row in supplier_rows],
+                         [(code, "missing") for code in lots_without_supplier])
+        with patch("apps.procurement.stock.receipt_suppliers_available", return_value=False):
+            fallback = self.api.get(url, filters).data
+            self.assertIs(fallback["supplier_available"], False)
+            self.assertNotIn("supplier", fallback["quality"]["fields"])
+            self.assertEqual(self.api.get(url, missing_supplier).status_code, 400)
         self.assertEqual(self.api.get(url, export_scope | {"state": "unknown"}).status_code, 409)
         unknown_scope = filters | {"state": "unknown"}
         unknown_report = self.api.get(url, unknown_scope).data
@@ -244,7 +263,7 @@ class InternalStockTests(TestCase):
         price_scope = filters | {"state": "expiring", "price": "missing"}
         price_report = self.api.get(url, price_scope).data
         self.assertEqual(price_report["cost_coverage"], {"known": 1, "missing": 1})
-        self.assertEqual((price_report["quality"]["known"], price_report["quality"]["applicable"]), (2, 3))
+        self.assertEqual((price_report["quality"]["known"], price_report["quality"]["applicable"]), (2, 4))
         self.assertEqual([(row["lot_code"], row["unit_cost"]) for row in price_report["items"]], [("WEEK", None)])
         price_export = self.api.get(url, price_scope | {"export_revision": price_report["revision"]})
         self.assertEqual(price_export.status_code, 200)
@@ -277,7 +296,7 @@ class InternalStockTests(TestCase):
         self.assertNotIn("cost_coverage", reader_report.data)
         self.assertNotIn("known_risk_cost", reader_report.data["totals"])
         self.assertNotIn("price", reader_report.data["quality"]["fields"])
-        self.assertEqual(reader_report.data["quality"]["applicable"], 14)
+        self.assertEqual(reader_report.data["quality"]["applicable"], 21)
         reader_export = self.api.get(url, filters | {"export_revision": reader_report.data["revision"]})
         self.assertEqual(reader_export.status_code, 200)
         self.assertNotIn("unit_cost", csv.DictReader(io.StringIO(reader_export.content.decode("utf-8"))).fieldnames)
