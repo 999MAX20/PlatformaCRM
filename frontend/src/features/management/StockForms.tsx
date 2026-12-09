@@ -118,10 +118,14 @@ export function MaterialEditor({ business, branch, categories, onClose, onExisti
   </FormShell>;
 }
 
+type ReceiptMode = "quick" | "standard" | "advanced";
+export type ReceiptDocumentDraft = { receipt: Id; file: File };
+
 export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDetails = false, canAddReceiptCost = false,
-  canAddReceiptSupplier = false, canCountLots = false, onClose }: {
+  canAddReceiptSupplier = false, canCountLots = false, onClose, onReceiptDocument }: {
   business: Id; branch: Id; rows: StockMaterial[]; kind: "count" | "receipt";
   canAddReceiptDetails?: boolean; canAddReceiptCost?: boolean; canAddReceiptSupplier?: boolean; canCountLots?: boolean; onClose: () => void;
+  onReceiptDocument?: (draft: ReceiptDocumentDraft) => void;
 }) {
   const { t, language } = useI18n();
   const { user } = useAuth();
@@ -131,6 +135,10 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
   const online = useSyncExternalStore(subscribeToConnection, () => navigator.onLine);
   const showDetails = kind === "receipt" && canAddReceiptDetails;
   const material = kind === "receipt" && rows.length === 1 ? rows[0] : undefined;
+  const canPrepareFile = Boolean(material && showDetails && onReceiptDocument);
+  const [file, setFile] = useState<File>();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const postedDocument = useRef<ReceiptDocumentDraft | undefined>(undefined);
   const session = user ? readSessionIdentity(tokenStorage.getAccess()) : null;
   const draftSlot = material && session?.sessionId && session.userId === String(user?.id)
     ? receiptDraftSlot(session.sessionId, business, branch, material.id) : null;
@@ -143,9 +151,11 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
   const awaitingReceipt = firstSentAt !== null;
   const expiredRetry = firstSentAt !== null && Date.now() - firstSentAt >= receiptRetryWindow;
   const receiptPreference = `platforma.stock.receipt-mode:${business}:${user?.id ?? ""}`;
-  const [receiptMode, setReceiptMode] = useState<"quick" | "standard">(() => {
+  const [receiptMode, setReceiptMode] = useState<ReceiptMode>(() => {
     try {
-      if (showDetails && (localDraft?.line.receipt_details || (user && localStorage.getItem(receiptPreference) === "standard"))) return "standard";
+      const preference = user ? localStorage.getItem(receiptPreference) : null;
+      if (canPrepareFile && preference === "advanced") return "advanced";
+      if (showDetails && (localDraft?.line.receipt_details || preference === "standard" || preference === "advanced")) return "standard";
     } catch {
       // The form still works with session-only settings.
     }
@@ -163,7 +173,7 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
   function reportReceiptExpiryValidity(form: HTMLFormElement | null) {
     return form?.querySelector<HTMLInputElement>('input[type="date"]:invalid')?.reportValidity() ?? true;
   }
-  function chooseReceiptMode(mode: "quick" | "standard", form: HTMLFormElement | null) {
+  function chooseReceiptMode(mode: ReceiptMode, form: HTMLFormElement | null) {
     if (mode === "quick" && !reportReceiptExpiryValidity(form)) return;
     setReceiptMode(mode);
     if (!user) return;
@@ -221,7 +231,10 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
   }
   return <FormShell title={t(`stock.${kind}`)} submitLabel={t(awaitingReceipt ? "stock.receiptRetry" : "stock.post")}
     canSubmit={valid && (!material || (online && !expiredRetry && !staleReceipt))} queryKeys={["stock"]}
-    localDraftSaved={draftStored && matchesDraft} errorMessage={staleReceipt ? () => t("stock.receiptRefresh") : message} onClose={onClose}
+    localDraftSaved={draftStored && matchesDraft && !file} errorMessage={staleReceipt ? () => t("stock.receiptRefresh") : message} onClose={() => {
+      if (postedDocument.current && onReceiptDocument) onReceiptDocument(postedDocument.current);
+      else onClose();
+    }}
     save={async () => {
       const draft = material && (awaitingReceipt ? localDraft : receiptDraft(Date.now()));
       if (draft?.firstSentAt != null && Date.now() - draft.firstSentAt >= receiptRetryWindow) throw new Error(t("stock.receiptRetryExpired"));
@@ -232,7 +245,12 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
       }
       try {
         const result = await stockApi.move(business, branch, kind, lines, reason, draft?.key ?? key({ lines, reason }));
-        if (draft && generation === tokenStorage.getGeneration()) writeReceiptDraft(draftSlot, null);
+        if (draft && generation === tokenStorage.getGeneration()) {
+          writeReceiptDraft(draftSlot, null);
+          if (canPrepareFile && file && result.items.length === 1) {
+            postedDocument.current = { file, receipt: result.items[0].id };
+          }
+        }
         return result;
       } catch (error) {
         if (draft && generation === tokenStorage.getGeneration()) {
@@ -287,6 +305,8 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
         aria-pressed={receiptMode === "quick"} onClick={event => chooseReceiptMode("quick", event.currentTarget.form)}>{t("stock.receiptQuick")}</Button>
       <Button type="button" variant={receiptMode === "standard" ? "primary" : "secondary"}
         aria-pressed={receiptMode === "standard"} onClick={event => chooseReceiptMode("standard", event.currentTarget.form)}>{t("stock.receiptStandard")}</Button>
+      {canPrepareFile && <Button type="button" variant={receiptMode === "advanced" ? "primary" : "secondary"}
+        aria-pressed={receiptMode === "advanced"} onClick={event => chooseReceiptMode("advanced", event.currentTarget.form)}>{t("stock.receiptAdvanced")}</Button>}
     </div>}
     {showDetails && receiptMode === "quick" && Object.values(details).some(value => enteredDetails(value).length) &&
       <p className="text-sm text-platforma-subtle">{t("stock.receiptDetailsKept")}</p>}
@@ -299,7 +319,7 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
           counts={lotCounts[row.id]} setCount={(lot, quantity) => setLotCounts(current => ({
             ...current, [row.id]: { ...current[row.id], [lot]: quantity },
           }))} />}
-        {showDetails && receiptMode === "standard" &&
+        {showDetails && receiptMode !== "quick" &&
           <div className="grid min-w-0 gap-3 sm:col-span-2 sm:grid-cols-2">
             {canAddReceiptSupplier && <Input label={t("stock.receiptSupplier")} maxLength={80}
               value={details[row.id]?.supplier_name ?? ""} readOnly={awaitingReceipt}
@@ -314,6 +334,16 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
       </div>)}
     </div>
     <Input label={t("stock.reason")} required={needsReason} value={reason} maxLength={250} readOnly={awaitingReceipt} onChange={event => setReason(event.target.value)} />
+    {canPrepareFile && (receiptMode === "advanced" || file) && <div className="space-y-2">
+      {receiptMode === "advanced" && <Input ref={fileInput} label={t("stock.receiptFiles.file")} type="file"
+        onChange={event => setFile(event.currentTarget.files?.[0])} />}
+      {file && <p className="break-all text-sm">{t("stock.receiptFiles.selected", { name: file.name })}</p>}
+      <p className="text-sm text-platforma-subtle">{t("stock.receiptFiles.afterPost")}</p>
+      {file && <Button type="button" variant="ghost" onClick={() => {
+        if (fileInput.current) fileInput.current.value = "";
+        setFile(undefined);
+      }}>{t("stock.receiptFiles.removeSelection")}</Button>}
+    </div>}
   </FormShell>;
 }
 

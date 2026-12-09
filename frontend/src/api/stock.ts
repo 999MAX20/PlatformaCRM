@@ -121,7 +121,7 @@ export const stockApi = {
       params: { business, branch, window, state, price, supplier, export_revision: revision }, responseType: "blob",
     })).data,
   move: async (business: Id, branch: Id, kind: StockKind, lines: StockLine[], reason: string, key: string) =>
-    (await apiClient.post(`${root}movements/`, { business, branch, kind, lines, reason }, keyHeaders(key))).data,
+    (await apiClient.post<{ items: StockMovement[] }>(`${root}movements/`, { business, branch, kind, lines, reason }, keyHeaders(key))).data,
   visit: async (business: Id, appointment: Id, before?: number, signal?: AbortSignal) =>
     (await apiClient.get<StockPage<StockMovement> & { can_consume: boolean; can_return?: boolean }>(`${root}visit/${appointment}/`, { params: { business, before }, signal })).data,
   returnSources: async (business: Id, appointment: Id, movement: Id, signal?: AbortSignal) =>

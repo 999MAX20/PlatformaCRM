@@ -9,11 +9,11 @@ import { ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { useI18n } from "../../lib/i18n";
 import type { FileAttachment, Id } from "../../types";
 
-export function StockReceiptFiles({ business, receipt, canAdd }: { business: Id; receipt: Id; canAdd: boolean }) {
+export function StockReceiptFiles({ business, receipt, canAdd, draftFile }: { business: Id; receipt: Id; canAdd: boolean; draftFile?: File }) {
   const { t } = useI18n();
   const panelId = useId();
-  const [open, setOpen] = useState(false);
-  const [file, setFile] = useState<File>();
+  const [open, setOpen] = useState(Boolean(draftFile));
+  const [file, setFile] = useState(draftFile);
   const [inputVersion, setInputVersion] = useState(0);
   const [page, setPage] = useState(1);
   const queryClient = useQueryClient();
@@ -38,8 +38,8 @@ export function StockReceiptFiles({ business, receipt, canAdd }: { business: Id;
   });
 
   return <>
-    <Button type="button" variant="secondary" aria-expanded={open} aria-controls={panelId}
-      onClick={() => setOpen(current => !current)}>{t("stock.receiptFiles.title", { id: receipt })}</Button>
+    {!draftFile && <Button type="button" variant="secondary" aria-expanded={open} aria-controls={panelId}
+      onClick={() => setOpen(current => !current)}>{t("stock.receiptFiles.title", { id: receipt })}</Button>}
     <section id={panelId} aria-label={t("stock.receiptFiles.title", { id: receipt })} hidden={!open}
       className="mt-2 space-y-3 rounded-xl border border-platforma-border p-3">
       {open && (query.isPending ? <LoadingState /> : query.error ? <ErrorState error={query.error}
@@ -65,6 +65,7 @@ export function StockReceiptFiles({ business, receipt, canAdd }: { business: Id;
           <label htmlFor={`${panelId}-file`}>{t("stock.receiptFiles.file")}</label>
           <Input key={inputVersion} id={`${panelId}-file`} type="file" disabled={upload.isPending}
             onChange={event => { upload.reset(); setFile(event.currentTarget.files?.[0]); }} />
+          {draftFile && file && <p className="break-all text-sm">{t("stock.receiptFiles.selected", { name: file.name })}</p>}
           <Button type="button" disabled={!file || upload.isPending}
             onClick={() => file && upload.mutate(file)}>{t("stock.receiptFiles.attach")}</Button>
           {upload.error && <ErrorState error={upload.error} />}

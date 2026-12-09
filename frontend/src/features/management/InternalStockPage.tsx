@@ -18,9 +18,10 @@ import { StockCountDraftsDialog } from "./StockCountDraftsDialog";
 import { StockReceiptPreviewDialog } from "./StockReceiptPreviewDialog";
 import { StockReceiptFiles } from "./StockReceiptFiles";
 import { StockTransferDispatchDialog, StockTransfersDialog } from "./StockTransfersDialog";
-import { CursorButtons, MaterialEditor, MovementList, StockCountEditor, stockAmount } from "./StockForms";
+import { CursorButtons, MaterialEditor, MovementList, StockCountEditor, stockAmount, type ReceiptDocumentDraft } from "./StockForms";
 
 type Editor = { kind: "add" | "count" | "receipt-preview" | "transfers" } |
+  ({ kind: "receipt-document" } & ReceiptDocumentDraft) |
   { kind: "history" | "receipt" | "count-drafts" | "transfer"; material: StockMaterial };
 
 function stockId(value: string | null) {
@@ -156,7 +157,13 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
     {canManage && editor?.kind === "receipt" && <StockCountEditor key={`${canAddReceiptDetails}:${canAddReceiptCost}:${canAddReceiptSupplier}`}
       business={business} branch={branch} rows={[editor.material]} kind="receipt"
       canAddReceiptDetails={canAddReceiptDetails} canAddReceiptCost={canAddReceiptCost}
-      canAddReceiptSupplier={canAddReceiptSupplier} onClose={close} />}
+      canAddReceiptSupplier={canAddReceiptSupplier} onClose={close}
+      onReceiptDocument={canViewFiles ? draft => setEditor({ kind: "receipt-document", ...draft }) : undefined} />}
+    {canManage && canViewFiles && editor?.kind === "receipt-document" && <Modal open
+      title={t("stock.receiptFiles.title", { id: editor.receipt })} onClose={close}>
+      <p role="status" className="mb-3 text-sm">{t("stock.receiptFiles.posted")}</p>
+      <StockReceiptFiles business={business} receipt={editor.receipt} canAdd draftFile={editor.file} />
+    </Modal>}
     {editor?.kind === "history" && <StockHistory business={business} branch={branch} timezone={timezone}
       canViewFiles={canViewFiles} canAddFiles={canManage}
       materialId={editor.material.id} materialName={editor.material.name} onClose={close} />}
