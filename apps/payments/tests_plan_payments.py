@@ -3,7 +3,7 @@ from decimal import Decimal
 from unittest.mock import patch
 from uuid import uuid4
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.test import APIClient
@@ -17,7 +17,7 @@ from apps.scheduling.models import Resource, WorkingHours
 from apps.scheduling.plan_services import change_plan, create_plan
 from apps.scheduling.services import apply_appointment_status
 from apps.services.models import Service
-from .models import Payment, PlanAllocation, PlanTerms
+from .models import FinancialEvent, Payment, PlanAllocation, PlanTerms
 from .plan_balances import plan_money_projection, refundable, source_balance, retained_balance
 from .plan_pricing import distribute, preview_terms
 from .services import record_payment
@@ -286,6 +286,43 @@ class PlanPaymentTests(TestCase):
         self.command(plan, "archive", {"reason": "Cancelled"})
         plan.refresh_from_db()
         self.assertTrue(plan.is_archived)
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True, GOOGLE_CALENDAR_ENABLED=False)
+    def test_rescheduling_and_cancelling_a_future_visit_leave_the_original_advance_available(self):
+        self.business.business_type = Business.BusinessTypes.DENTISTRY
+        self.business.save(update_fields=["business_type"])
+        plan = self.terms(self.plan(1), amount="100000.00")
+        receipt = self.receipt(plan, "60000.00")
+        visit = self.schedule(plan, plan.steps.get())
+        fact = FinancialEvent.objects.get(payment=receipt)
+        api = APIClient()
+        api.force_authenticate(self.owner)
+        route = f"/api/appointments/{visit.pk}/"
+        new_start = visit.start_at + timedelta(days=1)
+        prior_status = visit.status
+
+        moved = api.post(route + "reschedule/", {"start_at": new_start.isoformat(), "reason": "Synthetic reschedule",
+            "expected_updated_at": visit.updated_at.isoformat()}, format="json")
+        self.assertEqual(moved.status_code, 200, moved.data)
+        visit.refresh_from_db()
+        self.assertEqual((visit.status, visit.start_at), (prior_status, new_start))
+        self.assertFalse(PlanAllocation.objects.filter(terms__plan=plan).exists())
+        self.assertEqual(Payment.objects.get().pk, receipt.pk)
+        self.assertEqual((FinancialEvent.objects.get().pk, source_balance(plan, receipt)),
+                         (fact.pk, Decimal("60000.00")))
+
+        cancelled = api.post(route + "cancel/", {"reason": "Synthetic cancellation",
+            "expected_updated_at": visit.updated_at.isoformat()}, format="json")
+        self.assertEqual(cancelled.status_code, 200, cancelled.data)
+        visit.refresh_from_db()
+        self.assertEqual(visit.status, "cancelled")
+        self.assertFalse(PlanAllocation.objects.filter(terms__plan=plan).exists())
+        self.assertEqual(Payment.objects.get().pk, receipt.pk)
+        self.assertEqual(FinancialEvent.objects.get().pk, fact.pk)
+        plan.refresh_from_db()
+        money = plan_money_projection(plan, self.owner)
+        self.assertEqual(Decimal(money["unallocated"]), Decimal("60000.00"))
+        self.assertEqual(Decimal(money["allocated"]), Decimal("0.00"))
 
     def test_merge_preserves_sources_terms_and_allocations(self):
         from apps.clients.services import merge_clients
