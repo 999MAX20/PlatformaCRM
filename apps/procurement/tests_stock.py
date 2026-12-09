@@ -112,6 +112,7 @@ class InternalStockTests(TestCase):
         filters = self.scope | {"window": 7}
         report = self.api.get(url, filters)
         self.assertEqual(report.status_code, 200, report.data)
+        self.assertEqual(report.data["cost_coverage"], {"known": 3, "missing": 2})
         self.assertEqual(report.data["totals"], {"expired": 1, "expiring": 2, "later": 1, "unknown": 1,
                                                "priced_risk_lots": 2, "known_risk_cost": "12.00"})
         self.assertEqual([(row["lot_code"], row["state"], Decimal(row["quantity"])) for row in report.data["items"]],
@@ -134,11 +135,28 @@ class InternalStockTests(TestCase):
         export_unknown = self.api.get(url, unknown_scope | {"export_revision": unknown_report["revision"]})
         unknown_rows = list(csv.DictReader(io.StringIO(export_unknown.content.decode("utf-8"))))
         self.assertEqual([row["lot_code"] for row in unknown_rows], ["NO-DATE"])
+        price_scope = filters | {"state": "expiring", "price": "missing"}
+        price_report = self.api.get(url, price_scope).data
+        self.assertEqual(price_report["cost_coverage"], {"known": 1, "missing": 1})
+        self.assertEqual([(row["lot_code"], row["unit_cost"]) for row in price_report["items"]], [("WEEK", None)])
+        price_export = self.api.get(url, price_scope | {"export_revision": price_report["revision"]})
+        self.assertEqual(price_export.status_code, 200)
+        exported_prices = list(csv.DictReader(io.StringIO(price_export.content.decode("utf-8"))))
+        self.assertEqual([(row["lot_code"], row["unit_cost"]) for row in exported_prices], [("WEEK", "")])
+        self.assertEqual(self.api.get(url, price_scope | {"price": "known",
+            "export_revision": price_report["revision"]}).status_code, 409)
+        with patch("apps.procurement.stock_expiry.MAX_EXPORT_ROWS", 1):
+            self.assertTrue(self.api.get(url, price_scope).data["export_available"])
+            self.assertFalse(self.api.get(url, price_scope | {"price": ""}).data["export_available"])
         with patch("apps.procurement.stock_expiry.MAX_EXPORT_ROWS", 2):
             self.assertFalse(self.api.get(url, filters).data["export_available"])
             self.assertEqual(self.api.get(url, export_scope).status_code, 400)
         receive("NEW", 6, None)
         self.assertEqual(self.api.get(url, export_scope).status_code, 409)
+        receive("FREE", 20, "0.00")
+        free_result = self.api.get(url, filters | {"price": "known", "state": "later"}).data
+        self.assertEqual([(row["lot_code"], Decimal(row["unit_cost"])) for row in free_result["items"]],
+                         [("LATER", Decimal("99")), ("FREE", Decimal("0"))])
 
         reader = get_user_model().objects.create_user(username="expiry-stock-reader", email="expiry-reader@example.test")
         member = BusinessMember.objects.create(business=self.business, user=reader, role="specialist",
@@ -148,11 +166,14 @@ class InternalStockTests(TestCase):
         reader_report = self.api.get(url, filters)
         self.assertEqual(reader_report.status_code, 200, reader_report.data)
         self.assertNotIn("unit_cost", reader_report.data["items"][0])
+        self.assertNotIn("cost_coverage", reader_report.data)
         self.assertNotIn("known_risk_cost", reader_report.data["totals"])
         reader_export = self.api.get(url, filters | {"export_revision": reader_report.data["revision"]})
         self.assertEqual(reader_export.status_code, 200)
         self.assertNotIn("unit_cost", csv.DictReader(io.StringIO(reader_export.content.decode("utf-8"))).fieldnames)
         self.assertEqual(self.api.get(url, export_scope).status_code, 409)
+        self.assertEqual(self.api.get(url, price_scope).status_code, 403)
+        self.assertEqual(self.api.get(url, price_scope | {"export_revision": price_report["revision"]}).status_code, 403)
         self.assertEqual(self.api.get(url, filters | {"branch": self.other_branch.pk}).status_code, 404)
         self.assertEqual(self.api.get(url, filters | {"business": self.other_business.pk}).status_code, 404)
         self.api.force_authenticate(self.doctor)

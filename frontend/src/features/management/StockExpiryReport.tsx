@@ -1,9 +1,9 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 import { saveCsv } from "../../api/analyticsExports";
 import { normalizeAppError } from "../../api/appError";
-import { expiryStates, stockApi, type ExpiryState } from "../../api/stock";
+import { expiryStates, lotPriceStates, stockApi, type ExpiryState, type LotPriceState } from "../../api/stock";
 import { Button } from "../../components/ui/Button";
 import { Select } from "../../components/ui/Select";
 import { ErrorState, LoadingState } from "../../components/ui/StateViews";
@@ -23,21 +23,24 @@ export function StockExpiryReport({ business, branch, branches, setBranch }: {
   const { t, language } = useI18n();
   const [window, setWindow] = useState(30);
   const [state, setState] = useState<ExpiryState | "">("");
+  const [price, setPrice] = useState<LotPriceState | "">("");
   const [cursors, setCursors] = useState([0]);
   const after = cursors.at(-1) ?? 0;
   const report = useQuery({
-    queryKey: ["stock", "expiry", business, branch, window, state, after],
-    queryFn: ({ signal }) => stockApi.expiry(business, branch, window, state, after, signal),
+    queryKey: ["stock", "expiry", business, branch, window, state, price, after],
+    queryFn: ({ signal }) => stockApi.expiry(business, branch, window, state, price, after, signal),
     retry: false,
     gcTime: 0,
+    placeholderData: keepPreviousData,
   });
   const download = useMutation({ mutationFn: async (revision: string) => {
-    saveCsv(await stockApi.exportExpiry(business, branch, window, state, revision), `stock-expiry-${branch}.csv`);
+    saveCsv(await stockApi.exportExpiry(business, branch, window, state, price, revision), `stock-expiry-${branch}.csv`);
   }});
   const changed = normalizeAppError(download.error).status === 409;
   const date = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeZone: "UTC" });
   const dateLabel = (day: string) => date.format(new Date(`${day}T00:00:00Z`));
-  const data = report.error ? undefined : report.data;
+  const data = report.error || report.isPlaceholderData ? undefined : report.data;
+  const canFilterPrice = !report.error && report.data?.cost_coverage != null;
   const money = data?.currency && new Intl.NumberFormat(language, { style: "currency", currency: data.currency, maximumFractionDigits: 4 });
 
   return <section className="min-w-0 space-y-5">
@@ -48,7 +51,7 @@ export function StockExpiryReport({ business, branch, branches, setBranch }: {
       </Link>
     </header>
     <p className="text-sm text-platforma-subtle">{t("stock.expiry.coverage")}</p>
-    <div className="grid min-w-0 gap-3 sm:grid-cols-3">
+    <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <Select label={t("branches.branch")} value={branch} options={branches.map(item => ({ value: item.id, label: item.name }))}
         onChange={event => setBranch(Number(event.target.value))} />
       <Select label={t("stock.expiry.window")} value={window} options={expiryWindows.map(value => ({ value, label: t("stock.expiry.days", { count: value }) }))}
@@ -56,9 +59,20 @@ export function StockExpiryReport({ business, branch, branches, setBranch }: {
       <Select label={t("stock.expiry.state")} value={state} options={[{ value: "", label: t("management.all") },
         ...expiryStates.map(value => ({ value, label: t(`stock.expiry.${value}`) }))]}
         onChange={event => { setState(event.target.value as ExpiryState | ""); setCursors([0]); download.reset(); }} />
+      {canFilterPrice && <Select label={t("stock.expiry.priceFilter")} value={price} disabled={download.isPending}
+        options={[{ value: "", label: t("management.all") },
+          ...lotPriceStates.map(value => ({ value, label: t(`stock.expiry.price.${value}`) }))]}
+        onChange={event => { setPrice(event.target.value as LotPriceState | ""); setCursors([0]); download.reset(); }} />}
     </div>
-    {report.isPending && <LoadingState />}
-    {report.error && <ErrorState error={report.error} onReadRetry={() => report.refetch()} retrying={report.isFetching} />}
+    {report.isFetching && !data && <LoadingState />}
+    {report.error && <ErrorState error={report.error} onReadRetry={() => {
+      if (price && normalizeAppError(report.error).status === 403) {
+        setPrice("");
+        setCursors([0]);
+      } else {
+        void report.refetch();
+      }
+    }} retrying={report.isFetching} />}
     {data && <>
       {data.export_available ? <div className="flex justify-end">
         <Button variant="secondary" isLoading={download.isPending} disabled={changed || report.isFetching}
@@ -70,6 +84,9 @@ export function StockExpiryReport({ business, branch, branches, setBranch }: {
           void report.refetch().then(result => { if (!result.error) download.reset(); });
         }}>{t("common.retry")}</Button>
       </div> : <ErrorState error={download.error} />)}
+      {data.cost_coverage && <p className="text-sm text-platforma-subtle">
+        {t("stock.expiry.priceCoverage", data.cost_coverage)}
+      </p>}
       <dl className="grid grid-cols-2 gap-3 rounded-xl border border-platforma-border p-4 sm:grid-cols-4">
         {expiryStates.map(value => <div key={value}>
           <dt className="text-sm text-platforma-subtle">{t(`stock.expiry.${value}`)}</dt>

@@ -16,7 +16,7 @@ from apps.core.csv_safety import safe_csv_cell
 from apps.core.models import AuditLog
 
 from . import stock, stock_returns
-from .stock_expiry import EXPIRY_STATES, EXPIRY_WINDOWS, expiry_report
+from .stock_expiry import EXPIRY_STATES, EXPIRY_WINDOWS, PRICE_STATES, expiry_report
 from .stock_models import StockMaterial, StockMovement
 from .views import StrictSerializer
 
@@ -46,6 +46,7 @@ class LotsScope(BranchScope):
 class ExpiryScope(LotsScope):
     window = serializers.ChoiceField(choices=EXPIRY_WINDOWS, default=30)
     state = serializers.ChoiceField(choices=EXPIRY_STATES, allow_blank=True, default="")
+    price = serializers.ChoiceField(choices=PRICE_STATES, allow_blank=True, default="")
     export_revision = serializers.RegexField(r"^[0-9a-f]{64}$", required=False)
 
 
@@ -167,7 +168,7 @@ class StockViewSet(viewsets.GenericViewSet):
         data = validated(ExpiryScope, request.query_params)
         actor, business, branch = self.scoped(data)
         payload = expiry_report(actor, business, branch, window=data["window"], state=data["state"],
-                                after=data["after"], export_revision=data.get("export_revision"))
+                                after=data["after"], price=data["price"], export_revision=data.get("export_revision"))
         if "export_revision" in data:
             return expiry_csv(request, business, branch, payload)
         return Response(payload, headers={"Cache-Control": "private, no-store"})
