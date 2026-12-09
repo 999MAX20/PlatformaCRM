@@ -58,7 +58,7 @@ export type BalanceRegister = "receivables" | "advances";
 export const receivableAgingStates = ["overdue", "on_time", "no_due_date", "unverified"] as const;
 export const advanceBalanceStates = ["available", "zero", "unverified"] as const;
 export type BalanceFilters = { as_of: string; start?: string; branch?: string; client?: string; plan?: number;
-  aging?: typeof receivableAgingStates[number]; balance_state?: typeof advanceBalanceStates[number] };
+  aging?: typeof receivableAgingStates[number]; balance_state?: typeof advanceBalanceStates[number]; doctor_id?: string };
 export const advancePeriodFields = ["opening", "received", "allocated", "refunded", "closing"] as const;
 export type AdvancePeriodAmounts = Record<typeof advancePeriodFields[number], string | null>;
 export type BalanceRow = {
@@ -83,6 +83,7 @@ export type BalanceReport = {
   start?: string;
   currency: string;
   branches: { id: number; name: string }[];
+  doctors?: { id: number; name: string }[];
   revision: string;
 } & ({ state: "too_many"; limit: number } | {
   state: "ready"; rows: BalanceRow[]; total: string | null; unknown_count: number; coverage: "known_posted_facts";

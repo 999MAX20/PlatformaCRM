@@ -20,6 +20,7 @@ from apps.core.crm_read_scope import readable_queryset
 from apps.core.csv_safety import safe_csv_cell
 from apps.core.idempotency import canonical_request_hash
 from apps.core.models import AuditLog
+from apps.scheduling.models import Resource
 from apps.scheduling.plan_selectors import readable_plans
 
 from . import receivable_terms
@@ -40,6 +41,7 @@ class BalanceScope(PeriodScope):
     plan = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
     aging = serializers.ChoiceField(receivable_terms.AGING_STATES, required=False)
     balance_state = serializers.ChoiceField(ADVANCE_STATES, required=False)
+    doctor_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
     export_revision = serializers.RegexField(r"^[0-9a-f]{64}$", required=False)
     export_format = serializers.ChoiceField(("csv", "xlsx", "pdf"), required=False)
     export_language = serializers.ChoiceField(("ru", "kk", "en"), required=False)
@@ -82,6 +84,7 @@ def balance_register(request, register):
     client = data.get("client")
     plan = data.get("plan")
     balance_state = data.get("balance_state")
+    doctor_id = data.get("doctor_id")
     start = data.get("start")
     if register == "advances" and start is None and ("export_format" in data or "export_language" in data):
         raise ValidationError("Report formats require an advances period and its revision.")
@@ -91,6 +94,8 @@ def balance_register(request, register):
         raise ValidationError({"plan": "The plan filter applies only to advances."})
     if balance_state is not None and register != "advances":
         raise ValidationError({"balance_state": "The balance state filter applies only to advances."})
+    if doctor_id is not None and register != "receivables":
+        raise ValidationError({"doctor_id": "The specialist filter applies only to receivables."})
     if start is not None and register != "advances":
         raise ValidationError({"start": "A reporting period applies only to advances."})
     today = timezone.localdate(timezone=ZoneInfo(business.timezone))
@@ -107,6 +112,10 @@ def balance_register(request, register):
         allowed_clients = readable_queryset(Client.objects.all(), actor=request.user, business=business, resource=Resources.CLIENTS)
         if not allowed_clients.filter(pk=client).exists():
             raise ValidationError({"client": "Select a client available to this business."})
+    if register == "receivables":
+        doctors = Resource.objects.filter(business=business, resource_type="staff").order_by("name", "pk")
+        if doctor_id is not None and not doctors.filter(pk=doctor_id).exists():
+            raise ValidationError({"doctor_id": "Select a specialist available to this business."})
     if plan is not None:
         plans = readable_plans(business=business, actor=request.user).filter(pk=plan)
         if client is not None:
@@ -118,11 +127,14 @@ def balance_register(request, register):
         payload = advances_for_period(business, start=start, end=day, branch=branch, client=client, plan=plan)
         payload["start"] = start.isoformat()
     else:
-        payload = confirmed_balances(business, day=day, branch=branch, register=register, client=client, plan=plan)
+        payload = confirmed_balances(business, day=day, branch=branch, register=register, client=client, plan=plan,
+                                     doctor_id=doctor_id)
     if client is not None:
         payload["client"] = client
     if plan is not None:
         payload["plan"] = plan
+    if doctor_id is not None:
+        payload["doctor_id"] = doctor_id
     if balance_state is not None:
         payload["balance_state"] = balance_state
         if payload["state"] == "ready":
@@ -156,6 +168,8 @@ def balance_register(request, register):
             **({"format": export_format} if start is not None or "export_format" in data else {}),
         })
     else:
+        if register == "receivables":
+            payload["doctors"] = list(doctors.values("id", "name"))
         response = Response(payload)
     response["Cache-Control"] = "private, no-store"
     return response

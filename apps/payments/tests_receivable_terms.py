@@ -16,7 +16,7 @@ from apps.clients.models import Client
 from apps.core.models import AuditLog
 from apps.medical.models import DentalMedicalRecord, MedicalEncounter, MedicalEncounterRevision, PatientProfile
 from apps.medical.tests_patient_services import key
-from apps.scheduling.models import Appointment, VisitPlan
+from apps.scheduling.models import Appointment, Resource, VisitPlan
 
 from . import tests_visit_calculations as visit_fixture
 from .financial_events import record_booked_visit_event, record_manual_payment_event, record_plan_allocation_event
@@ -62,7 +62,7 @@ class ReceivableTermTests(TestCase):
     def register(self, day, **params):
         return self.client.get(self.register_url, self.scope | {"as_of": day.isoformat()} | params)
 
-    def booked_charge(self, amount, *, client=None, branch=None):
+    def booked_charge(self, amount, *, client=None, branch=None, resource=None):
         zone = ZoneInfo(self.business.timezone)
         ended = datetime.combine(self.yesterday, time(hour=11), tzinfo=zone)
         person, patient, medical_record = self.patient_client, self.patient, self.record
@@ -72,7 +72,7 @@ class ReceivableTermTests(TestCase):
             medical_record = DentalMedicalRecord.objects.create(business=self.business, patient=patient,
                 number=f"QA-{client.pk}", opened_by=self.owner)
         appointment = Appointment.objects.create(business=self.business, branch=branch or self.appointment.branch,
-            client=person, service=self.service, status="completed", booked_price=amount,
+            client=person, service=self.service, resource=resource, status="completed", booked_price=amount,
             start_at=ended - timedelta(minutes=30), end_at=ended)
         encounter = MedicalEncounter.objects.create(business=self.business, patient=patient, record=medical_record,
             appointment=appointment, branch=appointment.branch, primary_clinician=self.source.encounter.primary_clinician,
@@ -133,6 +133,62 @@ class ReceivableTermTests(TestCase):
         self.client.force_authenticate(self.doctor)
         for export_format in ("csv", "xlsx", "pdf"):
             self.assertEqual(self.register(self.today, **export, export_format=export_format).status_code, 403)
+
+    def test_receivables_specialist_filter_uses_exact_scoped_appointment_resource(self):
+        from openpyxl import load_workbook
+        from pypdf import PdfReader
+
+        first, second = Resource.objects.bulk_create([
+            Resource(business=self.business, resource_type="staff", name="Same synthetic clinician"),
+            Resource(business=self.business, resource_type="staff", name="Same synthetic clinician"),
+        ])
+        foreign_business = Business.objects.create(owner=self.owner, name="Foreign clinic", slug="qa-foreign-doctor")
+        foreign = Resource.objects.create(business=foreign_business, resource_type="staff", name=first.name)
+        room = Resource.objects.create(business=self.business, resource_type="room", name=first.name)
+        _, first_visit = self.booked_charge(Decimal("40"), resource=first)
+        other_fact, second_visit = self.booked_charge(Decimal("76"), resource=second)
+        other_client = Client.objects.create(business=self.business, full_name="Separate synthetic patient")
+        self.booked_charge(Decimal("90"), client=other_client, resource=second)
+        self.assertEqual(self.client.post(f"/api/receivables/{other_fact.pk}/terms/", self.scope | {
+            "expected_revision": 0, "due_date": self.yesterday.isoformat(), "evidence": "Synthetic agreement",
+        }, format="json", HTTP_IDEMPOTENCY_KEY=uuid4().hex).status_code, 201)
+        options = self.register(self.today).data["doctors"]
+        self.assertIn({"id": first.pk, "name": first.name}, options)
+        self.assertIn({"id": second.pk, "name": second.name}, options)
+        self.assertNotIn(foreign.pk, {item["id"] for item in options})
+        self.assertEqual(self.register(self.today, doctor_id=foreign.pk).status_code, 400)
+        self.assertEqual(self.register(self.today, doctor_id=room.pk).status_code, 400)
+        self.assertEqual([row["id"] for row in self.register(self.today, doctor_id=first.pk).data["rows"]],
+                         [first_visit.pk])
+
+        filters = {"doctor_id": second.pk, "client": self.patient_client.pk,
+                   "branch": self.appointment.branch_id, "aging": "overdue"}
+        selected = self.register(self.today, **filters).data
+        self.assertEqual((selected["total"], [row["id"] for row in selected["rows"]]), ("76.00", [second_visit.pk]))
+        version = selected["revision"]
+        csv_file = self.register(self.today, **filters, export_revision=version)
+        csv_row, = csv.DictReader(StringIO(csv_file.content.decode("utf-8")))
+        self.assertEqual((csv_row["id"], csv_row["balance"]), (str(second_visit.pk), "76.00"))
+        xlsx = self.register(self.today, **filters, export_revision=version, export_format="xlsx")
+        book = load_workbook(BytesIO(xlsx.content), read_only=True)
+        self.assertEqual(dict(book["Summary"].values)["total"], 76)
+        book.close()
+        pdf = self.register(self.today, **filters, export_revision=version, export_format="pdf")
+        self.assertIn("76.00", PdfReader(BytesIO(pdf.content)).pages[0].extract_text())
+        self.assertEqual(self.register(self.today, **(filters | {"doctor_id": first.pk}),
+                                       export_revision=version).status_code, 409)
+        self.assertEqual(self.client.get("/api/analytics/reports/balances/advances/", self.scope |
+            {"doctor_id": first.pk}).status_code, 400)
+        historical_filters = {key: value for key, value in filters.items() if key != "aging"}
+        historical = self.register(self.yesterday, **historical_filters).data
+        self.assertEqual(historical["total"], "76.00")
+        record_payment(actor=self.owner, data=self.scope | {"amount": Decimal("9"), "client": self.patient_client.pk,
+            "currency": "KZT", "appointment": second_visit.pk, "method": "cash",
+            "occurred_at": timezone.now(), "submission_id": uuid4()})
+        self.assertEqual(self.register(self.today, **filters).data["total"], "67.00")
+        self.assertEqual(self.register(self.yesterday, **historical_filters).data["revision"], historical["revision"])
+        self.client.force_authenticate(self.doctor)
+        self.assertEqual(self.register(self.today, **filters, export_revision=version, export_format="pdf").status_code, 403)
 
     def test_client_selection_is_exact_and_intersects_the_historical_filters_and_csv(self):
         another_branch = Branch.objects.create(business=self.business, name="Другой филиал")

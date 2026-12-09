@@ -117,7 +117,7 @@ function BalanceWorkspace({ register, business, userId, canPickPlan }: {
           setPage(1);
           if (draft.as_of === filters.as_of && draft.start === filters.start && draft.branch === filters.branch
             && draft.client === filters.client && draft.plan === filters.plan && draft.aging === filters.aging
-            && draft.balance_state === filters.balance_state) void result.refetch();
+            && draft.balance_state === filters.balance_state && draft.doctor_id === filters.doctor_id) void result.refetch();
           else setFilters(draft);
         }}>
         {draft.start ? <DateRangePicker label={t("analyticsWorkspace.period")} today={today} max={today} allowClear={false}
@@ -136,6 +136,10 @@ function BalanceWorkspace({ register, business, userId, canPickPlan }: {
         <ClientPicker label={t("common.client")} businessId={business.id} value={draft.client ?? ""}
           placeholder={t("common.all")} showClientNumber
           onChange={client => setDraft({ ...draft, client: client || undefined, plan: undefined })} />
+        {isDebt && Boolean(result.data?.doctors?.length) && <Select portal label={t("financeCashflow.doctor")} value={draft.doctor_id ?? ""}
+          options={[{ value: "", label: t("common.all") }, ...(result.data?.doctors ?? []).map(item => ({
+            value: item.id, label: `${item.name} · № ${item.id}`,
+          }))]} onChange={event => setDraft({ ...draft, doctor_id: event.target.value || undefined })} />}
         {!isDebt && canPickPlan && <Button type="button" variant="secondary" className="min-h-11 justify-start text-start"
           onClick={() => setChoosingPlan(true)}>{draft.plan
             ? `${t("plans.plan")} № ${draft.plan}` : t("financeBalances.choosePlan")}</Button>}

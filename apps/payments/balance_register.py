@@ -154,7 +154,7 @@ def _advance_facts(query, business, client, plan):
     return query.filter(Q(payment__in=receipts) | Q(payment__original__in=receipts) | Q(allocation__receipt__in=receipts))
 
 
-def confirmed_balances(business, *, day, branch, register, client=None, plan=None):
+def confirmed_balances(business, *, day, branch, register, client=None, plan=None, doctor_id=None):
     query = _balance_facts(business, day).annotate(visit=Case(
         When(kind=Kinds.CHARGE, then=F("calculation__appointment_id")),
         When(kind=Kinds.BOOKED_CHARGE, then=F("booking_basis__appointment_id")),
@@ -163,8 +163,12 @@ def confirmed_balances(business, *, day, branch, register, client=None, plan=Non
     ))
     if register == "advances":
         query = _advance_facts(query, business, client, plan)
-    elif client is not None:
-        visits = Appointment.objects.filter(business=business, client_id=client)
+    elif client is not None or doctor_id is not None:
+        visits = Appointment.objects.filter(business=business)
+        if client is not None:
+            visits = visits.filter(client_id=client)
+        if doctor_id is not None:
+            visits = visits.filter(resource_id=doctor_id)
         query = query.filter(Q(visit__in=visits) | Q(payment__appointment__in=visits)
                              | Q(allocation__appointment__in=visits))
     facts = list(_event_rows(query))
