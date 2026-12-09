@@ -298,6 +298,9 @@ class PaymentFlowTests(TestCase):
         self.assertEqual([(row["source_id"], row["expected"], row["recorded"], row["difference"])
                           for row in report.data["rows"]],
                          [(missing.pk, "10.00", None, None), (conflict.pk, "12.00", "9.00", "-3.00")])
+        self.assertEqual([row["payment_reference"] for row in report.data["rows"]], [
+            {"client": self.client.pk, "payment": payment.pk, "original": None} for payment in (missing, conflict)
+        ])
         self.assertNotIn("Foreign branch", str(report.data))
         self.assertNotIn("Secret client", str(report.data))
         self.assertEqual(self.api.get(url, params | {"branch": outside.pk}).status_code, 400)
@@ -306,6 +309,7 @@ class PaymentFlowTests(TestCase):
         self.assertEqual(exported.status_code, 200)
         self.assertIn(b"'=Historical branch", exported.content)
         self.assertIn(b",12.00,9.00,-3.00", exported.content)
+        self.assertNotIn(b"payment_reference", exported.content)
         self.assertEqual(AuditLog.objects.filter(business=self.business, metadata__report="financial_reconciliation").count(), 1)
         filtered = self.api.get(url, download | {"issue": "missing"})
         self.assertEqual(filtered.status_code, 200)
@@ -359,6 +363,8 @@ class PaymentFlowTests(TestCase):
         self.assertNotIn(b",refunds,missing,", exported.content)
         refunds = self.api.get(url, scope | {"source": "refunds"}).data
         self.assertEqual((refunds["sections"][0]["key"], refunds["rows"][0]["expected"]), ("refunds", "12.00"))
+        self.assertEqual(refunds["rows"][0]["payment_reference"],
+                         {"client": self.client.pk, "payment": refund.pk, "original": receipt.pk})
         self.assertEqual(self.api.get(url, download | {"source": "refunds"}).status_code, 409)
         self.assertEqual(self.api.get(url, selection | {"branch": other_branch.pk}).data["issue_count"], 0)
         self.assertEqual(self.api.get(url, scope | {"source": "bank"}).status_code, 400)
@@ -369,6 +375,16 @@ class PaymentFlowTests(TestCase):
         self.api.force_authenticate(self.manager)
         self.assertEqual(self.api.get(url, download).status_code, 403)
         self.assertFalse(FinancialEvent.objects.exists())
+        self.api.force_authenticate(self.owner)
+        namesake = Client.objects.create(business=self.business, full_name=self.client.full_name)
+        different_client_receipt = Payment.objects.create(business=self.business, client=namesake,
+            kind=Payment.Kinds.RECEIPT, amount=Decimal("50.00"), method=Payment.Methods.CASH, currency="KZT",
+            occurred_at=self.received_at, submission_id=uuid4(), request_hash="Synthetic unrelated receipt")
+        Payment.objects.filter(pk=refund.pk).update(original=different_client_receipt)
+        refreshed = self.api.get(url, scope | {"source": "refunds"})
+        self.assertEqual(refreshed.status_code, 200, refreshed.data)
+        self.assertEqual(refreshed.data["rows"][0]["payment_reference"],
+                         {"client": self.client.pk, "payment": refund.pk, "original": None})
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True, EXPORT_SYNC_MAX_ROWS=60)
     def test_reconciliation_exports_details_beyond_first_sample_without_using_stale_revision(self):

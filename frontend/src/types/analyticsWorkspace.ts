@@ -97,6 +97,7 @@ export type ReconciliationIssue = {
   expected: string | null;
   recorded: string | null;
   difference: string | null;
+  payment_reference?: { client: number; payment: number; original: number | null };
 };
 type ReconciliationBranch = { id: number; name: string };
 export type FinancialReconciliation =

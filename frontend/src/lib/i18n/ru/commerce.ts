@@ -528,6 +528,8 @@ export const commerce: Record<string, string> = {
   "financeReconciliation.recorded": "В журнале",
   "financeReconciliation.difference": "Разница",
   "financeReconciliation.fact": "Запись журнала №{id}",
+  "financeReconciliation.openPayment": "Открыть операцию №{id}",
+  "financeReconciliation.openOriginal": "Открыть исходное поступление №{id}",
   "financeReconciliation.noBranch": "Филиал не указан",
   "financeReconciliation.receipts": "Оплата",
   "financeReconciliation.sourceFilter": "Источник сверки",

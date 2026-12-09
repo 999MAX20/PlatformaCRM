@@ -22,6 +22,7 @@ import { reconciliationSources, type ReconciliationFilters, type ReconciliationI
 import { useAuth } from "../auth/AuthProvider";
 
 const issueKinds: ReconciliationIssueKind[] = ["missing", "conflict", "source_conflict"];
+const paymentLinkStyle = "platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4";
 
 export default function FinancialReconciliationPage() {
   const { business, error, isLoading } = useActiveBusiness();
@@ -161,6 +162,15 @@ function IssueList({ rows, currency, timezone }: { rows: ReconciliationIssue[]; 
           {row.source_id !== null && row.fact_id !== null && <p className="text-sm text-platforma-subtle">
             {t("financeReconciliation.fact", { id: row.fact_id })}
           </p>}
+          {row.payment_reference && <div className="flex flex-wrap gap-x-3">
+            <Link className={paymentLinkStyle} to={`/app/payments?client=${row.payment_reference.client}&payment=${row.payment_reference.payment}`}>
+              {t("financeReconciliation.openPayment", { id: row.payment_reference.payment })}
+            </Link>
+            {row.payment_reference.original !== null && <Link className={paymentLinkStyle}
+              to={`/app/payments?client=${row.payment_reference.client}&payment=${row.payment_reference.original}`}>
+              {t("financeReconciliation.openOriginal", { id: row.payment_reference.original })}
+            </Link>}
+          </div>}
         </div>
         <dl className="grid min-w-0 gap-2 text-sm sm:grid-cols-3">
           {(["expected", "recorded", "difference"] as const).map(key => <div key={key}>

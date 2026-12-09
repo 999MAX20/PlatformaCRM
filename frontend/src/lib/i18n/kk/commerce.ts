@@ -528,6 +528,8 @@ export const commerce: Record<string, string> = {
   "financeReconciliation.recorded": "Журналдағы сома",
   "financeReconciliation.difference": "Айырма",
   "financeReconciliation.fact": "Қаржы журналының №{id} жазбасы",
+  "financeReconciliation.openPayment": "№{id} төлем жазбасын ашу",
+  "financeReconciliation.openOriginal": "№{id} бастапқы түсімді ашу",
   "financeReconciliation.noBranch": "Филиал көрсетілмеген",
   "financeReconciliation.receipts": "Төлем",
   "financeReconciliation.sourceFilter": "Салыстыру дереккөзі",

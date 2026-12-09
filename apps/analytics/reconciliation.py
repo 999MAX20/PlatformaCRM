@@ -10,6 +10,7 @@ from rest_framework.exceptions import APIException
 from apps.core.csv_safety import safe_csv_cell
 from apps.core.idempotency import canonical_request_hash
 from apps.payments.history_reconciliation import reconcile_dental_history
+from apps.payments.models import Payment
 
 
 ISSUE_LIMIT = 50
@@ -37,6 +38,27 @@ def _issue(section, row, names):
     }
 
 
+def _add_payment_references(business, rows):
+    names = {"receipts": Payment.Kinds.RECEIPT, "refunds": Payment.Kinds.REFUND}
+    payment_rows = [row for row in rows if row["section"] in names and row["source_id"] is not None]
+    if not payment_rows:
+        return
+    payments = Payment.objects.filter(
+        business=business, client__business=business, currency="KZT", source="manual",
+        pk__in={row["source_id"] for row in payment_rows},
+    ).values("id", "kind", "client_id", "original_id", "original__business_id", "original__client_id", "original__kind")
+    by_id = {payment["id"]: payment for payment in payments}
+    for row in payment_rows:
+        payment = by_id.get(row["source_id"])
+        if payment is None or payment["kind"] != names[row["section"]]:
+            continue
+        original = None
+        if (payment["kind"] == Payment.Kinds.REFUND and payment["original__business_id"] == business.pk and
+                payment["original__client_id"] == payment["client_id"] and payment["original__kind"] == Payment.Kinds.RECEIPT):
+            original = payment["original_id"]
+        row["payment_reference"] = {"client": payment["client_id"], "payment": payment["id"], "original": original}
+
+
 def build_reconciliation(business, *, start, end_exclusive, branches, branch_id, source=None):
     export_limit = settings.EXPORT_SYNC_MAX_ROWS
     current = reconcile_dental_history(business, start_date=start, end_date=end_exclusive,
@@ -59,9 +81,11 @@ def build_reconciliation(business, *, start, end_exclusive, branches, branch_id,
     visible_limit = export_limit if issue_count <= export_limit else min(ISSUE_LIMIT, export_limit)
     rows = [_issue(key, issue, names) for key, sample in sources.items() for issue in sample[:visible_limit]]
     rows += [_issue(issue["kind"], issue, names) for issue in charges["issue_sample"][:visible_limit]]
+    rows = rows[:visible_limit]
+    _add_payment_references(business, rows)
     result = {
         "currency": current["currency"], "timezone": current["timezone"],
-        "branches": branches, "sections": sections, "rows": rows[:visible_limit],
+        "branches": branches, "sections": sections, "rows": rows,
         "other_currency_count": sum(current[key] for key in (
             "other_currency_payments", "other_currency_calculations", "other_currency_allocations",
         )),

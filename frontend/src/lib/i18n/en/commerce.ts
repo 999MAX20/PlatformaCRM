@@ -529,6 +529,8 @@ export const commerce: Record<string, string> = {
   "financeReconciliation.recorded": "Ledger amount",
   "financeReconciliation.difference": "Difference",
   "financeReconciliation.fact": "Ledger entry #{id}",
+  "financeReconciliation.openPayment": "Open payment record #{id}",
+  "financeReconciliation.openOriginal": "Open original receipt #{id}",
   "financeReconciliation.noBranch": "No branch recorded",
   "financeReconciliation.receipts": "Payment",
   "financeReconciliation.sourceFilter": "Reconciliation source",
