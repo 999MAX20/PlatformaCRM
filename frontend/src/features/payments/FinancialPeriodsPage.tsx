@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
+import { normalizeAppError } from "../../api/appError";
 import { financialPeriodsApi, type PeriodCommand, type PeriodDetail, type FinancialPeriod } from "../../api/financialPeriods";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
@@ -10,6 +11,7 @@ import { Input } from "../../components/ui/Input";
 import { Dialog } from "../../components/ui/Overlay";
 import { Select } from "../../components/ui/Select";
 import { EmptyState, ErrorState, LoadingState } from "../../components/ui/StateViews";
+import { StatusNotice } from "../../components/ui/StatusNotice";
 import { useActiveBusiness } from "../../hooks/useBusiness";
 import { formatDate, formatMoney } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
@@ -48,6 +50,9 @@ function PeriodsWorkspace({ business, user }: { business: Id; user: Id }) {
       return financialPeriodsApi.submit(business, command, lastSubmission.current.key);
     },
     onSuccess: id => { setCurrent(id); setCreating(false); return cache.invalidateQueries({ queryKey }); },
+    onError: (error, command) => {
+      if (command.action === "close" && normalizeAppError(error).status === 409) void detail.refetch();
+    },
   });
   useEffect(() => {
     setPageHeader({ title: t("financePeriods.title") });
@@ -101,6 +106,9 @@ function PeriodReportPanel({ business, user, period, periods, canManage, busy, e
   const [reason, setReason] = useState("");
   const targets = periods.filter(item => !item.closed_at && item.start >= period.end);
   const date = (value: string) => formatDate(value, "UTC", language);
+  const unreconciled = period.closed_at ? 0 : period.report.unreconciled_payments ?? 0;
+  const firstConflict = period.report.unreconciled_payment_date;
+  const reconciliation = firstConflict ? "?" + new URLSearchParams({ start: firstConflict, end: firstConflict }) : "";
   return <Surface padding="md" as="section" className="min-w-0 space-y-4">
     <div>
       <h2 className="text-lg font-semibold">{date(period.start)} – {date(period.end)}</h2>
@@ -108,6 +116,11 @@ function PeriodReportPanel({ business, user, period, periods, canManage, busy, e
       <p role="status" className="text-sm font-medium">{t(period.closed_at ? "financePeriods.closed" : "financePeriods.open")}</p>
     </div>
     <p className="text-sm text-platforma-subtle">{t("financePeriods.coverage")}</p>
+    {unreconciled > 0 && <StatusNotice tone="warning" className="max-w-none"
+      title={t("financePeriods.reconcileBeforeClose")}
+      description={t("financePeriods.unreconciledPayments", { count: unreconciled })}
+      action={<Link className="platforma-focus-ring inline-flex min-h-11 items-center underline underline-offset-4"
+        to={`/app/finance/reconciliation${reconciliation}`}>{t("financeReconciliation.title")}</Link>} />}
     {!period.report.count && <p className="text-sm text-platforma-subtle">{t("financePeriods.noFacts")}</p>}
     <dl className="grid gap-3 sm:grid-cols-2">
       {(["receipts", "refunds", "charges", "allocations"] as const).map(metric => <div key={metric}>
@@ -116,8 +129,8 @@ function PeriodReportPanel({ business, user, period, periods, canManage, busy, e
       </div>)}
     </dl>
     {period.report.count > 0 && <PeriodFacts business={business} user={user} period={period} />}
-    {error != null && <ErrorState error={error} action={<Button variant="secondary" onClick={onRefresh}>{t("analyticsWorkspace.refresh")}</Button>} />}
-    {canManage && !period.closed_at && <form className="space-y-3 border-t border-platforma-border pt-3" onSubmit={event => {
+    {error != null && !unreconciled && <ErrorState error={error} action={<Button variant="secondary" onClick={onRefresh}>{t("analyticsWorkspace.refresh")}</Button>} />}
+    {canManage && !period.closed_at && !unreconciled && <form className="space-y-3 border-t border-platforma-border pt-3" onSubmit={event => {
       event.preventDefault();
       if (acknowledged) submit({ action: "close", periodId: period.id, revision: period.report.revision, acknowledged: true });
     }}>

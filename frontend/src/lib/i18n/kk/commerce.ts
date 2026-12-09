@@ -572,6 +572,8 @@ export const commerce: Record<string, string> = {
   "financePeriods.allocations": "Кері қайтарулар ескерілген есепке алулар",
   "financePeriods.acknowledge": "Есепті тексердім және онда расталған деректер ғана бар екенін түсіндім.",
   "financePeriods.close": "Есепті бекіту",
+  "financePeriods.reconcileBeforeClose": "Есепті әзірге бекіту мүмкін емес",
+  "financePeriods.unreconciledPayments": "Төлемдер мен қайтарымдар бойынша айырмалар — {count}. Салыстырып тексеру бөлімін ашыңыз.",
   "financePeriods.late": "Кеш түскен деректер",
   "financePeriods.fact": "Бастапқы дерек",
   "financePeriods.target": "Өткізуге арналған ашық кезең",

@@ -23,11 +23,15 @@ def _render_totals(summary):
     }
 
 
+def financial_fact_matches(*, business, kind, amount, occurred_at):
+    return Q(financialevent__business=business, financialevent__currency="KZT",
+             financialevent__kind=kind, financialevent__amount=F(amount),
+             financialevent__occurred_at=F(occurred_at))
+
+
 def _source_report(queryset, *, amount, occurred_at, kind, business, issue_limit, detailed):
     has_fact = Q(financialevent__isnull=False)
-    matches = Q(financialevent__business=business, financialevent__currency="KZT",
-                financialevent__kind=kind, financialevent__amount=F(amount),
-                financialevent__occurred_at=F(occurred_at))
+    matches = financial_fact_matches(business=business, kind=kind, amount=amount, occurred_at=occurred_at)
     queryset = queryset.annotate(branch=Case(
         When(appointment__branch__business=business, then=F("appointment__branch_id")),
         default=Value(None), output_field=BigIntegerField(),

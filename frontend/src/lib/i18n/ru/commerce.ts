@@ -780,6 +780,8 @@ export const commerce: Record<string, string> = {
   "financePeriods.allocations": "Зачёты с учётом сторно",
   "financePeriods.acknowledge": "Проверил состав и понимаю, что отчёт покрывает только подтверждённые факты.",
   "financePeriods.close": "Зафиксировать отчёт",
+  "financePeriods.reconcileBeforeClose": "Зафиксировать отчёт пока нельзя",
+  "financePeriods.unreconciledPayments": "Расхождений по оплатам и возвратам — {count}. Проверьте записи в сверке.",
   "financePeriods.late": "Поздние факты",
   "financePeriods.fact": "Исходный факт",
   "financePeriods.target": "Открытый период проведения",

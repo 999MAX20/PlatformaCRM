@@ -1,7 +1,11 @@
 import { apiClient } from "./client";
 import type { Id } from "../types";
 
-type PeriodReport = { count: number; receipts: string; refunds: string; charges: string; allocations: string; revision: string };
+type PeriodReport = {
+  count: number; receipts: string; refunds: string; charges: string; allocations: string; revision: string;
+  unreconciled_payments?: number;
+  unreconciled_payment_date?: string | null;
+};
 export type FinancialPeriod = {
   id: Id; start: string; end: string; closed_at: string | null; business_timezone: string; closed_report: PeriodReport | null;
 };

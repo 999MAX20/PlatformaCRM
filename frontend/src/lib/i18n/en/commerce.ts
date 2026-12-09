@@ -573,6 +573,8 @@ export const commerce: Record<string, string> = {
   "financePeriods.allocations": "Allocations after reversals",
   "financePeriods.acknowledge": "I reviewed the report and understand that it covers confirmed facts only.",
   "financePeriods.close": "Lock the report",
+  "financePeriods.reconcileBeforeClose": "Reconcile payments before locking the report",
+  "financePeriods.unreconciledPayments": "Unreconciled payments and refunds — {count}. Review them in reconciliation.",
   "financePeriods.late": "Late facts",
   "financePeriods.fact": "Source fact",
   "financePeriods.target": "Open posting period",

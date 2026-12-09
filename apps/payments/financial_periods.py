@@ -4,7 +4,8 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from django.db import transaction
-from django.db.models import Case, F, Q, When
+from django.db.models import BooleanField, Case, Exists, F, OuterRef, Q, When
+from django.db.models.functions import TruncDate
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -17,7 +18,8 @@ from apps.core.domain_errors import InvalidTransition
 from apps.core.idempotency import CRMCommandResult, canonical_request_hash
 from apps.core.models import AuditLog
 
-from .models import FinancialEvent
+from .history_reconciliation import financial_fact_matches
+from .models import FinancialEvent, Payment
 from .period_models import ClosedFinancialPeriodFact, FinancialPeriod, LateFinancialPosting
 from .selectors import payment_business
 
@@ -49,13 +51,36 @@ def _facts(period):
                                  default=F("effective_date"))).order_by("pk")
 
 
+def _checked_facts(period):
+    matching = Payment.objects.filter(
+        pk=OuterRef("payment_id"), business_id=period.business_id, currency="KZT", source="manual",
+    ).filter(financial_fact_matches(
+        business=period.business_id, kind=F("kind"), amount="amount", occurred_at="occurred_at",
+    ))
+    checked = _facts(period).annotate(payment_conflict=Case(
+        When(kind__in=(FinancialEvent.Kinds.RECEIPT, FinancialEvent.Kinds.REFUND), then=~Exists(matching)),
+        default=False, output_field=BooleanField(),
+    ))
+    return checked.annotate(conflict_source_date=Case(
+        When(payment_conflict=True, payment__business_id=period.business_id,
+             then=TruncDate("payment__occurred_at", tzinfo=ZoneInfo(period.business.timezone))),
+        When(payment_conflict=True, then=F("effective_date")),
+    ))
+
+
 def _report(period, rows):
     totals = defaultdict(lambda: Decimal("0.00"))
-    for _, kind, amount, _, _ in rows:
-        totals[kind] += amount
+    conflict_dates = []
+    for _, kind, amount, _, _, conflict_date in rows:
+        if conflict_date is not None:
+            conflict_dates.append(conflict_date)
+        else:
+            totals[kind] += amount
     return {
         "coverage": "posted_facts_only",
-        "count": len(rows),
+        "count": len(rows) - len(conflict_dates),
+        "unreconciled_payments": len(conflict_dates),
+        "unreconciled_payment_date": min(conflict_dates).isoformat() if conflict_dates else None,
         "receipts": format(totals[FinancialEvent.Kinds.RECEIPT], ".2f"),
         "refunds": format(totals[FinancialEvent.Kinds.REFUND], ".2f"),
         "charges": format(sum(totals[kind] for kind in ACCRUAL_KINDS) - totals[ACCRUAL_REVERSAL], ".2f"),
@@ -71,7 +96,8 @@ def preview_report(period):
 
 
 def _rows(period):
-    return list(_facts(period).values_list("pk", "kind", "amount", "effective_date", "posting_date"))
+    return list(_checked_facts(period).values_list("pk", "kind", "amount", "effective_date", "posting_date",
+                                                   "conflict_source_date"))
 
 
 def pending_late_facts(period):
@@ -88,7 +114,7 @@ def period_facts_page(period, after):
             posting_date=F("closed_period_fact__posting_date"),
         ).order_by("pk")
     else:
-        query = _facts(period)
+        query = _checked_facts(period).filter(payment_conflict=False)
     selected = list(query.filter(pk__gt=after).values_list("pk", "kind", "amount", "effective_date", "posting_date")[:51])
     return {
         "items": [{"id": pk, "kind": kind, "amount": str(amount), "source_date": source_date,
@@ -118,11 +144,14 @@ def close_period(*, actor, business, period_id, revision):
         raise InvalidTransition("Only an elapsed open period can be closed.")
     rows = _rows(period)
     report = _report(period, rows)
+    if report["unreconciled_payments"]:
+        raise InvalidTransition("Reconcile conflicting CRM payments before closing.",
+                                errors={"unreconciled_payments": report["unreconciled_payments"]})
     if report["revision"] != revision:
         raise InvalidTransition("Financial facts changed. Review the current report before closing.")
     ClosedFinancialPeriodFact.objects.bulk_create([
         ClosedFinancialPeriodFact(period=period, event_id=event_id, posting_date=posting_date)
-        for event_id, _, _, _, posting_date in rows
+        for event_id, _, _, _, posting_date, _ in rows
     ], batch_size=500)
     period.closed_at = timezone.now()
     period.closed_by = actor

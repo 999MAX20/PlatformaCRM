@@ -12,6 +12,7 @@ from apps.branches.models import Branch, BranchAccess
 from apps.businesses.models import BusinessMember, RolePermission
 from apps.core.models import AuditLog
 
+from .financial_events import record_manual_payment_event
 from .models import FinancialEvent, Payment
 from .period_models import ClosedFinancialPeriodFact, LateFinancialPosting
 from .posted_facts import posted_facts_until
@@ -120,6 +121,72 @@ class FinancialPeriodTests(SelectedFinancialSourceFixtures, TestCase):
         late.refresh_from_db()
         self.assertEqual(late.effective_date, self.start)
         self.assertEqual(late.amount, Decimal("4.15"))
+
+    def test_month_close_blocks_posted_payment_that_disagrees_with_its_source(self):
+        end = self.today.replace(day=1)
+        previous = end - timedelta(days=1)
+        start = previous.replace(day=1)
+        period = self.command(start=str(start), end=str(end), expected=201, key="unreconciled-month")
+        route = f"{period['id']}/close/"
+        paid_at = datetime.combine(previous, time(22), tzinfo=dt_timezone.utc)
+        clean = self.payment("25.20", occurred_at=paid_at)
+        conflicting = self.payment("70.00", occurred_at=paid_at)
+        clean_fact = record_manual_payment_event(clean)
+        issue = record_manual_payment_event(conflicting)
+        outside = record_manual_payment_event(self.payment("1.00", occurred_at=paid_at + timedelta(days=1)))
+        FinancialEvent.objects.filter(pk=outside.pk).update(amount=Decimal("9.00"))
+        confirmed = self.detail(period)["report"]
+        self.assertEqual((confirmed["count"], confirmed["unreconciled_payments"]), (2, 0))
+
+        FinancialEvent.objects.filter(pk=issue.pk).update(amount=Decimal("75.00"))
+        blocked = self.detail(period)["report"]
+        self.assertEqual((blocked["count"], blocked["receipts"], blocked["unreconciled_payments"]), (1, "25.20", 1))
+        self.assertEqual(blocked["unreconciled_payment_date"], previous.isoformat())
+        self.assertNotEqual(confirmed["revision"], blocked["revision"])
+        facts = self.api.get(self.root + f"{period['id']}/facts/", self.scope).data["items"]
+        self.assertEqual([fact["id"] for fact in facts], [clean_fact.pk])
+        for version in (confirmed["revision"], blocked["revision"]):
+            denied = self.api.post(self.root + route, self.scope | {"revision": version, "acknowledged": True},
+                                   format="json", HTTP_IDEMPOTENCY_KEY=str(uuid4()))
+            self.assertEqual(denied.status_code, 409, denied.data)
+            self.assertIn("unreconciled_payments", denied.data["errors"])
+        self.assertIsNone(self.detail(period)["closed_at"])
+        self.assertFalse(ClosedFinancialPeriodFact.objects.exists())
+        self.assertFalse(AuditLog.objects.filter(metadata__kind="financial_period_closed").exists())
+
+        self.business.timezone = "Asia/Qyzylorda"
+        self.business.save(update_fields=["timezone"])
+        self.assertEqual(self.detail(period)["report"]["unreconciled_payment_date"], end.isoformat())
+        self.business.timezone = "UTC"
+        self.business.save(update_fields=["timezone"])
+
+        FinancialEvent.objects.filter(pk=issue.pk).update(amount=conflicting.amount)
+        ready = self.detail(period)["report"]
+        self.assertEqual(ready, confirmed)
+        closed = self.command(route, revision=ready["revision"], acknowledged=True, key="close-after-reconcile")
+        self.assertEqual(closed["closed_report"], ready)
+        self.assertEqual(self.command(route, revision=ready["revision"], acknowledged=True, key="close-after-reconcile"),
+                         closed)
+        self.assertEqual(ClosedFinancialPeriodFact.objects.count(), 2)
+        self.assertEqual(AuditLog.objects.filter(metadata__kind="financial_period_closed").count(), 1)
+
+    def test_late_payment_conflict_uses_original_payment_date(self):
+        prior_day = self.start - timedelta(days=1)
+        prior = self.command(start=str(prior_day), end=str(self.start), expected=201, key="prior")
+        target = self.command(start=str(self.start), end=str(self.end), expected=201, key="target")
+        report = self.detail(prior)["report"]
+        self.command(f"{prior['id']}/close/", revision=report["revision"], acknowledged=True, key="prior-close")
+        payment = self.payment("42.00", occurred_at=datetime.combine(prior_day, time(17), tzinfo=dt_timezone.utc))
+        fact = record_manual_payment_event(payment)
+        self.command(f"{prior['id']}/post-late/", target_id=target["id"], event_id=fact.pk,
+                     posting_date=str(self.start), reason="Synthetic late receipt", expected=201, key="post-late")
+        FinancialEvent.objects.filter(pk=fact.pk).update(amount=Decimal("43.00"))
+        blocked = self.detail(target)["report"]
+        self.assertEqual((blocked["unreconciled_payments"], blocked["unreconciled_payment_date"]),
+                         (1, str(prior_day)))
+        self.command(f"{target['id']}/close/", revision=blocked["revision"], acknowledged=True,
+                     expected=409, key="target-close")
+        self.assertEqual(self.detail(prior)["report"], report)
 
     def test_foreign_business_cannot_read_report_or_replay_close(self):
         original = self.command(start=str(self.start), end=str(self.end), expected=201, key="old-period")
