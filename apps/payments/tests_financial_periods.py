@@ -1,5 +1,8 @@
 from datetime import datetime, time, timedelta, timezone as dt_timezone
 from decimal import Decimal
+from unittest.mock import patch
+from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -7,9 +10,9 @@ from django.utils import timezone
 from apps.analytics.tests_manual_finance import SelectedFinancialSourceFixtures
 from apps.branches.models import Branch, BranchAccess
 from apps.businesses.models import BusinessMember, RolePermission
+from apps.core.models import AuditLog
 
-from .financial_events import record_manual_payment_event
-from .models import FinancialEvent
+from .models import FinancialEvent, Payment
 from .period_models import ClosedFinancialPeriodFact, LateFinancialPosting
 from .posted_facts import posted_facts_until
 
@@ -38,19 +41,27 @@ class FinancialPeriodTests(SelectedFinancialSourceFixtures, TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         return response.data
 
-    def add_cash(self, amount, *, kind="receipt", original=None):
-        payment = self.payment(amount, kind=kind, original=original,
-            occurred_at=datetime.combine(self.start, time(hour=9), tzinfo=dt_timezone.utc))
-        record_manual_payment_event(payment)
-        return payment
-
     def test_late_fact_keeps_source_date_and_frozen_report(self):
+        zone = ZoneInfo("Asia/Qyzylorda")
+        self.business.timezone = zone.key
+        self.business.save(update_fields=["timezone"])
+        self.today = timezone.localdate(timezone=zone)
+        self.end = self.today.replace(day=1)
+        previous_day = self.end - timedelta(days=1)
+        self.start = previous_day.replace(day=1)
+        next_month = (self.end + timedelta(days=32)).replace(day=1)
         original = self.command(start=str(self.start), end=str(self.end), expected=201, key="old-period")
-        target = self.command(start=str(self.end), end=str(self.today + timedelta(days=1)), expected=201, key="next-period")
+        target = self.command(start=str(self.end), end=str(next_month), expected=201, key="next-period")
         self.command(start=str(self.start + timedelta(days=1)), end=str(self.end),
                      expected=409, key="overlap")
         outdated = self.detail(original)["report"]["revision"]
-        receipt = self.add_cash("25.20")
+        paid_at = datetime.combine(self.start, time(hour=9), tzinfo=zone)
+        payments_url = "/api/client-payments/"
+        payment_args = self.scope | {"occurred_at": paid_at.isoformat(), "method": "cash"}
+        with patch("django.utils.timezone.now", return_value=paid_at):
+            receipt = self.api.post(payments_url, payment_args | {"client": self.person.pk, "currency": "KZT",
+                "submission_id": str(uuid4()), "amount": "25.20"}, format="json")
+        self.assertEqual(receipt.status_code, 201, receipt.data)
         route = f"{original['id']}/close/"
         self.command(route, revision=outdated, acknowledged=True, expected=409, key="stale")
         report = self.detail(original)["report"]
@@ -59,33 +70,40 @@ class FinancialPeriodTests(SelectedFinancialSourceFixtures, TestCase):
         self.assertEqual(closed["closed_report"], report)
         self.assertEqual(closed["closed_report"]["receipts"], "25.20")
         self.assertEqual(self.command(route, revision=report["revision"], acknowledged=True, key="close"), closed)
-        refund = self.add_cash("4.15", kind="refund", original=receipt)
-        late = FinancialEvent.objects.get(payment=refund)
+        refund_data = payment_args | {"original": receipt.data["id"], "amount": "4.15",
+            "submission_id": str(uuid4()), "reason": "Late confirmed refund"}
+        refund = self.api.post(payments_url, refund_data, format="json")
+        self.assertEqual(refund.status_code, 201, refund.data)
+        replay = self.api.post(payments_url, refund_data, format="json")
+        self.assertEqual(replay.status_code, 200, replay.data)
+        self.assertEqual(replay.data["id"], refund.data["id"])
+        late = FinancialEvent.objects.get(payment_id=refund.data["id"])
         detail = self.detail(original)
         self.assertEqual(detail["report"], report)
         self.assertEqual(detail["late_facts"][0]["id"], late.pk)
         self.assertEqual(self.detail(target)["report"]["refunds"], "0.00")
-        self.assertFalse(posted_facts_until(self.business, self.today).filter(payment=refund).exists())
+        self.assertFalse(posted_facts_until(self.business, self.today).filter(pk=late.pk).exists())
         posting = {"target_id": target["id"], "event_id": late.pk, "posting_date": str(self.today),
                    "reason": "Late confirmed refund"}
         self.command(f"{original['id']}/post-late/", **(posting | {"posting_date": str(self.start)}), expected=409, key="bad-date")
         result = self.command(f"{original['id']}/post-late/", **posting, expected=201, key="post")
         self.assertEqual(result["source_date"], str(self.start))
         self.assertEqual(result["posting_date"], str(self.today))
+        self.assertEqual(self.command(f"{original['id']}/post-late/", **posting, expected=201, key="post"), result)
         self.command(f"{original['id']}/post-late/", **posting, expected=409, key="duplicate")
         self.assertEqual(self.detail(original)["report"], report)
         self.assertEqual(self.detail(original)["late_facts"], [])
         adjusted = self.detail(target)["report"]
         self.assertEqual(adjusted["refunds"], "4.15")
         self.assertEqual(adjusted["count"], 1)
-        self.assertEqual(posted_facts_until(self.business, self.today).get(payment=refund).posting_day, self.today)
+        self.assertEqual(posted_facts_until(self.business, self.today).get(pk=late.pk).posting_day, self.today)
         overview_url = "/api/analytics/reports/finance-overview/"
         current = self.api.get(overview_url, self.scope | {"start": str(self.today), "end": str(self.today)})
         self.assertEqual(current.status_code, 200, current.data)
         self.assertEqual(current.data["metrics"]["refunds"]["amount"], "4.15")
         self.assertEqual(current.data["metrics"]["net"]["amount"], "-4.15")
         self.assertIsNone(current.data["metrics"]["receipts"]["amount"])
-        past = self.api.get(overview_url, self.scope | {"start": str(self.start), "end": str(self.end)})
+        past = self.api.get(overview_url, self.scope | {"start": str(self.start), "end": str(previous_day)})
         self.assertIsNone(past.data["metrics"]["refunds"]["amount"])
         source_rows = self.api.get(self.root + f"{original['id']}/facts/", self.scope).data["items"]
         target_rows = self.api.get(self.root + f"{target['id']}/facts/", self.scope).data["items"]
@@ -93,7 +111,12 @@ class FinancialPeriodTests(SelectedFinancialSourceFixtures, TestCase):
         self.assertEqual(target_rows, [{"id": late.pk, "kind": "refund", "amount": "4.15",
                                         "source_date": self.start, "posting_date": self.today}])
         self.assertEqual(ClosedFinancialPeriodFact.objects.count(), 1)
-        self.assertEqual(LateFinancialPosting.objects.count(), 1)
+        adjustment = LateFinancialPosting.objects.get()
+        self.assertEqual((adjustment.original_period_id, adjustment.target_period_id, adjustment.event_id, adjustment.reason),
+                         (original["id"], target["id"], late.pk, posting["reason"]))
+        self.assertEqual(AuditLog.objects.get(business=self.business, entity_type="LateFinancialPosting",
+            entity_id=str(adjustment.pk), metadata__kind="late_financial_fact_posted").actor_id, self.owner.pk)
+        self.assertEqual(Payment.objects.count(), 2)
         late.refresh_from_db()
         self.assertEqual(late.effective_date, self.start)
         self.assertEqual(late.amount, Decimal("4.15"))
