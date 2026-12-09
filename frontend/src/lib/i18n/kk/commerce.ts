@@ -457,6 +457,7 @@ export const commerce: Record<string, string> = {
   "financeMaterialCosts.untracked": "Партия көрсетілмеген",
   "financeMaterialCosts.openVisit": "Қабылдауды ашу",
   "financeCashflow.title": "Ақша қозғалысы",
+  "financeCashflow.todayPayments": "Күнделікті төлемдер",
   "financeCashflow.scope": "CRM жүйесінде расталған KZT кірістері мен қайтарымдары. Алдын ала төлемді есепке алу және қызмет ақысын есептеу ақша қозғалысына кірмейді.",
   "financeCashflow.method": "Төлем тәсілі",
   "financeCashflow.doctor": "Жазбадағы маман",

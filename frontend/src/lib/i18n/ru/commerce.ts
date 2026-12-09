@@ -457,6 +457,7 @@ export const commerce: Record<string, string> = {
   "financeMaterialCosts.untracked": "Партия не указана",
   "financeMaterialCosts.openVisit": "Открыть визит",
   "financeCashflow.title": "ДДС",
+  "financeCashflow.todayPayments": "Ежедневные оплаты",
   "financeCashflow.scope": "Подтверждённые поступления и возвраты CRM в KZT. Зачёты авансов и начисления в движение денег не входят.",
   "financeCashflow.method": "Способ оплаты",
   "financeCashflow.doctor": "Специалист по записи",

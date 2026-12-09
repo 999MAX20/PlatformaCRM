@@ -83,6 +83,9 @@ function FinanceOverviewWorkspace({ business, userId, canCheckHistory, canOpenSo
     <h1 className="text-xl font-semibold lg:sr-only">{t("financeOverview.title")}</h1>
     <div className="flex flex-wrap items-center gap-4">
       <Link className={linkStyle} to="/app/analytics?tab=finance">{t("analyticsWorkspace.finance")}</Link>
+      {data && <Link className={linkStyle} to={`/app/finance/cashflow?${new URLSearchParams({
+        period: "today", ...(draft.branch ? { branch: draft.branch } : {}),
+      })}`}>{t("financeCashflow.todayPayments")}</Link>}
       <Link className={linkStyle} to="/app/finance/accounts">{t("financeAccounts.title")}</Link>
       <Link className={linkStyle} to="/app/finance/budgets">{t("budget.title")}</Link>
       <Link className={linkStyle} to="/app/finance/payables">{t("payablesPreview.title")}</Link>

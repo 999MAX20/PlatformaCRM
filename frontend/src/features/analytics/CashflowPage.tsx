@@ -42,6 +42,7 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
     const end = params.get("end") || "";
     const requestedBranch = params.get("branch") || "";
     const branch = /^[1-9]\d{0,18}$/.test(requestedBranch) ? requestedBranch : undefined;
+    if (params.get("period") === "today") return { start: today, end: today, branch, group_by: "day" };
     if (isCalendarDate(start) && isCalendarDate(end) && start >= "0002-01-01" && start <= end && end <= today) {
       return { start, end, branch, group_by: "day" };
     }
@@ -71,6 +72,16 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
   const valid = isCalendarDate(draft.start) && isCalendarDate(draft.end) &&
     draft.start >= "0002-01-01" && draft.start <= draft.end && draft.end <= today;
   const data = report.isPlaceholderData || report.error ? undefined : report.data;
+  const show = (next: CashflowFilters) => {
+    setDraft(next);
+    setGroup("");
+    setPage(1);
+    download.reset();
+    if (next.start === filters.start && next.end === filters.end && next.branch === filters.branch
+      && next.method === filters.method && next.group_by === filters.group_by
+      && next.doctor_id === filters.doctor_id && next.registrar_id === filters.registrar_id) void report.refetch();
+    else setFilters(next);
+  };
   const selectedGroup = data?.state === "ready" && data.groups.find(item => item.date === group);
   const filtered = data?.state === "ready" ? data.rows.filter(item => !selectedGroup || item.group === selectedGroup.date) : [];
   const rows = filtered.slice((page - 1) * pageSize, page * pageSize);
@@ -102,14 +113,7 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
       <form className="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-3"
         onSubmit={event => {
           event.preventDefault();
-          if (!valid) return;
-          setGroup("");
-          setPage(1);
-          download.reset();
-          if (draft.start === filters.start && draft.end === filters.end && draft.branch === filters.branch
-            && draft.method === filters.method && draft.group_by === filters.group_by
-            && draft.doctor_id === filters.doctor_id && draft.registrar_id === filters.registrar_id) void report.refetch();
-          else setFilters(draft);
+          if (valid) show(draft);
         }}>
         <DateRangePicker label={t("analyticsWorkspace.period")} today={today} max={today} allowClear={false}
           value={{ from: draft.start, to: draft.end }} onChange={({ from, to }) => setDraft({ ...draft, start: from, end: to })} />
@@ -130,7 +134,14 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
         {report.data?.registrars && <Select label={t("financeCashflow.registrar")} value={draft.registrar_id || ""}
           options={peopleOptions(report.data.registrars, draft.registrar_id)}
           onChange={event => setDraft({ ...draft, registrar_id: event.target.value || undefined })} />}
-        <Button type="submit" isLoading={report.isFetching} disabled={!valid || download.isPending}>{t("financeCashflow.show")}</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" isLoading={report.isFetching} disabled={!valid || download.isPending}>{t("financeCashflow.show")}</Button>
+          <Button type="button" variant="secondary" disabled={report.isFetching || download.isPending}
+            onClick={() => {
+              const currentDay = dateInTimeZone(new Date(), business.timezone);
+              show({ ...draft, start: currentDay, end: currentDay, group_by: "day" });
+            }}>{t("calendar.today")}</Button>
+        </div>
       </form>
     </Surface>
     {report.isFetching && !data && <LoadingState />}
@@ -139,15 +150,13 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
     {data?.state === "ready" && <>
       <Surface as="section" padding="md" className="space-y-3">
         {totals(data.totals, ["opening", "receipts", "refunds", "net", "closing"])}
+        <p className="text-sm text-platforma-subtle">{t("payments.count", { count: data.rows.length })}</p>
         <p className="text-sm text-platforma-subtle">{t("financeCashflow.unknown")}</p>
       </Surface>
       {data.rows.length === 0 ? <EmptyState title={t("financeCashflow.empty")} /> :
         <Surface as="section" padding="md" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="font-semibold">{t("financeCashflow.movements")}</h2>
-              <p className="text-sm text-platforma-subtle">{t("payments.count", { count: filtered.length })}</p>
-            </div>
+            <h2 className="font-semibold">{t("financeCashflow.movements")}</h2>
             <Button variant="secondary" isLoading={download.isPending && !download.variables?.group}
               disabled={download.isPending || report.isFetching || Boolean(download.error)}
               onClick={() => download.mutate({ revision: data.revision })}>{t("financeCashflow.export")}</Button>

@@ -7,9 +7,12 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
+from apps.accounts.models import User
 from apps.analytics.tests_manual_finance import SelectedFinancialSourceFixtures
 from apps.branches.models import Branch, BranchAccess
+from apps.businesses.access import ensure_default_roles
 from apps.businesses.models import BusinessMember
 from apps.core.models import AuditLog
 from apps.scheduling.models import Appointment, Resource, VisitPlan
@@ -141,6 +144,40 @@ class CashflowReportTests(SelectedFinancialSourceFixtures, TestCase):
         self.assertEqual(self.report(branch=foreign.pk).status_code, 400)
         self.api.force_authenticate(self.other_owner)
         self.assertEqual(self.report().status_code, 403)
+
+    def test_today_branch_totals_require_actual_network_finance_access(self):
+        now = timezone.now()
+        today = now.astimezone(ZoneInfo(self.business.timezone)).date().isoformat()
+        receipt = self.add_movement("90000.00", at=now, branch=self.first)
+        refund = self.add_movement("15000.00", at=now, branch=self.first, kind="refund", original=receipt)
+        self.add_movement("50000.00", at=now, branch=self.second)
+        self.add_movement("60000.00", at=now - timedelta(days=1), branch=self.first)
+        scope = {"start": today, "end": today, "branch": self.first.pk}
+        ensure_default_roles(self.business)
+        for role in (BusinessMember.Roles.ADMIN, BusinessMember.Roles.OPERATOR, BusinessMember.Roles.ACCOUNTANT):
+            with self.subTest(role=role):
+                actor = User.objects.create_user(username=f"daily-{role}", email=f"daily-{role}@example.test")
+                member = BusinessMember.objects.create(business=self.business, user=actor, role=role,
+                    business_role=self.business.roles.get(preset_key=role))
+                grant = BranchAccess.objects.create(member=member, all_branches=True)
+                grant.branches.add(self.first)
+                self.api.force_authenticate(actor)
+                response = self.report(**scope)
+                self.assertEqual(response.status_code, 403, response.data)
+                self.assertNotIn("totals", response.data)
+                if role == BusinessMember.Roles.ADMIN:
+                    member.crm_access = {resource: {"view": "business"} for resource in
+                                         ("analytics", "appointments", "billing", "clients", "payments")}
+                    member.save(update_fields=["crm_access"])
+                    granted = self.report(**scope)
+                    self.assertEqual(granted.status_code, 200, granted.data)
+                    self.assertEqual([row["payment"] for row in granted.data["rows"]], [receipt.pk, refund.pk])
+                    totals = granted.data["totals"]
+                    self.assertEqual((totals["receipts"], totals["refunds"], totals["net"]),
+                                     ("90000.00", "15000.00", "75000.00"))
+                    grant.all_branches = False
+                    grant.save(update_fields=["all_branches"])
+                    self.assertEqual(self.report(**scope).status_code, 403)
 
     def test_daily_payment_filters_and_csv_follow_appointment_and_registrar_permissions(self):
         doctor = Resource.objects.create(business=self.business, name="First clinician")

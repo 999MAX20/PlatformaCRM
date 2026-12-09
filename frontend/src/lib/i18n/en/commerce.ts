@@ -458,6 +458,7 @@ export const commerce: Record<string, string> = {
   "financeMaterialCosts.untracked": "Lot unspecified",
   "financeMaterialCosts.openVisit": "Open visit",
   "financeCashflow.title": "Cash flow",
+  "financeCashflow.todayPayments": "Daily payments",
   "financeCashflow.scope": "Confirmed CRM receipts and refunds in KZT. Applying advances and accruing charges do not move money.",
   "financeCashflow.method": "Payment method",
   "financeCashflow.doctor": "Scheduled specialist",
