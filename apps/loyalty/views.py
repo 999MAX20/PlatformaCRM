@@ -11,6 +11,7 @@ from rest_framework.exceptions import APIException, PermissionDenied, Validation
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from apps.analytics.manual_finance import can_view_manual_accruals
 from apps.branches.access import assert_all_branch_access
 from apps.businesses.access import Actions, Resources, can
 from apps.businesses.capabilities import resource_is_enabled
@@ -20,7 +21,7 @@ from apps.core.csv_safety import safe_csv_cell
 from apps.core.idempotency import run_idempotent_crm_command
 from apps.core.models import AuditLog
 
-from . import account_exports, accounts, programs
+from . import account_exports, accounts, programs, receipt_preview
 from .models import CustomerBonusAccount, LoyaltyProgram, LoyaltyProgramDraft
 
 
@@ -95,6 +96,12 @@ class AccountExportInput(AccountFilters):
 class AccountPrepareInput(BusinessInput):
     client_id = serializers.IntegerField(min_value=1, max_value=MAX_ID)
     expected_revision = serializers.IntegerField(min_value=1, max_value=MAX_REVISION)
+
+
+class AccountReceiptInput(BusinessInput):
+    account = serializers.IntegerField(min_value=1, max_value=MAX_ID)
+    fact_id = serializers.IntegerField(min_value=1, max_value=MAX_ID, required=False)
+    before = serializers.IntegerField(min_value=1, max_value=MAX_ID, required=False)
 
 
 class TermsInput(serializers.Serializer):
@@ -248,7 +255,8 @@ class LoyaltyProgramViewSet(viewsets.GenericViewSet):
         client_id = data.get("client_id")
         before = data.get("before")
         selection = accounts.customer_account_selection(program, client_id=client_id)
-        result = {"state": "ready", "can_edit": editable}
+        result = {"state": "ready", "can_edit": editable,
+                  "can_preview_receipts": can_view_manual_accruals(business, actor)}
         if data["include_export"]:
             snapshot, rows = account_exports.account_snapshot(program, selection, client_id=client_id)
             result["export"] = snapshot
@@ -259,6 +267,16 @@ class LoyaltyProgramViewSet(viewsets.GenericViewSet):
         return Response(result | accounts.account_page(
             program, accounts.customer_account_rows(selection, before=before),
         ), headers=NO_STORE)
+
+    @action(detail=True, methods=["get"], url_path="customer-receipt-preview")
+    def customer_receipt_preview(self, request, pk=None):
+        actor, business, data, _, program, ready = self.setup_customer_accounts(pk, AccountReceiptInput)
+        if not can_view_manual_accruals(business, actor):
+            raise PermissionDenied("Network finance access is required.")
+        if not ready:
+            raise AccountSetupRequired()
+        account = get_object_or_404(accounts.customer_account_selection(program), pk=data.pop("account"))
+        return Response(receipt_preview.preview_receipts(business, account, **data), headers=NO_STORE)
 
     @action(detail=True, methods=["get"], url_path="customer-accounts-csv")
     def download_customer_accounts(self, request, pk=None):

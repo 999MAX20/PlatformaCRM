@@ -19,11 +19,22 @@ type LoyaltyPreview = { revision: number; points: string | null; state: "estimat
 type CustomerBonusAccount = { id: Id; client: Id; client_name: string; prepared_in_revision: number; created_at: string; state: "prepared" };
 type CustomerAccountPage = {
   state: "ready"; program: Id; program_name: string | null; current_revision: number | null;
-  items: CustomerBonusAccount[]; next: Id | null; can_edit: boolean; export?: LoyaltyExport;
+  items: CustomerBonusAccount[]; next: Id | null; can_edit: boolean; can_preview_receipts?: boolean; export?: LoyaltyExport;
 } | { state: "setup_required"; items: []; next: null; can_edit: false };
+type ReceiptSource = { fact: Id; payment: Id; amount: string; source_date: string; posting_date: string; branch: Id | null };
+type ReceiptOptions = { state: "options"; account: Id; revision: number; currency: "KZT"; items: ReceiptSource[]; next: Id | null };
+type ReceiptPreview = { account: Id; revision: number; currency: "KZT"; receipt: ReceiptSource } & (
+  LoyaltyPreview | { state: "review_required"; reason: "refund" | "unlinked_or_plan"; points: null }
+);
 const path = "/api/loyalty-programs/";
 
 export const loyaltyProgramsApi = {
+  receiptOptions: async (business: Id, program: Id, account: Id, before?: Id, signal?: AbortSignal) =>
+    (await apiClient.get<ReceiptOptions>(`${path}${program}/customer-receipt-preview/`,
+      { params: { business, account, before }, signal })).data,
+  receiptPreview: async (business: Id, program: Id, account: Id, fact: Id, signal?: AbortSignal) =>
+    (await apiClient.get<ReceiptPreview>(`${path}${program}/customer-receipt-preview/`,
+      { params: { business, account, fact_id: fact }, signal })).data,
   list: async (business: Id, filters: LoyaltyFilters, before?: Id, signal?: AbortSignal) =>
     (await apiClient.get<LoyaltyPage>(path, { params: { business, ...filters, before, include_export: true }, signal })).data,
   download: async (business: Id, filters: LoyaltyFilters, revision: string) => {

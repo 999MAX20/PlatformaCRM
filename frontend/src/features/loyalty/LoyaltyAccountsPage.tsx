@@ -15,6 +15,7 @@ import { formatDate } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import type { Business, Id } from "../../types";
 import { useAuth } from "../auth/AuthProvider";
+import { LoyaltyReceiptPreviewDialog } from "./LoyaltyReceiptPreviewDialog";
 
 export default function LoyaltyAccountsPage() {
   const { business, error, isLoading } = useActiveBusiness();
@@ -49,6 +50,7 @@ function AccountsWorkspace({ business, user, program }: { business: Business; us
   const [client, setClient] = useState("");
   const [clientFilter, setClientFilter] = useState("");
   const [prepared, setPrepared] = useState<Id>();
+  const [previewAccount, setPreviewAccount] = useState<{ id: Id; client: Id }>();
   const attempt = useRef<{ client: string; revision: number; key: string } | null>(null);
   const cursor = cursors.at(-1);
   const selectedClient = clientFilter ? Number(clientFilter) : undefined;
@@ -142,6 +144,9 @@ function AccountsWorkspace({ business, user, program }: { business: Business; us
             {t("loyaltyPrograms.version", { revision: account.prepared_in_revision })} · {
               formatDate(account.created_at, business.timezone, language)}
           </p>
+          {data.can_preview_receipts && <Button variant="secondary" onClick={() => setPreviewAccount(account)}>
+            {t("loyaltyReceipt.title")}
+          </Button>}
         </Surface>
       </li>)}</ul>}
     {!report.isPlaceholderData && (cursors.length > 1 || data.next) && <div className="flex flex-wrap gap-2">
@@ -150,5 +155,7 @@ function AccountsWorkspace({ business, user, program }: { business: Business; us
       <Button variant="secondary" disabled={!data.next || save.isPending}
         onClick={() => setCursors([...cursors, data.next ?? undefined])}>{t("pagination.next")}</Button>
     </div>}
+    {data.can_preview_receipts && previewAccount && <LoyaltyReceiptPreviewDialog business={business.id} program={program}
+      user={user} account={previewAccount.id} client={previewAccount.client} close={() => setPreviewAccount(undefined)} />}
   </>;
 }
