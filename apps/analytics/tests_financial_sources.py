@@ -122,13 +122,34 @@ class FinancialSourceContractTests(TestCase):
         self.assertEqual(rows[1]["name"], "'=Source")
         self.assertEqual(rows[1]["health_status"], "succeeded")
 
-        self.run.mode = ConnectorSyncRun.Modes.PULL
-        self.run.save(update_fields=["mode"])
+        verified_run = ConnectorSyncRun.objects.create(
+            business=self.business, connector=self.connector, mode=ConnectorSyncRun.Modes.PULL,
+            status=ConnectorSyncRun.Statuses.SUCCEEDED, finished_at=self.updated_at + timedelta(minutes=15),
+        )
+        self.snapshots.append(replace(self.snapshot, sync_run_id=verified_run.pk, period_end=self.end - timedelta(days=1)))
+        unverified = self.api.get(url, scope | {"provider": self.connector.provider})
+        self.assertEqual(unverified.status_code, 200, unverified.data)
+        self.assertEqual(unverified.data["accounting"], health.data["accounting"])
+        row, = unverified.data["rows"]
+        self.assertEqual((row["health_status"], row["sync_status"]), ("succeeded", "succeeded"))
+        self.assertEqual((row["health_at"], row["sync_at"]),
+                         (self.updated_at.isoformat(), verified_run.finished_at.isoformat()))
+        only_confirmed_period = self.api.get(url, scope | {"end": self.end - timedelta(days=1)}).data
+        self.assertEqual(only_confirmed_period["accounting"]["state"], "available")
+        export_scope = scope | {"provider": self.connector.provider, "export_revision": unverified.data["revision"]}
+        download = self.api.get(url, export_scope)
+        self.assertEqual(download.status_code, 200)
+        _, loaded_row = csv.DictReader(StringIO(download.content.decode("utf-8")))
+        self.assertEqual((loaded_row["accounting_state"], loaded_row["verified_at"], loaded_row["health_status"],
+                          loaded_row["sync_status"]), ("unavailable", "", "succeeded", "succeeded"))
+
+        self.snapshots.append(replace(self.snapshot, sync_run_id=verified_run.pk))
         current = self.api.get(url, scope).data
         self.assertEqual(current["accounting"]["state"], "available")
-        self.assertEqual(current["accounting"]["verified_at"], self.updated_at.isoformat())
+        self.assertEqual(current["accounting"]["verified_at"], verified_run.finished_at.isoformat())
         self.assertEqual(current["rows"][0]["sync_status"], "succeeded")
-        self.assertIsNone(current["rows"][0]["health_status"])
+        self.assertEqual(current["rows"][0]["health_status"], "succeeded")
+        self.assertEqual(self.api.get(url, export_scope).status_code, 409)
         self.assertEqual(self.api.get(url, scope | {"export_revision": health.data["revision"]}).status_code, 409)
         self.assertEqual(self.api.get(url, scope | {"provider": "kaspi"}).data["rows"], [])
         self.assertEqual(self.api.get(url, scope | {"status": "failed"}).data["rows"], [])
