@@ -80,6 +80,7 @@ from apps.analytics.views import (
 from apps.payments.cash_views import CashShiftViewSet
 from apps.payments.balance_views import balance_register
 from apps.payments.cashflow_views import cashflow_report
+from apps.analytics.tax_preview_views import tax_example_view
 from apps.procurement.visit_cost_views import visit_cost_report
 from apps.analytics.finance_overview_views import finance_overview
 from apps.analytics.finance_sources_views import finance_sources_view
@@ -397,6 +398,7 @@ urlpatterns = [
     path("api/analytics/reports/material-costs/", visit_cost_report, name="financial_material_costs"),
     path("api/analytics/reports/finance-overview/", finance_overview, name="financial_overview"),
     path("api/analytics/reports/profit-loss/", profit_loss_report, name="financial_profit_loss"),
+    path("api/analytics/reports/tax-example/", tax_example_view, name="financial_tax_example"),
     path("api/financial-history-preview/", migration_preview, name="financial_history_preview"),
     path("api/receivables/<int:fact>/terms/", receivable_terms_view, name="receivable_terms"),
     path("api/analytics/reports/finance-sources/", finance_sources_view, name="financial_sources_report"),

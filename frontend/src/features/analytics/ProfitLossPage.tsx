@@ -17,6 +17,7 @@ import { useI18n } from "../../lib/i18n";
 import type { Business, Id } from "../../types";
 import { useAuth } from "../auth/AuthProvider";
 import { exactFinanceAmounts } from "./financeAmounts";
+import { TaxExampleDialog } from "./TaxExampleDialog";
 
 const linkStyle = "platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4";
 const comparisonOptions = ["none", "previous", "custom"] as const;
@@ -59,6 +60,7 @@ function ProfitLossWorkspace({ business, user }: { business: Business; user: Id 
   });
   const [draft, setDraft] = useState(filters);
   const [comparison, setComparison] = useState<ComparisonOption>("none");
+  const [showTaxExample, setShowTaxExample] = useState(false);
   const resultPreference = `platforma.profit-loss.result:${business.id}:${user}`;
   const [resultLine, setResultLine] = useState<ResultLine>(() => {
     try {
@@ -134,7 +136,8 @@ function ProfitLossWorkspace({ business, user }: { business: Business; user: Id 
     {report.isFetching && !data && <LoadingState />}
     {report.error && <ErrorState error={report.error} onReadRetry={() => report.refetch()} />}
     {data && <>
-      <div className="flex justify-end">
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="secondary" onClick={() => setShowTaxExample(true)}>{t("taxExample.title")}</Button>
         <Button variant="secondary" isLoading={download.isPending}
           disabled={report.isFetching || normalizeAppError(download.error).status === 409}
           onClick={() => download.mutate(data.revision)}>{t("financeCashflow.export")}</Button>
@@ -148,6 +151,7 @@ function ProfitLossWorkspace({ business, user }: { business: Business; user: Id 
           title={t(data.comparison_mode === "custom" ? "profitLoss.comparisonPeriod" : "profitLoss.previous")} />}
       </div>
     </>}
+    {showTaxExample && <TaxExampleDialog business={business.id} close={() => setShowTaxExample(false)} />}
   </section>;
 }
 
