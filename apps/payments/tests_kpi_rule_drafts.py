@@ -82,6 +82,50 @@ class KPIRuleDraftTests(RuleDraftFixtures, TestCase):
         self.assertEqual(self.api.get(f"{self.url}{rule}/", {"business": self.other_business.pk}).status_code, 404)
         self.assertEqual(self.revise(rule, business=self.other_business.pk, branch=None, performer=None).status_code, 404)
 
+    def test_draft_overlap_uses_latest_rules_and_inclusive_dates_without_writes(self):
+        other_branch = Branch.objects.create(business=self.business, name="Separate pilot site")
+        separate_member = BusinessMember.objects.create(
+            business=self.business, user=self.other_owner, role=BusinessMember.Roles.ACCOUNTANT,
+        )
+        selected = self.create_draft(key="selected", ends_on="2026-12-20").data["rule"]
+        same_day = self.create_draft(key="same-day", starts_on="2026-12-20").data["rule"]
+        global_rule = self.create_draft(key="global", branch=None, performer=None).data["rule"]
+        self.assertEqual(self.create_draft(key="other-date", starts_on="2026-12-21").status_code, 201)
+        self.assertEqual(self.create_draft(key="other-branch", branch=other_branch.pk).status_code, 201)
+        self.assertEqual(self.create_draft(key="other-basis", basis="allocated").status_code, 201)
+        changed = self.create_draft(key="changed").data["rule"]
+        self.assertEqual(self.revise(changed, starts_on="2026-12-21").status_code, 201)
+        other_person = KPIRewardRule.objects.create(business=self.business, name="Separate employee")
+        KPIRewardRuleDraft.objects.create(rule=other_person, version=1, basis="rendered", rate=5,
+            starts_on=date(2026, 12, 1), performer=separate_member, performer_name="Separate employee")
+        removed = KPIRewardRule.objects.create(business=self.business, name="Removed branch")
+        KPIRewardRuleDraft.objects.create(rule=removed, version=1, basis="rendered", rate=5,
+            starts_on=date(2026, 12, 1), branch_name="Removed branch")
+        foreign = KPIRewardRule.objects.create(business=self.other_business, name="Foreign rules")
+        KPIRewardRuleDraft.objects.create(rule=foreign, version=1, basis="rendered", rate=5, starts_on=date(2026, 12, 1))
+
+        scope = {"business": self.business.pk, "version": 1}
+        route = f"{self.url}{selected}/overlaps/"
+        versions = KPIRewardRuleDraft.objects.count()
+        audit = AuditLog.objects.count()
+        response = self.api.get(route, scope)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.headers["Cache-Control"], "private, no-store")
+        self.assertEqual(response.data["state"], "ready")
+        self.assertEqual([(item["rule"], item["version"]) for item in response.data["items"]], [(global_rule, 1), (same_day, 1)])
+        self.assertFalse(response.data["truncated"])
+        self.assertEqual(self.api.get(route, scope).data, response.data)
+        self.assertEqual(self.api.get(route, scope | {"version": 2}).status_code, 404)
+        self.assertEqual(self.api.get(f"{self.url}{foreign.pk}/overlaps/", scope).status_code, 404)
+        removed_scope = self.api.get(f"{self.url}{removed.pk}/overlaps/", scope)
+        self.assertEqual(removed_scope.data, {"state": "unavailable_scope", "items": [], "truncated": False})
+        self.api.force_authenticate(self.other_owner)
+        self.assertEqual(self.api.get(route, scope).status_code, 403)
+        self.assertEqual(KPIRewardRuleDraft.objects.count(), versions)
+        self.assertEqual(AuditLog.objects.count(), audit)
+        self.assertFalse(FinancialEvent.objects.exists())
+        self.assertFalse(Payment.objects.exists())
+
     def test_audit_failure_rolls_back_draft_and_allows_same_key_retry(self):
         with patch("apps.payments.kpi_rules.write_actor_audit_log", side_effect=RuntimeError("Audit unavailable")):
             self.assertEqual(self.create_draft().status_code, 500)

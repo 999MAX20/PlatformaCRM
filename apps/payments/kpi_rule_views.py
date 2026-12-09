@@ -18,6 +18,10 @@ class DraftList(PeriodScope):
     before = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
 
 
+class DraftOverlapInput(PeriodScope):
+    version = serializers.IntegerField(min_value=1, max_value=2147483647)
+
+
 class DraftContents(PeriodScope):
     basis = serializers.ChoiceField(KPIRewardRuleDraft.Bases.values)
     rate = serializers.DecimalField(max_digits=5, decimal_places=2, min_value=Decimal("0"),
@@ -77,6 +81,11 @@ class KPIRewardRuleViewSet(viewsets.GenericViewSet):
             "items": [kpi_rules.draft_data(row) for row in rows[:50]],
             "next": rows[49].version if len(rows) > 50 else None,
         }, headers={"Cache-Control": "private, no-store"})
+
+    @action(detail=True, methods=["get"], url_path="overlaps")
+    def overlaps(self, request, pk=None):
+        _, business, data = self.scope(DraftOverlapInput)
+        return Response(kpi_rules.draft_overlaps(business, pk, **data), headers={"Cache-Control": "private, no-store"})
 
     def create(self, request):
         actor, business, data = self.scope(NewDraft)

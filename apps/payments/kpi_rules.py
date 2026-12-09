@@ -1,6 +1,6 @@
 """Versioned policy proposals. Drafts never generate accruals."""
 from django.db import transaction
-from django.db.models import OuterRef, Subquery
+from django.db.models import OuterRef, Q, Subquery
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import ValidationError
 
@@ -64,10 +64,37 @@ def revise_rule(actor, business, *, rule_id, expected_version, branch=None, perf
     return _append(actor, rule, latest + 1, branch=location, performer=person, **data)
 
 
-def list_latest_drafts(business, before=None):
+def _latest_drafts(business):
     latest = KPIRewardRuleDraft.objects.filter(rule_id=OuterRef("rule_id")).order_by("-version").values("pk")[:1]
-    queryset = KPIRewardRuleDraft.objects.filter(rule__business=business, pk=Subquery(latest)).select_related("rule")
+    return KPIRewardRuleDraft.objects.filter(rule__business=business, pk=Subquery(latest)).select_related("rule")
+
+
+def list_latest_drafts(business, before=None):
+    queryset = _latest_drafts(business)
     if before is not None:
         queryset = queryset.filter(rule_id__lt=before)
     rows = list(queryset.order_by("-rule_id")[:101])
     return {"items": [draft_data(row) for row in rows[:100]], "next": rows[99].rule_id if len(rows) > 100 else None}
+
+
+def draft_overlaps(business, rule_id, version):
+    selected = get_object_or_404(KPIRewardRuleDraft, rule__business=business, rule_id=rule_id, version=version)
+    rule_scope = {
+        "branch": (selected.branch_id, selected.branch_name),
+        "performer": (selected.performer_id, selected.performer_name),
+    }
+    result = {"state": "ready", "items": [], "truncated": False}
+    if any(identifier is None and name for identifier, name in rule_scope.values()):
+        return result | {"state": "unavailable_scope"}
+
+    matches = _latest_drafts(business).exclude(rule_id=rule_id).filter(basis=selected.basis).filter(
+        Q(ends_on__isnull=True) | Q(ends_on__gte=selected.starts_on),
+    )
+    if selected.ends_on is not None:
+        matches = matches.filter(starts_on__lte=selected.ends_on)
+    for field, (identifier, _) in rule_scope.items():
+        unrestricted = Q(**{f"{field}__isnull": True, f"{field}_name": ""})
+        scope = Q(**{f"{field}_id": identifier}) if identifier is not None else Q(**{f"{field}__business": business})
+        matches = matches.filter(unrestricted | scope)
+    rows = list(matches.order_by("starts_on", "rule_id")[:51])
+    return result | {"items": [draft_data(row) for row in rows[:50]], "truncated": len(rows) > 50}

@@ -14,6 +14,7 @@ import { Input } from "../../components/ui/Input";
 import { Modal } from "../../components/ui/Modal";
 import { Select } from "../../components/ui/Select";
 import { EmptyState, ErrorState, LoadingState } from "../../components/ui/StateViews";
+import { StatusNotice } from "../../components/ui/StatusNotice";
 import { Textarea } from "../../components/ui/Textarea";
 import { useActiveBusiness } from "../../hooks/useBusiness";
 import { dateInTimeZone, formatDate } from "../../lib/format";
@@ -39,6 +40,7 @@ function RulesWorkspace({ business, user }: { business: Business; user: Id }) {
   const { setPageHeader } = usePageHeader();
   const [editor, setEditor] = useState<KpiRuleDraft | "new" | null>(null);
   const [history, setHistory] = useState<KpiRuleDraft | null>(null);
+  const [overlap, setOverlap] = useState<KpiRuleDraft | null>(null);
   const [cursors, setCursors] = useState<(number | undefined)[]>([undefined]);
   const query = useQuery({
     queryKey: ["kpi-rule-drafts", business.id, user, cursors.at(-1)],
@@ -65,6 +67,7 @@ function RulesWorkspace({ business, user }: { business: Business; user: Id }) {
           <div className="flex flex-wrap items-center gap-3">
             <Button variant="secondary" onClick={() => setEditor(draft)}>{t("kpiRules.newVersion")}</Button>
             <Button variant="ghost" onClick={() => setHistory(draft)}>{t("kpiRules.history")}</Button>
+            <Button variant="ghost" onClick={() => setOverlap(draft)}>{t("kpiRules.checkOverlap")}</Button>
             <Link to="/app/finance/kpi-preview" state={{ basis: draft.basis, rate: draft.rate }} className={linkStyle}>
               {t("kpiRules.preview")}
             </Link>
@@ -76,6 +79,7 @@ function RulesWorkspace({ business, user }: { business: Business; user: Id }) {
     {editor && <DraftEditor business={business} user={user} draft={editor === "new" ? null : editor}
       onClose={() => setEditor(null)} />}
     {history && <DraftHistory draft={history} business={business.id} user={user} onClose={() => setHistory(null)} />}
+    {overlap && <DraftOverlaps draft={overlap} business={business.id} user={user} onClose={() => setOverlap(null)} />}
   </section>;
 }
 
@@ -120,6 +124,34 @@ function DraftHistory({ draft, business, user, onClose }: { draft: KpiRuleDraft;
       </ul>
       <CursorControls cursors={cursors} next={versions.data.next} update={setCursors} />
     </>}
+  </Modal>;
+}
+
+function DraftOverlaps({ draft, business, user, onClose }: { draft: KpiRuleDraft; business: Id; user: Id; onClose: () => void }) {
+  const { t } = useI18n();
+  const result = useQuery({
+    queryKey: ["kpi-rule-overlaps", business, user, draft.rule, draft.version],
+    queryFn: ({ signal }) => kpiRulesApi.overlaps(business, draft.rule, draft.version, signal),
+    retry: false, gcTime: 0,
+  });
+  return <Modal title={t("kpiRules.checkOverlap")} open onClose={onClose}>
+    <div className="space-y-3">
+      <p className="break-words font-semibold">{draft.name} · {t("kpiRules.version", { number: draft.version })}</p>
+      <p className="text-sm text-platforma-subtle">{t("kpiRules.overlapScope")}</p>
+      {result.isPending ? <LoadingState /> : result.error
+        ? <ErrorState error={result.error} onReadRetry={() => result.refetch()} /> : result.data.state === "unavailable_scope"
+          ? <StatusNotice tone="warning" title={t("kpiRules.overlapUnavailable")} /> : result.data.items.length === 0
+            ? <StatusNotice tone="info" title={t("kpiRules.noOverlaps")} /> : <>
+              <StatusNotice tone="warning" title={t("kpiRules.overlapsFound")} />
+              {result.data.truncated && <p className="text-sm text-platforma-subtle">{t("kpiRules.overlapsTruncated")}</p>}
+              <ul className="divide-y divide-platforma-border">
+                {result.data.items.map(item => <li key={item.rule} className="space-y-1 py-3">
+                  <p className="break-words font-semibold">{item.name}</p>
+                  <DraftTerms draft={item} />
+                </li>)}
+              </ul>
+            </>}
+    </div>
   </Modal>;
 }
 
