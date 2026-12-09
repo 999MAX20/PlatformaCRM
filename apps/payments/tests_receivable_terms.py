@@ -1,7 +1,7 @@
 import csv
 from datetime import datetime, time, timedelta
 from decimal import Decimal
-from io import StringIO
+from io import BytesIO, StringIO
 from unittest.mock import patch
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -242,6 +242,119 @@ class ReceivableTermTests(TestCase):
         BusinessCapability.objects.filter(business=self.business, module_key="visit_plans").update(is_enabled=False)
         self.assertEqual(self.client.get(url, filters | {"export_revision": revision}).status_code, 400)
         self.assertEqual(self.client.get(url, scope).status_code, 200)
+
+    def test_advances_period_exposes_opening_posted_movements_and_closing_in_one_export_version(self):
+        from openpyxl import load_workbook
+        from pypdf import PdfReader
+
+        from .financial_periods import post_late_fact
+        from .period_models import ClosedFinancialPeriodFact, FinancialPeriod
+
+        BusinessCapability.objects.update_or_create(business=self.business, module_key="visit_plans",
+                                                    defaults={"is_enabled": True})
+        past = datetime.combine(self.yesterday, time(13), tzinfo=ZoneInfo(self.business.timezone))
+        now = timezone.now()
+        plan = VisitPlan.objects.create(business=self.business, client=self.patient_client,
+                                        responsible_user=self.owner, created_by=self.owner)
+        terms = PlanTerms.objects.create(plan=plan, revision=1, mode="package", currency="KZT", total=200,
+                                         lines=[], composition=[], reason="Synthetic", consent=True, actor=self.owner)
+
+        def payment(amount, at, *, original=None, projected=True, appointment=None):
+            obj = Payment.objects.create(business=self.business, client=self.patient_client, plan=plan if not original else None,
+                appointment=appointment or self.appointment, original=original, amount=Decimal(amount), currency="KZT",
+                kind=Payment.Kinds.REFUND if original else Payment.Kinds.RECEIPT, method="cash", occurred_at=at,
+                submission_id=uuid4(), request_hash="synthetic advances period", created_by=self.owner)
+            if projected:
+                record_manual_payment_event(obj)
+                FinancialEvent.objects.filter(payment=obj).update(recorded_at=at)
+            return obj
+
+        original = payment("150.00", past)
+        extra = payment("30.00", now)
+        other_branch = Branch.objects.create(business=self.business, name="Other advances branch")
+        other_visit = Appointment.objects.create(business=self.business, branch=other_branch, client=self.patient_client,
+            status="completed", start_at=now, end_at=now + timedelta(minutes=30))
+        other_receipt = payment("7.00", now, appointment=other_visit)
+        allocation = PlanAllocation.objects.create(receipt=original, terms=terms, appointment=self.appointment,
+                                                    amount=Decimal("35.00"), actor=self.owner)
+        record_plan_allocation_event(allocation)
+        refund = payment("10.00", past, original=original)
+        FinancialEvent.objects.filter(payment=refund).update(recorded_at=now)
+        period_base = {"business": self.business, "business_timezone": self.business.timezone, "created_by": self.owner}
+        old_period = FinancialPeriod.objects.create(**period_base, start=self.yesterday, end=self.today,
+            closed_by=self.owner, closed_at=now, closed_report={"refunds": "0.00"})
+        new_period = FinancialPeriod.objects.create(**period_base, start=self.today, end=self.today + timedelta(days=1))
+        ClosedFinancialPeriodFact.objects.create(period=old_period, event=FinancialEvent.objects.get(payment=original),
+                                                 posting_date=self.yesterday)
+        refund_event = FinancialEvent.objects.get(payment=refund)
+        post_late_fact(actor=self.owner, business=self.business, period_id=old_period.pk, target_id=new_period.pk,
+                       event_id=refund_event.pk, posting_date=self.today, reason="Synthetic late refund")
+        url = "/api/analytics/reports/balances/advances/"
+        selected = self.scope | {"branch": self.appointment.branch_id, "client": self.patient_client.pk, "plan": plan.pk}
+        today = selected | {"start": self.today, "as_of": self.today}
+        current = self.client.get(url, today)
+        self.assertEqual(current.status_code, 200, current.data)
+        expected = {"opening": "150.00", "received": "30.00", "allocated": "35.00",
+                    "refunded": "10.00", "closing": "135.00"}
+        self.assertEqual(current.data["period_totals"], expected)
+        self.assertEqual({row["id"]: (row["opening"], row["closing"]) for row in current.data["rows"]},
+                         {original.pk: ("150.00", "105.00"), extra.pk: ("0.00", "30.00")})
+        self.assertEqual(current.data["unknown_count"], 0)
+        other_rows = self.client.get(url, today | {"branch": other_branch.pk}).data
+        self.assertEqual([row["id"] for row in other_rows["rows"]], [other_receipt.pk])
+        self.assertEqual(other_rows["period_totals"]["closing"], "7.00")
+        previous = self.client.get(url, selected | {"start": self.yesterday, "as_of": self.yesterday})
+        self.assertEqual(previous.data["period_totals"], {"opening": "0.00", "received": "150.00",
+            "allocated": "0.00", "refunded": "0.00", "closing": "150.00"})
+        export = today | {"export_revision": current.data["revision"]}
+        file = self.client.get(url, export)
+        rows = list(csv.DictReader(StringIO(file.content.decode("utf-8"))))
+        self.assertEqual({field: sum(Decimal(row[field]) for row in rows) for field in expected},
+                         {field: Decimal(value) for field, value in expected.items()})
+        xlsx = self.client.get(url, export | {"export_format": "xlsx"})
+        book = load_workbook(BytesIO(xlsx.content), read_only=True)
+        values = dict(book["Summary"].values)
+        self.assertEqual({field: Decimal(values[field]) for field in expected},
+                         {field: Decimal(value) for field, value in expected.items()})
+        self.assertEqual(len(list(book["Advances"].values)), 3)
+        book.close()
+        pdf = self.client.get(url, export | {"export_format": "pdf", "export_language": "kk"})
+        self.assertEqual(pdf.status_code, 200)
+        pdf_text = PdfReader(BytesIO(pdf.content)).pages[0].extract_text()
+        self.assertIn("Кезеңдегі аванстар", pdf_text)
+        self.assertIn("135.00", pdf_text)
+        self.assertEqual(self.client.get(url, today | {"export_format": "xlsx"}).status_code, 400)
+        self.assertEqual(self.client.get(url, today | {"start": self.today + timedelta(days=1)}).status_code, 400)
+
+        payment("5.00", now, original=original, projected=False)
+        after = self.client.get(url, today).data
+        self.assertEqual(after["unknown_count"], 1)
+        row = next(row for row in after["rows"] if row["id"] == original.pk)
+        self.assertEqual((row["opening"], row["closing"], row["issue"]), ("150.00", None, "missing_source"))
+        self.assertEqual(self.client.get(url, export | {"export_format": "pdf"}).status_code, 409)
+        self.assertEqual(self.client.get(url, selected | {"start": self.yesterday, "as_of": self.yesterday}).data,
+                         previous.data)
+        old_period.refresh_from_db()
+        self.assertEqual(old_period.closed_report, {"refunds": "0.00"})
+
+        Business.objects.filter(pk=self.business.pk).update(
+            profile_key="dentistry", profile_version=2, profile_assigned_at=now,
+        )
+        for module in ("clients", "appointments"):
+            BusinessCapability.objects.update_or_create(business=self.business, module_key=module,
+                                                        defaults={"is_enabled": True})
+        BusinessCapability.objects.update_or_create(business=self.business, module_key="plan_payments",
+                                                    defaults={"is_enabled": False})
+        journal = self.client.get("/api/client-payments/", self.scope | {
+            "client": self.patient_client.pk, "payment": original.pk,
+        })
+        self.assertEqual(journal.status_code, 200, journal.data)
+        source, = journal.data["results"]
+        self.assertEqual((source["id"], source["amount"], source["can_refund"], source["link"]),
+                         (original.pk, "150.00", False, None))
+        BusinessCapability.objects.filter(business=self.business, module_key="visit_plans").update(is_enabled=False)
+        self.assertEqual(self.client.get(url, today | {"export_format": "xlsx",
+            "export_revision": after["revision"]}).status_code, 400)
 
     def test_aging_splits_the_register_and_csv_without_reclassifying_unknowns_or_advances(self):
         due_now, _ = self.booked_charge(Decimal("80"))

@@ -11,6 +11,7 @@ from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from apps.analytics.workspace import workspace_period
 from apps.branches.access import accessible_branches
 from apps.businesses.access import Resources
 from apps.clients.models import Client
@@ -22,7 +23,10 @@ from apps.core.models import AuditLog
 from apps.scheduling.plan_selectors import readable_plans
 
 from . import receivable_terms
-from .balance_register import ADVANCE_STATES, UNASSIGNED, advance_state, balance_totals, confirmed_balances
+from .balance_register import (
+    ADVANCE_STATES, UNASSIGNED, advance_period_totals, advances_for_period, advance_state, balance_totals,
+    confirmed_balances,
+)
 from .financial_periods import scoped_period_business
 from .period_views import PeriodScope
 
@@ -34,12 +38,20 @@ AMOUNTS = {"principal", "applied", "reversed", "balance"}
 
 class BalanceScope(PeriodScope):
     as_of = serializers.DateField(required=False)
+    start = serializers.DateField(required=False)
     branch = serializers.CharField(required=False, max_length=19)
     client = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
     plan = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
     aging = serializers.ChoiceField(receivable_terms.AGING_STATES, required=False)
     balance_state = serializers.ChoiceField(ADVANCE_STATES, required=False)
     export_revision = serializers.RegexField(r"^[0-9a-f]{64}$", required=False)
+    export_format = serializers.ChoiceField(("csv", "xlsx", "pdf"), required=False)
+    export_language = serializers.ChoiceField(("ru", "kk", "en"), required=False)
+
+    def validate(self, data):
+        if ("export_format" in data or "export_language" in data) and ("start" not in data or "export_revision" not in data):
+            raise ValidationError("Report formats require an advances period and its revision.")
+        return data
 
 
 class BalanceChanged(APIException):
@@ -74,12 +86,15 @@ def balance_register(request, register):
     client = data.get("client")
     plan = data.get("plan")
     balance_state = data.get("balance_state")
+    start = data.get("start")
     if aging is not None and register != "receivables":
         raise ValidationError({"aging": "Aging applies only to receivables."})
     if plan is not None and register != "advances":
         raise ValidationError({"plan": "The plan filter applies only to advances."})
     if balance_state is not None and register != "advances":
         raise ValidationError({"balance_state": "The balance state filter applies only to advances."})
+    if start is not None and register != "advances":
+        raise ValidationError({"start": "A reporting period applies only to advances."})
     today = timezone.localdate(timezone=ZoneInfo(business.timezone))
     day = data.get("as_of", today)
     if not 2 <= day.year <= 9998 or day > today:
@@ -100,7 +115,12 @@ def balance_register(request, register):
             plans = plans.filter(client_id=client)
         if not plans.exists():
             raise ValidationError({"plan": "Select an available plan for this client."})
-    payload = confirmed_balances(business, day=day, branch=branch, register=register, client=client, plan=plan)
+    if start is not None:
+        start, day = workspace_period(business, {"start": start, "end": day})
+        payload = advances_for_period(business, start=start, end=day, branch=branch, client=client, plan=plan)
+        payload["start"] = start.isoformat()
+    else:
+        payload = confirmed_balances(business, day=day, branch=branch, register=register, client=client, plan=plan)
     if client is not None:
         payload["client"] = client
     if plan is not None:
@@ -109,7 +129,8 @@ def balance_register(request, register):
         payload["balance_state"] = balance_state
         if payload["state"] == "ready":
             rows = [row for row in payload["rows"] if advance_state(row) == balance_state]
-            payload.update(rows=rows, **balance_totals(rows))
+            totals = advance_period_totals(rows) if start is not None else balance_totals(rows)
+            payload.update(rows=rows, **totals)
     if register == "receivables" and payload["state"] == "ready":
         payload["terms_state"] = receivable_terms.add_register_terms(business, day, payload["rows"])
         if aging is not None:
@@ -122,9 +143,15 @@ def balance_register(request, register):
     if "export_revision" in data:
         if payload["state"] != "ready" or payload["revision"] != data["export_revision"]:
             raise BalanceChanged()
-        response = _download(register, payload)
+        if start is None:
+            response = _download(register, payload)
+        else:
+            from .advance_period_exports import advance_period_export
+
+            response = advance_period_export(payload, data.get("export_format", "csv"), data.get("export_language", "ru"))
         write_audit_log(request, AuditLog.Actions.CREATE, business, business=business, metadata={
             "kind": "export", "entity_type": "analytics_report", "report": register, "count": len(payload["rows"]),
+            **({"format": data.get("export_format", "csv")} if start is not None else {}),
         })
     else:
         response = Response(payload)

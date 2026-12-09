@@ -1,6 +1,7 @@
 """Known balances by visit or original plan receipt, without reconstructing history."""
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import timedelta
 from decimal import Decimal
 
 from django.db.models import Case, F, Q, When
@@ -17,6 +18,7 @@ ZERO = Decimal("0.00")
 SCAN_LIMIT = 5000
 UNASSIGNED = "unassigned"
 ADVANCE_STATES = ("available", "zero", "unverified")
+ADVANCE_PERIOD_FIELDS = ("opening", "received", "allocated", "refunded", "closing")
 
 
 @dataclass
@@ -134,27 +136,33 @@ def _advance_rows(events, business, cutoff, branch):
     return result
 
 
+def _balance_facts(business, day):
+    return posted_facts_until(business, day).filter(Q(branch__business=business) | Q(branch__isnull=True))
+
+
+def _advance_facts(query, business, client, plan):
+    query = query.filter(kind__in=(Kinds.RECEIPT, Kinds.REFUND, Kinds.ALLOCATION, Kinds.ALLOCATION_REVERSED))
+    if client is None and plan is None:
+        return query
+    receipts = Payment.objects.filter(
+        business=business, kind=Payment.Kinds.RECEIPT, client__business=business, plan__business=business,
+    )
+    if client is not None:
+        receipts = receipts.filter(client_id=client)
+    if plan is not None:
+        receipts = receipts.filter(plan_id=plan)
+    return query.filter(Q(payment__in=receipts) | Q(payment__original__in=receipts) | Q(allocation__receipt__in=receipts))
+
+
 def confirmed_balances(business, *, day, branch, register, client=None, plan=None):
-    query = posted_facts_until(business, day).filter(
-        Q(branch__business=business) | Q(branch__isnull=True),
-    ).annotate(visit=Case(
+    query = _balance_facts(business, day).annotate(visit=Case(
         When(kind=Kinds.CHARGE, then=F("calculation__appointment_id")),
         When(kind=Kinds.BOOKED_CHARGE, then=F("booking_basis__appointment_id")),
         When(kind=Kinds.PLAN_CHARGE, then=F("encounter_version__encounter__appointment_id")),
         When(kind=ACCRUAL_REVERSAL, then=F("reverses_charge__encounter_version__encounter__appointment_id")),
     ))
     if register == "advances":
-        query = query.filter(kind__in=(Kinds.RECEIPT, Kinds.REFUND, Kinds.ALLOCATION, Kinds.ALLOCATION_REVERSED))
-        if client is not None or plan is not None:
-            receipts = Payment.objects.filter(
-                business=business, kind=Payment.Kinds.RECEIPT, client__business=business, plan__business=business,
-            )
-            if client is not None:
-                receipts = receipts.filter(client_id=client)
-            if plan is not None:
-                receipts = receipts.filter(plan_id=plan)
-            query = query.filter(Q(payment__in=receipts) | Q(payment__original__in=receipts)
-                                 | Q(allocation__receipt__in=receipts))
+        query = _advance_facts(query, business, client, plan)
     elif client is not None:
         visits = Appointment.objects.filter(business=business, client_id=client)
         query = query.filter(Q(visit__in=visits) | Q(payment__appointment__in=visits)
@@ -179,3 +187,62 @@ def advance_state(row):
     if amount is None:
         return "unverified"
     return "available" if Decimal(amount) > ZERO else "zero"
+
+
+def advances_for_period(business, *, start, end, branch, client, plan):
+    scope = {"branch": branch, "register": "advances", "client": client, "plan": plan}
+    closing = confirmed_balances(business, day=end, **scope)
+    if closing["state"] != "ready":
+        return closing
+    opening = confirmed_balances(business, day=start - timedelta(days=1), **scope)
+    if opening["state"] != "ready":
+        return opening
+
+    start_rows = {row["id"]: row for row in opening["rows"]}
+    end_rows = {row["id"]: row for row in closing["rows"]}
+    receipt_ids = set(start_rows) | set(end_rows)
+    window = _advance_facts(_balance_facts(business, end), business, client, plan).filter(posting_day__gte=start)
+    movements = defaultdict(lambda: dict(received=ZERO, allocated=ZERO, refunded=ZERO))
+    events = list(window.order_by("posting_day", "pk").values_list(
+        "kind", "amount", "payment_id", "payment__original_id", "allocation__receipt_id",
+    )[:SCAN_LIMIT + 1])
+    if len(events) > SCAN_LIMIT:
+        return {"state": "too_many", "limit": SCAN_LIMIT}
+    for kind, amount, payment, original, allocation in events:
+        if kind == Kinds.RECEIPT and payment in receipt_ids:
+            movements[payment]["received"] += amount
+        elif kind == Kinds.REFUND and original in receipt_ids:
+            movements[original]["refunded"] += amount
+        elif kind in (Kinds.ALLOCATION, Kinds.ALLOCATION_REVERSED) and allocation in receipt_ids:
+            movements[allocation]["allocated"] += amount if kind == Kinds.ALLOCATION else -amount
+
+    rows = []
+    for receipt in receipt_ids:
+        prior, latest = start_rows.get(receipt), end_rows.get(receipt)
+        row = (latest or prior).copy()
+        moved = movements[receipt]
+        start_amount = prior["balance"] if prior else ("0.00" if moved["received"] else None)
+        end_amount = latest["balance"] if latest else None
+        if start_amount is not None and end_amount is not None:
+            expected = Decimal(start_amount) + moved["received"] - moved["allocated"] - moved["refunded"]
+            if expected != Decimal(end_amount):
+                end_amount = None
+        if start_amount is None or end_amount is None:
+            row["issue"] = row["issue"] or (prior and prior["issue"]) or "review_required"
+        elif not any(moved.values()) and Decimal(start_amount) == Decimal(end_amount) == ZERO:
+            continue
+        rows.append(row | {key: format(value, ".2f") for key, value in moved.items()} |
+                    {"opening": start_amount, "closing": end_amount, "balance": end_amount})
+    rows.sort(key=lambda row: (row["posting_date"], row["id"]), reverse=True)
+    return closing | {"start": start.isoformat(), "rows": rows} | advance_period_totals(rows)
+
+
+def advance_period_totals(rows):
+    totals = {}
+    for field in ADVANCE_PERIOD_FIELDS:
+        known = [Decimal(row[field]) for row in rows if row[field] is not None]
+        totals[field] = format(sum(known, ZERO), ".2f") if known else None
+    return balance_totals(rows) | {
+        "period_totals": totals,
+        "unknown_count": sum(row["opening"] is None or row["closing"] is None for row in rows),
+    }

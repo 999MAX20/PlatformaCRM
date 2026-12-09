@@ -43,18 +43,21 @@ def _csv(payload, fields):
     return response
 
 
+def xlsx_amount_cell(sheet, value):
+    from openpyxl.cell import WriteOnlyCell
+
+    amount = None if value is None else Decimal(value)
+    # Excel stores up to 15 significant digits. Preserve larger totals as exact text.
+    if amount is not None and len(amount.normalize().as_tuple().digits) > 15:
+        return WriteOnlyCell(sheet, value=format(amount, "f"))
+    cell = WriteOnlyCell(sheet, value=amount)
+    cell.number_format = "#,##0.00"
+    return cell
+
+
 def _xlsx(payload, fields, group, totals):
     from openpyxl import Workbook
     from openpyxl.cell import WriteOnlyCell
-
-    def amount_cell(sheet, value):
-        amount = None if value is None else Decimal(value)
-        # Excel stores up to 15 significant digits. Preserve larger totals as exact text.
-        if amount is not None and len(amount.normalize().as_tuple().digits) > 15:
-            return WriteOnlyCell(sheet, value=format(amount, "f"))
-        cell = WriteOnlyCell(sheet, value=amount)
-        cell.number_format = "#,##0.00"
-        return cell
 
     workbook = Workbook(write_only=True)
     summary = workbook.create_sheet("Summary")
@@ -67,7 +70,7 @@ def _xlsx(payload, fields, group, totals):
         summary.append(("group", group))
     summary.append(("movements", len(payload["rows"])))
     for key in ("opening", "receipts", "refunds", "net", "closing"):
-        summary.append((key, amount_cell(summary, totals[key])))
+        summary.append((key, xlsx_amount_cell(summary, totals[key])))
 
     movements = workbook.create_sheet("Movements")
     movements.freeze_panes = "A2"
@@ -77,7 +80,7 @@ def _xlsx(payload, fields, group, totals):
         for field in fields:
             value = row[field]
             if field == "amount":
-                cell = amount_cell(movements, value)
+                cell = xlsx_amount_cell(movements, value)
             else:
                 cell = WriteOnlyCell(movements, value=None if value is None else str(value))
                 if value is not None:

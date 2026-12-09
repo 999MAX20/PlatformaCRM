@@ -12,7 +12,7 @@ import { ClientPicker } from "../../components/forms/ClientPicker";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
 import { Surface } from "../../components/ui/Card";
-import { isCalendarDate } from "../../components/ui/DateRangePicker";
+import { DateRangePicker, isCalendarDate } from "../../components/ui/DateRangePicker";
 import { Input } from "../../components/ui/Input";
 import { Select } from "../../components/ui/Select";
 import { EmptyState, ErrorState, LoadingState } from "../../components/ui/StateViews";
@@ -22,10 +22,22 @@ import { dateInTimeZone, formatDate, formatMoney } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import { canViewVisitPlans } from "../../lib/permissions";
 import type { Business, Id } from "../../types";
-import { advanceBalanceStates, receivableAgingStates, type BalanceFilters, type BalanceRegister } from "../../types/analyticsWorkspace";
+import {
+  advanceBalanceStates, advancePeriodFields, receivableAgingStates,
+  type AdvancePeriodAmounts, type BalanceFilters, type BalanceRegister, type CashflowExportFormat,
+} from "../../types/analyticsWorkspace";
 import { useAuth } from "../auth/AuthProvider";
 import { ReceivableTermsDialog } from "../payments/ReceivableTermsDialog";
 import { AdvancePlanFilterDialog } from "./AdvancePlanFilterDialog";
+import { exactFinanceAmounts } from "./financeAmounts";
+
+const pointFields = ["principal", "applied", "reversed", "balance"] as const;
+const reportFormats = ["csv", "xlsx", "pdf"] as const;
+const periodLabels = {
+  opening: "financeCashflow.opening", received: "financeBalances.advances.principal",
+  allocated: "financeBalances.advances.applied", refunded: "financeBalances.advances.reversed",
+  closing: "financeCashflow.closing",
+} as const;
 
 export default function BalanceRegisterPage({ register }: { register: BalanceRegister }) {
   const { user } = useAuth();
@@ -43,11 +55,16 @@ function BalanceWorkspace({ register, business, userId, canPickPlan }: {
   const { t, language } = useI18n();
   const { setPageHeader } = usePageHeader();
   const [params] = useSearchParams();
+  const isDebt = register === "receivables";
   const today = dateInTimeZone(new Date(), business.timezone);
   const [filters, setFilters] = useState<BalanceFilters>(() => {
     const requested = params.get("as_of") || "";
+    const requestedStart = params.get("start") || "";
     const branch = params.get("branch") || "";
-    return { as_of: isCalendarDate(requested) && requested >= "0002-01-01" && requested <= today ? requested : today,
+    const asOf = isCalendarDate(requested) && requested >= "0002-01-01" && requested <= today ? requested : today;
+    const start = !isDebt && isCalendarDate(requestedStart) && requestedStart >= "0002-01-01" && requestedStart <= asOf
+      ? requestedStart : undefined;
+    return { as_of: asOf, start,
       branch: /^[1-9]\d{0,18}$/.test(branch) ? branch : undefined };
   });
   const [draft, setDraft] = useState(filters);
@@ -61,7 +78,8 @@ function BalanceWorkspace({ register, business, userId, canPickPlan }: {
     retry: false, gcTime: 0, refetchOnWindowFocus: false, placeholderData: keepPreviousData,
   });
   const download = useMutation({
-    mutationFn: (revision: string) => analyticsExports.balances(business.id, register, filters, revision),
+    mutationFn: (options: { revision: string; format: CashflowExportFormat }) =>
+      analyticsExports.balances(business.id, register, filters, { ...options, language }),
   });
   const title = t(`financeBalances.${register}`);
   useEffect(() => {
@@ -71,11 +89,19 @@ function BalanceWorkspace({ register, business, userId, canPickPlan }: {
   if (result.error && ["permission", "authentication"].includes(normalizeAppError(result.error).category)) {
     return <ErrorState error={result.error} />;
   }
-  const valid = isCalendarDate(draft.as_of) && draft.as_of >= "0002-01-01" && draft.as_of <= today;
+  const valid = isCalendarDate(draft.as_of) && draft.as_of >= "0002-01-01" && draft.as_of <= today &&
+    (!draft.start || (isCalendarDate(draft.start) && draft.start >= "0002-01-01" && draft.start <= draft.as_of));
   const data = result.isPlaceholderData || result.error ? undefined : result.data;
   const rows = data?.state === "ready" ? data.rows.slice((page - 1) * pageSize, page * pageSize) : [];
   const money = (amount: string | null) => amount === null ? "—" : formatMoney(amount, data?.currency, language);
-  const isDebt = register === "receivables";
+  const periodMoney = exactFinanceAmounts(language).money;
+  const periodTotals = data?.state === "ready" ? data.period_totals : undefined;
+  const periodAmounts = (values: Partial<AdvancePeriodAmounts>) => <dl className="grid min-w-0 grid-cols-2 gap-2 text-sm sm:grid-cols-3 xl:grid-cols-5">
+    {advancePeriodFields.map(key => <div key={key} className="min-w-0">
+      <dt className="text-platforma-subtle break-words">{t(periodLabels[key])}</dt>
+      <dd className="font-medium tabular-nums break-words">{periodMoney(values[key] ?? null)}</dd>
+    </div>)}
+  </dl>;
   const canFilterAging = isDebt && result.data?.state === "ready" && result.data.terms_state === "ready";
   return <CrmListWorkspace title={title} testId={`finance-${register}`} busy={result.isFetching} backLink={
     <Link className="platforma-focus-ring inline-flex min-h-11 shrink-0 items-center gap-1 text-sm font-medium text-brand-700 hover:underline lg:min-h-8"
@@ -88,13 +114,19 @@ function BalanceWorkspace({ register, business, userId, canPickPlan }: {
           if (!valid) return;
           download.reset();
           setPage(1);
-          if (draft.as_of === filters.as_of && draft.branch === filters.branch
+          if (draft.as_of === filters.as_of && draft.start === filters.start && draft.branch === filters.branch
             && draft.client === filters.client && draft.plan === filters.plan && draft.aging === filters.aging
             && draft.balance_state === filters.balance_state) void result.refetch();
           else setFilters(draft);
         }}>
-        <Input label={t("financeBalances.asOf")} type="date" min="0002-01-01" max={today} required
-          value={draft.as_of} onChange={event => setDraft({ ...draft, as_of: event.target.value })} />
+        {draft.start ? <DateRangePicker label={t("analyticsWorkspace.period")} today={today} max={today} allowClear={false}
+          value={{ from: draft.start, to: draft.as_of }} onChange={({ from, to }) => setDraft({ ...draft, start: from, as_of: to })} />
+          : <Input label={t("financeBalances.asOf")} type="date" min="0002-01-01" max={today} required
+            value={draft.as_of} onChange={event => setDraft({ ...draft, as_of: event.target.value })} />}
+        {!isDebt && <Button type="button" variant="secondary" className="min-h-11"
+          onClick={() => setDraft({ ...draft, start: draft.start ? undefined : `${(draft.as_of || today).slice(0, 7)}-01` })}>
+          {t(draft.start ? "financeBalances.asOf" : "financeAdvancePeriod.switchOn")}
+        </Button>}
         <Select portal label={t("financeReconciliation.branch")} value={draft.branch || ""}
           options={[{ value: "", label: t("branches.all") },
             ...(result.data?.branches || []).map(branch => ({ value: branch.id, label: branch.name })),
@@ -123,23 +155,37 @@ function BalanceWorkspace({ register, business, userId, canPickPlan }: {
     {data?.state === "ready" && <>
       {isDebt && data.terms_state === "setup_required" &&
         <StatusNotice tone="info" title={t("receivableTerms.setup")} />}
-      {data.rows.length === 0 ? <EmptyState title={t("financeBalances.empty")} /> :
+      {data.rows.length === 0 && !periodTotals ? <EmptyState title={t("financeBalances.empty")} /> :
         <Surface as="section" padding="none" data-testid="balance-register-results">
           <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-3 sm:px-4">
-            <dl className="min-w-0"><dt className="text-sm text-platforma-subtle">
+            {periodTotals ? <div className="min-w-0 space-y-2">
+              <h2 className="text-sm text-platforma-subtle">{t("financeAdvancePeriod.confirmed")}</h2>
+              {data.start && <p className="text-xs text-platforma-subtle">
+                {data.start !== data.as_of && <><time dateTime={data.start}>{formatDate(data.start, "UTC", language)}</time>{" – "}</>}
+                <time dateTime={data.as_of}>{formatDate(data.as_of, "UTC", language)}</time>
+              </p>}
+              {periodAmounts(periodTotals)}
+            </div> : <dl className="min-w-0"><dt className="text-sm text-platforma-subtle">
               {t("financeBalances.total")}
               <time dateTime={filters.as_of} className="block text-xs sm:ms-2 sm:inline">{formatDate(filters.as_of, "UTC", language)}</time>
             </dt>
-              <dd className="text-xl font-semibold tabular-nums">{money(data.total)}</dd></dl>
-            <Button variant="secondary" className="min-h-11" isLoading={download.isPending} disabled={result.isFetching || Boolean(download.error)}
-              onClick={() => download.mutate(data.revision)}>{t("analyticsWorkspace.download")}</Button>
+              <dd className="text-xl font-semibold tabular-nums">{money(data.total)}</dd></dl>}
+            <div className="flex flex-wrap gap-2">
+              {(periodTotals ? reportFormats : ["csv"] as const).map(format => <Button key={format} variant="secondary"
+                className="min-h-11" isLoading={download.isPending && download.variables?.format === format}
+                disabled={result.isFetching || download.isPending || Boolean(download.error)}
+                onClick={() => download.mutate({ revision: data.revision, format })}>
+                {periodTotals ? t("financeCashflow.exportFormat", { format: format.toUpperCase() }) : t("analyticsWorkspace.download")}
+              </Button>)}
+            </div>
           </div>
           {data.unknown_count > 0 && <p className="px-3 pb-3 text-sm text-platforma-subtle sm:px-4">
-            {t("financeBalances.unknownCount", { count: data.unknown_count })}
+            {t(periodTotals ? "financeAdvancePeriod.unknownCount" : "financeBalances.unknownCount", { count: data.unknown_count })}
           </p>}
           {download.error && <div className="px-3 pb-3 sm:px-4">{normalizeAppError(download.error).status === 409
             ? <StatusNotice tone="warning" title={t("financeBalances.changed")} />
             : <ErrorState error={download.error} />}</div>}
+          {data.rows.length === 0 ? <EmptyState title={t("financeAdvancePeriod.empty")} /> :
           <ul className="divide-y divide-platforma-border border-t border-platforma-border">
             {rows.map(row => <li key={row.id} className="grid min-w-0 gap-3 px-3 py-3 sm:px-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
               <div className="min-w-0 space-y-1 break-words">
@@ -168,17 +214,18 @@ function BalanceWorkspace({ register, business, userId, canPickPlan }: {
                     to={`/app/appointments/${row.id}`}>{t("financeBalances.visit", { id: row.id })}</Link>
                   <Button variant="secondary" onClick={() => setTermsFact(row.source_fact)}>{t("receivableTerms.title")}</Button>
                 </div>
-                  : <p className="text-sm">{t("financeBalances.receipt", { id: row.id })}</p>}
+                  : <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+                    to={`/app/payments?client=${row.client}&payment=${row.id}`}>{t("financeBalances.receipt", { id: row.id })}</Link>}
                 {row.issue && <p className="text-sm text-platforma-warning">{t(`financeBalances.${row.issue}`)}</p>}
               </div>
-              <dl className="grid min-w-0 grid-cols-2 gap-2 text-sm md:grid-cols-4">
-                {(["principal", "applied", "reversed", "balance"] as const).map(key => <div key={key}>
+              {periodTotals ? periodAmounts(row) : <dl className="grid min-w-0 grid-cols-2 gap-2 text-sm md:grid-cols-4">
+                {pointFields.map(key => <div key={key}>
                   <dt className="text-platforma-subtle break-words">{t(`financeBalances.${register}.${key}`)}</dt>
                   <dd className="font-medium tabular-nums break-words">{money(row[key])}</dd>
                 </div>)}
-              </dl>
+              </dl>}
             </li>)}
-          </ul>
+          </ul>}
           {data.rows.length > 10 && <CrmPagination compact shown={rows.length} total={data.rows.length} page={page}
             pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize}
             previousLabel={t("pagination.previous")} nextLabel={t("pagination.next")} />}

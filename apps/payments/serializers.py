@@ -1,9 +1,11 @@
 from decimal import Decimal
 
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
 
 from apps.businesses.access import Actions, Resources, can
 from apps.businesses.capabilities import resource_is_enabled
+from apps.core.domain_errors import ModuleDisabled
 from .models import Payment
 
 
@@ -142,11 +144,10 @@ class PaymentSerializer(serializers.ModelSerializer):
         from .plan_balances import receipt_plan
         plan = receipt_plan(obj)
         if plan:
-            from rest_framework.exceptions import PermissionDenied
             from .plan_balances import assert_plan_money
             try:
                 assert_plan_money(plan, self.context["request"].user, Actions.MANAGE)
-            except PermissionDenied:
+            except (PermissionDenied, ModuleDisabled):
                 return False
         return (obj.kind == "receipt" and obj.source == "manual" and Decimal(self.get_remaining_amount(obj)) > 0
                 and can(self.context["request"].user, obj.business, Resources.PAYMENTS, Actions.REFUND, obj=obj).allowed)
@@ -155,11 +156,10 @@ class PaymentSerializer(serializers.ModelSerializer):
         from .plan_balances import receipt_plan
         plan = receipt_plan(obj)
         if plan:
-            from rest_framework.exceptions import PermissionDenied
             from .plan_balances import assert_plan_money
             try:
                 assert_plan_money(plan, self.context["request"].user)
-            except PermissionDenied:
+            except (PermissionDenied, ModuleDisabled):
                 return None
             return {"kind": "plan", "id": plan.pk}
         related, resource = (obj.deal, Resources.DEALS) if obj.deal_id else (obj.appointment, Resources.APPOINTMENTS)

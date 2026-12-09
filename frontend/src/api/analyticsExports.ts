@@ -39,11 +39,16 @@ export const analyticsExports = {
     const period = group ? `${filters.group_by}-${group}` : `${filters.start}-${filters.end}`;
     saveReportFile(data, `cashflow-${period}.${format}`);
   },
-  balances: async (business: Id, register: BalanceRegister, filters: BalanceFilters, revision: string) => {
+  balances: async (business: Id, register: BalanceRegister, filters: BalanceFilters, options: {
+    revision: string; format: CashflowExportFormat; language: "ru" | "kk" | "en";
+  }) => {
+    const { revision, format, language } = options;
     const { data } = await apiClient.get<Blob>(`/api/analytics/reports/balances/${register}/`, {
-      params: { business, ...filters, export_revision: revision }, responseType: "blob",
+      params: { business, ...filters, export_revision: revision,
+        ...(filters.start ? { export_format: format, export_language: language } : {}) }, responseType: "blob",
     });
-    saveCsv(data, `${register}-${filters.as_of}.csv`);
+    if (filters.start) saveReportFile(data, `${register}-${filters.start}-${filters.as_of}.${format}`);
+    else saveCsv(data, `${register}-${filters.as_of}.csv`);
   },
   history: async (params: { business: Id; page: number; page_size: number; kind?: string; status?: string }) => {
     const { data } = await apiClient.get<{ count: number; results: AnalyticsExportJob[] }>("/api/export-jobs/", { params });
