@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from datetime import datetime, time, timedelta
 from decimal import Decimal
 from unittest.mock import patch
@@ -202,9 +203,10 @@ class EncounterCompletionTests(TestCase):
         self.assertEqual(plan_only["recorded_charge_checks"]["issue_sample"], [])
         self.assertEqual(plan_only["recorded_charge_checks"]["totals"][FinancialEvent.Kinds.PLAN_CHARGE]["recorded_count"], 0)
 
-    def _complete_plan_after_prior_month_advance(self, *, total="100.00", advance="60.00"):
+    def _complete_plan_after_prior_month_advance(
+            self, *, total="100.00", advance="60.00", advance_at=None, zone="UTC"):
         self.business.business_type = Business.BusinessTypes.DENTISTRY
-        self.business.timezone = "UTC"
+        self.business.timezone = zone
         self.business.financial_source_mode = "manual"
         self.business.save(update_fields=["business_type", "timezone", "financial_source_mode"])
         for module in ("clients", "appointments", "visit_plans", "plan_payments", "analytics"):
@@ -217,13 +219,69 @@ class EncounterCompletionTests(TestCase):
         terms = PlanTerms.objects.create(plan=plan, revision=plan.revision, mode="package", currency="KZT",
             total=total, lines=[{"step": step.pk, "amount": total}], composition=composition(plan),
             actor=self.owner, consent=True, reason="Agreed plan")
-        previous_month = timezone.now().replace(day=1) - timedelta(days=1)
-        receipt, _ = record_payment(actor=self.owner, data={"business": self.business.pk,
-            "client": plan.client_id, "plan": plan.pk, "expected_revision": plan.revision, "method": "cash",
-            "amount": advance, "currency": "KZT", "occurred_at": previous_month, "submission_id": uuid4()})
+        previous_month = advance_at or (timezone.now().replace(day=1) - timedelta(days=1))
+        receipt_clock = patch("django.utils.timezone.now", return_value=advance_at) if advance_at else nullcontext()
+        with receipt_clock:
+            receipt, _ = record_payment(actor=self.owner, data={"business": self.business.pk,
+                "client": plan.client_id, "plan": plan.pk, "expected_revision": plan.revision, "method": "cash",
+                "amount": advance, "currency": "KZT", "occurred_at": previous_month, "submission_id": uuid4()})
         self.assertEqual(list(FinancialEvent.objects.values_list("kind", flat=True)), [FinancialEvent.Kinds.RECEIPT])
         version, _ = self.complete()
         return plan, terms, receipt, previous_month, version
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_year_end_advance_is_cash_once_and_revenue_only_after_clinical_completion(self):
+        from apps.analytics.accrual_register import build_accrual_register
+
+        zone = ZoneInfo("Asia/Qyzylorda")
+        year = timezone.localdate(timezone=zone).year
+        december = datetime(year, 12, 31, 23, 45, tzinfo=zone)
+        january = datetime(year + 1, 1, 15, 10, tzinfo=zone)
+        self.appointment.start_at = january - timedelta(hours=1)
+        self.appointment.end_at = january - timedelta(minutes=15)
+        self.appointment.save(update_fields=["start_at", "end_at"])
+        with patch("django.utils.timezone.now", return_value=january):
+            _, _, receipt, _, version = self._complete_plan_after_prior_month_advance(
+                total="100000.00", advance="60000.00", advance_at=december, zone=zone.key)
+            with self.assertRaises(PermissionDenied):
+                self.complete()
+            self.assertEqual(Payment.objects.count(), 1)
+            self.assertEqual(FinancialEvent.objects.count(), 3)
+            charge = FinancialEvent.objects.get(kind=FinancialEvent.Kinds.PLAN_CHARGE)
+            allocation = FinancialEvent.objects.get(kind=FinancialEvent.Kinds.ALLOCATION)
+            self.assertEqual((charge.amount, charge.effective_date, charge.encounter_version_id),
+                             (Decimal("100000.00"), january.date(), version.pk))
+            self.assertEqual((allocation.amount, allocation.effective_date, allocation.allocation.receipt_id),
+                             (Decimal("60000.00"), january.date(), receipt.pk))
+            cash = FinancialEvent.objects.get(payment=receipt)
+            self.assertEqual((cash.effective_date, cash.recorded_at), (december.date(), december))
+
+            api = APIClient()
+            api.force_authenticate(self.owner)
+            for month, cash_total, accrued, count in (
+                (december, "60000.00", None, 0), (january, "0.00", "100000.00", 1),
+            ):
+                day = month.date()
+                scope = {"business": self.business.pk, "start": str(day.replace(day=1)), "end": str(day)}
+                cashflow = api.get("/api/analytics/reports/cashflow/", scope)
+                self.assertEqual(cashflow.status_code, 200, cashflow.data)
+                self.assertEqual(cashflow.data["totals"]["net"], cash_total)
+                pnl = api.get("/api/analytics/reports/profit-loss/", scope)
+                self.assertEqual(pnl.status_code, 200, pnl.data)
+                revenue = pnl.data["current"]["lines"]["recognized_net"]
+                self.assertEqual((revenue["amount"], revenue["count"]), (accrued, count))
+                accruals = build_accrual_register(self.business, day.replace(day=1), day)
+                self.assertEqual((accruals["total"], len(accruals["rows"])), (accrued, count))
+            old_advance = api.get("/api/analytics/reports/balances/advances/", {
+                "business": self.business.pk, "as_of": str(december.date()), "branch": "unassigned",
+            })
+            self.assertEqual(old_advance.status_code, 200, old_advance.data)
+            self.assertEqual(old_advance.data["total"], "60000.00")
+            debt = api.get("/api/analytics/reports/balances/receivables/", {
+                "business": self.business.pk, "as_of": str(january.date()), "branch": self.appointment.branch_id,
+            })
+            self.assertEqual(debt.status_code, 200, debt.data)
+            self.assertEqual(debt.data["total"], "40000.00")
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_plan_revenue_on_clinical_completion_with_separate_advance_and_allocation(self):
