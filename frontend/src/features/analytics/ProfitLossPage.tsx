@@ -35,10 +35,11 @@ function validRange(start: string, end: string, today: string) {
 export default function ProfitLossPage() {
   const { user } = useAuth();
   const { business, error, isLoading } = useActiveBusiness();
+  const [params] = useSearchParams();
   if (isLoading) return <LoadingState scope="page" />;
   if (error) return <ErrorState error={error} />;
   if (!business || !user) return null;
-  return <ProfitLossWorkspace key={`${business.id}:${user.id}`} business={business} user={user.id} />;
+  return <ProfitLossWorkspace key={`${business.id}:${user.id}:${params}`} business={business} user={user.id} />;
 }
 
 function ProfitLossWorkspace({ business, user }: { business: Business; user: Id }) {

@@ -15,6 +15,8 @@ const commands = {
   teamWorkload: ["покажи нагрузку команды", "нагрузка команды", "команда жүктемесін көрсетіңіз", "show team workload"],
   dealsWithoutNextAction: ["покажи сделки без следующего шага", "сделки без следующего шага", "келесі қадамы жоқ мәмілелерді көрсетіңіз", "show deals without a next action"],
   financeBrief: ["покажи финансовую сводку", "сводка по оплатам и возвратам", "қаржылық қорытындыны көрсетіңіз", "show the financial summary"],
+  profitSummary: ["покажи прибыль", "какая прибыль", "прибыль за этот месяц",
+    "пайданы көрсетіңіз", "show profit", "what is the profit"],
   personalKpi: ["покажи мой kpi", "мой kpi", "покажи мой kpi по оказанным услугам",
     "менің kpi көрсеткішімді көрсетіңіз", "show my kpi"],
   personalKpiAllocated: ["покажи мой kpi по зачтенным оплатам", "мой kpi по зачетам",

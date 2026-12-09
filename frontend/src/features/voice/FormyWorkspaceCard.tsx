@@ -14,14 +14,25 @@ export function FormyWorkspaceCard({ result, timeZone, onOpenSource }: {
   const { t, language } = useI18n();
   const heading = t(`voice.office.${result.kind}`);
   const finance = result.finance;
-  const hasData = result.rows.length > 0 || !!result.stats?.length || !!finance || !!result.kpi;
+  const hasData = result.rows.length > 0 || !!result.stats?.length || !!finance || !!result.kpi || !!result.profit;
   return <section className="space-y-2 text-sm" aria-label={heading} data-testid={`formy-office-${result.kind}`}>
     <h3 className="font-semibold">{heading}</h3>
     {result.period ? <p className="text-platforma-subtle">{displayDay(result.period.start)} – {displayDay(result.period.end)}</p> : null}
+    {result.branchName ? <p className="break-words text-platforma-subtle">{result.branchName}</p> : null}
     {result.state ? <p>{t(result.state)}</p> : null}
     {result.kind === "teamWorkload" && result.rows.length ? <p>{t("voice.office.teamWorkloadBasis")}</p> : null}
     {result.kpi && <p>{t(`kpiPreview.${result.kpi.basis}`)}
       {result.kpi.amount !== null && ` · ${exactFinanceAmounts(language).money(result.kpi.amount)}`}</p>}
+    {result.profit ? <dl className="space-y-1">
+      {Object.entries(result.profit).map(([key, line]) => <div key={key} className="flex justify-between gap-3">
+        <dt>{t(`profitLoss.${key}`)}</dt><dd className="text-right tabular-nums">
+          {line.amount === null ? t(line.state === "unknown" ? "profitLoss.unknown" : `financeOverview.${line.state}`) : <>
+            {exactFinanceAmounts(language).money(line.amount)}
+            {line.state === "partial" ? <span className="block text-platforma-subtle">{t("financeOverview.partial")}</span> : null}
+          </>}
+        </dd>
+      </div>)}
+    </dl> : null}
     {!hasData && (!result.state || result.kind === "teamWorkload") ? <p role="status">{t("voice.office.empty")}</p> : null}
     {result.stats?.length ? <dl className="space-y-1">
       {result.stats.map(item => <div key={item.label} className="flex justify-between gap-3">

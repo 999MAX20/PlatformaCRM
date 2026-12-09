@@ -17,6 +17,10 @@ export function voiceCardContext(pathname: string, search: string): VoiceCardRef
 
 export function voiceBranchContext(pathname: string, search: string): number | undefined {
   if (!/^\/app\/(calendar|appointments)\/?$/.test(pathname)) return undefined;
+  return branchIdFromSearch(search);
+}
+
+export function branchIdFromSearch(search: string): number | undefined {
   const value = new URLSearchParams(search).get("branch") || "";
   const id = Number(value);
   return /^\d+$/.test(value) && Number.isSafeInteger(id) && id > 0 ? id : undefined;

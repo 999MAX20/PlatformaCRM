@@ -24,7 +24,7 @@ import { useVoiceRecorder } from "./useVoiceRecorder";
 import { useVoicePreferences } from "./useVoicePreferences";
 import { useVoiceConversation } from "./useVoiceConversation";
 import type { Id } from "../../types";
-import { voiceCardContext } from "./context";
+import { branchIdFromSearch, voiceCardContext } from "./context";
 import { speechFailure } from "./speechFailure";
 import { useLiveSpeech } from "./useLiveSpeech";
 import { prepareVoiceAudio, type VoiceAudio } from "./audio";
@@ -308,6 +308,11 @@ export function VoicePanel({ userId, status, currentEntity, currentBranch, initi
       setLocalExchanges(previous => previous.filter(exchange => !("result" in exchange && "office" in exchange.result &&
         (exchange.result.office.kind === "personalKpi" || exchange.result.office.kind === "personalKpiAllocated"))));
     }
+    if (kind === "profitSummary") {
+      setCommandResult(undefined);
+      setLocalExchanges(previous => previous.filter(exchange =>
+        !("result" in exchange && "office" in exchange.result && exchange.result.office.kind === kind)));
+    }
     const controller = new AbortController();
     commandRequest.current = controller;
     setCommandBusy(true);
@@ -317,7 +322,9 @@ export function VoicePanel({ userId, status, currentEntity, currentBranch, initi
         business: status.business, context: currentEntity, patientPath, signal: controller.signal,
         allowed: (resource, action) => hasPermission(user, status.business, resource, action),
       }) : await runFormyCommand(command, {
-        business: status.business, userId, zone: business?.timezone || "UTC", context: currentEntity, branch: currentBranch,
+        business: status.business, userId, zone: business?.timezone || "UTC", context: currentEntity,
+        branch: kind === "profitSummary" && location.pathname === "/app/finance/profit-loss"
+          ? branchIdFromSearch(location.search) : currentBranch,
         dental, dentalBooking, medical: capability?.modules?.medical_records === true, medicalWorkspace: capability?.medical_workspace,
         allowed: (resource, action) => hasPermission(user, status.business, resource, action),
         patientPath,

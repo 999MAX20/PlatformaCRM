@@ -41,6 +41,8 @@ export const voice = {
   "voice.office.kpiConfirmed": "Расталған үлестер",
   "voice.office.kpiReview": "Тексеріліп жатқан үлестер",
   "voice.office.personalKpiLimited": "Есепте жол тым көп. Дереккөзді ашып, қысқа кезеңді таңдаңыз.",
+  "voice.office.profitSummary": "Ағымдағы айдың пайдасы",
+  "voice.office.profitIncomplete": "Пайданы есептеу үшін расталған шығындар мен салықтар қажет. Төменде есептің қолжетімді жолдары берілген.",
   "voice.office.supportStatus": "Қолдау қызметіне белсенді өтініштер",
   "voice.office.leadsList": "Лидтер",
   "voice.office.dealsList": "Ашық мәмілелер",

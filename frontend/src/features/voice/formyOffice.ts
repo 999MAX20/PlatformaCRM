@@ -8,6 +8,7 @@ import { medicalReceptionApi } from "../../api/medicalReception";
 import { medicalTemplatesApi } from "../../api/medicalTemplates";
 import { personalKpiApi } from "../../api/personalKpi";
 import type { KpiBasis } from "../../api/kpiPreview";
+import { profitLossApi, type ProfitLossPeriod } from "../../api/profitLoss";
 import { procurementApi } from "../../api/procurement";
 import { supportApi } from "../../api/support";
 import { tasksApi } from "../../api/tasks";
@@ -18,7 +19,8 @@ import type { FinancialReport } from "../../types";
 
 export type WorkspaceKind = "completion" | "followUpStatus" | "templateQueue" | "documentRules" |
   "operationsBrief" | "teamWorkload" | "financeBrief" | "supportStatus" | "leadsList" | "dealsList" |
-  "dealsWithoutNextAction" | "issuedTasks" | "assignedTasks" | "purchaseRequests" | "personalKpi" | "personalKpiAllocated";
+  "dealsWithoutNextAction" | "issuedTasks" | "assignedTasks" | "purchaseRequests" | "personalKpi" | "personalKpiAllocated" |
+  "profitSummary";
 
 type WorkspaceMetric = { label: string; value: number };
 
@@ -33,6 +35,8 @@ export type FormyWorkspace = {
   stats?: WorkspaceMetric[];
   finance?: FinancialReport;
   kpi?: { basis: KpiBasis; amount: string | null };
+  profit?: Pick<ProfitLossPeriod["lines"], "operating_result" | "net_result" | "recognized_net" | "material_costs">;
+  branchName?: string;
 };
 
 export async function readFormyWorkspace(kind: WorkspaceKind, { business, appointment, user, branch, zone = "UTC" }: {
@@ -42,6 +46,22 @@ export async function readFormyWorkspace(kind: WorkspaceKind, { business, appoin
   const denied = { message: "denied" } as const;
   try {
     switch (kind) {
+      case "profitSummary": {
+        const end = dateInTimeZone(new Date(), zone);
+        const start = `${end.slice(0, 7)}-01`;
+        const branchId = branch === undefined ? undefined : String(branch);
+        const report = await profitLossApi.report(business, { start, end, branch: branchId, compare: false }, signal);
+        const period = report.current;
+        if (period.start !== start || period.end !== end || report.currency !== "KZT" ||
+            String(report.branch ?? "") !== (branchId ?? "")) return denied;
+        const params = new URLSearchParams({ start, end });
+        if (branchId) params.set("branch", branchId);
+        const branchName = report.branches.find(item => String(item.id) === branchId)?.name;
+        const { operating_result, net_result, recognized_net, material_costs } = period.lines;
+        return { office: { kind, path: `/app/finance/profit-loss?${params}`, period: { start, end }, rows: [], branchName,
+          profit: { operating_result, net_result, recognized_net, material_costs },
+          state: operating_result.state === "unknown" || net_result.state === "unknown" ? "voice.office.profitIncomplete" : undefined } };
+      }
       case "personalKpi":
       case "personalKpiAllocated": {
         const end = dateInTimeZone(new Date(), zone);

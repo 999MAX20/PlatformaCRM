@@ -41,6 +41,8 @@ export const voice = {
   "voice.office.kpiConfirmed": "Подтверждённые доли",
   "voice.office.kpiReview": "Доли на проверке",
   "voice.office.personalKpiLimited": "В отчёте слишком много строк. Откройте источник и выберите более короткий период.",
+  "voice.office.profitSummary": "Прибыль за текущий месяц",
+  "voice.office.profitIncomplete": "Для расчёта прибыли нужны подтверждённые расходы и налоги. Ниже показаны доступные строки отчёта.",
   "voice.office.supportStatus": "Активные обращения в поддержку",
   "voice.office.leadsList": "Лиды",
   "voice.office.dealsList": "Открытые сделки",

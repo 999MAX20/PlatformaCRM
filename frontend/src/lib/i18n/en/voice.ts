@@ -41,6 +41,8 @@ export const voice = {
   "voice.office.kpiConfirmed": "Confirmed shares",
   "voice.office.kpiReview": "Shares under review",
   "voice.office.personalKpiLimited": "The report has too many rows. Open the source and select a shorter period.",
+  "voice.office.profitSummary": "Profit for the current month",
+  "voice.office.profitIncomplete": "Confirmed costs and taxes are required to calculate profit. Available report lines are shown below.",
   "voice.office.supportStatus": "Active support cases",
   "voice.office.leadsList": "Leads",
   "voice.office.dealsList": "Open deals",
