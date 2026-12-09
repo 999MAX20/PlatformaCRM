@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 import { saveCsv } from "../../api/analyticsExports";
@@ -11,22 +11,28 @@ import { StatusNotice } from "../../components/ui/StatusNotice";
 import { useI18n } from "../../lib/i18n";
 import type { Id } from "../../types";
 import { CursorButtons, stockAmount } from "./StockForms";
+import { StockSupplierBatchDialog } from "./StockSupplierBatchDialog";
 
 const expiryWindows = [1, 7, 14, 30, 60, 90];
 
-export function StockExpiryReport({ business, branch, branches, setBranch }: {
+export function StockExpiryReport({ business, branch, branches, canAddReceiptSupplier, setBranch }: {
   business: Id;
   branch: Id;
   branches: { id: Id; name: string }[];
+  canAddReceiptSupplier: boolean;
   setBranch: (id: Id) => void;
 }) {
   const { t, language } = useI18n();
+  const cache = useQueryClient();
   const [window, setWindow] = useState(defaultExpiryWindow);
   const [state, setState] = useState<ExpiryState | "">("");
   const [price, setPrice] = useState<LotPriceState | "">("");
   const [supplier, setSupplier] = useState<"missing" | "">("");
   const [restricted, setRestricted] = useState(false);
   const [cursors, setCursors] = useState([0]);
+  const [selectedReceipts, setSelectedReceipts] = useState<Id[]>([]);
+  const [supplierBatch, setSupplierBatch] = useState<Id[]>();
+  const [savedReceipts, setSavedReceipts] = useState(0);
   const after = cursors.at(-1) ?? 0;
   const report = useQuery({
     queryKey: ["stock", "expiry", business, branch, window, state, price, supplier, restricted, after],
@@ -40,9 +46,13 @@ export function StockExpiryReport({ business, branch, branches, setBranch }: {
     saveCsv(file, `stock-expiry-${branch}.csv`);
   }});
   const changed = normalizeAppError(download.error).status === 409;
+  const resetReportPage = () => { setCursors([0]); setSelectedReceipts([]); download.reset(); };
   const date = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeZone: "UTC" });
   const dateLabel = (day: string) => date.format(new Date(`${day}T00:00:00Z`));
   const data = report.error || report.isPlaceholderData ? undefined : report.data;
+  const canSelectSuppliers = canAddReceiptSupplier && supplier === "missing";
+  const currentSelection = (data?.items ?? []).filter(row => row.supplier_status === "missing" &&
+    selectedReceipts.includes(row.receipt_id)).map(row => row.receipt_id);
   const canFilterPrice = !report.error && report.data?.cost_coverage != null;
   const money = data?.currency && new Intl.NumberFormat(language, { style: "currency", currency: data.currency, maximumFractionDigits: 4 });
   const percentage = new Intl.NumberFormat(language, { style: "percent", maximumFractionDigits: 1 });
@@ -59,33 +69,39 @@ export function StockExpiryReport({ business, branch, branches, setBranch }: {
       <Select label={t("branches.branch")} value={branch} options={branches.map(item => ({ value: item.id, label: item.name }))}
         onChange={event => setBranch(Number(event.target.value))} />
       <Select label={t("stock.expiry.window")} value={window} options={expiryWindows.map(value => ({ value, label: t("stock.expiry.days", { count: value }) }))}
-        onChange={event => { setWindow(Number(event.target.value)); setCursors([0]); download.reset(); }} />
+        onChange={event => { setWindow(Number(event.target.value)); resetReportPage(); }} />
       <Select label={t("stock.expiry.state")} value={state} options={[{ value: "", label: t("management.all") },
         ...expiryStates.map(value => ({ value, label: t(`stock.expiry.${value}`) }))]}
-        onChange={event => { setState(event.target.value as ExpiryState | ""); setCursors([0]); download.reset(); }} />
+        onChange={event => { setState(event.target.value as ExpiryState | ""); resetReportPage(); }} />
       {canFilterPrice && <Select label={t("stock.expiry.priceFilter")} value={price} disabled={download.isPending}
         options={[{ value: "", label: t("management.all") },
           ...lotPriceStates.map(value => ({ value, label: t(`stock.expiry.price.${value}`) }))]}
-        onChange={event => { setPrice(event.target.value as LotPriceState | ""); setCursors([0]); download.reset(); }} />}
+        onChange={event => { setPrice(event.target.value as LotPriceState | ""); resetReportPage(); }} />}
       {(report.data?.supplier_available || supplier) && <Select label={t("stock.receiptSupplier")} value={supplier}
         disabled={download.isPending} options={[{ value: "", label: t("management.all") },
           { value: "missing", label: t("stock.expiry.supplierMissing") }]}
-        onChange={event => { setSupplier(event.target.value === "missing" ? "missing" : ""); setCursors([0]); download.reset(); }} />}
+        onChange={event => { setSupplier(event.target.value === "missing" ? "missing" : ""); resetReportPage(); }} />}
       <Select label={t("stock.expiry.usageFilter")} value={restricted ? "restricted" : ""} disabled={download.isPending}
         options={[{ value: "", label: t("management.all") },
           { value: "restricted", label: t("stock.expiry.restricted") }]}
-        onChange={event => { setRestricted(event.target.value === "restricted"); setCursors([0]); download.reset(); }} />
+        onChange={event => { setRestricted(event.target.value === "restricted"); resetReportPage(); }} />
     </div>
     {report.isFetching && !data && <LoadingState />}
     {report.error && <ErrorState error={report.error} onReadRetry={() => {
       if (price && normalizeAppError(report.error).status === 403) {
         setPrice("");
-        setCursors([0]);
+        resetReportPage();
       } else {
         void report.refetch();
       }
     }} retrying={report.isFetching} />}
+    {savedReceipts > 0 && <StatusNotice tone="success" title={t("stock.supplierBatch.saved", { count: savedReceipts })} />}
     {data && <>
+      {canSelectSuppliers && data.items.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-platforma-subtle">{t("stock.supplierBatch.selected", { count: currentSelection.length })}</p>
+        <Button variant="secondary" disabled={currentSelection.length < 2 || report.isFetching}
+          onClick={() => { setSavedReceipts(0); setSupplierBatch(currentSelection); }}>{t("stock.supplierBatch.action")}</Button>
+      </div>}
       {data.export_available ? <div className="flex justify-end">
         <Button variant="secondary" isLoading={download.isPending} disabled={changed || report.isFetching}
           onClick={() => download.mutate(data.revision)}>{t("financeCashflow.export")}</Button>
@@ -134,6 +150,16 @@ export function StockExpiryReport({ business, branch, branches, setBranch }: {
           {data.items.map(lot => <li key={lot.receipt_id} className="grid min-w-0 gap-2 py-4 text-sm sm:grid-cols-[minmax(0,1.5fr)_1fr_1fr]">
             <div className="min-w-0">
               <p className="break-words font-semibold">{lot.material}</p>
+              {canSelectSuppliers && lot.supplier_status === "missing" && <label className="flex min-h-11 items-center gap-2">
+                <input type="checkbox" className="size-4 shrink-0 accent-brand-600"
+                  checked={selectedReceipts.includes(lot.receipt_id)}
+                  onChange={event => {
+                    const checked = event.target.checked;
+                    setSelectedReceipts(current => checked ? [...current, lot.receipt_id]
+                      : current.filter(id => id !== lot.receipt_id));
+                  }} />
+                {t("stock.supplierBatch.selectReceipt", { id: lot.receipt_id })}
+              </label>}
               <p className="mt-1 break-words text-platforma-subtle">
                 {[lot.sku, lot.lot_code, t("stock.receiptReference", { id: lot.receipt_id })].filter(Boolean).join(" · ")}
               </p>
@@ -152,8 +178,20 @@ export function StockExpiryReport({ business, branch, branches, setBranch }: {
             </div>
           </li>)}
         </ul>}
-      <CursorButtons cursors={cursors} next={data.next} previousPage={() => setCursors(current => current.slice(0, -1))}
-        nextPage={cursor => setCursors(current => [...current, cursor])} />
+      <CursorButtons cursors={cursors} next={data.next} previousPage={() => {
+        setSelectedReceipts([]);
+        setCursors(current => current.slice(0, -1));
+      }} nextPage={cursor => {
+        setSelectedReceipts([]);
+        setCursors(current => [...current, cursor]);
+      }} />
     </>}
+    {supplierBatch && <StockSupplierBatchDialog business={business} branch={branch} receipts={supplierBatch}
+      onClose={() => setSupplierBatch(undefined)} onSaved={() => {
+        setSavedReceipts(supplierBatch.length);
+        setSupplierBatch(undefined);
+        resetReportPage();
+        void cache.invalidateQueries({ queryKey: ["stock"] });
+      }} />}
   </section>;
 }

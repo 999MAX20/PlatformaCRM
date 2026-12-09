@@ -112,6 +112,12 @@ def clarify_receipt_lot_code(*, actor, business, branch, material_id, receipt_id
 def clarify_receipt_supplier(*, actor, business, branch, material_id, receipt_id, supplier_name, reason):
     assert_receipt_supplier_access(actor, business, branch)
     receipt = _locked_receipt(business, branch, material_id, receipt_id)
+    set_receipt_supplier(actor, business, branch, receipt, supplier_name, reason)
+    return CRMCommandResult(data={"receipt_id": receipt.pk, "supplier_name": supplier_name}, status_code=200, resource=receipt)
+
+
+def set_receipt_supplier(actor, business, branch, receipt, supplier_name, reason):
+    """Store supplier metadata while the receipt's material is locked."""
     supplier = StockReceiptSupplier.objects.filter(movement=receipt).first()
     previous = supplier.name if supplier is not None else None
     if previous:
@@ -125,7 +131,6 @@ def clarify_receipt_supplier(*, actor, business, branch, material_id, receipt_id
     write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=receipt, business=business,
         metadata={"kind": stock.RECEIPT_SUPPLIER_AUDIT_KIND, "branch_id": branch.pk, "previous_supplier_name": previous,
                   "supplier_name": supplier_name, "reason": reason})
-    return CRMCommandResult(data={"receipt_id": receipt.pk, "supplier_name": supplier_name}, status_code=200, resource=receipt)
 
 
 def receipt_has_use(receipt, details):
