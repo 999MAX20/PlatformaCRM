@@ -6,6 +6,7 @@ import { paymentsApi, type Payment, type PaymentOption } from "../../api/payment
 import { getApiErrorMessage } from "../../api/client";
 import { Link, useSearchParams } from "react-router";
 import { clientsApi } from "../../api/clients";
+import { ClientPicker } from "../../components/forms/ClientPicker";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
 import { DateRangePicker } from "../../components/ui/DateRangePicker";
@@ -17,6 +18,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { hasPermission } from "../../lib/permissions";
 import { useI18n } from "../../lib/i18n";
 import { dateInTimeZone, formatDateTime } from "../../lib/format";
+import { PaymentEntityPicker } from "./PaymentEntityPicker";
 import { PaymentForm } from "./PaymentForm";
 
 export function PaymentsPage() {
@@ -50,6 +52,8 @@ function PaymentsWorkspace({ client, payment }: { client?: PaymentOption; paymen
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("");
   const [method, setMethod] = useState("");
+  const [pickedClient, setPickedClient] = useState("");
+  const [pickedAppointment, setPickedAppointment] = useState<PaymentOption | null>(null);
   const [range, setRange] = useState({ from: "", to: "" });
   const sentinel = useRef<HTMLDivElement>(null);
   const { setPageHeader } = usePageHeader();
@@ -57,15 +61,18 @@ function PaymentsWorkspace({ client, payment }: { client?: PaymentOption; paymen
   const [saved, setSaved] = useState(false);
   const canView = hasPermission(user, business?.id, "payments") && hasPermission(user, business?.id, "clients");
   const canCreate = canView && hasPermission(user, business?.id, "payments", "create");
+  const paymentClient = client?.id ?? (pickedClient ? Number(pickedClient) : undefined);
+  const canFilterAppointment = Boolean(paymentClient && hasPermission(user, business?.id, "appointments"));
+  const appointment = canFilterAppointment ? pickedAppointment?.id : undefined;
   useEffect(() => {
     const timer = window.setTimeout(() => { setQuery(search); }, 250);
     return () => window.clearTimeout(timer);
   }, [search]);
   const payments = useInfiniteQuery({
-    queryKey: ["client-payments", "infinite", business?.id, client?.id, query, kind, method, range, payment],
+    queryKey: ["client-payments", "infinite", business?.id, user?.id, paymentClient, appointment, query, kind, method, range, payment],
     initialPageParam: 1,
-    queryFn: ({ pageParam, signal }) => paymentsApi.list({ business: business!.id, client: client?.id, q: query, kind,
-      page: pageParam, method, start: range.from || undefined, end: range.to || undefined, payment }, signal),
+    queryFn: ({ pageParam, signal }) => paymentsApi.list({ business: business!.id, client: paymentClient, q: query, kind,
+      page: pageParam, method, start: range.from || undefined, end: range.to || undefined, payment, appointment }, signal),
     getNextPageParam: (lastPage, _pages, pageParam) => lastPage.next ? pageParam + 1 : undefined,
     enabled: canView,
   });
@@ -94,6 +101,20 @@ function PaymentsWorkspace({ client, payment }: { client?: PaymentOption; paymen
             {!client && business?.cash_shifts_enabled && <Link to="/app/finance/shifts"
               className="platforma-focus-ring inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">{t("cashShifts.title")}</Link>}
             <div className="w-full sm:w-64"><Input label={t("payments.search")} value={search} maxLength={200} onChange={(e) => setSearch(e.target.value)} /></div>
+            {!client && <div className="w-full sm:w-64">
+              <ClientPicker businessId={business!.id} value={pickedClient} showClientNumber onChange={value => {
+                setPickedClient(value);
+                setPickedAppointment(null);
+              }} />
+            </div>}
+            {canFilterAppointment && <div className="w-full sm:w-64">
+              <PaymentEntityPicker key={paymentClient} businessId={business!.id} kind="appointment" clientId={paymentClient}
+                value={pickedAppointment} onChange={setPickedAppointment} showSelectedId />
+              {pickedAppointment && <Button type="button" variant="ghost" className="mt-1"
+                aria-label={`${t("common.clearSelection")}: ${t("payments.appointment")}`} onClick={() => setPickedAppointment(null)}>
+                {t("common.clearSelection")}
+              </Button>}
+            </div>}
             <div className="w-full sm:w-52"><Select label={t("payments.kind")} value={kind} onChange={(e) => { setKind(e.target.value); }} options={[
               { value: "", label: t("payments.all") }, { value: "receipt", label: t("payments.receipt") }, { value: "refund", label: t("payments.refundKind") },
             ]} /></div>

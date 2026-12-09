@@ -108,6 +108,26 @@ class PaymentFlowTests(TestCase):
         self.assertEqual(self.api.get(self.url, direct).status_code, 403)
         self.assertEqual(self.api.get(self.url, direct | {"business": self.foreign.pk}).data["count"], 0)
 
+    def test_journal_client_filter_distinguishes_namesakes_and_keeps_payment_scope(self):
+        same_name = Client.objects.create(business=self.business, full_name=self.client.full_name)
+        cash = self.receipt(amount="21.00")
+        card = self.receipt(amount="31.00", method="card")
+        other_card = self.receipt(client=same_name.pk, amount="41.00", method="card")
+        day = self.received_at.astimezone(ZoneInfo(self.business.timezone)).date().isoformat()
+        filters = {"business": self.business.pk, "start": day, "end": day, "method": "card"}
+
+        def payment_ids(**params):
+            response = self.api.get(self.url, filters | params)
+            self.assertEqual(response.status_code, 200, response.data)
+            return {row["id"] for row in response.data["results"]}
+
+        self.assertEqual(payment_ids(client=self.client.pk), {card.pk})
+        self.assertEqual(payment_ids(client=same_name.pk), {other_card.pk})
+        self.assertEqual(payment_ids(), {card.pk, other_card.pk})
+        self.assertEqual(payment_ids(client=self.client.pk, method="cash"), {cash.pk})
+        self.assertFalse(payment_ids(client=self.other_client.pk))
+        self.assertFalse(payment_ids(client=same_name.pk, payment=card.pk))
+
     def test_appointment_journal_totals_before_pagination_and_access_scope(self):
         service = Service.objects.create(business=self.business, name="Consultation", duration_minutes=30)
         appointment = Appointment.objects.create(business=self.business, client=self.client, service=service,

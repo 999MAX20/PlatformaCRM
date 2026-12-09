@@ -8,9 +8,9 @@ import { ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { useI18n } from "../../lib/i18n";
 import { formatDateTime } from "../../lib/format";
 
-export function PaymentEntityPicker({ businessId, kind, clientId, value, onChange, error }: {
+export function PaymentEntityPicker({ businessId, kind, clientId, value, onChange, error, showSelectedId }: {
   businessId: number; kind: PaymentOptionKind; clientId?: number;
-  value: PaymentOption | null; onChange: (value: PaymentOption) => void; error?: string;
+  value: PaymentOption | null; onChange: (value: PaymentOption) => void; error?: string; showSelectedId?: boolean;
 }) {
   const { t } = useI18n();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -28,11 +28,13 @@ export function PaymentEntityPicker({ businessId, kind, clientId, value, onChang
     enabled: open,
   });
   const label = t(`payments.${kind}`);
+  const selectionLabel = value?.label || t("common.select");
+  const selected = value && showSelectedId ? `${selectionLabel} · #${value.id}` : selectionLabel;
   return <div className="space-y-2">
     <Button ref={trigger} type="button" variant="secondary" aria-expanded={open}
-      aria-label={`${label}: ${value?.label || t("common.select")}`} className="w-full justify-start whitespace-normal text-left"
+      aria-label={`${label}: ${selected}`} className="w-full justify-start whitespace-normal text-left"
       onClick={() => setOpen(!open)}>
-      {label}: {value?.label || t("common.select")}
+      {label}: {selected}
     </Button>
     {error && <p role="alert" className="text-sm text-platforma-danger">{error}</p>}
     {open && <div className="space-y-2 rounded-control border border-platforma-border p-3"
