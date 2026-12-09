@@ -19,7 +19,7 @@ from apps.core.models import AuditLog
 from apps.integrations.models import BusinessConnector
 from apps.payments.period_views import PeriodScope
 from apps.payments.selectors import payment_business
-from .finance_sources_report import finance_sources
+from .finance_sources_report import OPERATIONAL_FILTERS, finance_sources
 from .workspace import workspace_period
 
 
@@ -28,6 +28,7 @@ class FinanceSourceScope(PeriodScope):
     end = serializers.DateField(required=False)
     provider = serializers.ChoiceField(BusinessConnector.Providers.values, required=False)
     status = serializers.ChoiceField(BusinessConnector.Statuses.values, required=False)
+    operation = serializers.ChoiceField(tuple(OPERATIONAL_FILTERS), required=False)
     export_revision = serializers.RegexField(r"^[0-9a-f]{64}$", required=False)
 
 
@@ -51,10 +52,13 @@ def _csv(payload):
     details = ("id", "name", "provider", "status", "health_status", "health_at", "sync_status", "sync_at", "pending")
     buffer = io.StringIO()
     writer = csv.writer(buffer)
+    operation_column = ["operation"] if "operation" in payload else []
     writer.writerow(["start", "end", "source_mode", "selected_connector", "accounting_state",
-                     "accounting_reason", "verified_at", *details])
+                     "accounting_reason", "verified_at", *operation_column, *details])
     base = [payload["start"], payload["end"], payload["source_mode"], payload["selected_connector"],
             payload["accounting"]["state"], payload["accounting"]["reason"], payload["accounting"]["verified_at"]]
+    if operation_column:
+        base.append(payload["operation"])
     writer.writerow(base + [None] * len(details))
     for row in payload["rows"]:
         writer.writerow(base + [safe_csv_cell(row[key]) for key in details])
@@ -72,8 +76,12 @@ def finance_sources_view(request):
     business = _finance_sources_business(request.user, data["business"])
     start, end = workspace_period(business, data)
     provider, status = data.get("provider"), data.get("status")
-    payload = finance_sources(business, request.user, start=start, end=end, provider=provider, status=status)
+    operation = data.get("operation")
+    payload = finance_sources(business, request.user, start=start, end=end, provider=provider, status=status,
+                              operation=operation)
     payload.update({"start": start.isoformat(), "end": end.isoformat()})
+    if operation is not None:
+        payload["operation"] = operation
     payload["revision"] = canonical_request_hash([business.pk, provider, status, payload])
     if "export_revision" in data:
         if payload["revision"] != data["export_revision"]:

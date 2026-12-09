@@ -5,7 +5,15 @@ from apps.integrations.models import BusinessConnector, ConnectorSyncRun
 from .financial_metrics import financial_report
 
 
-def finance_sources(business, actor, *, start, end, provider, status):
+OPERATIONAL_FILTERS = {
+    "pending": {"pending_sync": True},
+    "health_failed": {"health_status": ConnectorSyncRun.Statuses.FAILED},
+    "sync_failed": {"latest_sync_status": ConnectorSyncRun.Statuses.FAILED},
+    "no_sync": {"latest_sync_status__isnull": True},
+}
+
+
+def finance_sources(business, actor, *, start, end, provider, status, operation=None):
     history = ConnectorSyncRun.objects.filter(business=business, connector_id=OuterRef("pk"))
     health = history.filter(mode=ConnectorSyncRun.Modes.HEALTHCHECK).order_by("-created_at", "-pk")
     sync = history.exclude(mode=ConnectorSyncRun.Modes.HEALTHCHECK)
@@ -26,6 +34,8 @@ def finance_sources(business, actor, *, start, end, provider, status):
         last_successful_sync=Subquery(successful.values("finished_at")[:1]),
         pending_sync=Exists(sync.filter(status__in=(ConnectorSyncRun.Statuses.QUEUED, ConnectorSyncRun.Statuses.RUNNING))),
     ).order_by("provider", "name", "pk")
+    if operation is not None:
+        rows = rows.filter(**OPERATIONAL_FILTERS[operation])
     accounting = {"state": "manual" if business.financial_source_mode == "manual" else "unavailable",
                   "reason": None if business.financial_source_mode == "manual" else "no_source", "verified_at": None}
     if selected is not None:

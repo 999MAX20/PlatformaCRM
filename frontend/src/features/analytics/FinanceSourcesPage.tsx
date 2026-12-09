@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router";
 
 import { saveCsv } from "../../api/analyticsExports";
 import { normalizeAppError } from "../../api/appError";
-import { financeSourcesApi, type FinanceSourceFilters } from "../../api/financeSources";
+import { financeSourceOperations, financeSourcesApi, type FinanceSourceFilters } from "../../api/financeSources";
 import { CrmPagination } from "../../components/crm/CrmPagination";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
@@ -90,14 +90,14 @@ function SourcesWorkspace({ business, user }: { business: Business; user: Id }) 
       <Link className={linkStyle} to="/app/finance/settings/tariffs">{t("bankTariff.title")}</Link>
     </div>
     <Surface as="section" padding="md" className="space-y-3">
-      <form className="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_repeat(2,minmax(0,1fr))_auto]"
+      <form className="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_repeat(3,minmax(0,1fr))_auto]"
         onSubmit={event => {
           event.preventDefault();
           if (!valid) return;
           setPage(1);
           download.reset();
           if (draft.start === filters.start && draft.end === filters.end && draft.provider === filters.provider
-            && draft.status === filters.status) void report.refetch();
+            && draft.status === filters.status && draft.operation === filters.operation) void report.refetch();
           else setFilters(draft);
         }}>
         <DateRangePicker label={t("analyticsWorkspace.period")} today={today} max={today} allowClear={false}
@@ -109,6 +109,11 @@ function SourcesWorkspace({ business, user }: { business: Business; user: Id }) 
         <Select label={t("financeSources.connection")} value={draft.status || ""}
           options={[{ value: "", label: t("common.all") }, ...connectorStatuses.map(value => ({ value, label: statusLabel(value) }))]}
           onChange={event => setDraft({ ...draft, status: event.target.value || undefined })} />
+        <Select label={t("financeSources.operation")} value={draft.operation ?? ""}
+          options={[{ value: "", label: t("common.all") }, ...financeSourceOperations.map(value => ({
+            value, label: t(`financeSources.operations.${value}`),
+          }))]}
+          onChange={event => setDraft({ ...draft, operation: (event.target.value || undefined) as FinanceSourceFilters["operation"] })} />
         <Button type="submit" isLoading={report.isFetching} disabled={!valid || download.isPending}>{t("financeSources.show")}</Button>
       </form>
     </Surface>

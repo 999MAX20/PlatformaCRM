@@ -2,7 +2,10 @@ import { apiClient } from "./client";
 import type { Id } from "../types";
 import type { AnalyticsPeriod } from "../types/analyticsWorkspace";
 
-export type FinanceSourceFilters = AnalyticsPeriod & { provider?: string; status?: string };
+export const financeSourceOperations = ["pending", "health_failed", "sync_failed", "no_sync"] as const;
+export type FinanceSourceFilters = AnalyticsPeriod & {
+  provider?: string; status?: string; operation?: typeof financeSourceOperations[number];
+};
 export type FinanceSourceRow = {
   id: Id; name: string; provider: string; status: string;
   health_status: string | null; health_at: string | null;

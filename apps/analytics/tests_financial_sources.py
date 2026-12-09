@@ -158,6 +158,44 @@ class FinancialSourceContractTests(TestCase):
                 self.assertEqual(payload["last_successful_sync_at"], self.updated_at.isoformat())
         self.assert_unavailable(self.financial(start="2026-09-02"), "no_verified_snapshot")
 
+    def test_financial_sources_operational_filters_keep_coverage_and_csv_consistent(self):
+        self.run.mode = ConnectorSyncRun.Modes.HEALTHCHECK
+        self.run.save(update_fields=["mode"])
+        older_error = ConnectorSyncRun.objects.create(
+            business=self.business, connector=self.connector, mode="healthcheck", status="failed",
+            error="Safe synthetic marker never present in reports",
+        )
+        ConnectorSyncRun.objects.filter(pk=older_error.pk).update(created_at=self.updated_at - timedelta(days=1))
+        pending = BusinessConnector.objects.create(business=self.business, provider="kaspi", capability="finance",
+                                                    name="Synthetic pending import", status="connected")
+        ConnectorSyncRun.objects.create(business=self.business, connector=pending, mode="pull", status="queued")
+        failed = BusinessConnector.objects.create(business=self.business, provider="kaspi", capability="finance",
+                                                   name="Synthetic failed import", status="error")
+        ConnectorSyncRun.objects.create(business=self.business, connector=failed, mode="pull", status="failed",
+                                        error="Safe synthetic marker never present in reports")
+        ConnectorSyncRun.objects.create(business=self.business, connector=failed, mode="healthcheck", status="failed")
+
+        endpoint = "reports/finance-sources"
+        for operation, connector in (
+            ("pending", pending), ("health_failed", failed), ("sync_failed", failed), ("no_sync", self.connector),
+        ):
+            report = self.response(endpoint, operation=operation)
+            self.assertEqual(report.status_code, 200, report.data)
+            self.assertNotContains(report, "Safe synthetic marker never present in reports")
+            self.assertEqual([row["id"] for row in report.data["rows"]], [connector.pk])
+            self.assertEqual(report.data["accounting"]["reason"], "no_verified_snapshot")
+            current = report.data["revision"]
+            csv_response = self.response(endpoint, operation=operation, export_revision=current)
+            self.assertEqual(csv_response.status_code, 200)
+            records = list(csv.DictReader(StringIO(csv_response.content.decode("utf-8"))))
+            self.assertEqual([(row["operation"], row["id"]) for row in records], [(operation, ""), (operation, str(connector.pk))])
+            self.assertEqual(self.response(endpoint, export_revision=current).status_code, 409)
+
+        selected = self.response(endpoint, operation="sync_failed", provider="kaspi", status="error").data
+        self.assertEqual([row["id"] for row in selected["rows"]], [failed.pk])
+        self.assertEqual(self.response(endpoint, operation="sync_failed", provider="kaspi", status="connected").data["rows"], [])
+        self.assertEqual(self.response(endpoint, operation="invalid").status_code, 400)
+
     def test_receipt_refund_snapshot_is_not_added_to_manual_ledger(self):
         client = Client.objects.create(business=self.business, full_name="Manual client")
         payload = {"business": self.business.pk, "client": client.pk, "submission_id": str(uuid4()),
