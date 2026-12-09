@@ -23,8 +23,8 @@ from apps.scheduling.models import Appointment
 
 from .stock_consumption_outbox import record_consumption_delivery
 from .stock_models import (
-    LOT_STOCK_IN, StockExternalAuthority, StockLotAllocation, StockMaterial, StockMaterialLabel, StockMaterialLotRequirement,
-    StockMaterialPurchasePackaging, StockMovement, StockReceiptDetails, StockReceiptSupplier,
+    LOT_STOCK_IN, StockExternalAuthority, StockLotAllocation, StockMaterial, StockMaterialBranchLimits, StockMaterialLabel,
+    StockMaterialLotRequirement, StockMaterialPurchasePackaging, StockMovement, StockReceiptDetails, StockReceiptSupplier,
 )
 from .stock_lots import (
     FEFO_ORDER, branch_lots, net_allocated_quantity, numbered_usable_lot, plan_lot_allocations, remaining_lots,
@@ -47,6 +47,11 @@ class StaleStock(DomainAPIException):
     default_detail = "stock_changed"
     error_code = "stock_changed"
     category = "conflict"
+
+
+class StaleStockLimits(StaleStock):
+    default_detail = "stock_limits_changed"
+    error_code = "stock_limits_changed"
 
 
 class ExternalStockReadOnly(DomainAPIException):
@@ -105,6 +110,10 @@ def material_labels_available():
     return StockMaterialLabel._meta.db_table in connection.introspection.table_names()
 
 
+def branch_limits_available():
+    return StockMaterialBranchLimits._meta.db_table in connection.introspection.table_names()
+
+
 def assert_material_labels_available():
     if not material_labels_available():
         raise InvalidTransition("Stock labels are unavailable until their migration is applied.")
@@ -155,6 +164,7 @@ def inventory_context(actor, business):
             "can_require_receipt_lot": can_add_details and lot_requirements_available(),
             "can_manage_purchase_packaging": can_manage and purchase_packaging_available() and has_all_branch_access(actor, business),
             "can_use_material_labels": not external_authority and material_labels_available(),
+            "can_manage_branch_limits": can_manage and branch_limits_available(),
             "can_add_receipt_supplier": can_add_details and receipt_suppliers_available(),
             "can_view_receipt_files": receipt_cost_visible(actor, business),
             "can_count_lots": can_manage and lot_tracking_enabled(business),
@@ -220,6 +230,21 @@ def purchase_packaging_data(packaging):
     return {"units_per_package": str(factor) if factor is not None else None, "revision": packaging.revision if packaging else 0}
 
 
+def branch_limits_data(limits):
+    if limits is None:
+        return {"minimum": None, "maximum": None, "revision": 0}
+    return {"minimum": str(limits.minimum) if limits.minimum is not None else None,
+            "maximum": str(limits.maximum) if limits.maximum is not None else None,
+            "revision": limits.revision}
+
+
+def with_branch_limits(materials, branch):
+    if not branch_limits_available():
+        return materials
+    return materials.prefetch_related(Prefetch("branch_limits", to_attr="selected_branch_limits",
+        queryset=StockMaterialBranchLimits.objects.filter(branch=branch)))
+
+
 def catalog_material_item(material, *, include_purchase_packaging=False):
     item = material_item(material)
     if hasattr(material, "usable"):
@@ -229,6 +254,9 @@ def catalog_material_item(material, *, include_purchase_packaging=False):
         item["numbered_quantity"] = str(material.numbered_quantity or ZERO)
     if include_purchase_packaging:
         item["purchase_packaging"] = purchase_packaging_data(getattr(material, "purchase_packaging", None))
+    selected_limits = getattr(material, "selected_branch_limits", ())
+    if selected_limits:
+        item["branch_limits"] = branch_limits_data(selected_limits[0])
     return item
 
 
@@ -430,6 +458,45 @@ def validate_packaging_factor(material, factor):
     quantity_valid(material, factor)
     if factor == ZERO or factor != factor.quantize(Decimal("0.001")):
         raise ValidationError({"units_per_package": "stock_packaging_factor"})
+
+
+def assert_branch_limits_access(actor, business, branch):
+    assert_catalog(actor, business, Actions.UPDATE)
+    assert_branch_access(actor, business, branch, active=True)
+    assert_internal_authority(business)
+    if not branch_limits_available():
+        raise InvalidTransition("Stock branch limits are unavailable until their migration is applied.")
+
+
+@transaction.atomic
+def save_branch_limits(*, actor, business, branch, material_id, expected_revision, minimum, maximum):
+    assert_branch_limits_access(actor, business, branch)
+    material = get_object_or_404(StockMaterial.objects.select_for_update(), business=business, pk=material_id)
+    for bound in (minimum, maximum):
+        if bound is not None:
+            quantity_valid(material, bound)
+    if minimum is not None and maximum is not None and minimum > maximum:
+        raise ValidationError({"maximum": "stock_limits_order"})
+
+    current = StockMaterialBranchLimits.objects.filter(material=material, branch=branch).first()
+    before = branch_limits_data(current)
+    if expected_revision != before["revision"]:
+        raise StaleStockLimits()
+    previous = (current.minimum, current.maximum) if current else (None, None)
+    if (minimum, maximum) == previous:
+        return CRMCommandResult(data=before, status_code=200, resource=material)
+
+    if current is None:
+        current = StockMaterialBranchLimits.objects.create(material=material, branch=branch, minimum=minimum, maximum=maximum)
+    else:
+        current.minimum = minimum
+        current.maximum = maximum
+        current.revision += 1
+        current.save(update_fields=["minimum", "maximum", "revision"])
+    after = branch_limits_data(current)
+    write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=material, business=business,
+        metadata={"kind": "stock_material_branch_limits_changed", "branch_id": branch.pk, "before": before, "after": after})
+    return CRMCommandResult(data=after, status_code=200, resource=material)
 
 
 def assert_purchase_packaging_access(actor, business, branch):

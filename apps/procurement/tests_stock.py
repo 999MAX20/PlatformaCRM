@@ -33,9 +33,10 @@ from apps.scheduling.models import Appointment, AppointmentBookingPreparation, A
 from apps.services.models import Service
 
 from . import stock, stock_receipt_expiry
+from .models import PurchaseRequest
 from .stock_consumption_outbox import EVENT_TYPE, replay_consumption_audit
 from .stock_models import (
-    StockExternalAuthority, StockLotAllocation, StockMaterialLabel, StockMovement, StockReceiptDetails,
+    StockExternalAuthority, StockLotAllocation, StockMaterialBranchLimits, StockMaterialLabel, StockMovement, StockReceiptDetails,
     StockReceiptSupplier, StockReturnSource,
 )
 
@@ -160,6 +161,70 @@ class InternalStockTests(TestCase):
         history = self.api.get(f"/api/stock/{material}/history/", self.scope).data["items"]
         self.assertEqual([row["kind"] for row in history], ["receipt", "count", "opening"])
         self.assertTrue(history[1]["actor"])
+
+    def test_stock_limits_are_optional_versioned_and_scoped_to_one_branch(self):
+        material = self.add()["id"]
+        path = f"{material}/branch-limits/"
+        self.assertNotIn("branch_limits", self.row(material))
+        payload = self.scope | {"expected_revision": 0, "minimum": "0", "maximum": "5"}
+        self.post(path, payload | {"minimum": "6"}, expect=400)
+        self.post(path, payload | {"minimum": "0.5"}, expect=400)
+        self.post(path, payload | {"maximum": "-1"}, expect=400)
+        with patch("apps.procurement.stock.write_actor_audit_log", side_effect=RuntimeError("Audit unavailable")):
+            self.post(path, payload, expect=500)
+        self.assertFalse(StockMaterialBranchLimits.objects.exists())
+
+        saved = self.post(path, payload, key="branch-limits", expect=200)
+        self.assertEqual(saved, {"minimum": "0.000", "maximum": "5.000", "revision": 1})
+        self.assertEqual(self.post(path, payload, key="branch-limits", expect=200), saved)
+        self.assertEqual(self.post(path, payload | {"maximum": "6"}, key="branch-limits", expect=409)["code"],
+                         "idempotency_conflict")
+        self.assertEqual(self.post(path, payload | {"maximum": "6"}, expect=409)["code"], "stock_limits_changed")
+        self.assertEqual(self.row(material)["branch_limits"], saved)
+        self.assertNotIn("branch_limits", self.row(material, branch=self.other_branch.pk))
+
+        outside_scope = payload | {"branch": self.other_branch.pk, "minimum": None, "maximum": "12"}
+        outside = self.post(path, outside_scope, expect=200)
+        self.assertEqual(outside, {"minimum": None, "maximum": "12.000", "revision": 1})
+        self.assertEqual(self.row(material, branch=self.other_branch.pk)["branch_limits"], outside)
+        cleared = self.post(path, payload | {"expected_revision": 1, "minimum": None, "maximum": None}, expect=200)
+        self.assertEqual(cleared, {"minimum": None, "maximum": None, "revision": 2})
+        self.assertEqual(self.row(material)["branch_limits"], cleared)
+        self.assertEqual(self.row(material, branch=self.other_branch.pk)["branch_limits"], outside)
+
+        bulk = self.post("", self.scope | {"name": "Gel", "unit": "gram"})["id"]
+        fractional = self.post(f"{bulk}/branch-limits/", payload | {"minimum": "0.125", "maximum": "3.250"}, expect=200)
+        self.assertEqual(fractional, {"minimum": "0.125", "maximum": "3.250", "revision": 1})
+        self.assertEqual(self.row(bulk)["branch_limits"], fractional)
+
+        member = BusinessMember.objects.get(business=self.business, user=self.doctor)
+        member.crm_access = {"clinic_services": {"view": "business", "update": "business"}}
+        member.save(update_fields=["crm_access"])
+        self.api.force_authenticate(self.doctor)
+        self.post(path, outside_scope | {"expected_revision": 1}, expect=404)
+        self.assertTrue(self.api.get("/api/stock/context/", {"business": self.business.pk}).data["can_manage_branch_limits"])
+        member.crm_access = {"clinic_services": {"view": "business"}}
+        member.save(update_fields=["crm_access"])
+        self.assertEqual(self.row(material)["branch_limits"], cleared)
+        self.post(path, payload, key="branch-limits", expect=403)
+        self.api.force_authenticate(self.foreign)
+        self.post(path, payload, expect=404)
+        self.api.force_authenticate(self.owner)
+        with patch("apps.procurement.stock.branch_limits_available", return_value=False):
+            self.assertNotIn("branch_limits", self.row(material))
+            self.post(path, payload, expect=409)
+        StockExternalAuthority.objects.create(business=self.business)
+        self.post(path, payload, expect=409)
+
+        changes = AuditLog.objects.filter(metadata__kind="stock_material_branch_limits_changed").order_by("pk")
+        self.assertEqual([row.metadata["branch_id"] for row in changes],
+                         [self.branch.pk, self.other_branch.pk, self.branch.pk, self.branch.pk])
+        self.assertEqual(changes[2].metadata["before"], saved)
+        self.assertEqual(changes[2].metadata["after"], cleared)
+        self.assertEqual(StockMovement.objects.get(material_id=material).quantity, 10)
+        self.assertFalse(PurchaseRequest.objects.exists())
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_packaged_receipt_records_exact_units_and_preserves_confirmed_lot(self):
@@ -1773,6 +1838,34 @@ class InternalStockTests(TestCase):
 
 @skipUnless(connection.vendor == "postgresql", "Row locking requires PostgreSQL")
 class StockConcurrencyTests(TransactionTestCase):
+    def test_parallel_branch_limit_edits_share_one_revision(self):
+        InternalStockTests.setUpTestData.__func__(type(self))
+        material = stock.add_material(actor=self.owner, business=self.business, branch=self.branch,
+            fields={"name": "Synthetic limits", "sku": "", "barcode": "", "category": "", "unit": "piece"}).resource
+        barrier = Barrier(2, timeout=10)
+
+        def save(maximum):
+            close_old_connections()
+            try:
+                api = APIClient()
+                api.force_authenticate(self.owner)
+                barrier.wait()
+                response = api.post(f"/api/stock/{material.pk}/branch-limits/", {"business": self.business.pk,
+                    "branch": self.branch.pk, "expected_revision": 0, "minimum": "1", "maximum": maximum},
+                    format="json", HTTP_IDEMPOTENCY_KEY=uuid4().hex)
+                return response.status_code, Decimal(maximum)
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            commands = [pool.submit(save, maximum) for maximum in ("5", "7")]
+            accepted, rejected = sorted(command.result(timeout=20) for command in commands)
+        self.assertEqual((accepted[0], rejected[0]), (200, 409))
+        limits = StockMaterialBranchLimits.objects.get(material=material, branch=self.branch)
+        self.assertEqual((limits.maximum, limits.revision), (accepted[1], 1))
+        self.assertEqual(AuditLog.objects.filter(metadata__kind="stock_material_branch_limits_changed").count(), 1)
+        self.assertFalse(StockMovement.objects.exists())
+
     def test_parallel_issue_returns_one_label_and_records_one_audit(self):
         InternalStockTests.setUpTestData.__func__(type(self))
         material = stock.add_material(actor=self.owner, business=self.business, branch=self.branch,

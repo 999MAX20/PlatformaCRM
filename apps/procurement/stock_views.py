@@ -166,6 +166,12 @@ class PurchasePackagingInput(BranchScope):
                                                  min_value=Decimal("0.001"), allow_null=True)
 
 
+class BranchLimitsInput(BranchScope):
+    expected_revision = serializers.IntegerField(min_value=0, max_value=2147483647)
+    minimum = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=Decimal(0), allow_null=True)
+    maximum = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=Decimal(0), allow_null=True)
+
+
 class LotRemovalInput(StrictSerializer):
     receipt_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
     quantity = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=Decimal("0.001"))
@@ -294,6 +300,7 @@ class StockViewSet(viewsets.GenericViewSet):
         include_packaging = stock.purchase_packaging_available()
         if include_packaging:
             rows = rows.select_related("purchase_packaging")
+        rows = stock.with_branch_limits(rows, branch)
         return Response(stock.page(rows, lambda row: stock.catalog_material_item(row, include_purchase_packaging=include_packaging)),
                         headers={"Cache-Control": "private, no-store"} if "label" in data else None)
 
@@ -348,6 +355,16 @@ class StockViewSet(viewsets.GenericViewSet):
         return self.command(business, "save_purchase_packaging", data | {"material": material_id},
             lambda: stock.save_purchase_packaging(actor=actor, business=business, branch=branch, material_id=material_id,
                 expected_revision=data["expected_revision"], units_per_package=data["units_per_package"]))
+
+    @action(detail=True, methods=["post"], url_path="branch-limits")
+    def branch_limits(self, request, pk=None):
+        material_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807).run_validation(pk)
+        data = validated(BranchLimitsInput, request.data)
+        actor, business, branch = self.scoped(data)
+        stock.assert_branch_limits_access(actor, business, branch)
+        return self.command(business, "save_branch_limits", data | {"material": material_id},
+            lambda: stock.save_branch_limits(actor=actor, business=business, branch=branch, material_id=material_id,
+                expected_revision=data["expected_revision"], minimum=data["minimum"], maximum=data["maximum"]))
 
     @action(detail=True, methods=["post"], url_path="receipt-expiry")
     def receipt_expiry(self, request, pk=None):

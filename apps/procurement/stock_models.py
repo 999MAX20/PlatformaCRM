@@ -47,6 +47,25 @@ class StockMaterialPurchasePackaging(models.Model):
         )]
 
 
+class StockMaterialBranchLimits(models.Model):
+    material = models.ForeignKey(StockMaterial, on_delete=models.PROTECT, related_name="branch_limits")
+    branch = models.ForeignKey("branches.Branch", on_delete=models.PROTECT)
+    minimum = models.DecimalField(max_digits=12, decimal_places=3, null=True)
+    maximum = models.DecimalField(max_digits=12, decimal_places=3, null=True)
+    revision = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["material", "branch"], name="stock_material_branch_limits_unique"),
+            models.CheckConstraint(condition=(
+                (models.Q(minimum__isnull=True) | models.Q(minimum__gte=0))
+                & (models.Q(maximum__isnull=True) | models.Q(maximum__gte=0))
+                & (models.Q(minimum__isnull=True) | models.Q(maximum__isnull=True)
+                   | models.Q(minimum__lte=models.F("maximum")))
+            ), name="stock_material_branch_limits_valid"),
+        ]
+
+
 class StockExternalAuthority(models.Model):
     business = models.OneToOneField("businesses.Business", on_delete=models.PROTECT, related_name="stock_external_authority")
 

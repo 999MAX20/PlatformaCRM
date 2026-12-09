@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRightLeft, CalendarClock, ClipboardList, FileUp, History, Package, PackagePlus, Plus, QrCode } from "lucide-react";
+import { ArrowRightLeft, CalendarClock, ClipboardList, FileUp, History, Package, PackagePlus, Plus, QrCode, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { stockApi, stockExpiryPath, type StockMaterial } from "../../api/stock";
@@ -13,6 +13,7 @@ import { StatusNotice } from "../../components/ui/StatusNotice";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 import { useI18n } from "../../lib/i18n";
 import type { Id } from "../../types";
+import { StockBranchLimitsEditor } from "./StockBranchLimitsEditor";
 import { StockExpiryReport } from "./StockExpiryReport";
 import { StockMaterialLabelDialog } from "./StockMaterialLabelDialog";
 import { StockCountDraftsDialog } from "./StockCountDraftsDialog";
@@ -24,7 +25,7 @@ import { CursorButtons, MaterialEditor, MovementList, PurchasePackagingEditor, S
 
 type Editor = { kind: "add" | "count" | "receipt-preview" | "transfers" } |
   ({ kind: "receipt-document" } & ReceiptDocumentDraft) |
-  { kind: "history" | "receipt" | "count-drafts" | "transfer" | "purchase-packaging" | "label"; material: StockMaterial };
+  { kind: "history" | "receipt" | "count-drafts" | "transfer" | "purchase-packaging" | "label" | "branch-limits"; material: StockMaterial };
 
 function stockId(value: string | null) {
   const id = Number(value);
@@ -80,6 +81,7 @@ export function InternalStockPage({ business, timezone }: { business: Id; timezo
       canAddReceiptCost={context.data.can_add_receipt_cost === true} canAddReceiptSupplier={context.data.can_add_receipt_supplier === true}
       canRequireReceiptLot={context.data.can_require_receipt_lot === true}
       canManagePurchasePackaging={context.data.can_manage_purchase_packaging === true}
+      canManageLimits={context.data.can_manage_branch_limits === true}
       canCountLots={context.data.can_count_lots === true}
       label={label} canUseLabels={context.data.can_use_material_labels === true}
       clearLabel={() => setParams({ branch: String(branch.id) }, { replace: true })}
@@ -113,11 +115,11 @@ function StockExternalReceiptWorkspace({ business, branch, branches, timezone, c
 
 function StockCatalog({ business, timezone, branch, branches, categories, canManage, canViewFiles, canAddReceiptDetails,
   canAddReceiptCost, canAddReceiptSupplier, canRequireReceiptLot, canManagePurchasePackaging, canCountLots,
-  label, clearLabel, canUseLabels, setBranch }: {
+  label, clearLabel, canUseLabels, canManageLimits, setBranch }: {
   business: Id; timezone?: string; branch: Id; branches: { id: Id; name: string }[]; categories: string[]; canManage: boolean;
   canViewFiles?: boolean; canAddReceiptDetails: boolean; canAddReceiptCost: boolean; canAddReceiptSupplier: boolean;
   canRequireReceiptLot: boolean; canManagePurchasePackaging: boolean; canCountLots: boolean; setBranch: (id: Id) => void;
-  label?: string; clearLabel: () => void; canUseLabels: boolean;
+  label?: string; clearLabel: () => void; canUseLabels: boolean; canManageLimits: boolean;
 }) {
   const { t, language } = useI18n();
   const [search, setSearch] = useState("");
@@ -191,6 +193,11 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
             {row.numbered_quantity !== undefined && <span className="block text-xs font-medium text-platforma-subtle">
               {t("stock.numberedQuantity", { quantity: stockAmount(row.numbered_quantity, language) })}
             </span>}
+            {row.branch_limits && (row.branch_limits.minimum !== null || row.branch_limits.maximum !== null) &&
+              <span className="block text-xs text-platforma-subtle">{t("stock.limits.summary", {
+                min: row.branch_limits.minimum === null ? "—" : stockAmount(row.branch_limits.minimum, language),
+                max: row.branch_limits.maximum === null ? "—" : stockAmount(row.branch_limits.maximum, language),
+              })}</span>}
           </td>
           <td data-label={t(headers[4])}><ActionMenu label={`${t("management.actions")} · ${row.name}`} items={[
             { key: "history", label: t("stock.history"), icon: History, onSelect: () => setEditor({ kind: "history", material: row }) },
@@ -200,6 +207,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
               onSelect: () => setEditor({ kind: "count-drafts", material: row }) },
             ...(canManagePurchasePackaging ? [{ key: "purchase-packaging", label: t("stock.purchasePackaging"), icon: Package,
               onSelect: () => setEditor({ kind: "purchase-packaging", material: row }) }] : []),
+            ...(canManageLimits ? [{ key: "branch-limits", label: t("stock.limits.title"), icon: SlidersHorizontal,
+              onSelect: () => setEditor({ kind: "branch-limits", material: row }) }] : []),
             ...(canManage ? [{ key: "receipt", label: t("stock.receipt"), icon: PackagePlus, onSelect: () => setEditor({ kind: "receipt", material: row }) }] : []),
             ...(canAddReceiptDetails && branches.length > 1 && Number(row.quantity) > 0 ? [{
               key: "transfer", label: t("stockTransfer.dispatch"), icon: ArrowRightLeft, onSelect: () => setEditor({ kind: "transfer", material: row }),
@@ -211,6 +220,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
     </> : <div className="border-t border-platforma-border py-12 text-center text-sm text-platforma-subtle">{t(label !== undefined || term || category ? "management.noResults" : "stock.empty")}</div>}
     {editor?.kind === "label" && <StockMaterialLabelDialog business={business} branch={branch} material={editor.material}
       canIssue={canManage} onClose={close} />}
+    {editor?.kind === "branch-limits" && <StockBranchLimitsEditor business={business} branch={branch}
+      branchName={branches.find(item => item.id === branch)?.name} material={editor.material} onClose={close} />}
     {editor?.kind === "add" && <MaterialEditor business={business} branch={branch} categories={categories}
       canRequireReceiptLot={canRequireReceiptLot} onClose={close}
       onExisting={material => setEditor({ kind: "receipt", material })} />}
