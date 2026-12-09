@@ -1,10 +1,12 @@
+import csv
 from concurrent.futures import ThreadPoolExecutor
+from io import StringIO
 from threading import Barrier
 from unittest import skipUnless
 from uuid import uuid4
 
 from django.db import close_old_connections, connection, connections
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase, TransactionTestCase, override_settings
 from rest_framework.test import APIClient
 
 from apps.branches.models import Branch, BranchAccess
@@ -95,6 +97,82 @@ class CustomerBonusAccountTests(AccountFixture, TestCase):
         access.all_branches = False
         access.save(update_fields=["all_branches"])
         self.assertEqual(self.api.get(url, self.scope).status_code, 403)
+
+    def test_exact_client_filter_controls_list_and_versioned_csv(self):
+        program = self.create().data["id"]
+        other_program = self.create(name="Separate program").data["id"]
+        first, second, empty = [
+            Client.objects.create(business=self.business, full_name="Identical name", phone="1000")
+            for _ in range(3)
+        ]
+        foreign = Client.objects.create(business=self.other_business, full_name="Foreign client")
+        first_account = self.prepare(program, first).data
+        self.prepare(other_program, second)
+        url = self.account_url(program)
+        export = f"{self.url}{program}/customer-accounts-csv/"
+        filtered = self.scope | {"client_id": first.pk}
+        selected = self.api.get(url, filtered | {"include_export": 1}).data
+        self.assertEqual(selected["items"], [first_account])
+        version = selected["export"]["revision"]
+        only_first = filtered | {"revision": version}
+        second_account = self.prepare(program, second).data
+
+        self.assertEqual(self.api.get(url, self.scope | {"client_id": second.pk}).data["items"], [second_account])
+        self.assertEqual(self.api.get(export, self.scope | {"client_id": second.pk, "revision": version}).status_code, 409)
+        downloaded = self.api.get(export, only_first)
+        self.assertEqual(downloaded.status_code, 200)
+        rows = list(csv.DictReader(StringIO(downloaded.content.decode("utf-8-sig"))))
+        self.assertEqual(rows, [{"program": str(program), "id": str(first_account["id"]), "client": str(first.pk),
+            "prepared_in_revision": "1", "created_at": first_account["created_at"], "state": "prepared"}])
+        self.assertNotIn(b"Identical name", downloaded.content)
+        self.assertNotIn(b"phone", downloaded.content)
+        self.assertEqual(self.api.get(url, self.scope | {"client_id": foreign.pk}).status_code, 400)
+        self.assertEqual(self.api.get(export, only_first | {"client_id": foreign.pk}).status_code, 400)
+
+        empty_scope = self.scope | {"client_id": empty.pk}
+        empty_page = self.api.get(url, empty_scope | {"include_export": 1}).data
+        self.assertEqual(empty_page["items"], [])
+        downloaded = self.api.get(export, empty_scope | {"revision": empty_page["export"]["revision"]})
+        self.assertEqual(len(downloaded.content.decode("utf-8-sig").splitlines()), 1)
+
+        member = BusinessMember.objects.create(business=self.business, user=self.other_owner, role="manager",
+            crm_access={"settings": {"view": "business"}, "clients": {"view": "business"}})
+        branch_access = BranchAccess.objects.create(member=member, all_branches=True)
+        self.api.force_authenticate(self.other_owner)
+        self.assertEqual(self.api.get(export, only_first).status_code, 200)
+        branch_access.all_branches = False
+        branch_access.save(update_fields=["all_branches"])
+        Branch.objects.create(business=self.business, name="Branch now outside report scope")
+        self.assertEqual(self.api.get(export, only_first).status_code, 403)
+        self.assertEqual(CustomerBonusAccount.objects.count(), 3)
+        self.assertFalse(FinancialEvent.objects.exists())
+
+    @override_settings(EXPORT_SYNC_MAX_ROWS=52)
+    def test_csv_spans_pages_and_rejects_stale_or_oversized_selections(self):
+        program_id = self.create().data["id"]
+        url = self.account_url(program_id)
+        export = f"{self.url}{program_id}/customer-accounts-csv/"
+        clients = Client.objects.bulk_create(Client(business=self.business, full_name=f"Generated client {i}") for i in range(53))
+        CustomerBonusAccount.objects.bulk_create(
+            CustomerBonusAccount(program_id=program_id, client=client, prepared_in_revision=1, created_by=self.owner)
+            for client in clients[:51]
+        )
+        filters = self.scope | {"include_export": 1}
+        first = self.api.get(url, filters).data
+        second = self.api.get(url, filters | {"before": first["next"]}).data
+        self.assertEqual((len(first["items"]), len(second["items"])), (50, 1))
+        self.assertEqual(first["export"], second["export"])
+        version = self.scope | {"revision": first["export"]["revision"]}
+        downloaded = self.api.get(export, version)
+        rows = list(csv.DictReader(StringIO(downloaded.content.decode("utf-8-sig"))))
+        self.assertEqual([int(row["id"]) for row in rows], [row["id"] for row in first["items"] + second["items"]])
+        self.assertEqual(self.prepare(program_id, clients[51]).status_code, 201)
+        self.assertEqual(self.api.get(export, version).status_code, 409)
+        self.assertEqual(self.prepare(program_id, clients[52]).status_code, 201)
+        oversized = self.api.get(url, filters).data
+        self.assertEqual(oversized["export"], {"state": "too_many", "limit": 52})
+        self.assertEqual(len(oversized["items"]), 50)
+        self.assertEqual(len(self.api.get(url, filters | {"before": oversized["next"]}).data["items"]), 3)
 
 
 @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL row locking")

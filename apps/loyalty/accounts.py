@@ -30,15 +30,28 @@ def available_client(business, client_id, *, for_update=False):
     return client
 
 
-def list_customer_accounts(program, *, before=None):
+def customer_account_selection(program, *, client_id=None):
+    accounts = CustomerBonusAccount.objects.filter(
+        program=program, client__business_id=program.issuer_id,
+    ).select_related("client").order_by("-pk")
+    if client_id is not None:
+        if not Client.objects.filter(business_id=program.issuer_id, pk=client_id).exists():
+            raise ValidationError({"client_id": "Select a client available to this business."})
+        accounts = accounts.filter(client_id=client_id)
+    return accounts
+
+
+def account_page(program, rows):
     active_draft = program.drafts.first()
-    accounts = CustomerBonusAccount.objects.filter(program=program, client__business_id=program.issuer_id).select_related("client")
-    if before is not None:
-        accounts = accounts.filter(pk__lt=before)
-    rows = list(accounts.order_by("-pk")[:51])
     return {"program": program.pk, "program_name": active_draft.name if active_draft else None,
             "current_revision": active_draft.revision if active_draft else None,
-            "items": [account_data(account) for account in rows[:50]], "next": rows[49].pk if len(rows) > 50 else None}
+            "items": rows[:50], "next": rows[49]["id"] if len(rows) > 50 else None}
+
+
+def customer_account_rows(selection, *, before=None):
+    if before is not None:
+        selection = selection.filter(pk__lt=before)
+    return [account_data(account) for account in selection[:51]]
 
 
 @transaction.atomic

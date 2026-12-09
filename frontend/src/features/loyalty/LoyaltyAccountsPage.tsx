@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
@@ -47,14 +47,20 @@ function AccountsWorkspace({ business, user, program }: { business: Business; us
   const queryClient = useQueryClient();
   const [cursors, setCursors] = useState<(Id | undefined)[]>([undefined]);
   const [client, setClient] = useState("");
+  const [clientFilter, setClientFilter] = useState("");
   const [prepared, setPrepared] = useState<Id>();
   const attempt = useRef<{ client: string; revision: number; key: string } | null>(null);
   const cursor = cursors.at(-1);
+  const selectedClient = clientFilter ? Number(clientFilter) : undefined;
   const queryKey = ["loyalty-customer-accounts", business.id, user, program];
   const report = useQuery({
-    queryKey: [...queryKey, cursor],
-    queryFn: ({ signal }) => loyaltyProgramsApi.customerAccounts(business.id, program, cursor, signal),
-    retry: false, gcTime: 0,
+    queryKey: [...queryKey, selectedClient, cursor],
+    queryFn: ({ signal }) => loyaltyProgramsApi.customerAccounts(business.id, program, selectedClient, cursor, signal),
+    retry: false, gcTime: 0, placeholderData: keepPreviousData,
+  });
+  const download = useMutation({
+    mutationFn: ({ revision, filter }: { revision: string; filter: Id | undefined }) =>
+      loyaltyProgramsApi.downloadCustomerAccounts(business.id, program, filter, revision),
   });
   const save = useMutation({
     mutationFn: ({ selected, revision }: { selected: string; revision: number }) => {
@@ -77,7 +83,14 @@ function AccountsWorkspace({ business, user, program }: { business: Business; us
   if (data.state === "setup_required") return <StatusNotice tone="warning" title={t("loyaltyAccounts.setup")} />;
   const currentRevision = data.current_revision;
   const changed = normalizeAppError(save.error).status === 409;
+  const downloadedVersionChanged = normalizeAppError(download.error).status === 409;
+  const currentExport = report.isPlaceholderData ? undefined : data.export;
   const valid = /^[1-9]\d*$/.test(client) && Number.isSafeInteger(Number(client));
+  function changeFilter(value: string) {
+    setClientFilter(value);
+    setCursors([undefined]);
+    download.reset();
+  }
   return <>
     <Surface as="section" padding="md" className="space-y-3">
       <h2 className="break-words font-semibold">{data.program_name ?? t("loyaltyAccounts.chooseProgram")}</h2>
@@ -102,7 +115,25 @@ function AccountsWorkspace({ business, user, program }: { business: Business; us
           void report.refetch().then(result => { if (!result.error) save.reset(); });
         }}>{t("common.retry")}</Button>} /> : <ErrorState error={save.error} />)}
     </Surface>
-    {data.items.length === 0 ? <EmptyState title={t("loyaltyAccounts.empty")} /> :
+    <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+      <ClientPicker label={t("loyaltyAccounts.clientFilter")} businessId={business.id}
+        value={clientFilter} onChange={changeFilter} disabled={download.isPending || save.isPending} showClientNumber />
+      <Button variant="secondary" disabled={!clientFilter || download.isPending || save.isPending}
+        onClick={() => changeFilter("")}>{t("common.clearSelection")}</Button>
+      {currentExport?.state === "ready" && <Button variant="secondary" isLoading={download.isPending}
+        disabled={report.isFetching || save.isPending || downloadedVersionChanged}
+        onClick={() => download.mutate({ revision: currentExport.revision, filter: selectedClient })}>
+        {t("analyticsWorkspace.download")}
+      </Button>}
+    </div>
+    {currentExport?.state === "too_many" && <StatusNotice tone="info"
+      title={t("financeAccounts.exportLimit", { limit: currentExport.limit })} />}
+    {download.error && (downloadedVersionChanged ? <StatusNotice tone="warning" title={t("loyaltyAccounts.exportChanged")}
+      action={<Button variant="secondary" isLoading={report.isFetching} onClick={() => {
+        void report.refetch().then(result => { if (!result.error) download.reset(); });
+      }}>{t("common.retry")}</Button>} /> : <ErrorState error={download.error} />)}
+    {report.isPlaceholderData ? <LoadingState /> : data.items.length === 0
+      ? <EmptyState title={t(clientFilter ? "loyaltyAccounts.filterEmpty" : "loyaltyAccounts.empty")} /> :
       <ul className="space-y-2">{data.items.map(account => <li key={account.id}>
         <Surface padding="md" className="space-y-1">
           <h3 className="break-words font-semibold">{account.client_name} · № {account.client}</h3>
@@ -113,7 +144,7 @@ function AccountsWorkspace({ business, user, program }: { business: Business; us
           </p>
         </Surface>
       </li>)}</ul>}
-    {(cursors.length > 1 || data.next) && <div className="flex flex-wrap gap-2">
+    {!report.isPlaceholderData && (cursors.length > 1 || data.next) && <div className="flex flex-wrap gap-2">
       <Button variant="secondary" disabled={cursors.length < 2 || save.isPending}
         onClick={() => setCursors(cursors.slice(0, -1))}>{t("pagination.previous")}</Button>
       <Button variant="secondary" disabled={!data.next || save.isPending}

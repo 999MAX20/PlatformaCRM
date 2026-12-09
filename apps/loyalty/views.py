@@ -20,7 +20,7 @@ from apps.core.csv_safety import safe_csv_cell
 from apps.core.idempotency import run_idempotent_crm_command
 from apps.core.models import AuditLog
 
-from . import accounts, programs
+from . import account_exports, accounts, programs
 from .models import CustomerBonusAccount, LoyaltyProgram, LoyaltyProgramDraft
 
 
@@ -70,12 +70,26 @@ class AccountSetupRequired(APIException):
     default_detail = "Customer bonus accounts require storage setup."
 
 
+class AccountsChanged(APIException):
+    status_code = 409
+    default_detail = "Refresh the customer accounts before downloading."
+
+
 class HistoryInput(BusinessInput):
     before = serializers.IntegerField(min_value=1, max_value=MAX_REVISION, required=False)
 
 
-class AccountListInput(BusinessInput):
+class AccountFilters(BusinessInput):
+    client_id = serializers.IntegerField(min_value=1, max_value=MAX_ID, required=False)
+
+
+class AccountListInput(AccountFilters):
     before = serializers.IntegerField(min_value=1, max_value=MAX_ID, required=False)
+    include_export = serializers.BooleanField(default=False)
+
+
+class AccountExportInput(AccountFilters):
+    revision = serializers.RegexField(r"^[0-9a-f]{64}$")
 
 
 class AccountPrepareInput(BusinessInput):
@@ -208,21 +222,55 @@ class LoyaltyProgramViewSet(viewsets.GenericViewSet):
         draft = get_object_or_404(programs.owned_drafts(business), program_id=program_id, revision=data.pop("revision"))
         return Response(programs.estimate(draft, **data), headers=NO_STORE)
 
-    @action(detail=True, methods=["get", "post"], url_path="customer-accounts")
-    def customer_accounts(self, request, pk=None):
+    def setup_customer_accounts(self, pk, serializer, *, write=False):
         program_id = serializers.IntegerField(min_value=1, max_value=MAX_ID).run_validation(pk)
-        writing = request.method == "POST"
-        actor, business, data, editable = self.setup_request(AccountPrepareInput if writing else AccountListInput, write=writing)
+        actor, business, data, editable = self.setup_request(serializer, write=write)
         if not _may_view_customers(actor, business):
             raise PermissionDenied("Business client access is required.")
         program = accounts.customer_program(business, program_id)
-        if CustomerBonusAccount._meta.db_table not in connection.introspection.table_names():
+        ready = CustomerBonusAccount._meta.db_table in connection.introspection.table_names()
+        return actor, business, data, editable, program, ready
+
+    @action(detail=True, methods=["get", "post"], url_path="customer-accounts")
+    def customer_accounts(self, request, pk=None):
+        writing = request.method == "POST"
+        actor, business, data, editable, program, ready = self.setup_customer_accounts(
+            pk, AccountPrepareInput if writing else AccountListInput, write=writing,
+        )
+        if not ready:
             if writing:
                 raise AccountSetupRequired()
             return Response({"state": "setup_required", "items": [], "next": None, "can_edit": False}, headers=NO_STORE)
         if writing:
             accounts.available_client(business, data["client_id"])
-            return self.command(actor, business, "prepare_customer_account", data | {"program_id": program_id},
+            return self.command(actor, business, "prepare_customer_account", data | {"program_id": program.pk},
                                 accounts.prepare_customer_account)
-        result = accounts.list_customer_accounts(program, **data)
-        return Response(result | {"state": "ready", "can_edit": editable}, headers=NO_STORE)
+        client_id = data.get("client_id")
+        before = data.get("before")
+        selection = accounts.customer_account_selection(program, client_id=client_id)
+        result = {"state": "ready", "can_edit": editable}
+        if data["include_export"]:
+            snapshot, rows = account_exports.account_snapshot(program, selection, client_id=client_id)
+            result["export"] = snapshot
+            if snapshot["state"] == "ready":
+                if before is not None:
+                    rows = [row for row in rows if row["id"] < before]
+                return Response(result | accounts.account_page(program, rows), headers=NO_STORE)
+        return Response(result | accounts.account_page(
+            program, accounts.customer_account_rows(selection, before=before),
+        ), headers=NO_STORE)
+
+    @action(detail=True, methods=["get"], url_path="customer-accounts-csv")
+    def download_customer_accounts(self, request, pk=None):
+        _, business, data, _, program, ready = self.setup_customer_accounts(pk, AccountExportInput)
+        if not ready:
+            raise AccountSetupRequired()
+        client_id = data.get("client_id")
+        selection = accounts.customer_account_selection(program, client_id=client_id)
+        snapshot, rows = account_exports.account_snapshot(program, selection, client_id=client_id)
+        if snapshot.get("revision") != data["revision"]:
+            raise AccountsChanged()
+        response = account_exports.account_csv(program, rows)
+        write_audit_log(request, AuditLog.Actions.CREATE, program, business=business,
+                        metadata={"kind": "export", "entity_type": "loyalty_customer_accounts", "count": len(rows)})
+        return response
