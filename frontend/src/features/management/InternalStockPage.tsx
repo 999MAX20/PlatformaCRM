@@ -100,7 +100,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
       </table>
       <CursorButtons cursors={cursors} next={query.data?.next ?? null} previousPage={() => setCursors(current => current.slice(0, -1))} nextPage={cursor => setCursors(current => [...current, cursor])} />
     </> : <div className="border-t border-platforma-border py-12 text-center text-sm text-platforma-subtle">{t(term || category ? "management.noResults" : "stock.empty")}</div>}
-    {editor?.kind === "add" && <MaterialEditor business={business} branch={branch} categories={categories} onClose={close} />}
+    {editor?.kind === "add" && <MaterialEditor business={business} branch={branch} categories={categories} onClose={close}
+      onExisting={material => setEditor({ kind: "receipt", material })} />}
     {editor?.kind === "count" && <StockCountEditor business={business} branch={branch} rows={rows} kind="count"
       canCountLots={canCountLots} onClose={close} />}
     {canManage && editor?.kind === "receipt" && <StockCountEditor key={`${canAddReceiptDetails}:${canAddReceiptCost}`}

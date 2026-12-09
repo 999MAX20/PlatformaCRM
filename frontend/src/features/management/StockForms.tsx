@@ -9,6 +9,7 @@ import { useActionConfirm } from "../../components/actions/ActionConfirmProvider
 import { Input } from "../../components/ui/Input";
 import { Select } from "../../components/ui/Select";
 import { ErrorState, LoadingState } from "../../components/ui/StateViews";
+import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 import { formatDate, formatDateTime } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import { receiptDraftSlot, receiptRetryWindow, readReceiptDraft, writeReceiptDraft, type StockReceiptDraft } from "../../lib/stockReceiptDraft";
@@ -53,27 +54,57 @@ function subscribeToConnection(refresh: () => void) {
   };
 }
 
-export function MaterialEditor({ business, branch, categories, onClose }: { business: Id; branch: Id; categories: string[]; onClose: () => void }) {
+export function MaterialEditor({ business, branch, categories, onClose, onExisting }: {
+  business: Id; branch: Id; categories: string[]; onClose: () => void; onExisting: (material: StockMaterial) => void;
+}) {
   const { t } = useI18n();
-  const [fields, setFields] = useState({ name: "", category: "", sku: "", barcode: "", unit: "piece" as StockUnit });
+  const [fields, setFields] = useState({ name: "", category: "", sku: "", barcode: "", unit: "" as StockUnit | "" });
   const [initial, setInitial] = useState("");
   const categoryId = useId();
   const key = useStockKey();
   const message = useStockError();
-  return <FormShell title={t("stock.add")} queryKeys={["stock"]} onClose={onClose} errorMessage={message} save={() => {
-    const body = { ...fields, ...(initial !== "" && { initial }) };
+  const name = fields.name.trim();
+  const sku = fields.sku.trim();
+  const searchName = useDebouncedValue(name);
+  const searchSku = useDebouncedValue(sku);
+  const searching = (searchName.length >= 2 || Boolean(searchSku)) && searchName === name && searchSku === sku;
+  const duplicates = useQuery({
+    queryKey: ["stock", "material-duplicates", business, branch, searchName, searchSku], enabled: searching, retry: false, gcTime: 0,
+    queryFn: async ({ signal }) => {
+      const terms = [...new Set([searchName.length >= 2 ? searchName : "", searchSku].filter(Boolean))];
+      const pages = await Promise.all(terms.map(term => stockApi.list(business, branch, term, "", 0, signal)));
+      const normalize = (value: string) => value.normalize("NFKC").trim().toLowerCase();
+      const matches = pages.flatMap(page => page.items).filter(row => normalize(row.name) === normalize(searchName) ||
+        Boolean(searchSku && normalize(row.sku) === normalize(searchSku)));
+      return [...new Map(matches.map(row => [row.id, row])).values()];
+    },
+  });
+  const similar = searching && duplicates.isSuccess ? duplicates.data : [];
+  return <FormShell title={t("stock.add")} canSubmit={Boolean(fields.unit)} queryKeys={["stock"]} onClose={onClose} errorMessage={message} save={() => {
+    if (!fields.unit) throw new Error(t("stock.chooseUnit"));
+    const body = { ...fields, unit: fields.unit, ...(initial !== "" && { initial }) };
     return stockApi.add(business, branch, body, key(body));
   }}>
     <Input label={t("management.name")} required maxLength={180} value={fields.name} onChange={event => setFields({ ...fields, name: event.target.value })} />
     <div className="grid gap-3 sm:grid-cols-2">
-      <Select label={t("stock.unit")} value={fields.unit} options={stockUnits.map(value => ({ value, label: t(`stock.unit.${value}`) }))}
-        onChange={event => setFields({ ...fields, unit: event.target.value as StockUnit })} />
+      <Select label={t("stock.unit")} value={fields.unit}
+        options={[{ value: "", label: t("stock.chooseUnit") }, ...stockUnits.map(value => ({ value, label: t(`stock.unit.${value}`) }))]}
+        onChange={event => setFields({ ...fields, unit: stockUnits.find(value => value === event.target.value) ?? "" })} />
       <Input label={t("stock.category")} list={categoryId} maxLength={80} value={fields.category} onChange={event => setFields({ ...fields, category: event.target.value })} />
       <datalist id={categoryId}>{categories.map(category => <option key={category} value={category} />)}</datalist>
       <Input label={t("stock.sku")} maxLength={80} value={fields.sku} onChange={event => setFields({ ...fields, sku: event.target.value })} />
       <Input label={t("stock.barcode")} maxLength={80} value={fields.barcode} onChange={event => setFields({ ...fields, barcode: event.target.value })} />
     </div>
-    <Input label={t("stock.initial")} type="number" min="0" max="999999999.999" step={quantityStep(fields.unit)} value={initial} onChange={event => setInitial(event.target.value)} />
+    {similar.length > 0 && <div className="space-y-2 rounded-control border border-platforma-border p-3" aria-live="polite">
+      <p className="font-medium">{t("stock.materialMatches")}</p>
+      <ul className="max-h-48 space-y-2 overflow-y-auto">{similar.map(row => <li className="flex flex-wrap items-center justify-between gap-2" key={row.id}>
+        <p className="min-w-0 break-words text-sm">{row.name} · {[row.sku, t(`stock.unit.${row.unit}`)].filter(Boolean).join(" · ")}</p>
+        <Button variant="secondary" type="button" onClick={() => onExisting(row)}
+          aria-label={t("stock.useExistingReceipt", { name: row.name, sku: row.sku || row.id })}>{t("stock.receipt")}</Button>
+      </li>)}</ul>
+    </div>}
+    <Input label={t("stock.initial")} type="number" min="0" max="999999999.999" disabled={!fields.unit}
+      step={fields.unit ? quantityStep(fields.unit) : undefined} value={initial} onChange={event => setInitial(event.target.value)} />
   </FormShell>;
 }
 
