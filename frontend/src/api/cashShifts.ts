@@ -16,12 +16,14 @@ export type CashShiftFilters = {
   state?: CashShift["state"];
   opened_from?: string;
   opened_to?: string;
+  opened_by_id?: Id;
 };
 type CashWorkspace = {
   registers: CashRegister[];
   shifts: CashShift[];
   branches: CashBranch[];
   history_branches: CashBranch[];
+  history_openers?: { id: Id; name: string }[];
   available_register_ids: Id[];
   export?: { state: "ready"; revision: string } | { state: "too_many"; limit: number };
   can_operate: boolean;

@@ -147,6 +147,10 @@ function CashShiftsWorkspace({ business, userId }: { business: Business; userId:
         <Select label={t("cashShifts.statusFilter")} value={filterDraft.state ?? ""}
           options={[emptyOption, ...(["open", "review", "closed"] as const).map(value => ({ value, label: t(`cashShifts.state.${value}`) }))]}
           onChange={event => setFilterDraft({ ...filterDraft, state: (event.target.value || undefined) as CashShiftFilters["state"] })} />
+        {data.history_openers && <Select label={t("cashShifts.openedByFilter")} value={filterDraft.opened_by_id ?? ""}
+          options={[emptyOption, ...data.history_openers.map(item => ({
+            value: item.id, label: item.name ? `№ ${item.id} · ${item.name}` : `№ ${item.id}`,
+          }))]} onChange={event => setFilterDraft({ ...filterDraft, opened_by_id: Number(event.target.value) || undefined })} />}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" variant="secondary" disabled={!validFilters || download.isPending} isLoading={list.isFetching}>{t("cashShifts.show")}</Button>
           {Object.values(filterDraft).some(Boolean) || Object.values(filters).some(Boolean)

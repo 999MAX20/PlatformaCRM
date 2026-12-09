@@ -4,6 +4,7 @@ from decimal import Decimal
 from io import StringIO
 from unittest.mock import patch
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -75,6 +76,45 @@ class CashShiftTests(TestCase):
         self.assertEqual(response["Cache-Control"], "private, no-store")
         self.assertTrue(response.content.startswith(b"\xef\xbb\xbf"))
         return csv.DictReader(StringIO(response.content.decode("utf-8-sig")))
+
+    def test_opener_filter_uses_visible_history_and_keeps_occupied_register_unavailable(self):
+        shared_name = "Cashier Test"
+        User.objects.filter(pk__in=(self.owner.pk, self.cashier.pk)).update(full_name=shared_name)
+        self.member.crm_access["team"] = {"view": "business"}
+        self.member.save(update_fields=["crm_access"])
+        open_shift = self.open()
+        register = CashRegister.objects.create(branch=self.main, name="Main side register")
+        other_register = CashRegister.objects.create(branch=self.second, name="Other branch register")
+        other_actor = User.objects.create_user(username="cash-foreign-opener", email="cash-foreign-opener@example.test",
+                                                full_name="Hidden branch cashier")
+        at = timezone.now()
+        closed = CashShift.objects.create(register=register, state="closed", opening_amount=10, expected_amount=10,
+            counted_amount=10, counted_at=at, closed_at=at, opened_by=self.cashier, counted_by=self.cashier, closed_by=self.cashier)
+        CashShift.objects.create(register=other_register, opening_amount=5, opened_by=other_actor)
+        self.client.force_authenticate(self.cashier)
+        report = self.history_preview()
+        self.assertEqual([(row["name"], row["id"]) for row in report["history_openers"]],
+                         [(shared_name, pk) for pk in sorted((self.owner.pk, self.cashier.pk))])
+        day = str(timezone.localdate(at, timezone=ZoneInfo(self.business.timezone)))
+        filters = {"opened_by_id": self.cashier.pk, "state": "closed", "branch_id": self.main.pk, "opened_to": day}
+        selected = self.history_preview(**filters)
+        self.assertEqual([row["id"] for row in selected["shifts"]], [closed.pk])
+        self.assertNotIn(open_shift["register"]["id"], selected["available_register_ids"])
+        self.command(register_id=open_shift["register"]["id"], opening_amount="0.00", expected=409)
+        self.assertEqual(self.history_preview(**(filters | {"state": "open"}))["shifts"], [])
+        self.assertEqual(self.client.get(self.root, self.scope | {"opened_by_id": other_actor.pk}).status_code, 400)
+        lines = list(self.read_csv(self.download(selected, **filters)))
+        self.assertEqual([(row["id"], row["opened_by_id"], row["opened_by"]) for row in lines],
+                         [(str(closed.pk), str(self.cashier.pk), shared_name)])
+        User.objects.filter(pk=self.cashier.pk).update(full_name="Renamed cashier")
+        self.assertEqual(self.download(selected, **filters).status_code, 409)
+        latest = self.history_preview(**filters)
+        self.member.crm_access["team"] = {"view": "none"}
+        self.member.save(update_fields=["crm_access"])
+        self.assertEqual(self.download(latest, **filters).status_code, 403)
+        general = self.history_preview()
+        self.assertNotIn("history_openers", general)
+        self.assertNotIn("opened_by", self.read_csv(self.download(general)).fieldnames)
 
     def test_history_dates_and_filters_do_not_make_an_occupied_register_available(self):
         self.business.timezone = "Asia/Qyzylorda"

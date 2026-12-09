@@ -334,6 +334,7 @@ export const commerce: Record<string, string> = {
   "cashShifts.openedFrom": "Ашылған күннен бастап",
   "cashShifts.openedTo": "Ашылған күнге дейін",
   "cashShifts.statusFilter": "Ауысым күйі",
+  "cashShifts.openedByFilter": "Ауысымды ашқан қызметкер",
   "cashShifts.show": "Ауысымдарды көрсету",
   "cashShifts.exportLimit": "CSV жүктеу үшін іріктеуді {limit} ауысымға дейін тарылтыңыз.",
   "cashShifts.exportChanged": "Ауысымдар тарихы өзгерді. Жүктеп алу алдында оны жаңартыңыз.",

@@ -45,6 +45,12 @@ def shifts_for(actor, business):
     return CashShift.objects.filter(register__in=registers_for(actor, business)).select_related("register__branch")
 
 
+def history_openers(actor, business):
+    return shifts_for(actor, business).order_by("opened_by__full_name", "opened_by_id").values_list(
+        "opened_by_id", "opened_by__full_name",
+    ).distinct()
+
+
 def registers_with_availability(actor, business):
     unclosed = CashShift.objects.filter(register_id=OuterRef("pk"), closed_at__isnull=True)
     return registers_for(actor, business).annotate(occupied=Exists(unclosed)).order_by("branch__name", "name", "pk")
@@ -89,7 +95,8 @@ class ShiftHistoryChanged(APIException):
     default_detail = "Refresh cash shift history before downloading."
 
 
-def history_queryset(actor, business, *, branch_id=None, register_id=None, state=None, opened_from=None, opened_to=None):
+def history_queryset(actor, business, *, branch_id=None, register_id=None, state=None, opened_from=None,
+                     opened_to=None, opened_by_id=None):
     filters = {}
     if branch_id is not None:
         filters["register__branch_id"] = branch_id
@@ -97,6 +104,8 @@ def history_queryset(actor, business, *, branch_id=None, register_id=None, state
         filters["register_id"] = register_id
     if state is not None:
         filters["state"] = state
+    if opened_by_id is not None:
+        filters["opened_by_id"] = opened_by_id
     zone = ZoneInfo(business.timezone)
     if opened_from is not None:
         filters["opened_at__gte"] = datetime.combine(opened_from, time.min, tzinfo=zone)
@@ -110,13 +119,14 @@ def history_queryset(actor, business, *, branch_id=None, register_id=None, state
     ).order_by(F("closed_at").desc(nulls_first=True), "-opened_at", "-pk")
 
 
-def history_snapshot(business, filters, shifts):
+def history_snapshot(business, filters, shifts, *, opener=None):
     limit = settings.EXPORT_SYNC_MAX_ROWS
     items = list(shifts[:limit + 1])
     if len(items) > limit:
         return {"state": "too_many", "limit": limit}, []
     rows = [shift_data(shift) for shift in items]
-    revision = canonical_request_hash([business.pk, business.timezone, filters, rows])
+    scope = [business.pk, business.timezone, filters, rows]
+    revision = canonical_request_hash([*scope, opener] if opener is not None else scope)
     return {"state": "ready", "revision": revision}, rows
 
 

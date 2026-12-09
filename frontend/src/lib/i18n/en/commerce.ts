@@ -335,6 +335,7 @@ export const commerce: Record<string, string> = {
   "cashShifts.openedFrom": "Opened from",
   "cashShifts.openedTo": "Opened through",
   "cashShifts.statusFilter": "Shift status",
+  "cashShifts.openedByFilter": "Opened by",
   "cashShifts.show": "Show shifts",
   "cashShifts.exportLimit": "Narrow the selection to {limit} shifts to download CSV.",
   "cashShifts.exportChanged": "Shift history changed. Refresh it before downloading.",

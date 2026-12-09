@@ -7,12 +7,13 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from apps.branches.access import accessible_branches
 from apps.businesses.access import Actions, Resources, can
+from apps.businesses.models import RolePermission
 from apps.core.audit import write_audit_log
 from apps.core.csv_safety import safe_csv_cell
 from apps.core.idempotency import run_idempotent_crm_command
@@ -33,6 +34,7 @@ class CashHistoryScope(CashScope):
     state = serializers.ChoiceField(CashShift.States.values, required=False)
     opened_from = serializers.DateField(required=False)
     opened_to = serializers.DateField(required=False)
+    opened_by_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
 
     def validate(self, data):
         start, end = data.get("opened_from"), data.get("opened_to")
@@ -105,19 +107,29 @@ class CashShiftViewSet(viewsets.GenericViewSet):
                 selected = selected.filter(branch_id=branch_id)
             if not selected.exists():
                 raise ValidationError({"register_id": "Select a register available in this selection."})
-        return cash_shifts.history_queryset(actor, business, **filters)
+        opener = None
+        if opener_id := filters.get("opened_by_id"):
+            if can(actor, business, Resources.TEAM, Actions.VIEW).scope != RolePermission.Scopes.BUSINESS:
+                raise PermissionDenied("The shift opener filter requires access to the business team.")
+            match = cash_shifts.history_openers(actor, business).filter(opened_by_id=opener_id).first()
+            if match is None:
+                raise ValidationError({"opened_by_id": "Select an opener from the available shift history."})
+            opener = {"id": match[0], "name": match[1]}
+        return cash_shifts.history_queryset(actor, business, **filters), opener
 
     def list(self, request):
         actor, business, filters = self.context(CashListScope)
         include_export = filters.pop("include_export")
-        shifts = self.history(actor, business, filters)
+        shifts, opener = self.history(actor, business, filters)
         branches = list(accessible_branches(actor, business).order_by("name", "pk"))
         active_branches = {branch.pk for branch in branches if branch.is_active and branch.archived_at is None}
         registers = list(cash_shifts.registers_with_availability(actor, business))
         metadata = {}
+        if can(actor, business, Resources.TEAM, Actions.VIEW).scope == RolePermission.Scopes.BUSINESS:
+            metadata["history_openers"] = [{"id": pk, "name": name} for pk, name in cash_shifts.history_openers(actor, business)]
         rows = None
         if include_export:
-            snapshot, selected = cash_shifts.history_snapshot(business, filters, shifts)
+            snapshot, selected = cash_shifts.history_snapshot(business, filters, shifts, opener=opener)
             metadata["export"] = snapshot
             if snapshot["state"] == "ready":
                 rows = selected[:50]
@@ -138,20 +150,23 @@ class CashShiftViewSet(viewsets.GenericViewSet):
     def download_csv(self, request):
         actor, business, filters = self.context(CashExportScope)
         revision = filters.pop("revision")
-        snapshot, rows = cash_shifts.history_snapshot(business, filters, self.history(actor, business, filters))
+        shifts, opener = self.history(actor, business, filters)
+        snapshot, rows = cash_shifts.history_snapshot(business, filters, shifts, opener=opener)
         if snapshot["state"] != "ready" or snapshot["revision"] != revision:
             raise cash_shifts.ShiftHistoryChanged()
         output = StringIO()
         writer = csv.writer(output)
         sums = ("opening_amount", "receipts", "refunds", "expected_amount", "counted_amount", "difference")
-        writer.writerow(("id", "branch", "register", "state", "opened_at", "closed_at", "timezone", "currency", *sums))
+        opener_columns = ("opened_by_id", "opened_by") if opener is not None else ()
+        writer.writerow(("id", "branch", "register", "state", "opened_at", "closed_at", "timezone", "currency", *sums, *opener_columns))
+        opener_cells = [opener["id"], safe_csv_cell(opener["name"])] if opener is not None else []
         zone = ZoneInfo(business.timezone)
         for row in rows:
             opened = row["opened_at"].astimezone(zone).isoformat()
             closed = row["closed_at"].astimezone(zone).isoformat() if row["closed_at"] is not None else ""
             writer.writerow([row["id"], safe_csv_cell(row["register"]["branch_name"]), safe_csv_cell(row["register"]["name"]),
                 row["state"], opened, closed, business.timezone, row["currency"],
-                *(format(Decimal(row[key]), ".2f") if row[key] is not None else "" for key in sums)])
+                *(format(Decimal(row[key]), ".2f") if row[key] is not None else "" for key in sums), *opener_cells])
         response = HttpResponse(("\ufeff" + output.getvalue()).encode("utf-8"), content_type="text/csv; charset=utf-8",
                                 headers={"Cache-Control": "private, no-store"})
         response["Content-Disposition"] = 'attachment; filename="cash-shifts.csv"'
