@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from decimal import Decimal
+from queue import Queue
 from threading import Barrier
 from unittest.mock import patch
 from uuid import uuid4
@@ -11,6 +12,7 @@ from django.utils import timezone
 from rest_framework.exceptions import APIException
 
 from apps.activities.models import ActivityEvent
+from apps.activities.taxonomy import ActivityEvents
 from apps.businesses.models import Business, BusinessCapability
 from apps.scheduling.models import Appointment
 from .finance_activity_outbox import replay_payment_activity
@@ -135,6 +137,38 @@ class PlanMoneyConcurrencyTests(TransactionTestCase):
         self.assertEqual(self.parallel([replay, replay]), [200, 200])
         self.assertEqual(activity.count(), 1)
         self.assertEqual(FinancialEvent.objects.filter(payment=payment).count(), 1)
+        self.assertEqual(Payment.objects.filter(plan=plan).count(), 1)
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True, GOOGLE_CALENDAR_ENABLED=False)
+    def test_parallel_plan_completion_replays_restore_one_activity_without_new_allocations(self):
+        from apps.medical.tests_encounter_completion import EncounterCompletionTests
+        from apps.medical.tests_patient_services import key
+        from .plan_completion_outbox import replay_plan_completion_activity
+
+        class Seed(EncounterCompletionTests):
+            pass
+
+        with override_settings(MEDICAL_DATA_KEYS={"test": key(7)}, MEDICAL_DATA_ACTIVE_KEY_ID="test",
+                               MEDICAL_IDENTITY_INDEX_KEY=key(8)):
+            Seed.setUpTestData()
+            seed = Seed()
+            seed.setUp()
+            plan, _, receipt, _, _ = seed._complete_plan_after_prior_month_advance()
+        charge = FinancialEvent.objects.get(business=seed.business, kind=FinancialEvent.Kinds.PLAN_CHARGE)
+        timeline = ActivityEvent.objects.filter(business=seed.business,
+            entity_type="Appointment", entity_id=str(seed.appointment.pk),
+            event_type=ActivityEvents.APPOINTMENT_COMPLETED)
+        timeline.get().delete()
+        results = Queue()
+
+        def replay():
+            results.put(replay_plan_completion_activity(business_id=seed.business.pk, fact_id=charge.pk))
+
+        self.assertEqual(self.parallel([replay, replay]), [200, 200])
+        self.assertEqual({results.get_nowait(), results.get_nowait()}, {True, False})
+        self.assertEqual(timeline.count(), 1)
+        self.assertEqual(receipt.allocations.count(), 1)
+        self.assertEqual(FinancialEvent.objects.filter(business=seed.business).count(), 3)
         self.assertEqual(Payment.objects.filter(plan=plan).count(), 1)
 
     def test_refund_against_complete_never_overspends(self):

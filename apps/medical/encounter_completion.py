@@ -7,6 +7,7 @@ from rest_framework.exceptions import ValidationError
 from apps.core.domain_errors import InvalidTransition
 from apps.core.idempotency import CRMCommandResult, run_idempotent_crm_command
 from apps.payments.financial_events import record_booked_visit_event
+from apps.payments.plan_completion_outbox import record_plan_completion_delivery
 from apps.scheduling.services import complete_appointment
 from .audit import write_patient_audit
 from .encounter_completion_requirements import encounter_completion_requirements
@@ -76,6 +77,7 @@ def complete_primary_encounter(*, actor, business_id, patient_id, encounter_id, 
             expected_updated_at=expected_appointment_updated_at, reason=reason)
         record_booked_visit_event(visit, version=version, items=content.get("procedure_items", ()),
                                   service_ended_at=now, actor=actor)
+        record_plan_completion_delivery(visit, version)
         return CRMCommandResult(data={}, resource=version)
 
     result = run_idempotent_crm_command(business=business, actor=actor, action="medical.encounter.complete",

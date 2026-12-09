@@ -5,14 +5,19 @@ from unittest.mock import patch
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, NotFound, ValidationError
 from rest_framework.test import APIClient
 
+from apps.activities.models import ActivityEvent
+from apps.activities.taxonomy import ActivityEvents
 from apps.branches.models import ScheduleDay, SpecialistBranch
 from apps.businesses.models import Business, BusinessCapability, RolePermission
 from apps.core.domain_errors import InvalidTransition
+from apps.integrations.models import BusinessEvent, FINANCE_ACTIVITY_OUTBOX_SOURCE
 from apps.payments.models import BookingPriceBasis, FinancialEvent, Payment, PlanTerms
 from apps.payments.history_reconciliation import reconcile_dental_history
 from apps.payments.kpi_preview import eligible_events
@@ -203,7 +208,7 @@ class EncounterCompletionTests(TestCase):
         self.assertEqual(plan_only["recorded_charge_checks"]["issue_sample"], [])
         self.assertEqual(plan_only["recorded_charge_checks"]["totals"][FinancialEvent.Kinds.PLAN_CHARGE]["recorded_count"], 0)
 
-    def _complete_plan_after_prior_month_advance(
+    def _prepare_plan_after_prior_month_advance(
             self, *, total="100.00", advance="60.00", advance_at=None, zone="UTC"):
         self.business.business_type = Business.BusinessTypes.DENTISTRY
         self.business.timezone = zone
@@ -226,6 +231,10 @@ class EncounterCompletionTests(TestCase):
                 "client": plan.client_id, "plan": plan.pk, "expected_revision": plan.revision, "method": "cash",
                 "amount": advance, "currency": "KZT", "occurred_at": previous_month, "submission_id": uuid4()})
         self.assertEqual(list(FinancialEvent.objects.values_list("kind", flat=True)), [FinancialEvent.Kinds.RECEIPT])
+        return plan, terms, receipt, previous_month
+
+    def _complete_plan_after_prior_month_advance(self, **options):
+        plan, terms, receipt, previous_month = self._prepare_plan_after_prior_month_advance(**options)
         version, _ = self.complete()
         return plan, terms, receipt, previous_month, version
 
@@ -256,8 +265,50 @@ class EncounterCompletionTests(TestCase):
             cash = FinancialEvent.objects.get(payment=receipt)
             self.assertEqual((cash.effective_date, cash.recorded_at), (december.date(), december))
 
+            event_filters = {"source": FINANCE_ACTIVITY_OUTBOX_SOURCE, "event_type": ActivityEvents.APPOINTMENT_COMPLETED}
+            envelope = BusinessEvent.all_events.get(business=self.business, **event_filters)
+            self.assertFalse(BusinessEvent.objects.filter(**event_filters).exists())
+            self.assertEqual(envelope.external_id, str(charge.pk))
+            self.assertEqual(set(envelope.payload_json), {"from", "completed_at", "early_completion"})
+            activity = ActivityEvent.objects.filter(business=self.business, client_id=self.appointment.client_id,
+                entity_type="Appointment", entity_id=str(self.appointment.pk), event_type=envelope.event_type)
+            old_activity = activity.get()
+            old_activity.delete()
+            ledger_ids = set(FinancialEvent.objects.values_list("pk", flat=True))
+            allocation_ids = set(receipt.allocations.values_list("pk", flat=True))
+            foreign = Business.objects.create(owner=self.owner, name="Foreign", slug="plan-completion-foreign")
+            with self.assertRaises(CommandError):
+                call_command("replay_dental_plan_completion", business_id=foreign.pk, fact_id=charge.pk)
+            with self.assertRaises(CommandError):
+                call_command("replay_dental_plan_completion", business_id=self.business.pk, fact_id=cash.pk)
+            self.assertFalse(activity.exists())
+            with patch("apps.payments.plan_completion_outbox.acknowledge_activity_delivery",
+                       side_effect=RuntimeError("Synthetic projection delivery failure")):
+                with self.assertRaises(RuntimeError):
+                    call_command("replay_dental_plan_completion", business_id=self.business.pk, fact_id=charge.pk)
+            self.assertFalse(activity.exists())
+            Business.objects.filter(pk=self.business.pk).update(timezone="UTC")
+            with patch("apps.scheduling.services.run_appointment_completed_automations") as automations:
+                for _ in range(2):
+                    call_command("replay_dental_plan_completion", business_id=self.business.pk, fact_id=charge.pk)
+                automations.assert_not_called()
+            Business.objects.filter(pk=self.business.pk).update(timezone=zone.key)
+            restored = activity.get()
+            self.assertEqual(restored.created_at, old_activity.created_at)
+            self.assertEqual((restored.text, restored.actor_id), (old_activity.text, old_activity.actor_id))
+            self.assertEqual(set(FinancialEvent.objects.values_list("pk", flat=True)), ledger_ids)
+            self.assertEqual(set(receipt.allocations.values_list("pk", flat=True)), allocation_ids)
+            self.assertEqual(Payment.objects.count(), 1)
+
             api = APIClient()
             api.force_authenticate(self.owner)
+            timeline = api.get("/api/activity-events/", {
+                "business": self.business.pk, "client": self.appointment.client_id,
+                "entity_type": "Appointment", "entity_id": self.appointment.pk,
+                "event_type": ActivityEvents.APPOINTMENT_COMPLETED,
+            })
+            self.assertEqual(timeline.status_code, 200, timeline.data)
+            self.assertEqual([item["id"] for item in timeline.data["results"]], [restored.pk])
             for month, cash_total, accrued, count in (
                 (december, "60000.00", None, 0), (january, "0.00", "100000.00", 1),
             ):
@@ -282,6 +333,28 @@ class EncounterCompletionTests(TestCase):
             })
             self.assertEqual(debt.status_code, 200, debt.data)
             self.assertEqual(debt.data["total"], "40000.00")
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_plan_completion_delivery_failure_rolls_back_the_visit_and_facts(self):
+        _, _, receipt, _ = self._prepare_plan_after_prior_month_advance()
+        with patch("apps.payments.plan_completion_outbox.acknowledge_activity_delivery",
+                   side_effect=RuntimeError("Synthetic outbox unavailable")):
+            with self.assertRaises(RuntimeError):
+                self.complete()
+        self.encounter_record.refresh_from_db()
+        self.appointment.refresh_from_db()
+        self.assertEqual(self.encounter_record.state, "draft")
+        self.assertNotEqual(self.appointment.status, Appointment.Statuses.COMPLETED)
+        self.assertFalse(receipt.allocations.exists())
+        self.assertEqual(FinancialEvent.objects.count(), 1)
+        envelopes = BusinessEvent.all_events.filter(business=self.business, source=FINANCE_ACTIVITY_OUTBOX_SOURCE,
+            event_type=ActivityEvents.APPOINTMENT_COMPLETED)
+        self.assertFalse(envelopes.exists())
+        version, replayed = self.complete()
+        self.assertFalse(replayed)
+        self.assertEqual(envelopes.count(), 1)
+        self.assertEqual(receipt.allocations.count(), 1)
+        self.assertEqual(FinancialEvent.objects.get(kind=FinancialEvent.Kinds.PLAN_CHARGE).encounter_version_id, version.pk)
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_plan_revenue_on_clinical_completion_with_separate_advance_and_allocation(self):

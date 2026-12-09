@@ -592,7 +592,7 @@ def create_appointment_activity(*, appointment, actor, event_type, text, previou
     }
     if metadata:
         payload.update(metadata)
-    create_activity_event(
+    return create_activity_event(
         business=appointment.business,
         client=appointment.client,
         actor=actor,

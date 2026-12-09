@@ -9,7 +9,7 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.test import APIClient
 
-from apps.businesses.models import Business, BusinessCapability, BusinessRole, RolePermission
+from apps.businesses.models import Business, BusinessCapability, RolePermission
 from apps.core.domain_errors import InvalidTransition, ScheduleConflict
 from apps.core.idempotency import CRMCommandConflict
 from apps.integrations.models import BusinessEvent
@@ -37,12 +37,8 @@ class ClinicalPlanBookingTests(TestCase):
         cls.first.uses_business_defaults = True; cls.first.save(update_fields=["uses_business_defaults"])
         cls.service.price_from = Decimal("100.00"); cls.service.duration_minutes = 30
         cls.service.save(update_fields=["price_from", "duration_minutes"])
-        cls.booking_role = BusinessRole.objects.create(business=cls.business, name="Synthetic booking role")
-        cls.member.business_role = cls.booking_role; cls.member.save(update_fields=["business_role"])
-        for resource, action, scope in [("clients", "view", "all"), ("appointments", "view", "own"),
-                ("appointments", "create", "own"), ("appointments", "update", "own")]:
-            RolePermission.objects.create(business_role=cls.booking_role, resource=resource, action=action,
-                                          scope=scope, is_allowed=True)
+        cls.member.crm_access["appointments"]["create"] = "own"
+        cls.member.save(update_fields=["crm_access"])
         for weekday in range(7):
             WorkingHours.objects.create(business=cls.business, weekday=weekday, start_time=time(8), end_time=time(20))
 
@@ -155,11 +151,12 @@ class ClinicalPlanBookingTests(TestCase):
 
     def test_current_crm_and_medical_revocation_each_block_replay(self):
         self.book()
-        permission = RolePermission.objects.get(business_role=self.booking_role, resource="appointments", action="create")
-        permission.is_allowed = False; permission.save(update_fields=["is_allowed"])
+        del self.member.crm_access["appointments"]["create"]
+        self.member.save(update_fields=["crm_access"])
         with self.assertRaises(PermissionDenied):
             self.book()
-        permission.is_allowed = True; permission.save(update_fields=["is_allowed"])
+        self.member.crm_access["appointments"]["create"] = "own"
+        self.member.save(update_fields=["crm_access"])
         self.assignment.branches.clear()
         with self.assertRaises(PermissionDenied):
             self.book()

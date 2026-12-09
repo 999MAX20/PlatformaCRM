@@ -176,7 +176,7 @@ FINANCE_ACTIVITY_OUTBOX_SOURCE = "crm_finance_activity"
 
 class IntegrationBusinessEventManager(models.Manager):
     def get_queryset(self):
-        # Internal payment delivery records are outside integration and analyst feeds.
+        # Internal financial delivery records are outside integration and analyst feeds.
         return super().get_queryset().exclude(source=FINANCE_ACTIVITY_OUTBOX_SOURCE)
 
 
