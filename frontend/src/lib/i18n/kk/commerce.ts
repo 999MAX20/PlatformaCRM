@@ -419,6 +419,7 @@ export const commerce: Record<string, string> = {
   "financeOverview.accruals": "Өткізілген есептеулер",
   "financeOverview.margin": "Маржа",
   "financeOverview.marginCoverage": "Маржа деректерінің толықтығы",
+  "financeOverview.marginWaterfall": "Маржа сарқырамасы",
   "financeOverview.materialsMissing": "Материал шығыны толық есептелмеген қабылдаулар: {count}",
   "financeOverview.laborCosts": "Еңбек шығындары",
   "financeOverview.otherDirectCosts": "Басқа тікелей шығындар",

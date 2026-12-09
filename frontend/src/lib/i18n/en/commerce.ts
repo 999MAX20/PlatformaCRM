@@ -420,6 +420,7 @@ export const commerce: Record<string, string> = {
   "financeOverview.accruals": "Posted accruals",
   "financeOverview.margin": "Margin",
   "financeOverview.marginCoverage": "Margin coverage",
+  "financeOverview.marginWaterfall": "Margin waterfall",
   "financeOverview.materialsMissing": "Visits with incomplete material costs: {count}",
   "financeOverview.laborCosts": "Labor costs",
   "financeOverview.otherDirectCosts": "Other direct costs",

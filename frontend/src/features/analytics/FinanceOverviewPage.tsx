@@ -21,6 +21,7 @@ import type { Business, Id } from "../../types";
 import type { FinanceOverviewFilters, FinanceOverviewMetricKey, FinanceOverviewReport } from "../../types/analyticsWorkspace";
 import { useAuth } from "../auth/AuthProvider";
 import { exactFinanceAmounts } from "./financeAmounts";
+import { MarginWaterfall } from "./MarginWaterfall";
 
 const linkStyle = "platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4";
 const cardLabels: Record<FinanceOverviewMetricKey, string> = {
@@ -190,6 +191,7 @@ function OverviewFigures({ data, canOpenSources }: { data: FinanceOverviewReport
           </li>)}
         </ul>}
     </Surface>
+    <MarginWaterfall metrics={data.metrics} />
     <Drawer open={showCoverage} onClose={() => setShowCoverage(false)} titleId={coverageTitle} size="detail">
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-platforma-border p-4 sm:p-5">
         <h2 id={coverageTitle} className="text-lg font-bold">{t("financeOverview.marginCoverage")}</h2>
