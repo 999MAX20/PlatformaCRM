@@ -202,6 +202,42 @@ class PaymentFlowTests(TestCase):
         self.assertFalse(FinancialEvent.objects.exists())
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_timeline_failure_rolls_back_receipt_and_refund_and_same_command_recovers(self):
+        self.business.business_type = Business.BusinessTypes.DENTISTRY
+        self.business.save(update_fields=["business_type"])
+        receipt_data = self.payload()
+        with patch("apps.payments.services.create_activity_event", side_effect=RuntimeError("Timeline unavailable")):
+            self.assertEqual(self.post(receipt_data).status_code, 500)
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
+        self.assertFalse(AuditLog.objects.filter(entity_type="Payment").exists())
+
+        created = self.post(receipt_data)
+        self.assertEqual(created.status_code, 201, created.data)
+        self.assertEqual(self.post(receipt_data).status_code, 200)
+        receipt = Payment.objects.get(pk=created.data["id"])
+        refund_data = self.refund(receipt)
+        with patch("apps.payments.services.create_activity_event", side_effect=RuntimeError("Timeline unavailable")):
+            self.assertEqual(self.post(refund_data).status_code, 500)
+        receipt.refresh_from_db()
+        self.assertEqual(receipt.refunded_amount, Decimal("0.00"))
+        self.assertFalse(Payment.objects.filter(original=receipt).exists())
+        self.assertEqual(FinancialEvent.objects.count(), 1)
+        self.assertEqual(AuditLog.objects.filter(entity_type="Payment").count(), 1)
+        self.assertFalse(ActivityEvent.objects.filter(event_type="client_payment_refunded").exists())
+
+        refunded = self.post(refund_data)
+        self.assertEqual(refunded.status_code, 201, refunded.data)
+        repeated = self.post(refund_data)
+        self.assertEqual(repeated.status_code, 200)
+        self.assertEqual(refunded.data["id"], repeated.data["id"])
+        self.assertEqual(Payment.objects.count(), 2)
+        self.assertEqual(FinancialEvent.objects.count(), 2)
+        self.assertEqual(AuditLog.objects.filter(entity_type="Payment").count(), 2)
+        self.assertEqual(ActivityEvent.objects.filter(event_type="client_payment_recorded").count(), 1)
+        self.assertEqual(ActivityEvent.objects.filter(event_type="client_payment_refunded").count(), 1)
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_other_currency_and_foreign_tenant_do_not_publish_new_dental_facts(self):
         self.business.business_type = Business.BusinessTypes.DENTISTRY
         self.business.currency = "USD"
