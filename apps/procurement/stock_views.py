@@ -162,8 +162,10 @@ class StockViewSet(viewsets.GenericViewSet):
         data = validated(CatalogScope, request.query_params)
         actor, business, branch = self.scoped(data)
         stock.assert_catalog(actor, business, Actions.VIEW)
-        return Response(stock.page(stock.material_rows(business, branch, search=data["search"],
-            category=data["category"], after=data["after"]), stock.material_item))
+        rows = stock.material_rows(business, branch, search=data["search"], category=data["category"], after=data["after"])
+        if stock.lot_tracking_enabled(business):
+            rows = stock.with_usable_quantity(rows, business, branch)
+        return Response(stock.page(rows, stock.catalog_material_item))
 
     @action(detail=False, methods=["get"])
     def expiry(self, request):

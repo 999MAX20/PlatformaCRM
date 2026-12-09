@@ -219,6 +219,7 @@ export const management = {
   "management.stock.syncedAt": "МойСклад жүйесіндегі барлық қойма · жаңартылды {date}",
   "management.stock.product": "Тауар",
   "management.stock.quantity": "Қоймада",
+  "stock.quantityWithoutExpiredLots": "Мерзімі өткенін қоспағанда: {quantity}",
   "management.stock.reserve": "Резервте",
   "management.stock.available": "Қолжетімді",
   "management.stock.unknown": "Дерек жоқ",

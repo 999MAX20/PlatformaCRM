@@ -3,7 +3,8 @@ import type { Id } from "../types";
 
 export const stockUnits = ["piece", "pair", "pack", "ml", "gram"] as const;
 export type StockUnit = typeof stockUnits[number];
-export type StockMaterial = { id: Id; name: string; sku: string; barcode: string; category: string; unit: StockUnit; quantity: string; revision: number };
+export type StockMaterial = { id: Id; name: string; sku: string; barcode: string; category: string; unit: StockUnit;
+  quantity: string; quantity_without_expired_lots?: string; revision: number };
 export type StockReceiptInput = { lot_code?: string; expires_on?: string; unit_cost?: string };
 export type StockLot = { lot_code: string | null; receipt_id: Id | null; expires_on: string | null; quantity: string };
 export type StockLine = { material: Id; quantity: string; revision: number; receipt_details?: StockReceiptInput;

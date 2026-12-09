@@ -124,10 +124,22 @@ def material_item(material):
             "revision": material.revision or 0}
 
 
+def catalog_material_item(material):
+    item = material_item(material)
+    if hasattr(material, "usable"):
+        item["quantity_without_expired_lots"] = str(max(material.usable or ZERO, ZERO))
+        item["quantity"] = str(material.balance or ZERO)
+    return item
+
+
 def available_material_rows(business, branch, *, search="", after=0):
     materials = material_rows(business, branch, search=search, after=after)
     if not lot_tracking_enabled(business):
         return materials.filter(balance__gt=0)
+    return with_usable_quantity(materials, business, branch).filter(usable__gt=0)
+
+
+def with_usable_quantity(materials, business, branch):
     day = timezone.localdate(timezone=ZoneInfo(business.timezone))
     expired = StockMovement.objects.filter(material=OuterRef("pk"), branch=branch, lot_tracking=True,
         kind__in=LOT_STOCK_IN, receipt_details__expires_on__lt=day)
@@ -136,7 +148,7 @@ def available_material_rows(business, branch, *, search="", after=0):
         receipt__movement__lot_tracking=True, receipt__expires_on__lt=day)
     issued_qty = issued.order_by().values("receipt__movement__material").annotate(total=net_allocated_quantity()).values("total")
     return materials.annotate(usable=F("balance") - Coalesce(Subquery(expired_qty), Value(ZERO))
-                              + Coalesce(Subquery(issued_qty), Value(ZERO))).filter(usable__gt=0)
+                              + Coalesce(Subquery(issued_qty), Value(ZERO)))
 
 
 def page(rows, render, *, with_return_origins=False):

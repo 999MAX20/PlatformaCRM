@@ -219,6 +219,7 @@ export const management = {
   "management.stock.syncedAt": "Все склады МойСклад · обновлено {date}",
   "management.stock.product": "Товар",
   "management.stock.quantity": "На складе",
+  "stock.quantityWithoutExpiredLots": "Без просрочки: {quantity}",
   "management.stock.reserve": "В резерве",
   "management.stock.available": "Доступно",
   "management.stock.unknown": "Нет данных",

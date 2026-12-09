@@ -122,7 +122,13 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
             {(row.sku || row.barcode) && <p className="management-cell-text mt-1 text-xs text-platforma-subtle" title={[row.sku, row.barcode].filter(Boolean).join(" · ")}>{[row.sku, row.barcode].filter(Boolean).join(" · ")}</p>}</td>
           <td data-label={t(headers[1])}><span className="management-cell-text" title={row.category || undefined}>{row.category || "—"}</span></td>
           <td data-label={t(headers[2])}>{t(`stock.unit.${row.unit}`)}</td>
-          <td data-label={t(headers[3])} className="management-number">{stockAmount(row.quantity, language)}</td>
+          <td data-label={t(headers[3])} className="management-number">
+            <span>{stockAmount(row.quantity, language)}</span>
+            {row.quantity_without_expired_lots !== undefined && Number(row.quantity_without_expired_lots) < Number(row.quantity) &&
+              <span className="block text-xs font-medium text-platforma-subtle">{t("stock.quantityWithoutExpiredLots", {
+                quantity: stockAmount(row.quantity_without_expired_lots, language),
+              })}</span>}
+          </td>
           <td data-label={t(headers[4])}><ActionMenu label={`${t("management.actions")} · ${row.name}`} items={[
             { key: "history", label: t("stock.history"), icon: History, onSelect: () => setEditor({ kind: "history", material: row }) },
             { key: "count-drafts", label: t("stockCount.title"), icon: ClipboardList,

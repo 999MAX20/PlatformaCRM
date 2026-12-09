@@ -219,6 +219,7 @@ export const management = {
   "management.stock.syncedAt": "All MoySklad warehouses · updated {date}",
   "management.stock.product": "Product",
   "management.stock.quantity": "In stock",
+  "stock.quantityWithoutExpiredLots": "Excluding expired: {quantity}",
   "management.stock.reserve": "Reserved",
   "management.stock.available": "Available",
   "management.stock.unknown": "No data",
