@@ -12,13 +12,14 @@ from rest_framework.test import APIClient
 
 from apps.accounts.models import User
 from apps.branches.models import Branch, BranchAccess
-from apps.businesses.models import Business, BusinessMember
+from apps.businesses.models import Business, BusinessCapability, BusinessMember
 from apps.clients.models import Client
 from apps.core.models import AuditLog
+from apps.integrations.models import BusinessConnector
 from apps.scheduling.models import Appointment
 
 from .cash_models import CashRegister, CashShift, CashShiftPayment
-from .models import Payment
+from .models import FinancialEvent, Payment
 
 
 @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
@@ -261,6 +262,53 @@ class CashShiftTests(TestCase):
         self.assertEqual(Decimal(summary.data["shifts"][0]["expected_amount"]), Decimal(75))
         self.assertTrue(AuditLog.objects.filter(business=self.business, metadata__kind="cash_shift_discrepancy_confirmed").exists())
         self.command(register_id=shift["register"]["id"], opening_amount="74.50", expected=201)
+
+    @override_settings(AI_ENABLED=False)
+    def test_manual_payment_and_cash_shift_are_independent_of_disabled_integration_sources(self):
+        BusinessCapability.objects.update_or_create(business=self.business, module_key="ai",
+            defaults={"is_enabled": False})
+        market = BusinessConnector.objects.create(business=self.business, name="Synthetic Market",
+            provider=BusinessConnector.Providers.YANDEX_MARKET, capability=BusinessConnector.Capabilities.SALES,
+            status=BusinessConnector.Statuses.DISABLED)
+        erp = BusinessConnector.objects.create(business=self.business, name="Synthetic ERP",
+            provider=BusinessConnector.Providers.ONE_C, capability=BusinessConnector.Capabilities.FINANCE,
+            status=BusinessConnector.Statuses.DISABLED)
+        self.business.financial_source_mode = "external"
+        self.business.financial_connector = erp
+        self.business.save(update_fields=["financial_source_mode", "financial_connector"])
+        shift = self.open(count="20000.00")
+        payload = self.scope | {"client": self.patient.pk, "appointment": self.visit.pk, "method": "cash",
+            "currency": "KZT", "amount": "40000.00", "occurred_at": timezone.now().isoformat(),
+            "submission_id": str(uuid4())}
+        received = self.client.post("/api/client-payments/", payload, format="json")
+        self.assertEqual(received.status_code, 201, received.data)
+        route = f"{shift['id']}/"
+        linked = self.command(route + "link/", payment_id=received.data["id"], revision=1)
+        self.assertEqual(Decimal(linked["expected_amount"]), Decimal("60000.00"))
+        closed = self.command(route + "count/", counted_amount="60000.00", revision=2)
+        self.assertEqual(closed["state"], "closed")
+        self.assertEqual(Payment.objects.get().pk, received.data["id"])
+        self.assertEqual(FinancialEvent.objects.get().payment_id, received.data["id"])
+        self.assertEqual(CashShiftPayment.objects.get().payment_id, received.data["id"])
+
+        day = str(timezone.localdate(timezone=ZoneInfo(self.business.timezone)))
+        params = self.scope | {"start": day, "end": day}
+        dashboard_url = "/api/analytics/owner-dashboard/"
+        disconnected = self.client.get(dashboard_url, params)
+        self.assertEqual(disconnected.status_code, 200, disconnected.data)
+        external = disconnected.data["financial"]
+        self.assertEqual((external["state"], external["reason"], external["net_receipts"]),
+                         ("unavailable", "unsupported_source", None))
+        self.assertEqual(set(BusinessConnector.objects.filter(pk__in=(erp.pk, market.pk)).values_list("status", flat=True)),
+                         {BusinessConnector.Statuses.DISABLED})
+
+        self.business.financial_source_mode = "manual"
+        self.business.financial_connector = None
+        self.business.save(update_fields=["financial_source_mode", "financial_connector"])
+        manual = self.client.get(dashboard_url, params)
+        self.assertEqual(manual.status_code, 200, manual.data)
+        self.assertEqual(manual.data["financial"]["state"], "available")
+        self.assertEqual(Decimal(manual.data["financial"]["net_receipts"]), Decimal("40000.00"))
 
     def test_replay_requires_current_branch_access_and_inaccessible_payments_are_rejected(self):
         shift = self.open()
