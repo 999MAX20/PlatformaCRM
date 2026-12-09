@@ -45,22 +45,33 @@ export default function ProfitLossPage() {
 function ProfitLossWorkspace({ business, user }: { business: Business; user: Id }) {
   const { t } = useI18n();
   const { setPageHeader } = usePageHeader();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const today = dateInTimeZone(new Date(), business.timezone);
-  const [filters, setFilters] = useState<ProfitLossFilters>(() => {
+  const [filters] = useState<ProfitLossFilters>(() => {
     const start = params.get("start") || "";
     const end = params.get("end") || "";
     const requestedBranch = params.get("branch") ?? "";
     const branch = /^[1-9]\d{0,18}$/.test(requestedBranch) ? requestedBranch : undefined;
+    const compareMode = params.get("compare");
+    const compareStart = params.get("compare_start") ?? "";
+    const compareEnd = params.get("compare_end") ?? "";
+    const custom = compareMode === "custom" && validRange(compareStart, compareEnd, today);
+    const scope = {
+      branch,
+      compare: compareMode === "previous" || custom,
+      ...(custom ? { compare_start: compareStart, compare_end: compareEnd } : {}),
+    };
     if (validRange(start, end, today)) {
-      return { start, end, branch, compare: false };
+      return { ...scope, start, end };
     }
     const from = new Date(`${today}T12:00:00Z`);
     from.setUTCDate(from.getUTCDate() - 29);
-    return { start: from.toISOString().slice(0, 10), end: today, branch, compare: false };
+    return { ...scope, start: from.toISOString().slice(0, 10), end: today };
   });
   const [draft, setDraft] = useState(filters);
-  const [comparison, setComparison] = useState<ComparisonOption>("none");
+  const [comparison, setComparison] = useState<ComparisonOption>(
+    filters.compare_start ? "custom" : filters.compare ? "previous" : "none",
+  );
   const [showTaxExample, setShowTaxExample] = useState(false);
   const resultPreference = `platforma.profit-loss.result:${business.id}:${user}`;
   const [resultLine, setResultLine] = useState<ResultLine>(() => {
@@ -98,13 +109,15 @@ function ProfitLossWorkspace({ business, user }: { business: Business; user: Id 
           event.preventDefault();
           if (!valid) return;
           download.reset();
-          const next = { ...draft, compare: comparison !== "none",
-            compare_start: comparison === "custom" ? draft.compare_start : undefined,
-            compare_end: comparison === "custom" ? draft.compare_end : undefined };
-          if (next.start === filters.start && next.end === filters.end && next.branch === filters.branch &&
-            next.compare === filters.compare && next.compare_start === filters.compare_start &&
-            next.compare_end === filters.compare_end) void report.refetch();
-          else setFilters(next);
+          const next = new URLSearchParams({ start: draft.start, end: draft.end });
+          if (draft.branch) next.set("branch", String(draft.branch));
+          if (comparison !== "none") next.set("compare", comparison);
+          if (comparison === "custom" && draft.compare_start && draft.compare_end) {
+            next.set("compare_start", draft.compare_start);
+            next.set("compare_end", draft.compare_end);
+          }
+          if (next.toString() === params.toString()) void report.refetch();
+          else setParams(next);
         }}>
         <DateRangePicker label={t("analyticsWorkspace.period")} today={today} max={today} allowClear={false}
           value={{ from: draft.start, to: draft.end }} onChange={({ from, to }) => setDraft({ ...draft, start: from, end: to })} />
