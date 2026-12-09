@@ -935,6 +935,7 @@ export const commerce: Record<string, string> = {
   "teamKpi.unattributed": "Facts with no assigned shares: {count}",
   "teamKpi.onlyMember": "Show only {name}",
   "personalKpi.scope": "Confirmed basis for your share. View rendered services or applied payments for the selected period.",
+  "personalKpi.controlScope": "The calculation uses sample amounts and a sample rate.",
   "personalKpi.show": "Show my basis",
   "personalKpi.total": "My confirmed basis",
   "personalKpi.count": "Confirmed facts: {count}",

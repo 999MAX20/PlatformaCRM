@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
-import { previewKpiTarget, type TargetInputs } from "../../api/kpiTargetPreview";
+import { previewKpiTarget, type TargetEstimate, type TargetInputs } from "../../api/kpiTargetPreview";
 import { Button } from "../../components/ui/Button";
 import { Surface } from "../../components/ui/Card";
 import { Input } from "../../components/ui/Input";
@@ -15,8 +15,7 @@ const sample = { target: "3000000", actual: "2520000", rate: "30", bonus: "20000
 const moneyPattern = "[0-9]{1,12}([.,][0-9]{1,2})?";
 
 export function KpiTargetPreview({ business }: { business: Id }) {
-  const { t, language } = useI18n();
-  const { money, decimal } = exactFinanceAmounts(language);
+  const { t } = useI18n();
   const [form, setForm] = useState<TargetInputs>({ target: "", actual: "", rate: "", bonus: "" });
   const estimate = useMutation({ mutationFn: (inputs: TargetInputs) => previewKpiTarget(business, {
     target: inputs.target.replace(",", "."), actual: inputs.actual.replace(",", "."),
@@ -44,15 +43,21 @@ export function KpiTargetPreview({ business }: { business: Id }) {
       <Button type="submit" isLoading={estimate.isPending}>{t("kpiTarget.calculate")}</Button>
     </form>
     {estimate.error && <ErrorState error={estimate.error} />}
-    {estimate.data && <dl aria-live="polite" className="grid gap-3 rounded-xl border border-platforma-border p-3 sm:grid-cols-2">
-      {OUTPUTS.map(key => {
-        const value = estimate.data[key];
-        return <div className="min-w-0" key={key}>
-          <dt className="text-sm text-platforma-subtle">{t(`kpiTarget.${key}`)}</dt>
-          <dd className="break-words font-semibold tabular-nums">{key === "progress" && value !== null
-            ? `${decimal(value)}%` : money(value)}</dd>
-        </div>;
-      })}
-    </dl>}
+    {estimate.data && <KpiTargetResults result={estimate.data} />}
   </Surface>;
+}
+
+export function KpiTargetResults({ result }: { result: TargetEstimate }) {
+  const { t, language } = useI18n();
+  const { money, decimal } = exactFinanceAmounts(language);
+  return <dl aria-live="polite" className="grid gap-3 rounded-xl border border-platforma-border p-3 sm:grid-cols-2">
+    {OUTPUTS.map(key => {
+      const value = result[key];
+      return <div className="min-w-0" key={key}>
+        <dt className="text-sm text-platforma-subtle">{t(`kpiTarget.${key}`)}</dt>
+        <dd className="break-words font-semibold tabular-nums">{key === "progress" && value !== null
+          ? `${decimal(value)}%` : money(value)}</dd>
+      </div>;
+    })}
+  </dl>;
 }

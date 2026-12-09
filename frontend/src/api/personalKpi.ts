@@ -1,10 +1,11 @@
 import { apiClient } from "./client";
 import type { KpiBasis } from "./kpiPreview";
+import type { TargetControlExample } from "./kpiTargetPreview";
 import type { Id } from "../types";
 
 export type PersonalKpiFilters = { start: string; end: string; basis: KpiBasis };
 type Fact = { fact: Id; posting_date: string; branch: Id; share: string; basis_amount: string };
-type PersonalKpiReport = PersonalKpiFilters & { revision: string; currency: "KZT" } & (
+type PersonalKpiReport = PersonalKpiFilters & { revision: string; currency: "KZT"; control_example?: TargetControlExample } & (
   { state: "ready"; basis_total: string | null; confirmed_count: number; review_count: number; rows: Fact[] }
   | { state: "too_many"; limit: number }
   | { state: "setup_required" }

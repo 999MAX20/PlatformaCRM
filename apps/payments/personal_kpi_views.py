@@ -20,6 +20,7 @@ from apps.core.models import AuditLog
 
 from .kpi_views import KPIBasisInput
 from .kpi_attribution_models import KPIAttributionRevision, KPIAttributionShare
+from .kpi_target_preview import target_control_example
 from .personal_kpi import personal_kpi
 
 
@@ -86,6 +87,6 @@ def personal_kpi_view(request):
             raise PersonalKPIChanged()
         response = _export(request, member, payload)
     else:
-        response = Response(payload)
+        response = Response(payload | {"control_example": target_control_example()})
     response["Cache-Control"] = "private, no-store"
     return response

@@ -1,5 +1,6 @@
 import csv
 from datetime import datetime, time, timedelta
+from decimal import Decimal
 from io import StringIO
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
@@ -82,6 +83,40 @@ class PersonalKPITests(attribution_fixture.AttributionFixture, TestCase):
         current = self.api.get(self.personal_url, historical | {"end": self.today.isoformat()})
         self.assertEqual(current.status_code, 200, current.data)
         self.assertIsNone(current.data["basis_total"])
+
+    def test_fixed_control_example_uses_personal_access_and_stays_out_of_csv(self):
+        confirmed = self.confirm_shares()
+        self.assertEqual(confirmed.status_code, 201, confirmed.data)
+        facts_before = FinancialEvent.objects.count()
+        attribution_before = KPIAttributionRevision.objects.count()
+        self.api.force_authenticate(self.other_owner)
+
+        report = self.api.get(self.personal_url, self.filters)
+        self.assertEqual(report.status_code, 200, report.data)
+        self.assertEqual(report.data["basis_total"], "10.0000")
+        example = report.data["control_example"]
+        self.assertEqual(example["inputs"], {"target": "3000000", "actual": "2520000", "rate": "30", "bonus": "200000"})
+        estimate = example["estimate"]
+        self.assertEqual((estimate["state"], estimate["currency"]), ("estimate", "KZT"))
+        self.assertEqual({key: Decimal(value) for key, value in estimate.items() if key not in {"state", "currency"}}, {
+            "progress": Decimal(84), "remaining": Decimal(480000), "percent_reward": Decimal(756000),
+            "earned_bonus": Decimal(0), "estimated_reward": Decimal(756000), "reward_at_target": Decimal(1100000),
+        })
+        empty = self.api.get(self.personal_url, self.filters | {"basis": "rendered"})
+        self.assertEqual((empty.data["rows"], empty.data["control_example"]), ([], example))
+        download = self.api.get(self.personal_url, self.filters | {"export_revision": report.data["revision"]})
+        self.assertEqual(download.status_code, 200)
+        csv_rows = list(csv.DictReader(StringIO(download.content.decode("utf-8"))))
+        self.assertEqual([row["basis_amount"] for row in csv_rows], ["10.0000", "10.0000"])
+        self.assertNotIn(b"756000", download.content)
+        self.assertEqual(FinancialEvent.objects.count(), facts_before)
+        self.assertEqual(KPIAttributionRevision.objects.count(), attribution_before)
+
+        self.other_member.is_active = False
+        self.other_member.save(update_fields=["is_active"])
+        denied = self.api.get(self.personal_url, self.filters)
+        self.assertEqual(denied.status_code, 403)
+        self.assertNotIn("control_example", denied.data)
 
     def test_unmigrated_report_explicitly_requires_setup(self):
         with patch("apps.payments.personal_kpi_views.connection.introspection.table_names", return_value=[]):

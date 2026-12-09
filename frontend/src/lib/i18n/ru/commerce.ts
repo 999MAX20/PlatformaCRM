@@ -726,6 +726,7 @@ export const commerce: Record<string, string> = {
   "teamKpi.unattributed": "Фактов без распределённых долей: {count}",
   "teamKpi.onlyMember": "Показать только {name}",
   "personalKpi.scope": "Подтверждённая база по вашей доле. Здесь видны оказанные услуги или зачтённые оплаты за выбранный период.",
+  "personalKpi.controlScope": "Расчёт выполнен на учебных суммах и ставке.",
   "personalKpi.show": "Показать мою базу",
   "personalKpi.total": "Моя подтверждённая база",
   "personalKpi.count": "Подтверждённых фактов: {count}",

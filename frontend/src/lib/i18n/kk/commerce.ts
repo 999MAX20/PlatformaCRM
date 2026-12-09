@@ -934,6 +934,7 @@ export const commerce: Record<string, string> = {
   "teamKpi.unattributed": "Үлестері бөлінбеген фактілер: {count}",
   "teamKpi.onlyMember": "Тек {name} көрсету",
   "personalKpi.scope": "Өз үлесіңіз бойынша расталған база. Таңдалған кезеңде көрсетілген қызметтерді немесе есепке алынған төлемдерді қараңыз.",
+  "personalKpi.controlScope": "Есепте оқу мысалындағы сомалар мен мөлшерлеме қолданылды.",
   "personalKpi.show": "Өз базамды көрсету",
   "personalKpi.total": "Менің расталған базам",
   "personalKpi.count": "Расталған деректер: {count}",

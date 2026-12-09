@@ -12,6 +12,8 @@ from .period_views import PeriodScope
 
 ZERO = Decimal("0.00")
 HUNDRED = Decimal("100")
+CONTROL_EXAMPLE = {"target": Decimal("3000000"), "actual": Decimal("2520000"),
+                   "rate": Decimal("30"), "bonus": Decimal("200000")}
 
 
 def estimate_target(*, target, actual, rate, bonus):
@@ -26,6 +28,13 @@ def estimate_target(*, target, actual, rate, bonus):
         "percent_reward": format(percent_reward, "f"), "earned_bonus": format(bonus_earned, "f"),
         "estimated_reward": format(percent_reward + bonus_earned, "f"),
         "reward_at_target": format(at_target, "f") if at_target is not None else None,
+    }
+
+
+def target_control_example():
+    return {
+        "inputs": {name: str(value) for name, value in CONTROL_EXAMPLE.items()},
+        "estimate": estimate_target(**CONTROL_EXAMPLE) | {"currency": "KZT"},
     }
 
 

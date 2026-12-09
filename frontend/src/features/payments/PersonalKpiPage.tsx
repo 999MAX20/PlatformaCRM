@@ -9,6 +9,7 @@ import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
 import { Surface } from "../../components/ui/Card";
 import { DateRangePicker, isCalendarDate } from "../../components/ui/DateRangePicker";
+import { Modal } from "../../components/ui/Modal";
 import { Select } from "../../components/ui/Select";
 import { EmptyState, ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { StatusNotice } from "../../components/ui/StatusNotice";
@@ -18,6 +19,7 @@ import { useI18n } from "../../lib/i18n";
 import type { Business, Id } from "../../types";
 import { useAuth } from "../auth/AuthProvider";
 import { exactFinanceAmounts } from "../analytics/financeAmounts";
+import { KpiTargetResults } from "./KpiTargetPreview";
 
 const bases = ["rendered", "allocated"] as const;
 
@@ -45,6 +47,7 @@ function PersonalKpiReport({ business, user, initial }: { business: Business; us
   const [draft, setDraft] = useState(filters);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const [showExample, setShowExample] = useState(false);
   const report = useQuery({
     queryKey: ["personal-kpi", business.id, user, filters],
     queryFn: ({ signal }) => personalKpiApi.report(business.id, filters, signal),
@@ -63,13 +66,18 @@ function PersonalKpiReport({ business, user, initial }: { business: Business; us
   const valid = isCalendarDate(draft.start) && isCalendarDate(draft.end) &&
     draft.start >= "0002-01-01" && draft.start <= draft.end && draft.end <= today;
   const data = report.isPlaceholderData || report.error ? undefined : report.data;
+  const example = data?.control_example;
   const rows = data?.state === "ready" ? data.rows.slice((page - 1) * pageSize, page * pageSize) : [];
   const { money, decimal } = exactFinanceAmounts(language);
   return <section className="min-w-0 space-y-4">
     <h1 className="text-xl font-semibold lg:sr-only">{t("personalKpi.title")}</h1>
-    <Link to="/app/account" className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4">
-      {t("account.profileEyebrow")}
-    </Link>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <Link to="/app/account" className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4">
+        {t("account.profileEyebrow")}
+      </Link>
+      {example && <Button id="personal-kpi-control-example" type="button" variant="secondary" size="lg"
+        onClick={() => setShowExample(true)}>{t("kpiTarget.controlExample")}</Button>}
+    </div>
     <Surface as="section" padding="md" className="space-y-3">
       <p className="text-sm text-platforma-subtle">{t("personalKpi.scope")}</p>
       <form className="grid items-end gap-3 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto]" onSubmit={event => {
@@ -118,5 +126,18 @@ function PersonalKpiReport({ business, user, initial }: { business: Business; us
         page={page} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize}
         previousLabel={t("pagination.previous")} nextLabel={t("pagination.next")} />}
     </Surface>}
+    {example && <Modal title={t("kpiTarget.controlExample")} open={showExample}
+      focusReturnId="personal-kpi-control-example" onClose={() => setShowExample(false)}>
+      <div className="space-y-4">
+        <p className="text-sm text-platforma-subtle">{t("personalKpi.controlScope")}</p>
+        <dl className="grid grid-cols-2 gap-3 text-sm">
+          {(["target", "actual", "rate", "bonus"] as const).map(key => <div key={key} className="min-w-0">
+            <dt className="text-platforma-subtle">{t(`kpiTarget.${key}`)}</dt>
+            <dd className="break-words font-semibold tabular-nums">{key === "rate" ? `${decimal(example.inputs[key])}%` : money(example.inputs[key])}</dd>
+          </div>)}
+        </dl>
+        <KpiTargetResults result={example.estimate} />
+      </div>
+    </Modal>}
   </section>;
 }
