@@ -19,6 +19,12 @@ import { useAuth } from "../auth/AuthProvider";
 import { exactFinanceAmounts } from "./financeAmounts";
 
 const linkStyle = "platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4";
+const comparisonOptions = ["none", "previous", "custom"] as const;
+type ComparisonOption = typeof comparisonOptions[number];
+
+function validRange(start: string, end: string, today: string) {
+  return isCalendarDate(start) && isCalendarDate(end) && start >= "0002-01-01" && start <= end && end <= today;
+}
 
 export default function ProfitLossPage() {
   const { user } = useAuth();
@@ -39,7 +45,7 @@ function ProfitLossWorkspace({ business, user }: { business: Business; user: Id 
     const end = params.get("end") || "";
     const requestedBranch = params.get("branch") ?? "";
     const branch = /^[1-9]\d{0,18}$/.test(requestedBranch) ? requestedBranch : undefined;
-    if (isCalendarDate(start) && isCalendarDate(end) && start >= "0002-01-01" && start <= end && end <= today) {
+    if (validRange(start, end, today)) {
       return { start, end, branch, compare: false };
     }
     const from = new Date(`${today}T12:00:00Z`);
@@ -47,6 +53,7 @@ function ProfitLossWorkspace({ business, user }: { business: Business; user: Id 
     return { start: from.toISOString().slice(0, 10), end: today, branch, compare: false };
   });
   const [draft, setDraft] = useState(filters);
+  const [comparison, setComparison] = useState<ComparisonOption>("none");
   const report = useQuery({ queryKey: ["finance-profit-loss", business.id, user, filters],
     queryFn: ({ signal }) => profitLossApi.report(business.id, filters, signal),
     retry: false, gcTime: 0, placeholderData: keepPreviousData });
@@ -61,33 +68,40 @@ function ProfitLossWorkspace({ business, user }: { business: Business; user: Id 
   if (report.error && ["permission", "authentication"].includes(normalizeAppError(report.error).category)) {
     return <ErrorState error={report.error} />;
   }
-  const valid = isCalendarDate(draft.start) && isCalendarDate(draft.end) &&
-    draft.start >= "0002-01-01" && draft.start <= draft.end && draft.end <= today;
+  const valid = validRange(draft.start, draft.end, today)
+    && (comparison !== "custom" || validRange(draft.compare_start ?? "", draft.compare_end ?? "", today));
   const data = report.isPlaceholderData || report.error ? undefined : report.data;
   return <section className="min-w-0 space-y-4">
     <h1 className="text-xl font-semibold lg:sr-only">{t("profitLoss.title")}</h1>
     <Link className={linkStyle} to="/app/finance">{t("financeOverview.title")}</Link>
     <Surface as="section" padding="md" className="space-y-3">
       <p className="text-sm text-platforma-subtle">{t("profitLoss.scope")}</p>
-      <form className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto_auto]"
+      <form className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"
         onSubmit={event => {
           event.preventDefault();
           if (!valid) return;
           download.reset();
-          if (draft.start === filters.start && draft.end === filters.end && draft.branch === filters.branch &&
-            draft.compare === filters.compare) void report.refetch();
-          else setFilters(draft);
+          const next = { ...draft, compare: comparison !== "none",
+            compare_start: comparison === "custom" ? draft.compare_start : undefined,
+            compare_end: comparison === "custom" ? draft.compare_end : undefined };
+          if (next.start === filters.start && next.end === filters.end && next.branch === filters.branch &&
+            next.compare === filters.compare && next.compare_start === filters.compare_start &&
+            next.compare_end === filters.compare_end) void report.refetch();
+          else setFilters(next);
         }}>
         <DateRangePicker label={t("analyticsWorkspace.period")} today={today} max={today} allowClear={false}
           value={{ from: draft.start, to: draft.end }} onChange={({ from, to }) => setDraft({ ...draft, start: from, end: to })} />
         <Select label={t("branches.branch")} value={draft.branch ?? ""} options={[
           { value: "", label: t("branches.all") }, ...(report.data?.branches ?? []).map(row => ({ value: row.id, label: row.name })),
         ]} onChange={event => setDraft({ ...draft, branch: event.target.value || undefined })} />
-        <label className="flex min-h-11 items-center gap-2 text-sm">
-          <input type="checkbox" checked={draft.compare}
-            onChange={event => setDraft({ ...draft, compare: event.target.checked })} />
-          {t("profitLoss.compare")}
-        </label>
+        <Select label={t("profitLoss.comparison")} value={comparison}
+          options={comparisonOptions.map(value => ({ value,
+            label: t(value === "previous" ? "profitLoss.compare" : `profitLoss.comparisonOptions.${value}`),
+          }))}
+          onChange={event => setComparison(event.target.value as ComparisonOption)} />
+        {comparison === "custom" && <DateRangePicker label={t("profitLoss.comparisonPeriod")} today={today} max={today}
+          allowClear={false} value={{ from: draft.compare_start ?? "", to: draft.compare_end ?? "" }}
+          onChange={({ from, to }) => setDraft({ ...draft, compare_start: from, compare_end: to })} />}
         <Button type="submit" isLoading={report.isFetching} disabled={!valid || download.isPending}>{t("financeOverview.show")}</Button>
       </form>
     </Surface>
@@ -104,7 +118,8 @@ function ProfitLossWorkspace({ business, user }: { business: Business; user: Id 
       {filters.compare && !data.previous && <StatusNotice tone="info" title={t("profitLoss.noComparison")} />}
       <div className={data.previous ? "grid gap-3 xl:grid-cols-2" : "grid gap-3"}>
         <ProfitLossFigures period={data.current} branch={data.branch} title={t("profitLoss.current")} />
-        {data.previous && <ProfitLossFigures period={data.previous} branch={data.branch} title={t("profitLoss.previous")} />}
+        {data.previous && <ProfitLossFigures period={data.previous} branch={data.branch}
+          title={t(data.comparison_mode === "custom" ? "profitLoss.comparisonPeriod" : "profitLoss.previous")} />}
       </div>
     </>}
   </section>;

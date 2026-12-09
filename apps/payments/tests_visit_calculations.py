@@ -233,8 +233,31 @@ class VisitCalculationTests(TestCase):
         self.assertEqual({(row["period"], row["line"]): row["amount"] for row in exported},
                          {(name, key): value["amount"] or "" for name, lines in (("current", current), ("previous", previous))
                           for key, value in lines.items()})
+        comparison_start = str(yesterday - timedelta(days=16))
+        custom_scope = scope | {"compare_start": comparison_start, "compare_end": str(yesterday)}
+        custom_response = self.client.get(url, custom_scope)
+        self.assertEqual(custom_response.status_code, 200, custom_response.data)
+        custom = custom_response.data
+        self.assertEqual(custom["comparison_mode"], "custom")
+        self.assertEqual((custom["previous"]["start"], custom["previous"]["end"]), (comparison_start, str(yesterday)))
+        self.assertEqual(custom["previous"]["lines"]["recognized_net"]["amount"], "150.03")
+        self.assertIsNone(custom["previous"]["lines"]["direct_costs"]["amount"])
+        custom_export = self.client.get(url, custom_scope | {"export_revision": custom["revision"]})
+        self.assertEqual(custom_export.status_code, 200)
+        custom_rows = [row for row in csv.DictReader(StringIO(custom_export.content.decode("utf-8")))
+                       if row["period"] == "comparison"]
+        self.assertEqual({row["start"] for row in custom_rows}, {comparison_start})
+        self.assertEqual(next(row for row in custom_rows if row["line"] == "recognized_net")["amount"], "150.03")
+        self.assertEqual(self.client.get(url, custom_scope | {"export_revision": result.data["revision"]}).status_code, 409)
+        self.assertEqual(self.client.get(url, scope | {"compare_start": comparison_start}).status_code, 400)
+        self.assertEqual(self.client.get(url, custom_scope | {"compare": "false"}).status_code, 400)
+        self.assertEqual(self.client.get(url, custom_scope | {"compare_end": str(today + timedelta(days=1))}).status_code, 400)
+        self.assertEqual(self.client.get(url, custom_scope | {"compare_start": str(today)}).status_code, 400)
+
         other_branch = Branch.objects.create(business=self.business, name="Synthetic other branch")
         self.assertEqual(self.client.get(url, export_request | {"branch": other_branch.pk}).status_code, 409)
+        separate = self.client.get(url, custom_scope | {"branch": other_branch.pk}).data
+        self.assertIsNone(separate["previous"]["lines"]["recognized_net"]["amount"])
         self.client.force_authenticate(self.doctor)
         self.assertEqual(self.client.get(url, export_request).status_code, 403)
 

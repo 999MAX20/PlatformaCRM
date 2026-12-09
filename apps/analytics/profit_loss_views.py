@@ -25,6 +25,14 @@ from .workspace import workspace_period
 
 class ProfitLossScope(OverviewScope):
     compare = serializers.BooleanField(required=False, default=False)
+    compare_start = serializers.DateField(required=False)
+    compare_end = serializers.DateField(required=False)
+
+    def validate(self, data):
+        comparison_keys = {"compare_start", "compare_end"} & data.keys()
+        if comparison_keys and (len(comparison_keys) != 2 or not data["compare"]):
+            raise ValidationError({"compare_start": "Enable comparison and provide both comparison dates."})
+        return super().validate(data)
 
 
 class ProfitLossChanged(APIException):
@@ -41,8 +49,9 @@ def _export(request, business, payload):
         period = payload[name]
         if period is None:
             continue
+        label = "comparison" if name == "previous" and payload.get("comparison_mode") == "custom" else name
         for line, value in period["lines"].items():
-            writer.writerow([name, period["start"], period["end"], payload["branch"], payload["currency"],
+            writer.writerow([label, period["start"], period["end"], payload["branch"], payload["currency"],
                              line, value["amount"], value["state"], value["count"], value["unknown"]])
             count += 1
     response = HttpResponse(buffer.getvalue(), content_type="text/csv; charset=utf-8")
@@ -61,14 +70,26 @@ def profit_loss_report(request):
     data = form.validated_data
     business = scoped_period_business(request.user, data["business"])
     start, end = workspace_period(business, data)
-    if end > timezone.localdate(timezone=ZoneInfo(business.timezone)):
+    today = timezone.localdate(timezone=ZoneInfo(business.timezone))
+    if end > today:
         raise ValidationError({"end": "Select an end date through today in the business timezone."})
+    comparison = None
+    if "compare_start" in data:
+        try:
+            comparison = workspace_period(business, {"start": data["compare_start"], "end": data["compare_end"]})
+        except ValidationError as exc:
+            raise ValidationError({"compare_start": exc.detail}) from exc
+        if comparison[1] > today:
+            raise ValidationError({"compare_end": "Select a comparison end date through today in the business timezone."})
     branch = data.get("branch")
     branches = list(accessible_branches(request.user, business).order_by("name", "pk").values("id", "name"))
     if branch is not None and not any(row["id"] == branch for row in branches):
         raise ValidationError({"branch": "Select an available branch."})
     payload = accrual_profit_loss(business, start=start, end=end, branch=branch, compare=data["compare"],
+                                  comparison=comparison,
                                   show_materials=catalog_allowed(request.user, business, Actions.VIEW))
+    if comparison is not None:
+        payload["comparison_mode"] = "custom"
     payload.update({"branch": branch, "currency": business.currency})
     payload["revision"] = canonical_request_hash([business.pk, payload])
     payload["branches"] = branches

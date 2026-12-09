@@ -37,13 +37,15 @@ def _report_lines(business, start, end, branch, show_materials):
     }
 
 
-def accrual_profit_loss(business, *, start, end, branch, show_materials, compare):
+def accrual_profit_loss(business, *, start, end, branch, show_materials, compare, comparison=None):
     def period(first, last):
         return {"start": first.isoformat(), "end": last.isoformat(),
                 "lines": _report_lines(business, first, last, branch, show_materials)}
 
     previous = None
     prior_ordinal = start.toordinal() - (end - start).days - 1
-    if compare and prior_ordinal >= date(2, 1, 1).toordinal():
+    if comparison is not None:
+        previous = period(*comparison)
+    elif compare and prior_ordinal >= date(2, 1, 1).toordinal():
         previous = period(date.fromordinal(prior_ordinal), start - timedelta(days=1))
     return {"current": period(start, end), "previous": previous}

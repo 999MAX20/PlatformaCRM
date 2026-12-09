@@ -5,11 +5,11 @@ import type { FinanceOverviewFilters } from "../types/analyticsWorkspace";
 export const profitLossLines = ["charges", "reversals", "recognized_net", "discounts", "material_costs", "direct_costs",
   "gross_result", "operating_costs", "operating_result", "tax", "net_result"] as const;
 export type ProfitLossLine = typeof profitLossLines[number];
-export type ProfitLossFilters = FinanceOverviewFilters & { compare: boolean };
+export type ProfitLossFilters = FinanceOverviewFilters & { compare: boolean; compare_start?: string; compare_end?: string };
 type ReportLine = { amount: string | null; count: number | null; unknown: number | null;
   state: "empty" | "partial" | "unknown" | "access_limited" | "too_many" };
 export type ProfitLossPeriod = { start: string; end: string; lines: Record<ProfitLossLine, ReportLine> };
-type ProfitLossReport = { current: ProfitLossPeriod; previous: ProfitLossPeriod | null; branch: Id | null;
+type ProfitLossReport = { current: ProfitLossPeriod; previous: ProfitLossPeriod | null; comparison_mode?: "custom"; branch: Id | null;
   currency: string; branches: { id: Id; name: string }[]; revision: string };
 const url = "/api/analytics/reports/profit-loss/";
 
