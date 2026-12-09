@@ -119,6 +119,52 @@ class StockTransferTests(StockTransferFixtures, TestCase):
         self.assertEqual(report.data["quality"]["fields"]["supplier"], {"known": 0, "applicable": 0})
         self.assertEqual(self.api.get("/api/stock/expiry/", scope | {"supplier": "missing"}).data["items"], [])
 
+    def test_partial_receipts_preserve_stock_price_and_progress(self):
+        sent = self.dispatch()
+        self.assertEqual(sent.status_code, 201, sent.data)
+        transfer = sent.data["id"]
+        self.assertEqual(self.receive(transfer, quantity="1").status_code, 400)
+        self.assertEqual(self.receive(transfer, quantity="4", expected_received="0").status_code, 400)
+        self.assertEqual(self.receive(transfer, quantity="0.5", expected_received="0").status_code, 400)
+        first = {"quantity": "1", "expected_received": "0"}
+        with patch("apps.procurement.stock_transfers.partial_receipts_available", return_value=False):
+            self.assertFalse(self.history(self.branch).data["partial_receipts_available"])
+            self.assertEqual(self.receive(transfer, **first).status_code, 409)
+        partial = self.receive(transfer, key="partial-first", **first)
+        self.assertEqual(partial.status_code, 201, partial.data)
+        self.assertEqual((partial.data["state"], Decimal(partial.data["received_quantity"]),
+                          Decimal(partial.data["in_transit_quantity"])), ("in_transit", 1, 2))
+        self.assertEqual((self.balance(self.branch), self.balance(self.other_branch)), (2, 1))
+        self.assertEqual(self.history(self.branch, state="in_transit").data["items"], [partial.data])
+        self.assertEqual(self.history(self.other_branch, state="received").data["items"], [])
+        self.assertEqual(self.receive(transfer, **first).status_code, 409)
+        self.assertEqual(self.receive(transfer, key="partial-first", **(first | {"quantity": "2"})).status_code, 409)
+
+        previous_count = StockMovement.objects.count()
+        self.api.raise_request_exception = False
+        with patch("apps.procurement.stock_transfers.write_actor_audit_log", side_effect=RuntimeError("Audit unavailable")):
+            self.assertEqual(self.receive(transfer, key="rest").status_code, 500)
+        self.assertEqual(StockMovement.objects.count(), previous_count)
+        self.assertEqual(self.history(self.branch).data["items"], [partial.data])
+
+        completed = self.receive(transfer, key="rest")
+        self.assertEqual(completed.status_code, 201, completed.data)
+        self.assertEqual((completed.data["state"], Decimal(completed.data["received_quantity"]),
+                          Decimal(completed.data["in_transit_quantity"])), ("received", 3, 0))
+        self.assertEqual(self.receive(transfer, key="partial-first", **first).data, completed.data)
+        self.assertEqual(self.receive(transfer, quantity="1", expected_received="3").status_code, 409)
+        self.assertEqual(self.history(self.other_branch, state="in_transit").data["items"], [])
+        self.assertEqual((self.balance(self.branch), self.balance(self.other_branch)), (2, 3))
+        parts = StockReceiptDetails.objects.filter(movement__kind=StockMovement.Kinds.TRANSFER_IN).order_by("movement_id")
+        self.assertEqual([(row.movement.quantity - row.movement.previous, row.lot_code, row.expires_on,
+                           row.unit_cost, row.currency) for row in parts], [
+            (1, "=COUNT-LOT", self.receipt.receipt_details.expires_on, Decimal("12.50"), "KZT"),
+            (2, "=COUNT-LOT", self.receipt.receipt_details.expires_on, Decimal("12.50"), "KZT"),
+        ])
+        self.assertEqual(StockTransfer.objects.get(pk=transfer).receipt_parts.get().movement_id, parts[0].movement_id)
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
+
     def test_wrong_branch_revoked_access_invalid_numbers_and_audit_rollback(self):
         foreign = Branch.objects.create(business=self.other_business, name="Other business")
         self.assertEqual(self.dispatch(destination=foreign.pk).status_code, 404)
@@ -177,3 +223,15 @@ class ConcurrentStockTransferTests(StockTransferFixtures, TransactionTestCase):
         self.assertEqual(self.run_pair(lambda **options: self.receive(transfer.pk, **options)), [200, 201])
         self.assertEqual((self.balance(self.branch), self.balance(self.other_branch)), (Decimal(2), Decimal(3)))
         self.assertEqual(StockMovement.objects.filter(kind=StockMovement.Kinds.TRANSFER_IN).count(), 1)
+
+    def test_parallel_parts_from_the_same_progress_only_accept_one(self):
+        transfer = self.dispatch().data["id"]
+        self.assertEqual(self.run_pair(lambda **options: self.receive(
+            transfer, quantity="1", expected_received="0", **options,
+        )), [201, 409])
+        self.assertEqual(self.balance(self.other_branch), Decimal(1))
+        self.assertEqual(self.run_pair(lambda **options: self.receive(
+            transfer, quantity="2", expected_received="1", **options,
+        )), [201, 409])
+        self.assertEqual(self.balance(self.other_branch), Decimal(3))
+        self.assertEqual(StockMovement.objects.filter(kind=StockMovement.Kinds.TRANSFER_IN).count(), 2)

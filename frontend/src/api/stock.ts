@@ -71,24 +71,28 @@ export type StockTransferState = "in_transit" | "received";
 export type StockTransfer = {
   id: Id; material: string; unit: StockUnit; origin: Id; origin_name: string; destination: Id; destination_name: string;
   quantity: string; reason: string; lot_code: string | null; expires_on: string | null; state: StockTransferState;
+  received_quantity: string; in_transit_quantity: string;
   dispatched_at: string; dispatched_movement: Id; received_at: string | null; received_movement: Id | null;
 };
 
 const transferRoot = "/api/stock-transfers/";
 type TransferLot = { receipt: Id; lot_code: string | null; expires_on: string | null; quantity: string };
+export type StockTransferReceipt = { quantity: string; expected_received: string };
 
 export const stockTransferApi = {
   history: async (business: Id, branch: Id, state: StockTransferState | "", before?: number, signal?: AbortSignal) =>
-    (await apiClient.get<StockPage<StockTransfer> & { state: "ready" | "setup_required"; can_manage: boolean }>(transferRoot,
+    (await apiClient.get<StockPage<StockTransfer> & {
+      state: "ready" | "setup_required"; can_manage: boolean; partial_receipts_available?: boolean;
+    }>(transferRoot,
       { params: { business, branch, state: state || undefined, before }, signal })).data,
   lots: async (business: Id, branch: Id, material: Id, after: number, signal?: AbortSignal) =>
     (await apiClient.get<StockPage<TransferLot> & { revision: number }>(`${transferRoot}lots/`,
       { params: { business, branch, material, after }, signal })).data,
   dispatch: async (business: Id, branch: Id, data: { destination: Id; receipt: Id; revision: number; quantity: string; reason: string }, key: string) =>
     (await apiClient.post<StockTransfer>(transferRoot, { business, branch, ...data }, keyHeaders(key))).data,
-  receive: async (business: Id, branch: Id, transfer: Id, key: string) =>
+  receive: async (business: Id, branch: Id, transfer: Id, key: string, receipt?: StockTransferReceipt) =>
     (await apiClient.post<StockTransfer>(`${transferRoot}${transfer}/receive/`,
-      { business, branch, physically_confirmed: true }, keyHeaders(key))).data,
+      { business, branch, physically_confirmed: true, ...receipt }, keyHeaders(key))).data,
 };
 
 export const stockCountApi = {

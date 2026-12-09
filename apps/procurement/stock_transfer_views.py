@@ -38,6 +38,14 @@ class DispatchInput(BranchScope):
 
 class ReceiveInput(BranchScope):
     physically_confirmed = serializers.BooleanField()
+    quantity = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=Decimal("0.001"), required=False)
+    expected_received = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=Decimal("0.000"),
+                                                 required=False)
+
+    def validate(self, data):
+        if ("quantity" in data) != ("expected_received" in data):
+            raise ValidationError("Supply both the accepted quantity and the last confirmed quantity.")
+        return data
 
 
 class StockTransferViewSet(viewsets.GenericViewSet):
@@ -57,7 +65,10 @@ class StockTransferViewSet(viewsets.GenericViewSet):
         actor = self.request.user
         result = stock.idempotent_stock_command(actor=actor, business=business, action=name,
             key=self.request.headers.get("Idempotency-Key"), payload=data, operation=operation)
-        row = get_object_or_404(stock_transfers.transfers_for(actor, business, branch), pk=result.data["id"])
+        rows = stock_transfers.transfers_for(actor, business, branch)
+        if stock_transfers.partial_receipts_available():
+            rows = stock_transfers.with_received_parts(rows)
+        row = get_object_or_404(rows, pk=result.data["id"])
         return Response(stock_transfers.transfer_item(row), status=result.status_code, headers=NO_STORE)
 
     def list(self, request):
@@ -70,10 +81,14 @@ class StockTransferViewSet(viewsets.GenericViewSet):
             rows = rows.filter(pk__lt=data["before"])
         if "state" in data:
             rows = rows.filter(received__isnull=data["state"] == "in_transit")
+        partial_available = stock_transfers.partial_receipts_available()
+        if partial_available:
+            rows = stock_transfers.with_received_parts(rows)
         can_manage = (stock.catalog_allowed(actor, business, Actions.UPDATE) and stock.receipt_details_enabled(business)
                       and not stock.external_authority_enabled(business))
-        return Response(stock.page(rows, stock_transfers.transfer_item) | {"state": "ready", "can_manage": can_manage},
-                        headers=NO_STORE)
+        return Response(stock.page(rows, stock_transfers.transfer_item) | {
+            "state": "ready", "can_manage": can_manage, "partial_receipts_available": partial_available,
+        }, headers=NO_STORE)
 
     @action(detail=False, methods=["get"])
     def lots(self, request):
@@ -106,4 +121,5 @@ class StockTransferViewSet(viewsets.GenericViewSet):
         scope = data | {"transfer": identifier}
         return self.command(business, branch, "transfer_receive", scope, lambda: stock_transfers.receive(
             actor, business, destination=branch, transfer_id=identifier, physically_confirmed=data["physically_confirmed"],
+            quantity=data.get("quantity"), expected_received=data.get("expected_received"),
         ))

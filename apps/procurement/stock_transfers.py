@@ -2,7 +2,7 @@
 from zoneinfo import ZoneInfo
 
 from django.db import connection, transaction
-from django.db.models import F, Q
+from django.db.models import F, OuterRef, Q, Subquery, Sum
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -16,11 +16,18 @@ from apps.core.models import AuditLog
 
 from . import stock
 from .stock_lots import reconciled_lots, remaining_lots
-from .stock_models import LOT_STOCK_IN, StockLotAllocation, StockMaterial, StockMovement, StockReceiptDetails, StockTransfer
+from .stock_models import (
+    LOT_STOCK_IN, StockLotAllocation, StockMaterial, StockMovement, StockReceiptDetails,
+    StockTransfer, StockTransferReceiptPart,
+)
 
 
 def available():
     return StockTransfer._meta.db_table in connection.introspection.table_names()
+
+
+def partial_receipts_available():
+    return StockTransferReceiptPart._meta.db_table in connection.introspection.table_names()
 
 
 def assert_can_move(actor, business):
@@ -43,14 +50,24 @@ def transfers_for(actor, business, branch):
     ).select_related("dispatched__branch", "dispatched__material", "destination", "received", "source_lot").order_by("-pk")
 
 
+def with_received_parts(rows):
+    totals = StockTransferReceiptPart.objects.filter(transfer_id=OuterRef("pk")).order_by().values("transfer_id")
+    return rows.annotate(partial_quantity=Subquery(
+        totals.annotate(total=Sum(F("movement__quantity") - F("movement__previous"))).values("total"),
+    ))
+
+
 def transfer_item(row):
     sent = row.dispatched
+    quantity = sent.previous - sent.quantity
+    received_quantity = quantity if row.received_id else getattr(row, "partial_quantity", None) or stock.ZERO
     return {
         "id": row.pk, "material": sent.material.name, "unit": sent.material.unit,
         "origin": sent.branch_id, "origin_name": sent.branch.name,
         "destination": row.destination_id, "destination_name": row.destination.name,
         "lot_code": row.source_lot.lot_code, "expires_on": row.source_lot.expires_on,
-        "quantity": str(sent.previous - sent.quantity), "reason": sent.reason,
+        "quantity": str(quantity), "reason": sent.reason,
+        "received_quantity": str(received_quantity), "in_transit_quantity": str(quantity - received_quantity),
         "state": "received" if row.received_id else "in_transit",
         "dispatched_movement": sent.pk, "dispatched_at": sent.created_at,
         "received_movement": row.received_id, "received_at": row.received.created_at if row.received_id else None,
@@ -109,7 +126,7 @@ def dispatch(actor, business, *, origin, destination, receipt, quantity, revisio
 
 
 @transaction.atomic
-def receive(actor, business, *, destination, transfer_id, physically_confirmed):
+def receive(actor, business, *, destination, transfer_id, physically_confirmed, quantity=None, expected_received=None):
     stock.assert_catalog(actor, business, Actions.UPDATE)
     assert_branch_access(actor, business, destination, active=True)
     stock.assert_internal_authority(business)
@@ -120,23 +137,44 @@ def receive(actor, business, *, destination, transfer_id, physically_confirmed):
     if not physically_confirmed:
         raise ValidationError({"physically_confirmed": "Confirm the physical receipt of the lot."})
     if transfer.received_id is not None:
+        if quantity is not None:
+            raise InvalidTransition("The transfer has already been received. Refresh the transfer.")
         return CRMCommandResult(data={"id": transfer.pk}, status_code=200, resource=transfer)
+    partial_available = partial_receipts_available()
+    if quantity is not None and not partial_available:
+        raise InvalidTransition("Install support for partial stock receipts.")
+    already_received = stock.ZERO
+    if partial_available:
+        already_received = transfer.receipt_parts.aggregate(
+            total=Sum(F("movement__quantity") - F("movement__previous")),
+        )["total"] or stock.ZERO
+    if expected_received is not None and expected_received != already_received:
+        raise InvalidTransition("The received quantity has changed. Refresh the transfer.")
     sent = transfer.dispatched
     material = StockMaterial.objects.select_for_update().get(pk=sent.material_id, business=business)
     allocation = get_object_or_404(StockLotAllocation, movement=sent, receipt=transfer.source_lot_id)
+    outstanding = allocation.quantity - already_received
+    accepted = outstanding if quantity is None else quantity
+    if accepted <= stock.ZERO or accepted > outstanding:
+        raise ValidationError({"quantity": "Confirm a positive quantity up to the quantity in transit."})
+    stock.quantity_valid(material, accepted)
     last = StockMovement.objects.filter(material=material, branch=destination).order_by("-pk").first()
     previous = last.quantity if last else stock.ZERO
-    balance = previous + allocation.quantity
+    balance = previous + accepted
     stock.quantity_valid(material, balance)
     movement = StockMovement.objects.create(material=material, branch=destination, actor=actor,
         kind=StockMovement.Kinds.TRANSFER_IN, previous=previous, quantity=balance, lot_tracking=True)
     source = transfer.source_lot
     StockReceiptDetails.objects.create(movement=movement, lot_code=source.lot_code, expires_on=source.expires_on,
                                       unit_cost=allocation.unit_cost, currency=allocation.currency)
-    transfer.received = movement
-    transfer.save(update_fields=["received"])
+    if accepted == outstanding:
+        transfer.received = movement
+        transfer.save(update_fields=["received"])
+    else:
+        StockTransferReceiptPart.objects.create(transfer=transfer, movement=movement)
     write_actor_audit_log(actor=actor, business=business, instance=transfer, action=AuditLog.Actions.UPDATE, metadata={
         "kind": "stock_transfer_received", "origin": sent.branch_id, "destination": destination.pk,
-        "dispatch_movement": sent.pk, "receipt_movement": movement.pk,
+        "dispatch_movement": sent.pk, "receipt_movement": movement.pk, "quantity": str(accepted),
+        "in_transit_quantity": str(outstanding - accepted),
     })
     return CRMCommandResult(data={"id": transfer.pk}, status_code=201, resource=transfer)

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { stockTransferApi, type StockMaterial, type StockTransfer, type StockTransferState } from "../../api/stock";
+import { normalizeAppError } from "../../api/appError";
+import { stockTransferApi, type StockMaterial, type StockTransfer, type StockTransferReceipt, type StockTransferState } from "../../api/stock";
 import { useActionConfirm } from "../../components/actions/ActionConfirmProvider";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
@@ -23,9 +24,8 @@ export function StockTransfersDialog({ business, branch, timezone, onClose }: Di
   const { t, language } = useI18n();
   const [state, setState] = useState<StockTransferState | "">("");
   const [cursors, setCursors] = useState([0]);
-  const [receipt, setReceipt] = useState<Id>();
+  const [receipt, setReceipt] = useState<StockTransfer>();
   const cache = useQueryClient();
-  const confirm = useActionConfirm();
   const key = useStockKey();
   const query = useQuery({
     queryKey: ["stock", "transfers", business, branch, state, cursors.at(-1)],
@@ -33,9 +33,10 @@ export function StockTransfersDialog({ business, branch, timezone, onClose }: Di
     retry: false, gcTime: 0,
   });
   const receive = useMutation({
-    mutationFn: (row: StockTransfer) => stockTransferApi.receive(business, branch, row.id, key([business, branch, row.id])),
+    mutationFn: ({ transfer, part }: { transfer: Id; part?: StockTransferReceipt }) =>
+      stockTransferApi.receive(business, branch, transfer, key([business, branch, transfer, part]), part),
     onSuccess: async row => {
-      setReceipt(row.id);
+      setReceipt(row);
       await Promise.all(stockChanges.map(name => cache.invalidateQueries({ queryKey: [name] })));
     },
   });
@@ -44,8 +45,13 @@ export function StockTransfersDialog({ business, branch, timezone, onClose }: Di
     <div className="space-y-3">
       {query.isPending && <LoadingState />}
       {query.error && <ErrorState inFlow error={query.error} onReadRetry={() => query.refetch()} />}
-      {receive.error && <ErrorState inFlow error={receive.error} />}
-      {receipt !== undefined && <StatusNotice tone="success" title={t("stockTransfer.receivedNotice", { id: receipt })} />}
+      {receive.error && <ErrorState inFlow error={receive.error}
+        onReadRetry={normalizeAppError(receive.error).status === 409 ? async () => {
+          const result = await query.refetch();
+          if (!result.error) receive.reset();
+        } : undefined} />}
+      {receipt && <StatusNotice tone="success" title={t(receipt.state === "received"
+        ? "stockTransfer.receivedNotice" : "stockTransfer.partialNotice", { id: receipt.id })} />}
       {data?.state === "setup_required" && <StatusNotice tone="info" title={t("stockTransfer.setup")} />}
       {data?.state === "ready" && <>
         <Select label={t("stockTransfer.status")} value={state} disabled={receive.isPending}
@@ -60,15 +66,19 @@ export function StockTransfersDialog({ business, branch, timezone, onClose }: Di
               {row.lot_code && <p className="break-words text-sm text-platforma-subtle">{t("stock.lotCode")} · {row.lot_code}</p>}
               {row.expires_on && <p className="text-sm text-platforma-subtle">{t("stock.expiresOn")} · {formatDate(row.expires_on, "UTC", language)}</p>}
               <p className="text-sm text-platforma-subtle">№ {row.id} · {t(`stockTransfer.${row.state}`)} · {formatDateTime(row.received_at ?? row.dispatched_at, timezone, true, language)}</p>
+              {row.state === "in_transit" && Number(row.received_quantity) > 0 &&
+                <p className="text-sm text-platforma-subtle">{t("stockTransfer.progress", {
+                  received: stockAmount(row.received_quantity, language),
+                  remaining: stockAmount(row.in_transit_quantity, language),
+                  unit: t(`stock.unit.${row.unit}`),
+                })}</p>}
               <p className="break-words text-sm text-platforma-subtle">{row.reason}</p>
             </div>
             {data.can_manage && row.state === "in_transit" && row.destination === branch &&
-              <Button variant="secondary" disabled={receive.isPending} isLoading={receive.isPending && receive.variables?.id === row.id}
-                onClick={async () => {
-                  const result = await confirm({ title: t("stockTransfer.confirmReceipt", { id: row.id }),
-                    description: t("stockTransfer.confirmDescription"), confirmLabel: t("stockTransfer.accept") });
-                  if (result.confirmed) receive.mutate(row);
-                }}>{t("stockTransfer.accept")}</Button>}
+              <TransferReceiptControl key={`${row.id}:${row.received_quantity}`} row={row}
+                partialAvailable={data.partial_receipts_available === true} disabled={receive.isPending}
+                saving={receive.isPending && receive.variables?.transfer === row.id}
+                onReceive={part => receive.mutate({ transfer: row.id, part })} />}
           </li>)}
         </ul> : <EmptyState title={t("stockTransfer.empty")} />}
         <CursorButtons cursors={cursors} next={data.next}
@@ -76,6 +86,38 @@ export function StockTransfersDialog({ business, branch, timezone, onClose }: Di
       </>}
     </div>
   </Modal>;
+}
+
+function TransferReceiptControl({ row, partialAvailable, disabled, saving, onReceive }: {
+  row: StockTransfer;
+  partialAvailable: boolean;
+  disabled: boolean;
+  saving: boolean;
+  onReceive: (part?: StockTransferReceipt) => void;
+}) {
+  const { t, language } = useI18n();
+  const confirm = useActionConfirm();
+  const [quantity, setQuantity] = useState(row.in_transit_quantity);
+  const step = quantityStep(row.unit);
+  const valid = /^(?:\d{1,9}(?:\.\d{1,3})?|\.\d{1,3})$/.test(quantity) &&
+    Number(quantity) >= Number(step) && Number(quantity) <= Number(row.in_transit_quantity) &&
+    (step !== "1" || Number.isInteger(Number(quantity)));
+
+  return <div className="w-full max-w-56 space-y-2">
+    {partialAvailable && <Input label={t("stockTransfer.receiveQuantity")} type="number" value={quantity}
+      min={step} max={row.in_transit_quantity} step={step} disabled={disabled}
+      onChange={event => setQuantity(event.target.value)} />}
+    <Button variant="secondary" disabled={disabled || (partialAvailable && !valid)} isLoading={saving}
+      onClick={async () => {
+        const part = partialAvailable ? { quantity, expected_received: row.received_quantity } : undefined;
+        const result = await confirm({ title: t("stockTransfer.confirmReceipt", { id: row.id }),
+          description: part ? t("stockTransfer.confirmQuantity", {
+            quantity: stockAmount(quantity, language), unit: t(`stock.unit.${row.unit}`),
+          }) : t("stockTransfer.confirmDescription"),
+          confirmLabel: t("stockTransfer.accept") });
+        if (result.confirmed) onReceive(part);
+      }}>{t("stockTransfer.accept")}</Button>
+  </div>;
 }
 
 export function StockTransferDispatchDialog({ business, branch, branches, material, onClose, onDispatched }: DialogScope & {

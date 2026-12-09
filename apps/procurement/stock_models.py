@@ -128,3 +128,8 @@ class StockTransfer(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=["business", "destination", "-id"], name="stock_transfer_destination")]
+
+
+class StockTransferReceiptPart(models.Model):
+    transfer = models.ForeignKey(StockTransfer, on_delete=models.PROTECT, related_name="receipt_parts")
+    movement = models.OneToOneField(StockMovement, on_delete=models.PROTECT, related_name="transfer_receipt_part")
