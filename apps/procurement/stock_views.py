@@ -6,7 +6,7 @@ from django.http import HttpResponse
 
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -73,16 +73,17 @@ class MovementLine(StrictSerializer):
     revision = serializers.IntegerField(min_value=0)
 
 
+def validate_printable_supplier_name(value):
+    if value is not None and not value.isprintable():
+        raise ValidationError("Use a single-line supplier name.")
+
+
 class ReceiptDetailsInput(StrictSerializer):
     lot_code = serializers.CharField(max_length=80, required=False)
     expires_on = serializers.DateField(required=False)
     unit_cost = serializers.DecimalField(max_digits=14, decimal_places=4, min_value=Decimal(0), required=False)
-    supplier_name = serializers.CharField(max_length=80, required=False, allow_null=True)
-
-    def validate_supplier_name(self, value):
-        if value is not None and not value.isprintable():
-            raise ValidationError("Use a single-line supplier name.")
-        return value
+    supplier_name = serializers.CharField(max_length=80, required=False, allow_null=True,
+                                          validators=[validate_printable_supplier_name])
 
 
 class ReceiptExpiryInput(BranchScope):
@@ -102,6 +103,12 @@ class ReceiptOpeningInput(BranchScope):
 class ReceiptLotCodeInput(BranchScope):
     receipt = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
     lot_code = serializers.RegexField(r"^[^\r\n]+$", max_length=80)
+    reason = serializers.CharField(max_length=250)
+
+
+class ReceiptSupplierInput(BranchScope):
+    receipt = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
+    supplier_name = serializers.CharField(max_length=80, validators=[validate_printable_supplier_name])
     reason = serializers.CharField(max_length=250)
 
 
@@ -290,6 +297,17 @@ class StockViewSet(viewsets.GenericViewSet):
         return self.command(business, "clarify_receipt_lot_code", data | {"material": material_id},
             lambda: stock_receipt_expiry.clarify_receipt_lot_code(actor=actor, business=business, branch=branch,
                 material_id=material_id, receipt_id=data["receipt"], lot_code=data["lot_code"], reason=data["reason"]))
+
+    @action(detail=True, methods=["post"], url_path="receipt-supplier")
+    def receipt_supplier(self, request, pk=None):
+        material_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807).run_validation(pk)
+        data = validated(ReceiptSupplierInput, request.data)
+        actor, business, branch = self.scoped(data)
+        stock_receipt_expiry.assert_receipt_supplier_access(actor, business, branch)
+        return self.command(business, "clarify_receipt_supplier", data | {"material": material_id},
+            lambda: stock_receipt_expiry.clarify_receipt_supplier(actor=actor, business=business, branch=branch,
+                material_id=material_id, receipt_id=data["receipt"], supplier_name=data["supplier_name"],
+                reason=data["reason"]))
 
     @action(detail=True, methods=["post"], url_path="receipt-opening")
     def receipt_opening(self, request, pk=None):

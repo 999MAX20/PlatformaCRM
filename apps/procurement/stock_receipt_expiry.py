@@ -15,7 +15,7 @@ from apps.core.idempotency import CRMCommandResult
 from apps.core.models import AuditLog
 
 from . import stock
-from .stock_models import StockLotAllocation, StockMaterial, StockMovement, StockReceiptDetails
+from .stock_models import StockLotAllocation, StockMaterial, StockMovement, StockReceiptDetails, StockReceiptSupplier
 
 
 class ReceiptExpiryReviewRequired(DomainAPIException):
@@ -39,12 +39,25 @@ class ReceiptLotCodeReviewRequired(DomainAPIException):
     category = "conflict"
 
 
+class ReceiptSupplierReviewRequired(DomainAPIException):
+    status_code = 409
+    default_detail = "A supplier has already been confirmed for this receipt."
+    error_code = "stock_receipt_supplier_review"
+    category = "conflict"
+
+
 def assert_receipt_metadata_access(actor, business, branch, *, field="expires_on"):
     stock.assert_catalog(actor, business, Actions.UPDATE)
     assert_branch_access(actor, business, branch, active=True)
     stock.assert_internal_authority(business)
     if not stock.receipt_details_enabled(business):
         raise ValidationError({field: "stock_receipt_details_unavailable"})
+
+
+def assert_receipt_supplier_access(actor, business, branch):
+    assert_receipt_metadata_access(actor, business, branch, field="supplier_name")
+    if not stock.receipt_suppliers_available():
+        raise ValidationError({"supplier_name": "stock_receipt_details_unavailable"})
 
 
 def _locked_receipt(business, branch, material_id, receipt_id):
@@ -93,6 +106,26 @@ def clarify_receipt_lot_code(*, actor, business, branch, material_id, receipt_id
         metadata={"kind": stock.RECEIPT_LOT_CODE_AUDIT_KIND, "branch_id": branch.pk, "previous_lot_code": previous,
                   "lot_code": lot_code, "reason": reason})
     return CRMCommandResult(data={"receipt_id": receipt.pk, "lot_code": lot_code}, status_code=200, resource=receipt)
+
+
+@transaction.atomic
+def clarify_receipt_supplier(*, actor, business, branch, material_id, receipt_id, supplier_name, reason):
+    assert_receipt_supplier_access(actor, business, branch)
+    receipt = _locked_receipt(business, branch, material_id, receipt_id)
+    supplier = StockReceiptSupplier.objects.filter(movement=receipt).first()
+    previous = supplier.name if supplier is not None else None
+    if previous:
+        raise ReceiptSupplierReviewRequired()
+
+    if supplier is None:
+        StockReceiptSupplier.objects.create(movement=receipt, name=supplier_name)
+    else:
+        supplier.name = supplier_name
+        supplier.save(update_fields=["name"])
+    write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=receipt, business=business,
+        metadata={"kind": stock.RECEIPT_SUPPLIER_AUDIT_KIND, "branch_id": branch.pk, "previous_supplier_name": previous,
+                  "supplier_name": supplier_name, "reason": reason})
+    return CRMCommandResult(data={"receipt_id": receipt.pk, "supplier_name": supplier_name}, status_code=200, resource=receipt)
 
 
 def receipt_has_use(receipt, details):

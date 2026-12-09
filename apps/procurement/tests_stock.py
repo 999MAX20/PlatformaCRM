@@ -452,6 +452,72 @@ class InternalStockTests(TestCase):
         self.assertIsNone(StockReceiptDetails.objects.get(movement_id=receipt).lot_code)
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_confirmed_supplier_after_receipt_keeps_stock_and_cost_and_updates_export(self):
+        material = self.add(initial="0")["id"]
+        receipt = self.post("movements/", self.scope | {"kind": "receipt", "lines": [
+            self.line(material, "3") | {"receipt_details": {"lot_code": "PART-SUPPLIER", "unit_cost": "12.50"}},
+        ]})["items"][0]["id"]
+        self.post(f"visit/{self.visit.pk}/", {"business": self.business.pk, "lines": [self.line(material, "1")]})
+        snapshots = (list(StockMovement.objects.values()), list(StockLotAllocation.objects.values()))
+        path = f"{material}/receipt-supplier/"
+        history = f"/api/stock/{material}/history/"
+        self.assertTrue(next(row for row in self.api.get(history, self.scope).data["items"]
+                             if row["id"] == receipt)["can_clarify_supplier"])
+        missing = self.scope | {"supplier": "missing"}
+        expiry_url = "/api/stock/expiry/"
+        before = self.api.get(expiry_url, missing).data
+        self.assertEqual([row["receipt_id"] for row in before["items"]], [receipt])
+        change = self.scope | {"receipt": receipt, "supplier_name": "Verified supplier", "reason": "Invoice SI-01"}
+        self.post(path, change | {"supplier_name": "Bad\nName"}, expect=400)
+        self.post(path, change | {"branch": self.other_branch.pk}, expect=404)
+        with patch("apps.procurement.stock.receipt_suppliers_available", return_value=False):
+            self.post(path, change, expect=400)
+        member = BusinessMember.objects.get(business=self.business, user=self.doctor)
+        member.crm_access = {"clinic_services": {"view": "business", "update": "business"}}
+        member.save(update_fields=["crm_access"])
+        self.api.force_authenticate(self.doctor)
+        result = self.post(path, change, key="supplier-source", expect=200)
+        self.assertEqual(result, {"receipt_id": receipt, "supplier_name": "Verified supplier"})
+        self.assertEqual(self.post(path, change, key="supplier-source", expect=200), result)
+        self.post(path, change | {"supplier_name": "Other supplier"}, key="supplier-source", expect=409)
+        self.assertEqual(self.post(path, change, expect=409)["code"], "stock_receipt_supplier_review")
+        scoped = next(row for row in self.api.get(history, self.scope).data["items"] if row["id"] == receipt)
+        self.assertNotIn("unit_cost", scoped["receipt_details"])
+        self.assertTrue(scoped["supplier_clarified"])
+        self.assertNotIn("can_clarify_supplier", scoped)
+        member.crm_access = {"clinic_services": {"view": "business"}}
+        member.save(update_fields=["crm_access"])
+        self.post(path, change, key="supplier-source", expect=403)
+        self.api.force_authenticate(self.foreign)
+        self.post(path, change, expect=404)
+        self.api.force_authenticate(self.owner)
+        self.assertEqual(self.api.get(expiry_url, missing | {"export_revision": before["revision"]}).status_code, 409)
+        self.assertEqual(self.api.get(expiry_url, missing).data["items"], [])
+        current = self.api.get(expiry_url, self.scope).data
+        self.assertEqual(current["quality"]["fields"]["supplier"], {"known": 1, "applicable": 1})
+        csv_response = self.api.get(expiry_url, self.scope | {"export_revision": current["revision"]})
+        exported, = csv.DictReader(io.StringIO(csv_response.content.decode("utf-8")))
+        self.assertEqual((exported["supplier_name"], exported["supplier_status"], Decimal(exported["quantity"]),
+                          Decimal(exported["unit_cost"])), ("Verified supplier", "known", 2, Decimal("12.50")))
+        audit = AuditLog.objects.get(metadata__kind=stock.RECEIPT_SUPPLIER_AUDIT_KIND)
+        self.assertEqual((audit.actor, audit.entity_id, audit.metadata["previous_supplier_name"], audit.metadata["reason"]),
+                         (self.doctor, str(receipt), None, "Invoice SI-01"))
+        self.assertEqual((list(StockMovement.objects.values()), list(StockLotAllocation.objects.values())), snapshots)
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_supplier_can_be_confirmed_without_creating_lot_details(self):
+        material = self.add(initial="0")["id"]
+        receipt = self.post("movements/", self.scope | {"kind": "receipt", "lines": [self.line(material, "3")]})["items"][0]["id"]
+        self.post(f"{material}/receipt-supplier/", self.scope | {
+            "receipt": receipt, "supplier_name": "Verified supplier", "reason": "Invoice SI-02",
+        }, expect=200)
+        self.assertEqual(StockReceiptSupplier.objects.get(movement_id=receipt).name, "Verified supplier")
+        self.assertFalse(StockReceiptDetails.objects.filter(movement_id=receipt).exists())
+        self.assertEqual(self.api.get("/api/stock/expiry/", self.scope).data["items"], [])
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_external_authority_blocks_new_local_movements_but_keeps_visit_history(self):
         material = self.add(initial="0")["id"]
         line = self.line(material, "3") | {"receipt_details": {"lot_code": "BEFORE-ERP"}}
@@ -1464,35 +1530,41 @@ class StockConcurrencyTests(TransactionTestCase):
         self.assertEqual(StockLotAllocation.objects.count(), int(status[1] == 201))
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
-    def test_parallel_lot_number_clarifications_keep_single_confirmed_value(self):
+    def test_parallel_receipt_metadata_clarifications_keep_single_confirmed_value(self):
         InternalStockTests.setUpTestData.__func__(type(self))
         material = stock.add_material(actor=self.owner, business=self.business, branch=self.branch,
             fields={"name": "Concurrent lot number", "sku": "", "barcode": "", "category": "", "unit": "piece"}).resource
         receipt = stock.post_movements(actor=self.owner, business=self.business, branch=self.branch,
             kind=StockMovement.Kinds.RECEIPT, lines=[{"material": material.pk, "quantity": Decimal(2), "revision": 0}]).resource
-        barrier = Barrier(2, timeout=10)
+        cases = (
+            ("receipt-lot-code", StockReceiptDetails, "lot_code", stock.RECEIPT_LOT_CODE_AUDIT_KIND),
+            ("receipt-supplier", StockReceiptSupplier, "name", stock.RECEIPT_SUPPLIER_AUDIT_KIND),
+        )
+        for endpoint, model, field, audit_kind in cases:
+            with self.subTest(endpoint=endpoint):
+                barrier = Barrier(2, timeout=10)
+                payload_field = "supplier_name" if model is StockReceiptSupplier else field
 
-        def confirm(code):
-            close_old_connections()
-            try:
-                api = APIClient()
-                api.force_authenticate(self.owner)
-                barrier.wait()
-                response = api.post(f"/api/stock/{material.pk}/receipt-lot-code/", {
-                    "business": self.business.pk, "branch": self.branch.pk, "receipt": receipt.pk,
-                    "lot_code": code, "reason": "Original label",
-                }, format="json", HTTP_IDEMPOTENCY_KEY=uuid4().hex)
-                return response.status_code, code
-            finally:
-                connections.close_all()
+                def confirm(value):
+                    close_old_connections()
+                    try:
+                        api = APIClient()
+                        api.force_authenticate(self.owner)
+                        barrier.wait()
+                        response = api.post(f"/api/stock/{material.pk}/{endpoint}/", {
+                            "business": self.business.pk, "branch": self.branch.pk, "receipt": receipt.pk,
+                            payload_field: value, "reason": "Original paperwork",
+                        }, format="json", HTTP_IDEMPOTENCY_KEY=uuid4().hex)
+                        return response.status_code, value
+                    finally:
+                        connections.close_all()
 
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            changes = [pool.submit(confirm, code) for code in ("FIRST", "SECOND")]
-            accepted, rejected = sorted(change.result(timeout=20) for change in changes)
-        self.assertEqual((accepted[0], rejected[0]), (200, 409))
-        self.assertEqual(StockReceiptDetails.objects.get(movement=receipt).lot_code, accepted[1])
-        self.assertEqual(AuditLog.objects.get(metadata__kind=stock.RECEIPT_LOT_CODE_AUDIT_KIND)
-                         .metadata["lot_code"], accepted[1])
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    changes = [pool.submit(confirm, value) for value in ("FIRST", "SECOND")]
+                    accepted, rejected = sorted(change.result(timeout=20) for change in changes)
+                self.assertEqual((accepted[0], rejected[0]), (200, 409))
+                self.assertEqual(getattr(model.objects.get(movement=receipt), field), accepted[1])
+                self.assertEqual(AuditLog.objects.get(metadata__kind=audit_kind).metadata[payload_field], accepted[1])
         self.assertEqual(StockMovement.objects.count(), 1)
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)

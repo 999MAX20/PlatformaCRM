@@ -35,7 +35,7 @@ def _revision(business, branch, window, state, price, supplier, restricted, toda
     expiry_edit = AuditLog.objects.filter(
         business=business, entity_type="StockMovement", metadata__branch_id=branch.pk,
         metadata__kind__in=(stock.RECEIPT_EXPIRY_AUDIT_KIND, stock.RECEIPT_OPENING_AUDIT_KIND,
-                            stock.RECEIPT_LOT_CODE_AUDIT_KIND),
+                            stock.RECEIPT_LOT_CODE_AUDIT_KIND, stock.RECEIPT_SUPPLIER_AUDIT_KIND),
     ).aggregate(latest=Max("id"))["latest"]
     if expiry_edit is not None:
         scope.append({"expiry_edit": expiry_edit})

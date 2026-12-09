@@ -30,25 +30,32 @@ export function StockReceiptExpiryEditor({ scope, receipt, onClose }: {
   </FormShell>;
 }
 
-export function StockReceiptLotCodeEditor({ scope, receipt, onClose }: {
-  scope: StockCountScope; receipt: Id; onClose: () => void;
+export function StockReceiptMetadataEditor({ scope, receipt, kind, onClose }: {
+  scope: StockCountScope; receipt: Id; kind: "lotCode" | "supplier"; onClose: () => void;
 }) {
   const { t } = useI18n();
-  const [lotCode, setLotCode] = useState("");
+  const [value, setValue] = useState("");
   const [reason, setReason] = useState("");
   const key = useStockKey();
   const errorMessage = useStockError();
-  return <FormShell title={t("stock.lotClarification.action")} onClose={onClose}
+  const isSupplier = kind === "supplier";
+  return <FormShell title={t(isSupplier ? "stock.supplierClarification.action" : "stock.lotClarification.action")} onClose={onClose}
     queryKeys={["stock"]} errorMessage={errorMessage} fitVisualViewport
-    canSubmit={Boolean(lotCode.trim() && reason.trim())}
+    canSubmit={Boolean(value.trim() && reason.trim())}
     save={() => {
-      const data = { receipt, lot_code: lotCode.trim(), reason: reason.trim() };
+      const source = { receipt, reason: reason.trim() };
+      if (isSupplier) {
+        const data = { ...source, supplier_name: value.trim() };
+        return stockApi.clarifySupplier(scope, data, key(data));
+      }
+      const data = { ...source, lot_code: value.trim() };
       return stockApi.clarifyLotCode(scope, data, key(data));
     }}>
     <p className="text-sm text-platforma-subtle">{t("stock.receiptReference", { id: receipt })}</p>
-    <Input label={t("stock.lotCode")} required value={lotCode} maxLength={80}
-      onChange={event => setLotCode(event.target.value)} />
-    <Textarea label={t("stock.lotClarification.reason")} value={reason} required maxLength={250}
+    <Input label={t(isSupplier ? "stock.receiptSupplier" : "stock.lotCode")} required value={value} maxLength={80}
+      onChange={event => setValue(event.target.value)} />
+    <Textarea label={t(isSupplier ? "stock.supplierClarification.reason" : "stock.lotClarification.reason")}
+      value={reason} required maxLength={250}
       onChange={event => setReason(event.target.value)} />
   </FormShell>;
 }

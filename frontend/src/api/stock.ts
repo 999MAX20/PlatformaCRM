@@ -17,6 +17,7 @@ export type StockReceiptOpening = { opened_on: string; original_expires_on: stri
 export type StockMovement = { id: Id; name: string; kind: StockKind | "opening" | "consumption" | "return" | "transfer_out" | "transfer_in"; unit: StockUnit; quantity: string; delta: string; reason: string; actor: string; created_at: string;
   lot_receipt_id?: Id; lot_delta?: string; can_clarify_expiry?: boolean; expiry_clarified?: boolean;
   can_clarify_lot_code?: boolean; lot_code_clarified?: boolean;
+  can_clarify_supplier?: boolean; supplier_clarified?: boolean;
   receipt_opening?: StockReceiptOpening; can_record_receipt_opening?: boolean;
   receipt_packaging?: { package_count: number; units_per_package: string };
   receipt_details?: { lot_code: string | null; expires_on: string | null; unit_cost?: string | null;
@@ -150,6 +151,9 @@ export const stockApi = {
       { business: scope.business, branch: scope.branch, ...data }, keyHeaders(key))).data,
   clarifyLotCode: async (scope: StockCountScope, data: { receipt: Id; lot_code: string; reason: string }, key: string) =>
     (await apiClient.post(`${root}${scope.material}/receipt-lot-code/`,
+      { business: scope.business, branch: scope.branch, ...data }, keyHeaders(key))).data,
+  clarifySupplier: async (scope: StockCountScope, data: { receipt: Id; supplier_name: string; reason: string }, key: string) =>
+    (await apiClient.post(`${root}${scope.material}/receipt-supplier/`,
       { business: scope.business, branch: scope.branch, ...data }, keyHeaders(key))).data,
   recordReceiptOpening: async (scope: StockCountScope, data: {
     receipt: Id; opened_on: string; usable_through: string; source: string; whole_receipt_confirmed: boolean;

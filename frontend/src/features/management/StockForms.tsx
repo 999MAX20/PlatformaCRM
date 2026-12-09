@@ -36,6 +36,7 @@ export function useStockError() {
     if (parsed.code === "stock_erp_read_only") return t("stock.erpReadOnly");
     if (parsed.code === "stock_receipt_expiry_review") return t("stock.expiryClarification.review");
     if (parsed.code === "stock_receipt_lot_code_review") return t("stock.lotClarification.review");
+    if (parsed.code === "stock_receipt_supplier_review") return t("stock.supplierClarification.review");
     if (parsed.code === "stock_receipt_opening_review") return t("stock.receiptOpening.review");
     if (parsed.status === 409) return t("stock.changed");
     const code = Object.values(parsed.fieldErrors).flat().find(value => value.startsWith("stock_"));
@@ -483,7 +484,9 @@ export function MovementList({ items, timezone, visit = false, onReturn, onLotHi
         {item.receipt_details && <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-platforma-subtle">
           {item.receipt_details.supplier_name !== undefined && <>
             <dt>{t("stock.receiptSupplier")}</dt>
-            <dd className="break-words">{item.receipt_details.supplier_name ?? t("stock.detailUnknown")}</dd>
+            <dd className="break-words">{item.receipt_details.supplier_name ?? t("stock.detailUnknown")}
+              {item.supplier_clarified && <div>{t("stock.supplierClarification.recorded")}</div>}
+            </dd>
           </>}
           <dt>{t("stock.lotCode")}</dt><dd className="break-words">{item.receipt_details.lot_code ?? t("stock.detailUnknown")}
             {onLotHistory && item.lot_receipt_id != null && <div>{lotButton(item.lot_receipt_id, item.receipt_details.lot_code)}</div>}

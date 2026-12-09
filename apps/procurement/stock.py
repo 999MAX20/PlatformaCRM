@@ -35,6 +35,7 @@ RECEIPT_PACKAGING_AUDIT_KIND = "stock_receipt_packaging"
 WHOLE_UNITS = {StockMaterial.Units.PIECE, StockMaterial.Units.PAIR, StockMaterial.Units.PACK}
 RECEIPT_EXPIRY_AUDIT_KIND = "stock_receipt_expiry_clarified"
 RECEIPT_LOT_CODE_AUDIT_KIND = "stock_receipt_lot_code_clarified"
+RECEIPT_SUPPLIER_AUDIT_KIND = "stock_receipt_supplier_clarified"
 RECEIPT_OPENING_AUDIT_KIND = "stock_receipt_opening_recorded"
 
 
@@ -318,6 +319,7 @@ def material_history(actor, business, branch, material_id, before, *, receipt_id
     rows = rows.annotate(
         expiry_clarified=Exists(receipt_audits.filter(metadata__kind=RECEIPT_EXPIRY_AUDIT_KIND)),
         lot_code_clarified=Exists(receipt_audits.filter(metadata__kind=RECEIPT_LOT_CODE_AUDIT_KIND)),
+        supplier_clarified=Exists(receipt_audits.filter(metadata__kind=RECEIPT_SUPPLIER_AUDIT_KIND)),
         receipt_opening=Subquery(opening.values("metadata")[:1]),
     )
     can_update_details = (receipt_details_enabled(business) and catalog_allowed(actor, business, Actions.UPDATE)
@@ -333,6 +335,10 @@ def material_history(actor, business, branch, material_id, before, *, receipt_id
                 supplier = getattr(row, "receipt_supplier", None) if supplier_available else None
                 item["receipt_details"]["supplier_name"] = supplier.name if supplier else None
                 if row.lot_tracking:
+                    if row.supplier_clarified:
+                        item["supplier_clarified"] = True
+                    if can_update_details and supplier_available and not item["receipt_details"]["supplier_name"]:
+                        item["can_clarify_supplier"] = True
                     if row.expiry_clarified:
                         item["expiry_clarified"] = True
                     if row.lot_code_clarified:
