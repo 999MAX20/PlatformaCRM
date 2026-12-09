@@ -3,8 +3,8 @@ import type { Id } from "../types";
 import type { StockUnit } from "./stock";
 
 export type ReceiptPreviewInput = {
-  business: Id; branch: Id; supplier: string; document_number: string; issued_on: string; csv: string;
-};
+  business: Id; branch: Id; supplier: string; document_number: string; issued_on: string;
+} & ({ csv: string } | { xlsx: File });
 
 export type ReceiptPreview = {
   state: "empty" | "checked" | "review_required"; matched: number; currency: "KZT"; fingerprint: string;
@@ -27,14 +27,32 @@ export type ReceiptPreview = {
 
 const path = "/api/stock/receipt-preview/";
 
+function requestBody(input: ReceiptPreviewInput, fields: Record<string, string | number | number[]> = {}) {
+  if (!("xlsx" in input)) return { ...input, ...fields };
+  const { xlsx, ...context } = input;
+  const form = new FormData();
+  form.append("xlsx", xlsx);
+  for (const [name, value] of Object.entries({ ...context, ...fields })) {
+    for (const item of Array.isArray(value) ? value : [value]) form.append(name, String(item));
+  }
+  return form;
+}
+
+function requestHeaders(input: ReceiptPreviewInput) {
+  return "xlsx" in input ? { "Content-Type": "multipart/form-data" } : undefined;
+}
+
 export const stockReceiptPreviewApi = {
-  preview: async (input: ReceiptPreviewInput) => (await apiClient.post<ReceiptPreview>(path, input)).data,
+  preview: async (input: ReceiptPreviewInput) =>
+    (await apiClient.post<ReceiptPreview>(path, requestBody(input), { headers: requestHeaders(input) })).data,
   match: async (input: ReceiptPreviewInput, row: number, material: Id, review_revision: string, key: string) =>
-    (await apiClient.post<ReceiptPreview>(`${path}match/`, { ...input, row, material, review_revision },
-      { headers: { "Idempotency-Key": key } })).data,
+    (await apiClient.post<ReceiptPreview>(`${path}match/`, requestBody(input, { row, material, review_revision }),
+      { headers: { ...requestHeaders(input), "Idempotency-Key": key } })).data,
   post: async (input: ReceiptPreviewInput, lines: number[], token: string, key: string) =>
-    (await apiClient.post<ReceiptPreview & { movements: Id[] }>(`${path}post/`, { ...input, lines, token },
-      { headers: { "Idempotency-Key": key } })).data,
+    (await apiClient.post<ReceiptPreview & { movements: Id[] }>(`${path}post/`, requestBody(input, { lines, token }),
+      { headers: { ...requestHeaders(input), "Idempotency-Key": key } })).data,
   export: async (input: ReceiptPreviewInput, export_revision: string) =>
-    (await apiClient.post<Blob>(path, { ...input, export_revision }, { responseType: "blob" })).data,
+    (await apiClient.post<Blob>(path, requestBody(input, { export_revision }), {
+      headers: requestHeaders(input), responseType: "blob",
+    })).data,
 };

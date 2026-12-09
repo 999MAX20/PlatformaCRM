@@ -1,5 +1,6 @@
 """Bound XLSX expansion and worksheet coordinates before openpyxl allocates rows."""
 
+from contextlib import contextmanager
 from io import BytesIO
 import re
 from xml.parsers import expat
@@ -107,7 +108,8 @@ def validate_xlsx_archive(content):
                         raise
 
 
-def read_xlsx_rows(content, *, sheet_name=None):
+@contextmanager
+def open_xlsx_rows(content, *, sheet_name=None, cells=False, single_worksheet=False):
     try:
         from openpyxl import load_workbook
     except ImportError:  # pragma: no cover
@@ -116,27 +118,34 @@ def read_xlsx_rows(content, *, sheet_name=None):
     try:
         validate_xlsx_archive(content)
         with BytesIO(content) as source:
-            workbook = load_workbook(source, read_only=True, data_only=True, keep_links=False)
+            workbook = load_workbook(source, read_only=True, data_only=not cells, keep_links=False)
             try:
+                if single_worksheet and len(workbook.worksheets) != 1:
+                    raise ValidationError("Use a workbook containing one worksheet.")
                 sheet = workbook[sheet_name] if sheet_name is not None else workbook.active
                 if sheet is None or not hasattr(sheet, "iter_rows"):
                     raise ValidationError("XLSX has no active worksheet.")
                 # Dimensions can under-report actual data. Coordinates were bounded above.
                 sheet.reset_dimensions()
-                rows = sheet.iter_rows(values_only=True)
+                rows = sheet.iter_rows(values_only=not cells)
                 try:
-                    headers = [str(value or "").strip() for value in next(rows, ())]
-                    if not headers:
-                        raise ValidationError("Import file is empty.")
-                    if sheet_name is not None and (any(not header for header in headers) or len(set(headers)) != len(headers)):
-                        raise ValidationError("Worksheet headers must be non-empty and unique.")
-                    for index, values in enumerate(rows, start=1):
-                        if index > settings.IMPORT_MAX_ROWS:
-                            raise ValidationError("Import file has too many rows.")
-                        yield dict(zip(headers, values))
+                    yield rows
                 finally:
                     rows.close()
             finally:
                 workbook.close()
     except (BadZipFile, expat.ExpatError, ParseError, KeyError, ValueError, TypeError, IndexError, OSError, NotImplementedError) as exc:
         raise ValidationError("XLSX file is invalid or unsupported.") from exc
+
+
+def read_xlsx_rows(content, *, sheet_name=None):
+    with open_xlsx_rows(content, sheet_name=sheet_name) as rows:
+        headers = [str(value or "").strip() for value in next(rows, ())]
+        if not headers:
+            raise ValidationError("Import file is empty.")
+        if sheet_name is not None and (any(not header for header in headers) or len(set(headers)) != len(headers)):
+            raise ValidationError("Worksheet headers must be non-empty and unique.")
+        for index, values in enumerate(rows, start=1):
+            if index > settings.IMPORT_MAX_ROWS:
+                raise ValidationError("Import file has too many rows.")
+            yield dict(zip(headers, values))

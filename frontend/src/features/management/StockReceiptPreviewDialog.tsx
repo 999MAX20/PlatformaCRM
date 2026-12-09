@@ -41,6 +41,11 @@ export function StockReceiptPreviewDialog({ business, branch, timezone, external
   const check = useMutation({
     gcTime: 0,
     mutationFn: async (source: File): Promise<Result | null> => {
+      const scope = { business, branch, ...fields };
+      if (/\.xlsx$/i.test(source.name)) {
+        const input = { ...scope, xlsx: source };
+        return { report: await stockReceiptPreviewApi.preview(input), input };
+      }
       const bytes = await source.arrayBuffer();
       let csv: string;
       try {
@@ -49,7 +54,7 @@ export function StockReceiptPreviewDialog({ business, branch, timezone, external
         setFileError("format");
         return null;
       }
-      const input = { business, branch, ...fields, csv };
+      const input = { ...scope, csv };
       return { report: await stockReceiptPreviewApi.preview(input), input };
     },
   });
@@ -123,17 +128,18 @@ export function StockReceiptPreviewDialog({ business, branch, timezone, external
             <label className="flex min-w-0 flex-col gap-1 text-sm">
               {t("stockReceiptPreview.file")}
               <input className="platforma-focus-ring min-h-11 w-full min-w-0 rounded-control border border-platforma-border p-2"
-                type="file" accept=".csv,text/csv" required onChange={event => {
+                type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                required onChange={event => {
                   const next = event.target.files?.[0];
                   setFile(next);
                   check.reset();
                   resetReview();
-                  setFileError(!next ? undefined : next.size > maxBytes ? "size" : !/\.csv$/i.test(next.name) ? "format" : undefined);
+                  setFileError(!next ? undefined : next.size > maxBytes ? "size" : !/\.(csv|xlsx)$/i.test(next.name) ? "format" : undefined);
                 }} />
             </label>
           </div>
         </fieldset>
-        {fileError && <StatusNotice tone="warning" title={t(`financeMigration.fileError.${fileError}`)} />}
+        {fileError && <StatusNotice tone="warning" title={t(fileError === "size" ? "financeMigration.fileError.size" : "stockReceiptPreview.fileFormat")} />}
         <Button type="submit" isLoading={check.isPending} disabled={!ready || busy}>{t("stockReceiptPreview.check")}</Button>
       </form>
       {check.error && <ErrorState error={check.error} />}

@@ -16,7 +16,7 @@ from apps.core.csv_safety import safe_csv_cell
 from apps.core.domain_errors import InvalidTransition
 from apps.core.models import AuditLog
 
-from . import stock, stock_receipt_posting, stock_receipt_preview
+from . import stock, stock_receipt_posting, stock_receipt_preview, stock_receipt_xlsx
 from .stock_views import BranchScope, validated
 
 
@@ -27,11 +27,14 @@ class ReceiptDocumentInput(BranchScope):
     supplier = serializers.CharField(max_length=80)
     document_number = serializers.CharField(max_length=80)
     issued_on = serializers.DateField()
-    csv = serializers.CharField(max_length=stock_receipt_preview.MAX_BYTES, trim_whitespace=False)
+    csv = serializers.CharField(max_length=stock_receipt_preview.MAX_BYTES, trim_whitespace=False, required=False)
+    xlsx = serializers.FileField(required=False)
 
     def validate(self, data):
         if not data["supplier"].isprintable() or not data["document_number"].isprintable():
             raise ValidationError({"document_number": "Use single-line supplier and document references."})
+        if ("csv" in data) == ("xlsx" in data):
+            raise ValidationError("Select one normalized CSV or XLSX receipt.")
         return data
 
 
@@ -102,13 +105,19 @@ def _preview_result(actor, business, branch, report):
     return report | {"posting_token": stock_receipt_posting.confirmation_token(actor, business, branch, report)}
 
 
+def _source(data):
+    if "xlsx" in data:
+        return stock_receipt_xlsx.read_source(data["xlsx"])
+    return stock_receipt_preview.read_source(data["csv"])
+
+
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def stock_receipt_preview_view(request):
     data = validated(ReceiptPreviewInput, request.data)
     actor = request.user
     business, branch, today, key = _context(actor, data)
-    source = stock_receipt_preview.read_source(data["csv"])
+    source = _source(data)
     exporting = "export_revision" in data
     document = None
     if source.rows:
@@ -135,7 +144,7 @@ def stock_receipt_match_view(request):
     business, branch, today, key = _context(actor, data)
     if not stock_receipt_preview.matching_available():
         raise InvalidTransition("Install the stock receipt matching schema.")
-    source = stock_receipt_preview.read_source(data["csv"])
+    source = _source(data)
     command_data = {"row_number": data["row"], "material_id": data["material"], "review_revision": data["review_revision"]}
     stock.idempotent_stock_command(actor=actor, business=business, action="receipt_preview_match",
         key=request.headers.get("Idempotency-Key"),
@@ -160,7 +169,7 @@ def stock_receipt_post_view(request):
         raise InvalidTransition("Install the stock receipt posting schema.")
     if not stock.receipt_details_enabled(business):
         raise PermissionDenied("Stock receipt posting is not available for this business.")
-    source = stock_receipt_preview.read_source(data["csv"])
+    source = _source(data)
     command_data = {"selected": data["lines"], "token": data["token"]}
     result = stock.idempotent_stock_command(actor=actor, business=business, action="receipt_lines_post",
         key=request.headers.get("Idempotency-Key"),
