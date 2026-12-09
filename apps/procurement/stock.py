@@ -100,6 +100,7 @@ def inventory_context(actor, business):
     can_add_details = can_manage and receipt_details_enabled(business)
     return {"branches": list(accessible_branches(actor, business, active_only=True).order_by("name", "id").values("id", "name")),
             "can_manage": can_manage, "can_add_receipt_details": can_add_details,
+            "can_view_receipt_files": receipt_cost_visible(actor, business),
             "can_count_lots": can_manage and lot_tracking_enabled(business),
             "can_add_receipt_cost": can_add_details and receipt_cost_manageable(actor, business),
             "categories": list(StockMaterial.objects.filter(business=business).exclude(category="")

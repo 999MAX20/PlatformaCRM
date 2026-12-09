@@ -16,6 +16,7 @@ import type { Id } from "../../types";
 import { StockExpiryReport } from "./StockExpiryReport";
 import { StockCountDraftsDialog } from "./StockCountDraftsDialog";
 import { StockReceiptPreviewDialog } from "./StockReceiptPreviewDialog";
+import { StockReceiptFiles } from "./StockReceiptFiles";
 import { StockTransferDispatchDialog, StockTransfersDialog } from "./StockTransfersDialog";
 import { CursorButtons, MaterialEditor, MovementList, StockCountEditor, stockAmount } from "./StockForms";
 
@@ -35,7 +36,7 @@ export function InternalStockPage({ business, timezone }: { business: Id; timezo
   if (context.isPending) return <LoadingState />;
   if (context.error) return <ErrorState error={context.error} onReadRetry={() => context.refetch()} retrying={context.isFetching} />;
   if (!context.data) return null;
-  const { branches, categories, can_manage: canManage } = context.data;
+  const { branches, categories, can_manage: canManage, can_view_receipt_files: canViewFiles } = context.data;
   const branch = branches.find(item => item.id === selected) || branches[0];
   if (params.get("view") === "movement") {
     const branchId = stockId(params.get("branch"));
@@ -45,7 +46,7 @@ export function InternalStockPage({ business, timezone }: { business: Id; timezo
     if (!branchId || !branches.some(item => item.id === branchId) || !materialId || !movement ||
         (params.has("receipt") && !receipt)) return <ForbiddenState />;
     return <StockHistory key={params.toString()} business={business} branch={branchId} timezone={timezone}
-      materialId={materialId} target={{ movement, receipt }} onClose={() => {
+      materialId={materialId} target={{ movement, receipt }} canViewFiles={canViewFiles} canAddFiles={canManage} onClose={() => {
         setSelected(branchId);
         setParams({}, { replace: true });
       }} />;
@@ -55,16 +56,16 @@ export function InternalStockPage({ business, timezone }: { business: Id; timezo
   }
   return <div className="space-y-5">
     {branch ? <StockCatalog key={`${business}:${branch.id}`} business={business} timezone={timezone} branch={branch.id} branches={branches} categories={categories}
-      canManage={canManage} canAddReceiptDetails={context.data.can_add_receipt_details === true}
+      canManage={canManage} canViewFiles={canViewFiles} canAddReceiptDetails={context.data.can_add_receipt_details === true}
       canAddReceiptCost={context.data.can_add_receipt_cost === true} canCountLots={context.data.can_count_lots === true}
       setBranch={setSelected} /> : <section className="space-y-3"><h2 className="text-xl font-semibold">{t("management.stock.title")}</h2>
       <p className="text-sm text-platforma-subtle">{t("stock.noBranch")}</p></section>}
   </div>;
 }
 
-function StockCatalog({ business, timezone, branch, branches, categories, canManage, canAddReceiptDetails, canAddReceiptCost, canCountLots, setBranch }: {
+function StockCatalog({ business, timezone, branch, branches, categories, canManage, canViewFiles, canAddReceiptDetails, canAddReceiptCost, canCountLots, setBranch }: {
   business: Id; timezone?: string; branch: Id; branches: { id: Id; name: string }[]; categories: string[]; canManage: boolean;
-  canAddReceiptDetails: boolean; canAddReceiptCost: boolean; canCountLots: boolean; setBranch: (id: Id) => void;
+  canViewFiles?: boolean; canAddReceiptDetails: boolean; canAddReceiptCost: boolean; canCountLots: boolean; setBranch: (id: Id) => void;
 }) {
   const { t, language } = useI18n();
   const [search, setSearch] = useState("");
@@ -143,6 +144,7 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
       business={business} branch={branch} rows={[editor.material]} kind="receipt"
       canAddReceiptDetails={canAddReceiptDetails} canAddReceiptCost={canAddReceiptCost} onClose={close} />}
     {editor?.kind === "history" && <StockHistory business={business} branch={branch} timezone={timezone}
+      canViewFiles={canViewFiles} canAddFiles={canManage}
       materialId={editor.material.id} materialName={editor.material.name} onClose={close} />}
     {editor?.kind === "count-drafts" && <StockCountDraftsDialog business={business} branch={branch}
       material={editor.material} timezone={timezone} onClose={close} />}
@@ -154,9 +156,9 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
   </section>;
 }
 
-function StockHistory({ business, branch, timezone, materialId, materialName, target, onClose }: {
+function StockHistory({ business, branch, timezone, materialId, materialName, target, canViewFiles, canAddFiles, onClose }: {
   business: Id; branch: Id; timezone?: string; materialId: Id; materialName?: string;
-  target?: { movement: Id; receipt?: Id }; onClose: () => void;
+  target?: { movement: Id; receipt?: Id }; canViewFiles?: boolean; canAddFiles: boolean; onClose: () => void;
 }) {
   const { t } = useI18n();
   const [cursors, setCursors] = useState([0]);
@@ -178,6 +180,7 @@ function StockHistory({ business, branch, timezone, materialId, materialName, ta
     </div>}
     {query.isPending ? <LoadingState /> : query.error ? <ErrorState error={query.error} onReadRetry={() => query.refetch()} /> : <>
       <MovementList items={query.data?.items || []} timezone={timezone}
+        receiptFiles={canViewFiles ? id => <StockReceiptFiles business={business} receipt={id} canAdd={canAddFiles} /> : undefined}
         onLotHistory={target || lot ? undefined : (id, code) => { setLot({ id, code }); setCursors([0]); }} />
       <CursorButtons cursors={cursors} next={query.data?.next ?? null} previousPage={() => setCursors(current => current.slice(0, -1))} nextPage={cursor => setCursors(current => [...current, cursor])} />
     </>}

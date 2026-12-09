@@ -5,14 +5,15 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet
 
-from apps.businesses.access import Actions, assert_can, can, scope_queryset
+from apps.businesses.access import Actions, can, scope_queryset
 from apps.billing.storage import assert_storage_quota_allows
 from apps.core.audit import write_audit_log
-from apps.core.file_attachments import ENTITY_CONFIG, assert_attachment_access, resolve_attachment_entity
+from apps.core.file_attachments import ENTITY_CONFIG, assert_attachment_access, assert_attachment_entity_access
 from apps.core.file_scanning import open_clean_attachment
 from apps.core.models import AuditLog, FileAttachment, safe_original_filename
 from apps.core.permissions import IsTenantMember, accessible_businesses, platform_admin_has_global_access, user_can_access_business
 from apps.core.serializers import FileAttachmentSerializer
+from apps.procurement import stock_receipt_files
 
 
 class FileAttachmentViewSet(ModelViewSet):
@@ -22,8 +23,17 @@ class FileAttachmentViewSet(ModelViewSet):
     http_method_names = ["get", "post", "head", "options"]
 
     def get_queryset(self):
-        queryset = FileAttachment.objects.filter(entity_type__in=ENTITY_CONFIG).select_related("business", "uploaded_by")
+        attachments = FileAttachment.objects.select_related("business", "uploaded_by")
+        queryset = attachments.filter(entity_type__in=ENTITY_CONFIG)
         user = self.request.user
+        params = self.request.query_params
+        if not self.kwargs.get("pk") and params.get("entity_type") == stock_receipt_files.ENTITY_TYPE:
+            if not params.get("business") or not params.get("entity_id"):
+                raise ValidationError("Select the business and stock receipt.")
+            business = stock_receipt_files.receipt_file_business(user, params["business"])
+            stock_receipt_files.assert_receipt_file_access(user, business, params["entity_id"])
+            return attachments.filter(business=business, entity_type=stock_receipt_files.ENTITY_TYPE,
+                                      entity_id=params["entity_id"]).order_by("-created_at", "-pk")
         if platform_admin_has_global_access(user):
             filtered = queryset
         else:
@@ -38,7 +48,12 @@ class FileAttachmentViewSet(ModelViewSet):
                             resource,
                             Actions.VIEW,
                         )
-        params = self.request.query_params
+        if self.kwargs.get("pk"):
+            for business in accessible_businesses(user):
+                entity_ids = stock_receipt_files.visible_receipts(user, business).values("file_entity_id")
+                filtered = filtered | attachments.filter(
+                    business=business, entity_type=stock_receipt_files.ENTITY_TYPE, entity_id__in=entity_ids,
+                )
         for field in ["business", "entity_type", "entity_id"]:
             value = params.get(field)
             if value:
@@ -49,12 +64,11 @@ class FileAttachmentViewSet(ModelViewSet):
         business = serializer.validated_data["business"]
         if not user_can_access_business(self.request.user, business):
             raise PermissionDenied("You do not have access to this business.")
-        entity, resource = resolve_attachment_entity(
-            business,
+        assert_attachment_entity_access(
+            self.request.user, business,
             serializer.validated_data["entity_type"],
-            serializer.validated_data["entity_id"],
+            serializer.validated_data["entity_id"], Actions.CREATE,
         )
-        assert_can(self.request.user, business, resource, Actions.UPDATE, obj=entity)
         uploaded_file = serializer.validated_data["file"]
         assert_storage_quota_allows(business, getattr(uploaded_file, "size", 0) or 0)
         attachment = serializer.save(uploaded_by=self.request.user)

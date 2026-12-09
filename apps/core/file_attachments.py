@@ -38,6 +38,14 @@ def resolve_attachment_entity(business, entity_type, entity_id):
 
 
 def assert_attachment_access(user, attachment, action=Actions.VIEW):
-    entity, resource = resolve_attachment_entity(attachment.business, attachment.entity_type, attachment.entity_id)
-    required_action = Actions.UPDATE if action in {Actions.CREATE, Actions.UPDATE} else Actions.VIEW
-    return assert_can(user, attachment.business, resource, required_action, obj=entity)
+    return assert_attachment_entity_access(user, attachment.business, attachment.entity_type, attachment.entity_id, action)
+
+
+def assert_attachment_entity_access(user, business, entity_type, entity_id, action):
+    from apps.procurement import stock_receipt_files
+
+    writing = action in {Actions.CREATE, Actions.UPDATE}
+    if entity_type == stock_receipt_files.ENTITY_TYPE:
+        return stock_receipt_files.assert_receipt_file_access(user, business, entity_id, writing=writing)
+    entity, resource = resolve_attachment_entity(business, entity_type, entity_id)
+    return assert_can(user, business, resource, Actions.UPDATE if writing else Actions.VIEW, obj=entity)

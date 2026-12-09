@@ -1,4 +1,4 @@
-import { useId, useRef, useState, useSyncExternalStore } from "react";
+import { useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { normalizeAppError } from "../../api/appError";
@@ -321,9 +321,10 @@ function CountLotFields({ business, branch, material, counts, setCount }: {
   </fieldset>;
 }
 
-export function MovementList({ items, timezone, visit = false, onReturn, onLotHistory }: {
+export function MovementList({ items, timezone, visit = false, onReturn, onLotHistory, receiptFiles }: {
   items: StockMovement[]; timezone?: string; visit?: boolean; onReturn?: (item: StockMovement) => void;
   onLotHistory?: (id: Id, code: string | null) => void;
+  receiptFiles?: (id: Id) => ReactNode;
 }) {
   const { t, language } = useI18n();
   if (!items.length) return <p className="text-sm text-platforma-subtle">{t(visit ? "stock.noVisit" : "stock.noHistory")}</p>;
@@ -375,6 +376,7 @@ export function MovementList({ items, timezone, visit = false, onReturn, onLotHi
         {onReturn && item.kind === "consumption" && item.lot_allocations?.some(lot => lot.receipt_id !== null) &&
           <Button type="button" variant="secondary" onClick={() => onReturn(item)}>{t("stock.returnMaterial")}</Button>}
       </div>
+      {item.kind === "receipt" && receiptFiles && <div className="w-full min-w-0">{receiptFiles(item.id)}</div>}
     </li>)}
   </ul>;
 }

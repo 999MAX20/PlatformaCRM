@@ -40,7 +40,7 @@ type ExpiryReport = StockPage<ExpiryLot> & { today: string; cutoff: string; curr
   quality: LotFieldCoverage & { fields: Partial<Record<"lot_code" | "expiry" | "price", LotFieldCoverage>> };
   cost_coverage?: Record<LotPriceState, number> };
 type Context = { branches: { id: Id; name: string }[]; categories: string[]; can_manage: boolean;
-  can_add_receipt_details?: boolean; can_add_receipt_cost?: boolean; can_count_lots?: boolean };
+  can_add_receipt_details?: boolean; can_add_receipt_cost?: boolean; can_count_lots?: boolean; can_view_receipt_files?: boolean };
 
 const root = "/api/stock/";
 const countRoot = "/api/stock-count-drafts/";

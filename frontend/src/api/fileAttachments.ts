@@ -5,13 +5,19 @@ type AttachmentListParams = {
   business?: Id;
   entity_type?: string;
   entity_id?: Id | string;
+  page?: number;
 };
 
+async function listPage(params: AttachmentListParams, signal?: AbortSignal) {
+  const { data } = await apiClient.get<FileAttachment[] | { results: FileAttachment[]; next: string | null; previous: string | null }>(
+    "/api/file-attachments/", { params, signal },
+  );
+  return Array.isArray(data) ? { results: data, next: null, previous: null } : data;
+}
+
 export const fileAttachmentsApi = {
-  list: async (params: AttachmentListParams = {}) => {
-    const { data } = await apiClient.get<FileAttachment[] | { results: FileAttachment[] }>("/api/file-attachments/", { params });
-    return Array.isArray(data) ? data : data.results;
-  },
+  list: async (params: AttachmentListParams = {}) => (await listPage(params)).results,
+  listPage,
   upload: async ({
     business,
     entityType,
