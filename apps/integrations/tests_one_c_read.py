@@ -1,6 +1,9 @@
+from io import StringIO
 from unittest.mock import Mock, patch
 from uuid import UUID
 
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import SimpleTestCase
 
 from apps.integrations.one_c.base import OneCReadError
@@ -111,3 +114,27 @@ class DirectODataTests(SimpleTestCase):
             self.assertFalse(session.get.call_args.kwargs["allow_redirects"])
             self.assertFalse(session.trust_env)
             response.iter_content.assert_not_called()
+
+    @patch("apps.integrations.one_c.odata.requests.Session")
+    def test_inspect_command_explains_401_and_stops_before_sampling(self, factory):
+        session = factory.return_value.__enter__.return_value
+        response = session.get.return_value.__enter__.return_value
+        response.status_code = 401
+        response.iter_content.return_value = (b"private reply details",)
+        output = StringIO()
+
+        with (
+            patch("builtins.input", return_value="synthetic-service"),
+            patch("getpass.getpass", return_value="synthetic-password"),
+            self.assertRaisesMessage(CommandError, "Check the service username and password") as failure,
+        ):
+            call_command("one_c_inspect", endpoint=self.publication, allowed_host="host.example",
+                         authenticate=True, isolated_test_db=True, stdout=output)
+
+        self.assertIn("credentials_required (HTTP 401)", str(failure.exception))
+        for private_value in ("synthetic-service", "synthetic-password", "private reply details"):
+            self.assertNotIn(private_value, str(failure.exception))
+        self.assertEqual(output.getvalue(), "")
+        session.get.assert_called_once()
+        self.assertTrue(session.get.call_args.args[0].endswith("/$metadata"))
+        response.iter_content.assert_not_called()

@@ -49,4 +49,7 @@ class Command(BaseCommand):
                 if any("error" in result for result in output.values()):
                     raise CommandError("One or more test catalogs could not be read.")
         except OneCReadError as exc:
-            raise CommandError(f"{exc.code} (HTTP {exc.status or 'n/a'})") from None
+            diagnostic = f"{exc.code} (HTTP {exc.status or 'n/a'})"
+            if exc.code == "credentials_required":
+                diagnostic += ". 1C denied access. Check the service username and password for this publication."
+            raise CommandError(diagnostic) from None
