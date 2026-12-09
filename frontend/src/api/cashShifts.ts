@@ -1,6 +1,7 @@
-import { saveCsv } from "./analyticsExports";
+import { saveReportFile } from "./analyticsExports";
 import { apiClient } from "./client";
 import type { Id } from "../types";
+import type { CashflowExportFormat } from "../types/analyticsWorkspace";
 
 export type CashRegister = { id: Id; name: string; branch: Id; branch_name: string };
 export type CashShift = {
@@ -10,6 +11,11 @@ export type CashShift = {
 };
 type CashCandidate = { id: Id; kind: "receipt" | "refund"; amount: string; occurred_at: string };
 type CashBranch = { id: Id; name: string };
+export const shiftReportAmountFields = ["opening_amount", "expected_amount", "counted_amount", "difference"] as const;
+type CashShiftReport = {
+  state: "ready"; revision: string; count: number; uncounted: number;
+  totals: Record<typeof shiftReportAmountFields[number], string | null>;
+};
 export type CashShiftFilters = {
   branch_id?: Id;
   register_id?: Id;
@@ -25,7 +31,7 @@ type CashWorkspace = {
   history_branches: CashBranch[];
   history_openers?: { id: Id; name: string }[];
   available_register_ids: Id[];
-  export?: { state: "ready"; revision: string } | { state: "too_many"; limit: number };
+  export?: CashShiftReport | { state: "too_many"; limit: number };
   can_operate: boolean;
   can_manage: boolean;
 };
@@ -41,9 +47,14 @@ const root = "/api/cash-shifts/";
 export const cashShiftsApi = {
   list: async (business: Id, filters: CashShiftFilters, signal?: AbortSignal) =>
     (await apiClient.get<CashWorkspace>(root, { params: { business, ...filters, include_export: true }, signal })).data,
-  download: async (business: Id, filters: CashShiftFilters, revision: string) => {
-    const { data } = await apiClient.get<Blob>(`${root}csv/`, { params: { business, ...filters, revision }, responseType: "blob" });
-    saveCsv(data, "cash-shifts.csv");
+  download: async (business: Id, filters: CashShiftFilters, options: {
+    revision: string; format: CashflowExportFormat; language: "ru" | "kk" | "en";
+  }) => {
+    const { revision, format, language } = options;
+    const { data } = await apiClient.get<Blob>(`${root}export/`, {
+      params: { business, ...filters, revision, export_format: format, export_language: language }, responseType: "blob",
+    });
+    saveReportFile(data, `cash-shifts.${format}`);
   },
   detail: async (business: Id, id: Id, signal?: AbortSignal) =>
     (await apiClient.get<CashShift & { candidate_payments: CashCandidate[] }>(`${root}${id}/`, { params: { business }, signal })).data,

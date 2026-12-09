@@ -2,7 +2,7 @@ import { apiClient } from "./client";
 import type { Id } from "../types";
 import type { AnalyticsExportJob, AnalyticsPeriod, BalanceFilters, BalanceRegister, CashflowExportFormat, CashflowFilters, FinanceOverviewFilters, MaterialCostFilters, ReconciliationFilters, ReconciliationIssueKind, WorkspaceReport } from "../types/analyticsWorkspace";
 
-function saveReportFile(data: Blob, filename: string) {
+export function saveReportFile(data: Blob, filename: string) {
   const url = URL.createObjectURL(data);
   const link = document.createElement("a");
   link.href = url;

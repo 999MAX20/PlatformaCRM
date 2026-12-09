@@ -24,6 +24,8 @@ from .selectors import payment_business, payment_queryset
 
 
 ZERO = Decimal("0.00")
+SHIFT_REPORT_AMOUNTS = ("opening_amount", "receipts", "refunds", "expected_amount", "counted_amount", "difference")
+SHIFT_REPORT_TOTALS = ("opening_amount", "expected_amount", "counted_amount", "difference")
 
 
 def cash_business(actor, business_id, action=Actions.VIEW):
@@ -127,7 +129,14 @@ def history_snapshot(business, filters, shifts, *, opener=None):
     rows = [shift_data(shift) for shift in items]
     scope = [business.pk, business.timezone, filters, rows]
     revision = canonical_request_hash([*scope, opener] if opener is not None else scope)
-    return {"state": "ready", "revision": revision}, rows
+    totals = {}
+    for key in SHIFT_REPORT_TOTALS:
+        values = [Decimal(row[key]) for row in rows if row[key] is not None]
+        totals[key] = format(sum(values, ZERO), ".2f") if values else None
+    return {
+        "state": "ready", "revision": revision, "totals": totals, "count": len(rows),
+        "uncounted": sum(row["counted_amount"] is None for row in rows),
+    }, rows
 
 
 def _result(shift, status=200):

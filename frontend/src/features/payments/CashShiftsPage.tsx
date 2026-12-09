@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
 import { normalizeAppError } from "../../api/appError";
-import { cashShiftsApi, type CashShift, type CashShiftCommand, type CashShiftFilters } from "../../api/cashShifts";
+import { cashShiftsApi, shiftReportAmountFields, type CashShift, type CashShiftCommand, type CashShiftFilters } from "../../api/cashShifts";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
 import { Surface } from "../../components/ui/Card";
@@ -17,7 +17,11 @@ import { useActiveBusiness } from "../../hooks/useBusiness";
 import { formatDateTime, formatMoney } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import type { Business, Id } from "../../types";
+import type { CashflowExportFormat } from "../../types/analyticsWorkspace";
+import { exactFinanceAmounts } from "../analytics/financeAmounts";
 import { useAuth } from "../auth/AuthProvider";
+
+const reportFormats = ["csv", "xlsx", "pdf"] as const;
 
 export default function CashShiftsPage() {
   const { business, error, isLoading } = useActiveBusiness();
@@ -54,7 +58,8 @@ function CashShiftsWorkspace({ business, userId }: { business: Business; userId:
     enabled: selected !== undefined && !list.error, retry: false, gcTime: 0,
   });
   const download = useMutation({
-    mutationFn: (revision: string) => cashShiftsApi.download(business.id, filters, revision),
+    mutationFn: (options: { revision: string; format: CashflowExportFormat }) =>
+      cashShiftsApi.download(business.id, filters, { ...options, language }),
   });
   const submit = useMutation({
     mutationFn: (command: CashShiftCommand) => {
@@ -97,7 +102,7 @@ function CashShiftsWorkspace({ business, userId }: { business: Business; userId:
     {Object.values(filters).some(Boolean) && <Button variant="secondary" onClick={resetFilters}>{t("common.reset")}</Button>}
   </div>;
   const data = list.data;
-  const exportStatus = data.export;
+  const exportStatus = list.isPlaceholderData ? undefined : data.export;
   const exportChanged = download.error && normalizeAppError(download.error).status === 409;
   const available = new Set(data.available_register_ids);
   const availableRegisters = data.registers.filter(item => available.has(item.id));
@@ -110,15 +115,12 @@ function CashShiftsWorkspace({ business, userId }: { business: Business; userId:
   const registerValue = register && availableRegisters.some(item => String(item.id) === register)
     ? register : String(availableRegisters[0]?.id ?? "");
   const money = (amount: string | null) => amount === null ? "—" : formatMoney(amount, "KZT", language);
+  const reportMoney = exactFinanceAmounts(language).money;
   return <section className="min-w-0 space-y-4">
     <h1 className="sr-only">{t("cashShifts.title")}</h1>
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-platforma-border pb-3">
       <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4" to="/app/payments">{t("payments.title")}</Link>
       <div className="flex flex-wrap gap-2">
-        {exportStatus?.state === "ready" && <Button variant="secondary" isLoading={download.isPending}
-          disabled={list.isFetching || Boolean(exportChanged)} onClick={() => download.mutate(exportStatus.revision)}>
-          {t("analyticsWorkspace.download")}
-        </Button>}
         {data.can_manage && data.branches.length > 0 && <Button variant="secondary" onClick={() => openSetup("register")}>{t("cashShifts.addRegister")}</Button>}
         {data.can_operate && <Button disabled={!availableRegisters.length || list.isPlaceholderData}
           onClick={() => openSetup("open")}>{t("cashShifts.open")}</Button>}
@@ -158,6 +160,29 @@ function CashShiftsWorkspace({ business, userId }: { business: Business; userId:
         </div>
       </form>
     </Surface>
+    {exportStatus?.state === "ready" && <Surface as="section" padding="md" className="space-y-3">
+      <div>
+        <h2 className="font-semibold">{t("cashShifts.reportSummary")}</h2>
+        <p className="text-sm text-platforma-subtle">{t("cashShifts.reportCount", { count: exportStatus.count })}</p>
+      </div>
+      <dl className="grid min-w-0 grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+        {shiftReportAmountFields.map(field => <div key={field} className="min-w-0">
+          <dt className="break-words text-platforma-subtle">{t(`cashShifts.${field}`)}</dt>
+          <dd className="break-words font-semibold tabular-nums">{reportMoney(exportStatus.totals[field])}</dd>
+        </div>)}
+      </dl>
+      {exportStatus.uncounted > 0 && <p className="text-sm text-platforma-subtle">
+        {t("cashShifts.reportUncounted", { count: exportStatus.uncounted })}
+      </p>}
+      <div className="flex flex-wrap gap-2">
+        {reportFormats.map(format => <Button key={format} variant="secondary"
+          isLoading={download.isPending && download.variables?.format === format}
+          disabled={list.isFetching || download.isPending || Boolean(exportChanged)}
+          onClick={() => download.mutate({ revision: exportStatus.revision, format })}>
+          {t("financeCashflow.exportFormat", { format: format.toUpperCase() })}
+        </Button>)}
+      </div>
+    </Surface>}
     {exportStatus?.state === "too_many" && <StatusNotice tone="info" title={t("cashShifts.exportLimit", { limit: exportStatus.limit })} />}
     {download.error && (exportChanged ? <StatusNotice tone="warning" title={t("cashShifts.exportChanged")}
       action={<Button variant="secondary" isLoading={list.isFetching} onClick={() => {

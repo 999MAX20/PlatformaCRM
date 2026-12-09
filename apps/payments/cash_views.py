@@ -1,9 +1,5 @@
-import csv
 from decimal import Decimal
-from io import StringIO
-from zoneinfo import ZoneInfo
 
-from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
@@ -15,13 +11,13 @@ from apps.branches.access import accessible_branches
 from apps.businesses.access import Actions, Resources, can
 from apps.businesses.models import RolePermission
 from apps.core.audit import write_audit_log
-from apps.core.csv_safety import safe_csv_cell
 from apps.core.idempotency import run_idempotent_crm_command
 from apps.core.models import AuditLog
 from apps.procurement.views import StrictSerializer
 
 from . import cash_shifts
 from .cash_models import CashShift
+from .cash_shift_exports import shift_history_export
 
 
 class CashScope(StrictSerializer):
@@ -52,6 +48,11 @@ class CashListScope(CashHistoryScope):
 
 class CashExportScope(CashHistoryScope):
     revision = serializers.RegexField(r"^[0-9a-f]{64}$")
+
+
+class CashReportExportScope(CashExportScope):
+    export_format = serializers.ChoiceField(("csv", "xlsx", "pdf"))
+    export_language = serializers.ChoiceField(("ru", "kk", "en"), default="ru")
 
 
 class RegisterInput(CashScope):
@@ -148,30 +149,25 @@ class CashShiftViewSet(viewsets.GenericViewSet):
 
     @action(detail=False, methods=["get"], url_path="csv")
     def download_csv(self, request):
-        actor, business, filters = self.context(CashExportScope)
+        return self._download_history(request, CashExportScope)
+
+    @action(detail=False, methods=["get"], url_path="export")
+    def download_export(self, request):
+        return self._download_history(request, CashReportExportScope)
+
+    def _download_history(self, request, serializer):
+        actor, business, filters = self.context(serializer)
         revision = filters.pop("revision")
+        export_format = filters.pop("export_format", "csv")
+        language = filters.pop("export_language", "ru")
         shifts, opener = self.history(actor, business, filters)
         snapshot, rows = cash_shifts.history_snapshot(business, filters, shifts, opener=opener)
         if snapshot["state"] != "ready" or snapshot["revision"] != revision:
             raise cash_shifts.ShiftHistoryChanged()
-        output = StringIO()
-        writer = csv.writer(output)
-        sums = ("opening_amount", "receipts", "refunds", "expected_amount", "counted_amount", "difference")
-        opener_columns = ("opened_by_id", "opened_by") if opener is not None else ()
-        writer.writerow(("id", "branch", "register", "state", "opened_at", "closed_at", "timezone", "currency", *sums, *opener_columns))
-        opener_cells = [opener["id"], safe_csv_cell(opener["name"])] if opener is not None else []
-        zone = ZoneInfo(business.timezone)
-        for row in rows:
-            opened = row["opened_at"].astimezone(zone).isoformat()
-            closed = row["closed_at"].astimezone(zone).isoformat() if row["closed_at"] is not None else ""
-            writer.writerow([row["id"], safe_csv_cell(row["register"]["branch_name"]), safe_csv_cell(row["register"]["name"]),
-                row["state"], opened, closed, business.timezone, row["currency"],
-                *(format(Decimal(row[key]), ".2f") if row[key] is not None else "" for key in sums), *opener_cells])
-        response = HttpResponse(("\ufeff" + output.getvalue()).encode("utf-8"), content_type="text/csv; charset=utf-8",
-                                headers={"Cache-Control": "private, no-store"})
-        response["Content-Disposition"] = 'attachment; filename="cash-shifts.csv"'
+        response = shift_history_export(business, filters, rows, snapshot, opener, export_format, language)
         write_audit_log(request, AuditLog.Actions.CREATE, business, business=business,
-                        metadata={"kind": "export", "entity_type": "cash_shift_history", "count": len(rows)})
+                        metadata={"kind": "export", "entity_type": "cash_shift_history", "count": len(rows),
+                                  "format": export_format})
         return response
 
     def retrieve(self, request, pk=None):

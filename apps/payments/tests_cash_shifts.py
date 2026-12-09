@@ -1,7 +1,7 @@
 import csv
 from datetime import date, datetime, timedelta, timezone as utc_timezone
 from decimal import Decimal
-from io import StringIO
+from io import BytesIO, StringIO
 from unittest.mock import patch
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -204,6 +204,85 @@ class CashShiftTests(TestCase):
         self.member.save(update_fields=["is_active"])
         self.assertEqual(self.download(preview, **filters).status_code, 403)
         self.assertEqual(AuditLog.objects.filter(business=self.business, metadata__entity_type="cash_shift_history").count(), 5)
+
+    def test_shift_report_totals_and_all_formats_share_the_authorized_history_snapshot(self):
+        from openpyxl import load_workbook
+        from pypdf import PdfReader
+
+        self.business.timezone = "Asia/Qyzylorda"
+        self.business.save(update_fields=["timezone"])
+        self.member.crm_access["team"] = {"view": "business"}
+        self.member.save(update_fields=["crm_access"])
+        self.cashier.full_name = "Synthetic cashier"
+        self.cashier.save(update_fields=["full_name"])
+        register = CashRegister.objects.create(branch=self.main, name="=Synthetic drawer")
+        other_register = CashRegister.objects.create(branch=self.second, name="Restricted drawer")
+        open_shift = CashShift.objects.create(register=register, opening_amount=50, opened_by=self.cashier)
+        CashShift.objects.create(register=other_register, opening_amount=987654, opened_by=self.cashier)
+        now = timezone.now()
+        CashShift.objects.bulk_create([
+            CashShift(register=register, opening_amount=10, expected_amount=10, counted_amount=10 if index else 9,
+                state="closed", opened_by=self.cashier, counted_by=self.cashier, counted_at=now,
+                closed_by=self.cashier, closed_at=now, discrepancy_reason="Synthetic count" if not index else "")
+            for index in range(51)
+        ])
+        self.client.force_authenticate(self.cashier)
+        day = timezone.localdate(timezone=ZoneInfo(self.business.timezone))
+        filters = {"branch_id": self.main.pk, "register_id": register.pk, "opened_by_id": self.cashier.pk,
+                   "opened_from": day, "opened_to": day}
+        preview = self.history_preview(**filters)
+        snapshot = preview["export"]
+        expected = {"opening_amount": "560.00", "expected_amount": "560.00",
+                    "counted_amount": "509.00", "difference": "-1.00"}
+        self.assertEqual((len(preview["shifts"]), snapshot["count"], snapshot["uncounted"]), (50, 52, 1))
+        self.assertEqual(snapshot["totals"], expected)
+        csv_rows = list(self.read_csv(self.download(preview, **filters)))
+        self.assertEqual(len(csv_rows), snapshot["count"])
+        self.assertEqual(next(row for row in csv_rows if row["id"] == str(open_shift.pk))["counted_amount"], "")
+        self.assertEqual({field: sum(Decimal(row[field]) for row in csv_rows if row[field]) for field in expected},
+                         {field: Decimal(value) for field, value in expected.items()})
+        self.assertEqual({row["register"] for row in csv_rows}, {"'=Synthetic drawer"})
+        export = self.scope | filters | {"revision": snapshot["revision"]}
+        url = f"{self.root}export/"
+        exported_csv = self.client.get(url, export | {"export_format": "csv"})
+        self.assertEqual(list(self.read_csv(exported_csv)), csv_rows)
+        response = self.client.get(url, export | {"export_format": "xlsx"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        workbook = load_workbook(BytesIO(response.content), read_only=True)
+        summary = dict(workbook["Summary"].values)
+        self.assertEqual((summary["count"], summary["uncounted"]), (52, 1))
+        self.assertEqual({field: Decimal(summary[field]) for field in expected},
+                         {field: Decimal(value) for field, value in expected.items()})
+        header, *items = list(workbook["Shifts"].values)
+        self.assertEqual(len(items), 52)
+        self.assertEqual({row[header.index("register")] for row in items}, {"=Synthetic drawer"})
+        self.assertIsNone(next(row for row in items if row[header.index("id")] == str(open_shift.pk))
+                          [header.index("counted_amount")])
+        workbook.close()
+        pdf = self.client.get(url, export | {"export_format": "pdf", "export_language": "kk"})
+        self.assertEqual(pdf.status_code, 200)
+        contents = " ".join(page.extract_text() for page in PdfReader(BytesIO(pdf.content)).pages)
+        self.assertIn("Касса ауысымдары", contents)
+        self.assertIn("560.00", contents)
+        self.assertIn("-1.00", contents)
+        self.assertNotIn("Restricted drawer", contents)
+        detail = self.client.get(f"{self.root}{open_shift.pk}/", self.scope)
+        self.assertEqual(detail.data["id"], open_shift.pk)
+        self.assertIsNone(detail.data["difference"])
+
+        open_shift.opening_amount = Decimal("55.00")
+        open_shift.save(update_fields=["opening_amount"])
+        for export_format in ("csv", "xlsx", "pdf"):
+            self.assertEqual(self.client.get(url, export | {"export_format": export_format}).status_code, 409)
+        latest = self.history_preview(**filters)["export"]
+        self.member.crm_access["team"] = {"view": "none"}
+        self.member.save(update_fields=["crm_access"])
+        denied = self.client.get(url, export | {"revision": latest["revision"], "export_format": "pdf"})
+        self.assertEqual(denied.status_code, 403)
+        self.assertNotIn("Content-Disposition", denied)
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
 
     def test_history_filters_respect_scope_and_preserve_inactive_branch_history(self):
         first = self.open()
