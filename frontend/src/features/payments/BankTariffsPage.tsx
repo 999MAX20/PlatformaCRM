@@ -36,7 +36,7 @@ function BankTariffWorkspace({ business, user }: { business: Id; user: Id }) {
   const [cursors, setCursors] = useState([0]);
   const [editor, setEditor] = useState<"new" | TariffDraft | null>(null);
   const [history, setHistory] = useState<TariffDraft | null>(null);
-  const [estimate, setEstimate] = useState<TariffDraft | null>(null);
+  const [estimate, setEstimate] = useState<{ row: TariffDraft; comparison?: TariffDraft } | null>(null);
   const before = cursors.at(-1) || undefined;
   const report = useQuery({ queryKey: ["bank-tariffs", business, user, filters, before],
     queryFn: ({ signal }) => bankTariffsApi.list(business, { ...filters, before, include_export: true }, signal),
@@ -113,7 +113,7 @@ function BankTariffWorkspace({ business, user }: { business: Id; user: Id }) {
             </p>
             <DraftTerms row={row} />
             <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" onClick={() => setEstimate(row)}>{t("bankTariff.preview")}</Button>
+              <Button variant="secondary" onClick={() => setEstimate({ row })}>{t("bankTariff.preview")}</Button>
               <Button variant="ghost" onClick={() => setHistory(row)}>{t("bankTariff.history")}</Button>
               {data.can_manage && <Button variant="ghost" onClick={() => setEditor(row)}>{t("bankTariff.newVersion")}</Button>}
             </div>
@@ -125,8 +125,8 @@ function BankTariffWorkspace({ business, user }: { business: Id; user: Id }) {
     {editor && data && <BankTariffEditor business={business} draft={editor === "new" ? null : editor} branches={data.branches}
       onClose={() => setEditor(null)} onSave={() => { setEditor(null); download.reset(); void report.refetch(); }} />}
     {history && <TariffHistory key={history.id} business={business} row={history} onClose={() => setHistory(null)}
-      onEstimate={draft => { setHistory(null); setEstimate(draft); }} />}
-    {estimate && <EstimateModal business={business} row={estimate} onClose={() => setEstimate(null)} />}
+      onEstimate={(row, comparison) => { setHistory(null); setEstimate({ row, comparison }); }} />}
+    {estimate && <EstimateModal business={business} {...estimate} onClose={() => setEstimate(null)} />}
   </section>;
 }
 
@@ -146,40 +146,68 @@ function DraftTerms({ row }: { row: TariffDraft }) {
 }
 
 function TariffHistory({ business, row, onClose, onEstimate }: { business: Id; row: TariffDraft;
-  onClose: () => void; onEstimate: (draft: TariffDraft) => void }) {
+  onClose: () => void; onEstimate: (draft: TariffDraft, comparison?: TariffDraft) => void }) {
   const { t } = useI18n();
   const [cursors, setCursors] = useState([0]);
+  const [selected, setSelected] = useState<TariffDraft[]>([]);
   const before = cursors.at(-1) || undefined;
   const query = useQuery({ queryKey: ["bank-tariff-versions", business, row.id, before],
     queryFn: ({ signal }) => bankTariffsApi.versions(business, row.id, before, signal), retry: false, gcTime: 0 });
   return <Modal open title={t("bankTariff.history")} onClose={onClose}>
+    {(selected.length > 0 || (query.data?.items.length ?? 0) > 1) && <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="text-sm text-platforma-subtle">{selected.length > 0
+        ? t("bankTariff.selectedVersions", { versions: selected.map(draft => draft.revision).join(", ") })
+        : t("bankTariff.chooseVersions")}</p>
+      <Button variant="secondary" disabled={selected.length !== 2} onClick={() => {
+        if (selected.length === 2) onEstimate(selected[0], selected[1]);
+      }}>{t("bankTariff.compare")}</Button>
+    </div>}
     {query.isPending ? <LoadingState /> : query.error ? <ErrorState error={query.error} /> :
-      <ul className="divide-y divide-platforma-border">{query.data.items.map(draft => <li key={draft.revision} className="space-y-2 py-3">
-        <DraftTerms row={draft} />
-        <Button variant="secondary" onClick={() => onEstimate(draft)}>{t("bankTariff.preview")}</Button>
-      </li>)}</ul>}
+      <ul className="divide-y divide-platforma-border">{query.data.items.map(draft => {
+        const picked = selected.some(entry => entry.revision === draft.revision);
+        return <li key={draft.revision} className="space-y-2 py-3">
+          <DraftTerms row={draft} />
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={() => onEstimate(draft)}>{t("bankTariff.preview")}</Button>
+            {(selected.length > 0 || query.data.items.length > 1) && <Button type="button" variant={picked ? "primary" : "ghost"}
+              aria-pressed={picked} disabled={!picked && selected.length === 2} onClick={() => setSelected(current =>
+                picked ? current.filter(entry => entry.revision !== draft.revision) : [...current, draft])}>
+              {t("bankTariff.selectVersion", { revision: draft.revision })}
+            </Button>}
+          </div>
+        </li>;
+      })}</ul>}
     <CursorButtons cursors={cursors} next={query.data?.next ?? null} previousPage={() => setCursors(current => current.slice(0, -1))}
       nextPage={cursor => setCursors(current => [...current, cursor])} />
   </Modal>;
 }
 
-function EstimateModal({ business, row, onClose }: { business: Id; row: TariffDraft; onClose: () => void }) {
+function EstimateModal({ business, row, comparison, onClose }: { business: Id; row: TariffDraft; comparison?: TariffDraft; onClose: () => void }) {
   const { t, language } = useI18n();
   const [gross, setGross] = useState("");
-  const estimate = useMutation({ mutationFn: () => bankTariffsApi.estimate(business, row, gross) });
-  const result = estimate.data;
-  return <Modal open title={t("bankTariff.preview")} onClose={onClose}>
+  const versions = comparison ? [row, comparison] : [row];
+  const estimate = useMutation({ mutationFn: () => Promise.all(versions.map(version => bankTariffsApi.estimate(business, version, gross))) });
+  return <Modal open title={t(comparison ? "bankTariff.compare" : "bankTariff.preview")} size={comparison ? "lg" : undefined} onClose={onClose}>
     <form className="space-y-3" onSubmit={event => { event.preventDefault(); if (!estimate.isPending) estimate.mutate(); }}>
-      <p className="text-sm text-platforma-subtle">{t("bankTariff.draft", { revision: row.revision })}</p>
+      {comparison ? <p className="break-words font-semibold">{row.bank} · {row.product}</p> :
+        <p className="text-sm text-platforma-subtle">{t("bankTariff.draft", { revision: row.revision })}</p>}
       <Input label={t("bankTariff.gross")} required type="number" min="0.01" step="0.01" disabled={estimate.isPending} value={gross}
         onChange={event => { setGross(event.target.value); estimate.reset(); }} />
       <Button type="submit" isLoading={estimate.isPending}>{t("bankTariff.calculate")}</Button>
       {estimate.error && <ErrorState error={estimate.error} />}
-      {result && <dl className="space-y-1" aria-live="polite">
-        {(["gross", "fee", "net"] as const).map(key => <div key={key} className="flex flex-wrap justify-between gap-2">
-          <dt>{t(`bankTariff.${key}`)}</dt><dd className="font-semibold tabular-nums">{formatMoney(result[key], result.currency, language)}</dd>
-        </div>)}
-      </dl>}
+      <div className={comparison ? "grid gap-3 sm:grid-cols-2" : undefined} aria-live="polite">
+        {versions.map((version, index) => {
+          const result = estimate.data?.[index];
+          return <div className={comparison ? "space-y-2 rounded-control bg-surface-muted p-3" : undefined} key={version.revision}>
+            {comparison && <DraftTerms row={version} />}
+            {result && <dl className="space-y-1">
+              {(["gross", "fee", "net"] as const).map(key => <div key={key} className="flex flex-wrap justify-between gap-2">
+                <dt>{t(`bankTariff.${key}`)}</dt><dd className="font-semibold tabular-nums">{formatMoney(result[key], result.currency, language)}</dd>
+              </div>)}
+            </dl>}
+          </div>;
+        })}
+      </div>
     </form>
   </Modal>;
 }
