@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { analyticsApi } from "../../api/analytics";
@@ -9,6 +9,7 @@ import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
 import { Surface } from "../../components/ui/Card";
 import { DateRangePicker, isCalendarDate } from "../../components/ui/DateRangePicker";
+import { Drawer } from "../../components/ui/Overlay";
 import { Select } from "../../components/ui/Select";
 import { EmptyState, ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { StatusNotice } from "../../components/ui/StatusNotice";
@@ -35,11 +36,16 @@ export default function FinanceOverviewPage() {
   if (error) return <ErrorState error={error} />;
   if (!business || !user) return null;
   const canCheckHistory = getPermissionScope(user, business.id, "payments", "manage") === "business";
+  const canOpenSources = getPermissionScope(user, business.id, "analytics") === "business" &&
+    getPermissionScope(user, business.id, "integrations") === "business";
   return <FinanceOverviewWorkspace business={business} userId={user.id} canCheckHistory={canCheckHistory}
+    canOpenSources={canOpenSources}
     key={`${business.id}:${user.id}`} />;
 }
 
-function FinanceOverviewWorkspace({ business, userId, canCheckHistory }: { business: Business; userId: Id; canCheckHistory: boolean }) {
+function FinanceOverviewWorkspace({ business, userId, canCheckHistory, canOpenSources }: {
+  business: Business; userId: Id; canCheckHistory: boolean; canOpenSources: boolean;
+}) {
   const { t } = useI18n();
   const { setPageHeader } = usePageHeader();
   const [params] = useSearchParams();
@@ -115,20 +121,23 @@ function FinanceOverviewWorkspace({ business, userId, canCheckHistory }: { busin
       {download.error && (normalizeAppError(download.error).status === 409
         ? <StatusNotice tone="warning" title={t("financeBalances.changed")} />
         : <ErrorState error={download.error} />)}
-      <OverviewFigures data={data} />
+      <OverviewFigures data={data} canOpenSources={canOpenSources} />
     </>}
   </section>;
 }
 
-function OverviewFigures({ data }: { data: FinanceOverviewReport }) {
+function OverviewFigures({ data, canOpenSources }: { data: FinanceOverviewReport; canOpenSources: boolean }) {
   const { t, language } = useI18n();
   const { money } = exactFinanceAmounts(language);
+  const [showCoverage, setShowCoverage] = useState(false);
+  const coverageTitle = useId();
   const period = new URLSearchParams({ start: data.start, end: data.end });
   const balancePeriod = new URLSearchParams({ as_of: data.end });
   if (data.branch !== null) {
     period.set("branch", String(data.branch));
     balancePeriod.set("branch", String(data.branch));
   }
+  const materialsReport = `/app/finance/costs?${period}`;
   const sources: Partial<Record<FinanceOverviewMetricKey, { to: string; label: string }>> = {
     receipts: { to: `/app/finance/cashflow?${period}`, label: "financeCashflow.title" },
     refunds: { to: `/app/finance/cashflow?${period}`, label: "financeCashflow.title" },
@@ -136,7 +145,7 @@ function OverviewFigures({ data }: { data: FinanceOverviewReport }) {
     accruals: { to: "/app/finance/periods", label: "financePeriods.title" },
     receivables: { to: `/app/finance/receivables?${balancePeriod}`, label: "financeOverview.report" },
     advances: { to: `/app/finance/advances?${balancePeriod}`, label: "financeOverview.report" },
-    material_costs: { to: `/app/finance/costs?${period}`, label: "financeOverview.report" },
+    material_costs: { to: materialsReport, label: "financeOverview.report" },
   };
   const scale = Math.max(1, ...data.cash_groups.map(group => Math.abs(Number(group.net))));
   return <>
@@ -152,6 +161,9 @@ function OverviewFigures({ data }: { data: FinanceOverviewReport }) {
             {t("financeOverview.asOf", { date: formatDate(data.end, "UTC", language) })}</dd>}
           {!!metric.unknown && <dd className="text-sm">{t("financeOverview.unknown", { count: metric.unknown })}</dd>}
           {metric.state !== "access_limited" && source && <dd><Link className={linkStyle} to={source.to}>{t(source.label)}</Link></dd>}
+          {key === "margin" && <dd><Button variant="secondary" onClick={() => setShowCoverage(true)}>
+            {t("financeOverview.marginCoverage")}
+          </Button></dd>}
         </Surface>;
       })}
     </dl>
@@ -175,5 +187,53 @@ function OverviewFigures({ data }: { data: FinanceOverviewReport }) {
           </li>)}
         </ul>}
     </Surface>
+    <Drawer open={showCoverage} onClose={() => setShowCoverage(false)} titleId={coverageTitle} size="detail">
+      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-platforma-border p-4 sm:p-5">
+        <h2 id={coverageTitle} className="text-lg font-bold">{t("financeOverview.marginCoverage")}</h2>
+        <Button variant="ghost" onClick={() => setShowCoverage(false)}>{t("common.close")}</Button>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
+        <MarginCoverage data={data} materialsReport={materialsReport} canOpenSources={canOpenSources} />
+      </div>
+    </Drawer>
   </>;
+}
+
+function MarginCoverage({ data, materialsReport, canOpenSources }: {
+  data: FinanceOverviewReport; materialsReport: string; canOpenSources: boolean;
+}) {
+  const { t, language } = useI18n();
+  const { money } = exactFinanceAmounts(language);
+  const period = new URLSearchParams({ start: data.start, end: data.end });
+  const branch = data.branches.find(item => item.id === data.branch)?.name ?? t("branches.all");
+  const materials = data.metrics.material_costs;
+
+  return <div className="space-y-4">
+    <p className="text-sm text-platforma-subtle">
+      {formatDate(data.start, "UTC", language)} – {formatDate(data.end, "UTC", language)} · {branch}
+    </p>
+    <dl className="divide-y divide-platforma-border">
+      {(["accruals", "material_costs"] as const).map(key => {
+        const metric = data.metrics[key];
+        return <div className="space-y-1 py-3" key={key}>
+          <dt className="font-semibold">{t(cardLabels[key])}</dt>
+          {metric.amount !== null && <dd className="tabular-nums">{money(metric.amount)}</dd>}
+          <dd className="text-sm text-platforma-subtle">{t(`financeOverview.${metric.state}`)}</dd>
+          {key === "material_costs" && !!materials.unknown && <dd className="text-sm">
+            {t("financeOverview.materialsMissing", { count: materials.unknown })}
+          </dd>}
+          {key === "material_costs" && materials.state !== "access_limited" && <dd>
+            <Link className={linkStyle} to={materialsReport}>{t("financeOverview.report")}</Link>
+          </dd>}
+        </div>;
+      })}
+      {(["laborCosts", "otherDirectCosts"] as const).map(key => <div className="space-y-1 py-3" key={key}>
+        <dt className="font-semibold">{t(`financeOverview.${key}`)}</dt>
+        <dd className="text-sm text-platforma-subtle">{t("financeOverview.empty")}</dd>
+      </div>)}
+    </dl>
+    {canOpenSources && <Link className={linkStyle} to={`/app/finance/settings/integrations?${period}`}>
+      {t("financeOverview.openSources")}
+    </Link>}
+  </div>;
 }
