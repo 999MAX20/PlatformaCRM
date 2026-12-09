@@ -15,6 +15,8 @@ from apps.payments.history_reconciliation import reconcile_dental_history
 from apps.payments.plan_balances import composition, plan_money_projection
 from apps.payments.plan_corrections import preview_correction
 from apps.payments.services import record_payment
+from apps.procurement import stock
+from apps.procurement.stock_models import StockMovement
 from apps.scheduling.models import VisitPlan, VisitPlanStep
 from apps.scheduling.plan_services import change_plan
 from apps.scheduling.services import complete_appointment, handle_appointment_created
@@ -116,8 +118,7 @@ class EncounterCompletionTests(TestCase):
         self.assertEqual(plan_only["recorded_charge_checks"]["issue_sample"], [])
         self.assertEqual(plan_only["recorded_charge_checks"]["totals"][FinancialEvent.Kinds.PLAN_CHARGE]["recorded_count"], 0)
 
-    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
-    def test_plan_revenue_on_clinical_completion_with_separate_advance_and_allocation(self):
+    def _complete_plan_after_prior_month_advance(self):
         self.business.business_type = Business.BusinessTypes.DENTISTRY
         self.business.timezone = "UTC"
         self.business.financial_source_mode = "manual"
@@ -138,6 +139,12 @@ class EncounterCompletionTests(TestCase):
             "amount": "60.00", "currency": "KZT", "occurred_at": previous_month, "submission_id": uuid4()})
         self.assertEqual(list(FinancialEvent.objects.values_list("kind", flat=True)), [FinancialEvent.Kinds.RECEIPT])
         version, _ = self.complete()
+        return plan, terms, receipt, previous_month, version
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_plan_revenue_on_clinical_completion_with_separate_advance_and_allocation(self):
+        plan, terms, receipt, previous_month, version = self._complete_plan_after_prior_month_advance()
+        step = plan.steps.get()
         charge = FinancialEvent.objects.get(kind=FinancialEvent.Kinds.PLAN_CHARGE)
         allocated = FinancialEvent.objects.get(kind=FinancialEvent.Kinds.ALLOCATION)
         self.assertEqual(charge.amount, Decimal("100.00"))
@@ -208,6 +215,73 @@ class EncounterCompletionTests(TestCase):
         self.assertEqual(recorded["totals"][FinancialEvent.Kinds.PLAN_CHARGE]["matched_amount"], "100.00")
         self.assertEqual(recorded["totals"][FinancialEvent.Kinds.PLAN_CHARGE_REVERSED]["matched_amount"], "100.00")
         self.assertEqual(recorded["issue_sample"], [])
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_refund_after_clinical_completion_preserves_accrual_stock_and_prior_advance(self):
+        plan, _, receipt, previous_month, _ = self._complete_plan_after_prior_month_advance()
+        plan.refresh_from_db()
+        charge = FinancialEvent.objects.get(kind=FinancialEvent.Kinds.PLAN_CHARGE)
+        allocation = receipt.allocations.get()
+        cash = FinancialEvent.objects.get(payment=receipt)
+        FinancialEvent.objects.filter(pk=cash.pk).update(recorded_at=previous_month)
+
+        scope = {"actor": self.owner, "business": self.business, "branch": self.appointment.branch}
+        material = stock.add_material(**scope,
+            fields={"name": "Synthetic material", "unit": "piece", "sku": "DF-05", "category": "", "barcode": ""}).resource
+        incoming = stock.post_movements(**scope, kind=StockMovement.Kinds.RECEIPT,
+            lines=[{"material": material.pk, "quantity": Decimal("3"), "revision": 0,
+                    "receipt_details": {"lot_code": "DF-05", "unit_cost": Decimal("4.50")}}]).resource
+        consumed = stock.post_movements(**scope, kind=StockMovement.Kinds.CONSUMPTION, appointment_id=self.appointment.pk,
+            lines=[{"material": material.pk, "quantity": Decimal("2"), "revision": incoming.pk}]).resource
+        movement_ids = list(StockMovement.objects.filter(material=material).order_by("pk").values_list("pk", flat=True))
+        self.assertEqual(consumed.lot_allocations.get().quantity, Decimal("2"))
+
+        api = APIClient()
+        api.force_authenticate(self.owner)
+        report_scope = {"business": self.business.pk}
+        advances = "/api/analytics/reports/balances/advances/"
+        old_scope = report_scope | {"as_of": str(previous_month.date()), "branch": "unassigned"}
+        old_advance = api.get(advances, old_scope)
+        self.assertEqual(old_advance.status_code, 200, old_advance.data)
+        self.assertEqual(old_advance.data["total"], "60.00")
+
+        plan_url = f"/api/visit-plans/{plan.pk}/"
+        payload = {"expected_revision": plan.revision, "allocation_id": allocation.pk, "amount": "10.00"}
+        preview = api.post(f"{plan_url}preview-allocated-refund/?business={self.business.pk}", payload, format="json")
+        self.assertEqual(preview.status_code, 200, preview.data)
+        self.assertEqual((preview.data["debt_before"], preview.data["debt_after"]), ("40.00", "50.00"))
+        self.assertFalse(Payment.objects.filter(original=receipt).exists())
+        url = f"{plan_url}commands/refund-allocation/?business={self.business.pk}"
+        body = payload | {"preview_hash": preview.data["preview_hash"], "consent": True, "reason": "Synthetic refund"}
+        key = str(uuid4())
+        refund_response = api.post(url, body, format="json", HTTP_IDEMPOTENCY_KEY=key)
+        self.assertEqual(refund_response.status_code, 200, refund_response.data)
+        counts = (Payment.objects.count(), FinancialEvent.objects.count())
+        self.assertEqual(api.post(url, body, format="json", HTTP_IDEMPOTENCY_KEY=key).status_code, 200)
+        self.assertEqual((Payment.objects.count(), FinancialEvent.objects.count()), counts)
+        refund = Payment.objects.get(original=receipt)
+
+        current = str(timezone.localdate())
+        debt_scope = report_scope | {"as_of": current, "branch": self.appointment.branch_id}
+        debt = api.get("/api/analytics/reports/balances/receivables/", debt_scope)
+        self.assertEqual(debt.status_code, 200, debt.data)
+        self.assertEqual(debt.data["total"], "50.00")
+        self.assertEqual(debt.data["rows"][0]["applied"], "50.00")
+        self.assertEqual(api.get(advances, old_scope).data, old_advance.data)
+
+        current_period = report_scope | {"start": str(charge.effective_date), "end": current}
+        cashflow = api.get("/api/analytics/reports/cashflow/", current_period)
+        self.assertEqual(cashflow.status_code, 200, cashflow.data)
+        self.assertEqual([(row["payment"], row["kind"], row["amount"]) for row in cashflow.data["rows"]],
+                         [(refund.pk, "refund", "10.00")])
+        journal = api.get("/api/analytics/reports/finance-journal/", current_period | {"kind": "accruals"})
+        self.assertEqual(journal.status_code, 200, journal.data)
+        self.assertEqual([(row["id"], row["amount"]) for row in journal.data["rows"]], [(charge.pk, "100.00")])
+        self.assertEqual(list(StockMovement.objects.filter(material=material).order_by("pk").values_list("pk", flat=True)),
+                         movement_ids)
+        self.assertEqual(consumed.lot_allocations.get().unit_cost, Decimal("4.50"))
+        self.appointment.refresh_from_db()
+        self.assertEqual(self.appointment.status, "completed")
 
     def test_structured_plan_and_non_applicable_treatment_allow_completion(self):
         actor_scope = dict(actor=self.doctor, business_id=self.business.pk,
