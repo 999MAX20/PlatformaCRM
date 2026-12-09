@@ -143,6 +143,8 @@ export const management = {
   "stock.receiptDraftSaved": "Draft saved in this tab. Stock updates after the server confirms the receipt.",
   "stock.receiptOffline": "You’re offline. Save a draft and submit it when the connection returns.",
   "stock.receiptUnconfirmed": "Receipt confirmation is pending. Retry the same receipt or check its history.",
+  "stock.receiptAccessLost": "You don’t have permission to post the receipt",
+  "stock.receiptAccessLostDetail": "The server rejected this submission. If you submitted this receipt earlier, check the movement history.",
   "stock.receiptRetry": "Retry receipt",
   "stock.receiptRetryExpired": "The retry window ended. Check movement history before removing the draft.",
   "stock.receiptDraftUnavailable": "The browser couldn’t save or remove the draft. Your entries are still in this form.",

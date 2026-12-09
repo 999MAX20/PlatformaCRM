@@ -6,6 +6,7 @@ import { readSessionIdentity } from "../../api/sessionIdentity";
 import { stockApi, stockUnits, type StockLine, type StockMaterial, type StockMovement, type StockReceiptInput, type StockUnit } from "../../api/stock";
 import { Button } from "../../components/ui/Button";
 import { useActionConfirm } from "../../components/actions/ActionConfirmProvider";
+import { useNotification } from "../../components/notifications/NotificationProvider";
 import { Input } from "../../components/ui/Input";
 import { Select } from "../../components/ui/Select";
 import { ErrorState, LoadingState } from "../../components/ui/StateViews";
@@ -115,6 +116,7 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
   const { t, language } = useI18n();
   const { user } = useAuth();
   const confirm = useActionConfirm();
+  const showNotification = useNotification();
   const cache = useQueryClient();
   const online = useSyncExternalStore(subscribeToConnection, () => navigator.onLine);
   const showDetails = kind === "receipt" && canAddReceiptDetails;
@@ -232,6 +234,9 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
             setValues({});
             setDetails({});
             setReason("");
+            showNotification({ tone: "danger", title: t("stock.receiptAccessLost"),
+              description: t("stock.receiptAccessLostDetail") });
+            onClose();
             void cache.invalidateQueries({ queryKey: ["stock", "context", business] });
           } else if (status === 400 || status === 422 ||
               (status === 409 && isAxiosError(error) && error.response?.data?.code === "stock_changed")) {
