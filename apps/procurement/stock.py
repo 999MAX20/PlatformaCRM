@@ -177,7 +177,7 @@ def lot_allocations_for_history(row, can_see_cost=False):
     ]
 
 
-def material_history(actor, business, branch, material_id, before, *, receipt_id=None):
+def material_history(actor, business, branch, material_id, before, *, receipt_id=None, movement_id=None):
     material = get_object_or_404(StockMaterial, business=business, pk=material_id)
     rows = StockMovement.objects.filter(branch=branch, material=material).select_related("material", "actor")
     allocations = None
@@ -186,6 +186,8 @@ def material_history(actor, business, branch, material_id, before, *, receipt_id
             movement__material=material, movement__lot_tracking=True, movement__kind__in=LOT_STOCK_IN)
         allocations = StockLotAllocation.objects.filter(receipt=receipt)
         rows = rows.filter(Q(pk=receipt_id) | Q(pk__in=allocations.values("movement_id")))
+    if movement_id is not None:
+        rows = rows.filter(pk=movement_id)
     rows = (rows.filter(pk__lt=before) if before else rows).order_by("-pk")
     if receipt_id is None and not lot_tracking_enabled(business):
         return page(rows, movement_item)

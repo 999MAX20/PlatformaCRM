@@ -19,7 +19,7 @@ export type MaterialCostFilters = AnalyticsPeriod & {
   client?: string; specialist?: string; service?: string; room?: string;
 };
 export type MaterialCostPart = {
-  movement: number; date: string; material: string; unit: "piece" | "pair" | "pack" | "ml" | "gram";
+  movement: number; date: string; material_id: number; material: string; unit: "piece" | "pair" | "pack" | "ml" | "gram";
   quantity: string | null; lot: string | null; receipt: number | null; unit_cost: string | null; cost: string | null;
   kind?: "consumption" | "return"; source_movement?: number | null;
 };

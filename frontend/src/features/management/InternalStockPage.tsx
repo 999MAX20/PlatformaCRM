@@ -8,7 +8,7 @@ import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import { Modal } from "../../components/ui/Modal";
 import { Select } from "../../components/ui/Select";
-import { ErrorState, LoadingState } from "../../components/ui/StateViews";
+import { ErrorState, ForbiddenState, LoadingState } from "../../components/ui/StateViews";
 import { StatusNotice } from "../../components/ui/StatusNotice";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 import { useI18n } from "../../lib/i18n";
@@ -22,16 +22,34 @@ import { CursorButtons, MaterialEditor, MovementList, StockCountEditor, stockAmo
 type Editor = { kind: "add" | "count" | "receipt-preview" | "transfers" } |
   { kind: "history" | "receipt" | "count-drafts" | "transfer"; material: StockMaterial };
 
+function stockId(value: string | null) {
+  const id = Number(value);
+  return value && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(id) ? id : undefined;
+}
+
 export function InternalStockPage({ business, timezone }: { business: Id; timezone?: string }) {
   const { t } = useI18n();
   const [selected, setSelected] = useState<Id>();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const context = useQuery({ queryKey: ["stock", "context", business], queryFn: ({ signal }) => stockApi.context(business, signal) });
   if (context.isPending) return <LoadingState />;
   if (context.error) return <ErrorState error={context.error} onReadRetry={() => context.refetch()} retrying={context.isFetching} />;
   if (!context.data) return null;
   const { branches, categories, can_manage: canManage } = context.data;
   const branch = branches.find(item => item.id === selected) || branches[0];
+  if (params.get("view") === "movement") {
+    const branchId = stockId(params.get("branch"));
+    const materialId = stockId(params.get("material"));
+    const movement = stockId(params.get("movement"));
+    const receipt = stockId(params.get("receipt"));
+    if (!branchId || !branches.some(item => item.id === branchId) || !materialId || !movement ||
+        (params.has("receipt") && !receipt)) return <ForbiddenState />;
+    return <StockHistory key={params.toString()} business={business} branch={branchId} timezone={timezone}
+      materialId={materialId} target={{ movement, receipt }} onClose={() => {
+        setSelected(branchId);
+        setParams({}, { replace: true });
+      }} />;
+  }
   if (branch && params.get("view") === "expiry") {
     return <StockExpiryReport key={branch.id} business={business} branch={branch.id} branches={branches} setBranch={setSelected} />;
   }
@@ -118,7 +136,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
     {canManage && editor?.kind === "receipt" && <StockCountEditor key={`${canAddReceiptDetails}:${canAddReceiptCost}`}
       business={business} branch={branch} rows={[editor.material]} kind="receipt"
       canAddReceiptDetails={canAddReceiptDetails} canAddReceiptCost={canAddReceiptCost} onClose={close} />}
-    {editor?.kind === "history" && <StockHistory business={business} branch={branch} timezone={timezone} material={editor.material} onClose={close} />}
+    {editor?.kind === "history" && <StockHistory business={business} branch={branch} timezone={timezone}
+      materialId={editor.material.id} materialName={editor.material.name} onClose={close} />}
     {editor?.kind === "count-drafts" && <StockCountDraftsDialog business={business} branch={branch}
       material={editor.material} timezone={timezone} onClose={close} />}
     {editor?.kind === "receipt-preview" && <StockReceiptPreviewDialog business={business} branch={branch}
@@ -129,14 +148,20 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
   </section>;
 }
 
-function StockHistory({ business, branch, timezone, material, onClose }: { business: Id; branch: Id; timezone?: string; material: StockMaterial; onClose: () => void }) {
+function StockHistory({ business, branch, timezone, materialId, materialName, target, onClose }: {
+  business: Id; branch: Id; timezone?: string; materialId: Id; materialName?: string;
+  target?: { movement: Id; receipt?: Id }; onClose: () => void;
+}) {
   const { t } = useI18n();
   const [cursors, setCursors] = useState([0]);
   const [lot, setLot] = useState<{ id: Id; code: string | null }>();
-  const query = useQuery({ queryKey: ["stock", "history", business, branch, material.id, lot?.id, cursors.at(-1)],
-    queryFn: ({ signal }) => stockApi.history(business, branch, material.id,
-      { before: cursors.at(-1) || undefined, receipt: lot?.id }, signal) });
-  return <Modal open title={`${t("stock.history")} · ${material.name}`} onClose={onClose}>
+  const receipt = target?.receipt ?? lot?.id;
+  const query = useQuery({ queryKey: ["stock", "history", business, branch, materialId, receipt, target?.movement, cursors.at(-1)],
+    queryFn: ({ signal }) => stockApi.history(business, branch, materialId,
+      { before: cursors.at(-1) || undefined, receipt, movement: target?.movement }, signal) });
+  const name = materialName ?? query.data?.items[0]?.name;
+  return <Modal open title={name ? `${t("stock.history")} · ${name}` : t("stock.history")} onClose={onClose}>
+    {target && receipt && <p className="mb-3 text-sm">{t("stock.receiptReference", { id: receipt })}</p>}
     {lot && <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <p role="status" className="min-w-0 break-words text-sm">
         {lot.code && `${lot.code} · `}{t("stock.receiptReference", { id: lot.id })}
@@ -147,7 +172,7 @@ function StockHistory({ business, branch, timezone, material, onClose }: { busin
     </div>}
     {query.isPending ? <LoadingState /> : query.error ? <ErrorState error={query.error} onReadRetry={() => query.refetch()} /> : <>
       <MovementList items={query.data?.items || []} timezone={timezone}
-        onLotHistory={lot ? undefined : (id, code) => { setLot({ id, code }); setCursors([0]); }} />
+        onLotHistory={target || lot ? undefined : (id, code) => { setLot({ id, code }); setCursors([0]); }} />
       <CursorButtons cursors={cursors} next={query.data?.next ?? null} previousPage={() => setCursors(current => current.slice(0, -1))} nextPage={cursor => setCursors(current => [...current, cursor])} />
     </>}
   </Modal>;

@@ -122,7 +122,18 @@ class InternalStockTests(TestCase):
             self.assertEqual(Decimal(received["receipt_details"]["unit_cost"]), Decimal(price))
             page = self.api.get(url, self.scope | {"receipt": receipt, "before": consumption}).data["items"]
             self.assertEqual([row["id"] for row in page], [receipt])
+            exact_issue = self.api.get(url, self.scope | {"receipt": receipt, "movement": consumption})
+            self.assertEqual(exact_issue.status_code, 200, exact_issue.data)
+            self.assertEqual(exact_issue.data, {"items": [issued], "next": None})
+            exact_receipt = self.api.get(url, self.scope | {"receipt": receipt, "movement": receipt})
+            self.assertEqual(exact_receipt.status_code, 200, exact_receipt.data)
+            self.assertEqual(exact_receipt.data, {"items": [received], "next": None})
 
+        exact_scope = self.scope | {"receipt": first, "movement": first}
+        self.assertEqual(self.api.get(url, exact_scope | {"movement": second}).data,
+                         {"items": [], "next": None})
+        self.assertEqual(self.api.get(url, exact_scope | {"branch": self.other_branch.pk}).status_code, 404)
+        self.assertEqual(self.api.get(url, exact_scope | {"movement": 0}).status_code, 400)
         self.assertEqual(self.api.get(url, self.scope | {"receipt": consumption}).status_code, 404)
         self.assertEqual(self.api.get(url, self.scope | {"receipt": first, "branch": self.other_branch.pk}).status_code, 404)
         reader = get_user_model().objects.create_user(username="lot-history-reader", email="lot-history-reader@example.test")
@@ -133,8 +144,12 @@ class InternalStockTests(TestCase):
         visible = self.api.get(url, self.scope | {"receipt": first})
         self.assertEqual(visible.status_code, 200, visible.data)
         self.assertNotIn("unit_cost", visible.data["items"][1]["receipt_details"])
+        self.assertEqual(self.api.get(url, exact_scope).data, {"items": visible.data["items"][1:], "next": None})
+        self.assertEqual(self.api.get(url, exact_scope | {"branch": self.other_branch.pk}).status_code, 404)
+        self.api.force_authenticate(self.doctor)
+        self.assertEqual(self.api.get(url, exact_scope).status_code, 403)
         self.api.force_authenticate(self.foreign)
-        self.assertEqual(self.api.get(url, self.scope | {"receipt": first}).status_code, 404)
+        self.assertEqual(self.api.get(url, exact_scope).status_code, 404)
         self.assertEqual(StockMovement.objects.count(), movement_count)
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
@@ -307,7 +322,14 @@ class InternalStockTests(TestCase):
         parts = {part["movement"]: part for part in row["parts"]}
         self.assertEqual(Decimal(parts[known_part.movement_id]["cost"]), Decimal("9000.00"))
         self.assertEqual(parts[known_part.movement_id]["receipt"], receipt)
+        self.assertEqual(parts[known_part.movement_id]["material_id"], priced)
         self.assertIsNone(parts[unknown_part.movement_id]["cost"])
+        self.assertEqual(parts[unknown_part.movement_id]["material_id"], unpriced)
+        history = self.api.get(f"/api/stock/{unpriced}/history/", self.scope | {"movement": unknown_part.movement_id})
+        self.assertEqual(history.status_code, 200, history.data)
+        self.assertEqual([row["id"] for row in history.data["items"]], [unknown_part.movement_id])
+        mismatched = self.api.get(f"/api/stock/{priced}/history/", self.scope | {"movement": unknown_part.movement_id})
+        self.assertEqual(mismatched.data, {"items": [], "next": None})
         download = self.api.get(url, params | {"export_revision": report.data["revision"]})
         self.assertEqual(download.status_code, 200)
         costs = [line["cost"] for line in csv.DictReader(io.StringIO(download.content.decode("utf-8")))]

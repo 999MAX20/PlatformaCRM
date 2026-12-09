@@ -93,7 +93,7 @@ export const stockApi = {
     (await apiClient.get<StockPage<StockMaterial>>(root, { params: { business, branch, search, category, after }, signal })).data,
   add: async (business: Id, branch: Id, material: Pick<StockMaterial, "name" | "sku" | "barcode" | "category" | "unit"> & { initial?: string }, key: string) =>
     (await apiClient.post<{ id: Id }>(root, { business, branch, ...material }, keyHeaders(key))).data,
-  history: async (business: Id, branch: Id, material: Id, filters: { before?: number; receipt?: Id }, signal?: AbortSignal) =>
+  history: async (business: Id, branch: Id, material: Id, filters: { before?: number; receipt?: Id; movement?: Id }, signal?: AbortSignal) =>
     (await apiClient.get<StockPage<StockMovement>>(`${root}${material}/history/`, { params: { business, branch, ...filters }, signal })).data,
   countLots: async (business: Id, branch: Id, material: Id, after: number, signal?: AbortSignal) =>
     (await apiClient.get<StockPage<StockLot & { receipt_id: Id }>>(`${root}${material}/lots/`, { params: { business, branch, after }, signal })).data,

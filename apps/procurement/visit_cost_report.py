@@ -92,7 +92,7 @@ def material_visit_costs(business, *, start, end, branch, visit, status, client=
         day = movement.created_at.astimezone(zone).date().isoformat()
         for part in _parts(movement):
             visits[(movement.appointment_id, movement.branch_id)].append(part | {
-                "movement": movement.pk, "material": movement.material.name,
+                "movement": movement.pk, "material_id": movement.material_id, "material": movement.material.name,
                 "unit": movement.material.unit, "date": day,
                 "kind": movement.kind, "source_movement": origins.get(movement.pk),
             })
