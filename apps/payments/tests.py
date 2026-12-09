@@ -22,6 +22,7 @@ from apps.clients.models import Client
 from apps.clients.services import merge_clients, merge_clients_dry_run
 from apps.core.models import AuditLog
 from apps.crm.models import Deal, Pipeline, PipelineStage
+from apps.integrations.models import BusinessEvent, FINANCE_ACTIVITY_OUTBOX_SOURCE
 from apps.scheduling.models import Appointment
 from apps.services.models import Service
 from .models import FinancialEvent, Payment
@@ -211,6 +212,8 @@ class PaymentFlowTests(TestCase):
         self.assertFalse(Payment.objects.exists())
         self.assertFalse(FinancialEvent.objects.exists())
         self.assertFalse(AuditLog.objects.filter(entity_type="Payment").exists())
+        deliveries = BusinessEvent.all_events.filter(business=self.business, source=FINANCE_ACTIVITY_OUTBOX_SOURCE)
+        self.assertFalse(deliveries.exists())
 
         created = self.post(receipt_data)
         self.assertEqual(created.status_code, 201, created.data)
@@ -225,6 +228,7 @@ class PaymentFlowTests(TestCase):
         self.assertEqual(FinancialEvent.objects.count(), 1)
         self.assertEqual(AuditLog.objects.filter(entity_type="Payment").count(), 1)
         self.assertFalse(ActivityEvent.objects.filter(event_type="client_payment_refunded").exists())
+        self.assertEqual(deliveries.count(), 1)
 
         refunded = self.post(refund_data)
         self.assertEqual(refunded.status_code, 201, refunded.data)
@@ -236,6 +240,67 @@ class PaymentFlowTests(TestCase):
         self.assertEqual(AuditLog.objects.filter(entity_type="Payment").count(), 2)
         self.assertEqual(ActivityEvent.objects.filter(event_type="client_payment_recorded").count(), 1)
         self.assertEqual(ActivityEvent.objects.filter(event_type="client_payment_refunded").count(), 1)
+        self.assertEqual(deliveries.filter(status=BusinessEvent.Statuses.PROCESSED).count(), 2)
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_outbox_write_failure_rolls_back_ledger_and_same_payment_recovers(self):
+        self.business.business_type = Business.BusinessTypes.DENTISTRY
+        self.business.save(update_fields=["business_type"])
+        data = self.payload()
+        with patch("apps.payments.services.enqueue_payment_activity", side_effect=RuntimeError("Outbox unavailable")) as enqueue:
+            self.assertEqual(self.post(data).status_code, 500)
+        enqueue.assert_called_once()
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
+        self.assertFalse(ActivityEvent.objects.filter(entity_type="Payment").exists())
+        response = self.post(data)
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(self.post(data).status_code, 200)
+        self.assertEqual(FinancialEvent.objects.count(), 1)
+        self.assertEqual(ActivityEvent.objects.filter(entity_type="Payment").count(), 1)
+        self.assertEqual(BusinessEvent.all_events.filter(source=FINANCE_ACTIVITY_OUTBOX_SOURCE).count(), 1)
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_internal_outbox_restores_only_the_scoped_payment_activity_once(self):
+        self.business.business_type = Business.BusinessTypes.DENTISTRY
+        self.business.save(update_fields=["business_type"])
+        receipt = self.receipt(note="Synthetic private payment note")
+        refunded = self.post(self.refund(receipt))
+        self.assertEqual(refunded.status_code, 201, refunded.data)
+        facts = FinancialEvent.objects.order_by("pk")
+        delivery_rows = BusinessEvent.all_events.filter(business=self.business, source=FINANCE_ACTIVITY_OUTBOX_SOURCE)
+        self.assertEqual(delivery_rows.count(), 2)
+        self.assertEqual([event.payload_json for event in delivery_rows], [{}, {}])
+        self.assertFalse(BusinessEvent.objects.filter(business=self.business).exists())
+        hidden = self.api.get("/api/business-events/", {"source": FINANCE_ACTIVITY_OUTBOX_SOURCE})
+        self.assertEqual(hidden.status_code, 200, hidden.data)
+        self.assertFalse(hidden.data["results"])
+        for event in delivery_rows:
+            self.assertEqual(self.api.get(f"/api/business-events/{event.pk}/").status_code, 404)
+        audit_count = AuditLog.objects.filter(entity_type="Payment").count()
+
+        for fact in facts:
+            with self.subTest(kind=fact.kind):
+                activity = ActivityEvent.objects.get(entity_type="Payment", entity_id=str(fact.payment_id))
+                existing = delivery_rows.get(external_id=str(fact.pk))
+                activity.delete()
+                with self.assertRaisesMessage(CommandError, "No matching committed payment activity"):
+                    call_command("replay_dental_payment_activity", business_id=self.foreign.pk, fact_id=fact.pk)
+                self.assertFalse(ActivityEvent.objects.filter(entity_type="Payment", entity_id=str(fact.payment_id)).exists())
+                output = StringIO()
+                for _ in range(2):
+                    call_command("replay_dental_payment_activity", business_id=self.business.pk, fact_id=fact.pk, stdout=output)
+                self.assertEqual(output.getvalue().splitlines(), ["Timeline entry restored.", "Timeline entry already exists."])
+                restored = ActivityEvent.objects.get(entity_type="Payment", entity_id=str(fact.payment_id))
+                self.assertEqual((restored.client_id, restored.actor_id, restored.event_type),
+                                 (self.client.pk, self.owner.pk, activity.event_type))
+                self.assertEqual(restored.metadata, {"payment_id": fact.payment_id})
+                self.assertEqual(restored.created_at, activity.created_at)
+                self.assertEqual(restored.created_at, existing.processed_at)
+        self.assertEqual(Payment.objects.count(), 2)
+        self.assertEqual(facts.count(), 2)
+        self.assertEqual(delivery_rows.count(), 2)
+        self.assertEqual(AuditLog.objects.filter(entity_type="Payment").count(), audit_count)
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_other_currency_and_foreign_tenant_do_not_publish_new_dental_facts(self):

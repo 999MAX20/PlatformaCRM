@@ -10,8 +10,10 @@ from django.test import TransactionTestCase, override_settings, skipUnlessDBFeat
 from django.utils import timezone
 from rest_framework.exceptions import APIException
 
+from apps.activities.models import ActivityEvent
 from apps.businesses.models import Business, BusinessCapability
 from apps.scheduling.models import Appointment
+from .finance_activity_outbox import replay_payment_activity
 from .tests_plan_payments import PlanPaymentTests
 from .models import FinancialEvent, Payment, PlanAllocation
 from .plan_balances import net_allocated, refundable, source_balance
@@ -116,6 +118,24 @@ class PlanMoneyConcurrencyTests(TransactionTestCase):
         refund_event = FinancialEvent.objects.get(payment__original=source)
         self.assertEqual((refund_payment.pk, refund_event.kind, refund_event.amount),
                          (refund_event.payment_id, FinancialEvent.Kinds.REFUND, Decimal("70000.00")))
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_parallel_outbox_replays_restore_one_payment_activity(self):
+        self.business.business_type = Business.BusinessTypes.DENTISTRY
+        self.business.save(update_fields=["business_type"])
+        plan = self.terms(self.plan(1))
+        payment = self.receipt(plan)
+        fact = FinancialEvent.objects.get(payment=payment)
+        activity = ActivityEvent.objects.filter(business=self.business, entity_type="Payment", entity_id=str(payment.pk))
+        activity.delete()
+
+        def replay():
+            replay_payment_activity(business_id=self.business.pk, fact_id=fact.pk)
+
+        self.assertEqual(self.parallel([replay, replay]), [200, 200])
+        self.assertEqual(activity.count(), 1)
+        self.assertEqual(FinancialEvent.objects.filter(payment=payment).count(), 1)
+        self.assertEqual(Payment.objects.filter(plan=plan).count(), 1)
 
     def test_refund_against_complete_never_overspends(self):
         results = self.parallel([self.refund, self.completion])

@@ -15,6 +15,7 @@ from apps.core.models import AuditLog
 from apps.core.domain_errors import InvalidTransition
 from apps.crm.models import Deal
 from apps.scheduling.models import Appointment
+from .finance_activity_outbox import TIMELINE_EVENTS, acknowledge_activity_delivery, enqueue_payment_activity
 from .financial_events import record_manual_payment_event
 from .models import Payment
 from .selectors import payment_business, payment_queryset, visible_entities
@@ -141,7 +142,7 @@ def record_payment(*, actor, data, touch_plan=True):
     if original:
         original.refunded_amount += amount
         original.save(update_fields=["refunded_amount"])
-    record_manual_payment_event(payment)
+    fact = record_manual_payment_event(payment)
     if plan is not None:
         if not original:
             from .plan_services import allocate_completed
@@ -149,14 +150,23 @@ def record_payment(*, actor, data, touch_plan=True):
         if touch_plan:
             from apps.scheduling.plan_lifecycle import touch_appointment_plan
             touch_appointment_plan(plan)
-    event_type = "client_payment_refunded" if original else "client_payment_recorded"
+    event_type = TIMELINE_EVENTS[payment.kind]
+    delivery = enqueue_payment_activity(fact) if fact else None
     write_actor_audit_log(actor=actor, action=AuditLog.Actions.CREATE, instance=payment,
                           metadata={"event_type": event_type, "original_id": original_id, "risk_level": "high"})
+    activity = write_payment_activity(payment)
+    if delivery is not None:
+        acknowledge_activity_delivery(delivery, activity.created_at)
+    return payment, False
+
+
+def write_payment_activity(payment):
     # Client timeline has broader permissions than financial records: no amount,
     # note/reason or provider data is copied into that surface.
-    create_activity_event(business=business, client=client, actor=actor, instance=payment,
-                          event_type=event_type, metadata={"payment_id": payment.pk})
-    return payment, False
+    return create_activity_event(
+        business=payment.business, client=payment.client, actor=payment.created_by, instance=payment,
+        event_type=TIMELINE_EVENTS[payment.kind], metadata={"payment_id": payment.pk},
+    )
 
 
 def _link(model, pk, actor, business, resource, client):

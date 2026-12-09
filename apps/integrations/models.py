@@ -171,6 +171,15 @@ class ConnectorCredential(models.Model):
         return f"{self.connector}: {self.key}"
 
 
+FINANCE_ACTIVITY_OUTBOX_SOURCE = "crm_finance_activity"
+
+
+class IntegrationBusinessEventManager(models.Manager):
+    def get_queryset(self):
+        # Internal payment delivery records are outside integration and analyst feeds.
+        return super().get_queryset().exclude(source=FINANCE_ACTIVITY_OUTBOX_SOURCE)
+
+
 class BusinessEvent(SanitizedErrorFieldsMixin, models.Model):
     sanitized_text_fields = ("error",)
     class Statuses(models.TextChoices):
@@ -191,6 +200,9 @@ class BusinessEvent(SanitizedErrorFieldsMixin, models.Model):
     status = models.CharField(max_length=32, choices=Statuses.choices, default=Statuses.RECEIVED)
     error = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = IntegrationBusinessEventManager()
+    all_events = models.Manager()
 
     class Meta:
         ordering = ["-occurred_at", "-created_at"]
