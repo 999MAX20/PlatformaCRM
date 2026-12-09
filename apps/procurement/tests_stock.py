@@ -834,6 +834,62 @@ class InternalStockTests(TestCase):
         self.api.force_authenticate(self.foreign)
         self.assertEqual(self.api.get(f"/api/stock/{path}receipt-lots/", query).status_code, 404)
 
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_visit_lot_fefo_pages_keep_ties_and_allow_explicit_selection(self):
+        material = self.post("", self.scope | {"name": "FEFO implant", "unit": "piece",
+            "requires_receipt_lot": True})["id"]
+        today = timezone.localdate(timezone=ZoneInfo(self.business.timezone))
+
+        def receive(code, offset=None, **location):
+            scope = self.scope | location
+            details = {"lot_code": code, "unit_cost": "12.50"}
+            if offset is not None:
+                details["expires_on"] = (today + timedelta(days=offset)).isoformat()
+            line = {"material": material, "quantity": "1", "revision": self.row(material, **scope)["revision"],
+                    "receipt_details": details}
+            return self.post("movements/", scope | {"kind": "receipt", "lines": [line]})["items"][0]["id"]
+
+        undated = receive("UNDATED")
+        last_dated = receive("LAST", 10)
+        receive("EXPIRED", -1)
+        wrong_branch = receive("WRONG-BRANCH", 0, branch=self.other_branch.pk)
+        tied = [receive(f"TIE-{i}", 2) for i in range(50)]
+        first = receive("FIRST", 1)
+        path = f"visit/{self.visit.pk}/"
+        scope = {"business": self.business.pk}
+        query = scope | {"material": material}
+        url = f"/api/stock/{path}receipt-lots/"
+        expected = [first, *tied, last_dated, undated]
+        line = self.line(material, "1")
+
+        self.api.force_authenticate(self.doctor)
+        response = self.api.get(url, query)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([item["receipt_id"] for item in response.data["items"]], expected[:50])
+        cursor = response.data["next"]
+        self.assertEqual(cursor, response.data["items"][-1]["id"])
+        self.assertEqual(set(response.data["items"][0]), {"id", "receipt_id", "lot_code", "expires_on", "quantity"})
+        wrong_cursor = StockReceiptDetails.objects.get(movement_id=wrong_branch).pk
+        self.assertEqual(self.api.get(url, query | {"after": wrong_cursor}).status_code, 404)
+        self.post(path, scope | {"lines": [line]}, expect=400)
+        self.assertFalse(StockMovement.objects.filter(appointment=self.visit).exists())
+
+        # The doctor confirms a different physical pack and spends the page anchor.
+        payload = scope | {"lines": [line | {"confirmed_receipt": expected[49]}]}
+        issued = self.post(path, payload, key="fefo-explicit")
+        self.assertEqual(self.post(path, payload, key="fefo-explicit"), issued)
+        self.assertEqual(StockLotAllocation.objects.get(movement__appointment=self.visit).receipt.movement_id,
+                         expected[49])
+        response = self.api.get(url, query | {"after": cursor})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([item["receipt_id"] for item in response.data["items"]], expected[50:])
+        self.assertIsNone(response.data["next"])
+        response = self.api.get(url, query | {"after": response.data["items"][-1]["id"]})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, {"items": [], "next": None})
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
+
     def test_first_receipt_validation_and_failure_leave_no_new_material(self):
         fields = self.scope | {"name": "Rejected first receipt", "unit": "piece", "first_receipt_quantity": "2"}
         self.post("", fields | {"first_receipt_quantity": "0"}, expect=400)

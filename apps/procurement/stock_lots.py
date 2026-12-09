@@ -9,6 +9,7 @@ from .stock_models import LOT_STOCK_IN, StockLotAllocation, StockMovement, Stock
 
 
 ZERO = Decimal("0.000")
+FEFO_ORDER = (F("expires_on").asc(nulls_last=True), "movement_id")
 
 
 def net_allocated_quantity(*, through_receipt=False):
@@ -51,8 +52,7 @@ def numbered_usable_lot(day, prefix=""):
 
 
 def reconciled_lots(material, branch, balance):
-    lots = list(remaining_lots(material, branch)
-                .order_by(F("expires_on").asc(nulls_last=True), "movement_id"))
+    lots = list(remaining_lots(material, branch).order_by(*FEFO_ORDER))
     if lots and StockMovement.objects.filter(material=material, branch=branch,
             pk__gt=min(lot.movement_id for lot in lots), lot_tracking=False, quantity__lt=F("previous")).exists():
         raise ValidationError({"lines": "stock_lot_balance_review"})

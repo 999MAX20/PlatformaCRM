@@ -26,7 +26,10 @@ from .stock_models import (
     LOT_STOCK_IN, StockExternalAuthority, StockLotAllocation, StockMaterial, StockMaterialLotRequirement,
     StockMaterialPurchasePackaging, StockMovement, StockReceiptDetails, StockReceiptSupplier,
 )
-from .stock_lots import net_allocated_quantity, numbered_usable_lot, plan_lot_allocations, remaining_lots, return_origins
+from .stock_lots import (
+    FEFO_ORDER, branch_lots, net_allocated_quantity, numbered_usable_lot, plan_lot_allocations, remaining_lots,
+    return_origins,
+)
 
 
 ZERO = Decimal("0.000")
@@ -494,11 +497,18 @@ def can_consume(actor, business, appointment):
 def visit_receipt_lots(business, appointment, material_id, after):
     if not lot_requirements_available():
         return {"items": [], "next": None}
-    requirement = get_object_or_404(StockMaterialLotRequirement.objects.select_related("material"),
-                                    material_id=material_id, material__business=business)
+    requirement = get_object_or_404(StockMaterialLotRequirement, material_id=material_id, material__business=business)
     day = timezone.localdate(timezone=ZoneInfo(business.timezone))
-    lots = remaining_lots(requirement.material, appointment.branch).filter(numbered_usable_lot(day), pk__gt=after)
-    return page(lots.order_by("pk"), lambda lot: {"id": lot.pk, "receipt_id": lot.movement_id,
+    receipts = branch_lots(business, appointment.branch).filter(movement__material_id=requirement.material_id)
+    lots = receipts.filter(numbered_usable_lot(day), remaining__gt=0)
+    if after:
+        # A spent receipt can still anchor the next page.
+        anchor = get_object_or_404(receipts, pk=after)
+        later = Q(expires_on=anchor.expires_on, movement_id__gt=anchor.movement_id)
+        if anchor.expires_on is not None:
+            later |= Q(expires_on__gt=anchor.expires_on) | Q(expires_on__isnull=True)
+        lots = lots.filter(later)
+    return page(lots.order_by(*FEFO_ORDER), lambda lot: {"id": lot.pk, "receipt_id": lot.movement_id,
                 "lot_code": lot.lot_code, "expires_on": lot.expires_on, "quantity": str(lot.remaining)})
 
 
