@@ -531,6 +531,71 @@ class InternalStockTests(TestCase):
         self.assertEqual(StockMovement.objects.count(), movement_count)
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_restricted_expiry_filter_uses_current_consumption_rules_for_list_and_csv(self):
+        tracked = self.post("", self.scope | {"name": "Implant", "unit": "piece",
+            "requires_receipt_lot": True, "first_receipt_quantity": "1"})
+        ordinary = self.post("", self.scope | {"name": "Gauze", "unit": "piece"})
+        today = timezone.localdate(timezone=ZoneInfo(self.business.timezone))
+
+        def receive(material, quantity, details):
+            line = self.line(material, quantity) | {"receipt_details": details}
+            return self.post("movements/", self.scope | {"kind": "receipt", "lines": [line]})["items"][0]["id"]
+
+        unnumbered = receive(tracked["id"], "2", {"expires_on": (today + timedelta(days=12)).isoformat()})
+        optional = receive(ordinary["id"], "3", {"unit_cost": "0"})
+        expired = receive(ordinary["id"], "4", {"lot_code": "EXPIRED",
+            "expires_on": (today - timedelta(days=1)).isoformat(), "unit_cost": "2.50", "supplier_name": "Supplier"})
+        usable = receive(tracked["id"], "4", {"lot_code": "TODAY", "expires_on": today.isoformat()})
+        movement_count = StockMovement.objects.count()
+        url = "/api/stock/expiry/"
+        scope = self.scope | {"restricted": "true", "window": 7}
+        report = self.api.get(url, scope)
+        self.assertEqual(report.status_code, 200, report.data)
+        self.assertEqual([(row["receipt_id"], row["restriction"], Decimal(row["quantity"]))
+                          for row in report.data["items"]],
+                         [(unnumbered, "required_lot_missing", 2), (expired, "expired", 4)])
+        self.assertEqual(report.data["quality"]["fields"]["lot_code"], {"known": 1, "applicable": 2})
+        self.assertEqual(self.api.get(url, scope | {"state": "later", "supplier": "missing", "price": "missing"})
+                         .data["items"], report.data["items"][:1])
+        self.assertEqual(self.api.get(url, scope | {"state": "expiring"}).data["items"], [])
+        self.assertEqual(self.api.get(url, scope | {"branch": self.other_branch.pk}).data["items"], [])
+        with patch("apps.procurement.stock.lot_requirements_available", return_value=False):
+            self.assertEqual([row["receipt_id"] for row in self.api.get(url, scope).data["items"]], [expired])
+        unfiltered = self.api.get(url, self.scope).data
+        self.assertEqual({row["receipt_id"] for row in unfiltered["items"]},
+                         {expired, usable, unnumbered, optional})
+        self.assertNotIn("restriction", unfiltered["items"][0])
+        export_scope = scope | {"export_revision": report.data["revision"]}
+        exported = self.api.get(url, export_scope)
+        self.assertEqual(exported.status_code, 200)
+        rows = csv.DictReader(io.StringIO(exported.content.decode("utf-8")))
+        self.assertEqual([(int(row["receipt_id"]), row["restriction"], Decimal(row["quantity"])) for row in rows],
+                         [(unnumbered, "required_lot_missing", 2), (expired, "expired", 4)])
+        self.assertEqual(self.api.get(url, export_scope | {"restricted": "false"}).status_code, 409)
+        self.assertEqual(self.api.get(url, scope | {"restricted": "invalid"}).status_code, 400)
+        reader = get_user_model().objects.create_user(username="restricted-lot-reader", email="lot-reader@example.test")
+        member = BusinessMember.objects.create(business=self.business, user=reader, role="specialist",
+            crm_access={"clinic_services": {"view": "business"}})
+        BranchAccess.objects.create(member=member).branches.add(self.branch)
+        self.api.force_authenticate(reader)
+        readable = self.api.get(url, scope)
+        self.assertEqual(readable.status_code, 200, readable.data)
+        self.assertEqual([row["receipt_id"] for row in readable.data["items"]], [unnumbered, expired])
+        self.assertNotIn("unit_cost", readable.data["items"][0])
+        reader_export = scope | {"export_revision": readable.data["revision"]}
+        csv_response = self.api.get(url, reader_export)
+        self.assertEqual(csv_response.status_code, 200)
+        self.assertNotIn("unit_cost", csv.DictReader(io.StringIO(csv_response.content.decode("utf-8"))).fieldnames)
+        self.assertEqual(self.api.get(url, scope | {"branch": self.other_branch.pk}).status_code, 404)
+        self.assertEqual(self.api.get(url, scope | {"business": self.other_business.pk}).status_code, 404)
+        member.crm_access = {}
+        member.save(update_fields=["crm_access"])
+        self.assertEqual(self.api.get(url, reader_export).status_code, 403)
+        self.assertEqual(StockMovement.objects.count(), movement_count)
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_expiry_report_uses_remaining_lots_and_hides_prices_from_stock_readers(self):
         material = self.add(name="=Gloves M", initial="5")["id"]
         day = timezone.localdate(timezone=ZoneInfo(self.business.timezone))

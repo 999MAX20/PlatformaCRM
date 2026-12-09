@@ -51,6 +51,7 @@ class ExpiryScope(LotsScope):
     state = serializers.ChoiceField(choices=EXPIRY_STATES, allow_blank=True, default="")
     price = serializers.ChoiceField(choices=PRICE_STATES, allow_blank=True, default="")
     supplier = serializers.ChoiceField(choices=("missing",), allow_blank=True, default="")
+    restricted = serializers.BooleanField(default=False)
     export_revision = serializers.RegexField(r"^[0-9a-f]{64}$", required=False)
 
 
@@ -170,6 +171,8 @@ def expiry_csv(request, business, branch, payload):
         fields += ("unit_cost",)
     if payload["supplier_available"]:
         fields += ("supplier_name", "supplier_status")
+    if payload.get("restricted"):
+        fields += ("restriction",)
     writer.writerow(("branch_id", "as_of", "cutoff", *fields))
     for item in payload["items"]:
         writer.writerow([branch.pk, payload["today"], payload["cutoff"], *(safe_csv_cell(item[field]) for field in fields)])
@@ -228,7 +231,7 @@ class StockViewSet(viewsets.GenericViewSet):
         actor, business, branch = self.scoped(data)
         payload = expiry_report(actor, business, branch, window=data["window"], state=data["state"],
                                 after=data["after"], price=data["price"], supplier=data["supplier"],
-                                export_revision=data.get("export_revision"))
+                                restricted=data["restricted"], export_revision=data.get("export_revision"))
         if "export_revision" in data:
             return expiry_csv(request, business, branch, payload)
         return Response(payload, headers={"Cache-Control": "private, no-store"})

@@ -49,6 +49,7 @@ export const lotPriceStates = ["known", "missing"] as const;
 export type LotPriceState = typeof lotPriceStates[number];
 type ExpiryLot = StockLot & { receipt_id: Id; material: string; sku: string; unit: StockUnit;
   state: ExpiryState; unit_cost?: string | null; supplier_name?: string | null;
+  restriction?: "expired" | "required_lot_missing";
   supplier_status?: "known" | "missing" | "not_applicable" };
 type LotFieldCoverage = { known: number; applicable: number };
 type ExpiryReport = StockPage<ExpiryLot> & { today: string; cutoff: string; currency: string | null; revision: string; export_available: boolean;
@@ -128,12 +129,14 @@ export const stockApi = {
   countLots: async (business: Id, branch: Id, material: Id, after: number, signal?: AbortSignal) =>
     (await apiClient.get<StockPage<StockLot & { receipt_id: Id }>>(`${root}${material}/lots/`, { params: { business, branch, after }, signal })).data,
   expiry: async (business: Id, branch: Id, window: number, state: ExpiryState | "", price: LotPriceState | "",
-    supplier: "missing" | "", after: number, signal?: AbortSignal) =>
-    (await apiClient.get<ExpiryReport>(`${root}expiry/`, { params: { business, branch, window, state, price, supplier, after }, signal })).data,
+    supplier: "missing" | "", after: number, signal?: AbortSignal, restricted?: boolean) =>
+    (await apiClient.get<ExpiryReport>(`${root}expiry/`, {
+      params: { business, branch, window, state, price, supplier, after, restricted }, signal,
+    })).data,
   exportExpiry: async (business: Id, branch: Id, window: number, state: ExpiryState | "", price: LotPriceState | "",
-    supplier: "missing" | "", revision: string) =>
+    supplier: "missing" | "", revision: string, restricted?: boolean) =>
     (await apiClient.get<Blob>(`${root}expiry/`, {
-      params: { business, branch, window, state, price, supplier, export_revision: revision }, responseType: "blob",
+      params: { business, branch, window, state, price, supplier, restricted, export_revision: revision }, responseType: "blob",
     })).data,
   move: async (business: Id, branch: Id, kind: StockKind, lines: StockLine[], reason: string, key: string) =>
     (await apiClient.post<{ items: StockMovement[] }>(`${root}movements/`, { business, branch, kind, lines, reason }, keyHeaders(key))).data,

@@ -12,7 +12,7 @@ from apps.core.idempotency import canonical_request_hash
 from apps.core.models import AuditLog
 
 from . import stock
-from .stock_lots import branch_remaining_lots
+from .stock_lots import branch_remaining_lots, numbered_usable_lot
 from .stock_models import StockMovement
 
 
@@ -27,7 +27,7 @@ class ExpiryChanged(APIException):
     default_detail = "Refresh the expiry report before downloading."
 
 
-def _revision(business, branch, window, state, price, supplier, today, can_see_cost, totals):
+def _revision(business, branch, window, state, price, supplier, restricted, today, can_see_cost, totals):
     movements = StockMovement.objects.filter(branch=branch, material__business=business).aggregate(
         latest=Max("id"), count=Count("id"),
     )
@@ -42,10 +42,13 @@ def _revision(business, branch, window, state, price, supplier, today, can_see_c
         scope.append(price)
     if supplier:
         scope.append({"supplier": supplier})
+    if restricted:
+        scope.append({"restricted": True})
     return canonical_request_hash(scope)
 
 
-def expiry_report(actor, business, branch, *, window, state, after, price="", supplier="", export_revision=None):
+def expiry_report(actor, business, branch, *, window, state, after, price="", supplier="",
+                  restricted=False, export_revision=None):
     stock.assert_catalog(actor, business, Actions.VIEW)
     stock.assert_internal_authority(business)
     can_see_cost = stock.receipt_cost_visible(actor, business)
@@ -67,6 +70,11 @@ def expiry_report(actor, business, branch, *, window, state, after, price="", su
         if not supplier_available:
             raise ValidationError({"supplier": "Supplier data is unavailable."})
         rows = rows.filter(supplier_applies & ~supplier_known)
+    if restricted:
+        blocked = conditions["expired"]
+        if stock.lot_requirements_available():
+            blocked |= Q(movement__material__lot_requirement__isnull=False) & ~numbered_usable_lot(today)
+        rows = rows.filter(blocked)
     conditions_count = {name: Count("pk", filter=condition) for name, condition in conditions.items()}
     risk = conditions["expired"] | conditions["expiring"]
     fields = {}
@@ -104,7 +112,7 @@ def expiry_report(actor, business, branch, *, window, state, after, price="", su
     quality = {"fields": quality_fields, "known": sum(field["known"] for field in quality_fields.values()),
                "applicable": sum(field["applicable"] for field in quality_fields.values())}
     snapshot = totals | {"quality": quality}
-    version = _revision(business, branch, window, state, price, supplier, today, can_see_cost, snapshot)
+    version = _revision(business, branch, window, state, price, supplier, restricted, today, can_see_cost, snapshot)
     available = selected_count <= MAX_EXPORT_ROWS
     selected = rows.filter(quality_scope)
     ordered = selected.annotate(expiry_state=Case(
@@ -121,6 +129,8 @@ def expiry_report(actor, business, branch, *, window, state, after, price="", su
         row = {"receipt_id": lot.movement_id, "material": material.name, "sku": material.sku,
                "unit": material.unit, "lot_code": lot.lot_code, "expires_on": lot.expires_on,
                "state": lot.expiry_state, "quantity": str(lot.remaining)}
+        if restricted:
+            row["restriction"] = "expired" if lot.expiry_state == "expired" else "required_lot_missing"
         if can_see_cost:
             row["unit_cost"] = str(lot.unit_cost) if lot.unit_cost is not None else None
         if supplier_available:
@@ -134,6 +144,8 @@ def expiry_report(actor, business, branch, *, window, state, after, price="", su
 
     context = {"today": today, "cutoff": cutoff, "totals": totals, "currency": "KZT" if can_see_cost else None,
                "revision": version, "export_available": available, "quality": quality, "supplier_available": supplier_available}
+    if restricted:
+        context["restricted"] = True
     if can_see_cost:
         context["cost_coverage"] = coverage
     if export_revision is not None:
@@ -144,7 +156,7 @@ def expiry_report(actor, business, branch, *, window, state, after, price="", su
         items = [render(row) for row in ordered[:MAX_EXPORT_ROWS + 1]]
         latest_cost_access = stock.receipt_cost_visible(actor, business)
         if len(items) > MAX_EXPORT_ROWS or _revision(business, branch, window, state, price, supplier,
-                                                     today, latest_cost_access, snapshot) != version:
+                                                     restricted, today, latest_cost_access, snapshot) != version:
             raise ExpiryChanged()
         stock.assert_catalog(actor, business, Actions.VIEW)
         stock.branch_for(actor, business, branch.pk)
