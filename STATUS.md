@@ -1796,6 +1796,8 @@ CRM-C21/live/release acceptance открыты. Чужой WIP сохранён.
 
 # PlatformaCRM — текущий статус
 
+Поиск «Управления», 09.12.2026. Поле 320 px на десктопе и на всю ширину рабочей области в узкой компоновке для каталогов, расписания и остатков. Проверены размеры 1536/1440/390 px, поиск и сброс услуг, сборка и бюджет. В журнале Vite подтверждён отказ подключения к Django при сбое графика. Аналитика открылась на изолированном стенде, точная причина исходного сбоя на рабочем стенде не подтверждена. [Замеры и диагностика](output/management-design-system-20261209/REPORT.md#единая-ширина-поиска-и-диагностика-стенда--09122026).
+
 CRM-R01-RECORD-FIRST-20261031: single-Appointment Client/Inbox package published
 bc46d7c9.02.11 continuation corrected notification preference fixture and dependency
 audit blockers locally:31 backend/system/drift, app/widget/Storybook/types/XLSX and

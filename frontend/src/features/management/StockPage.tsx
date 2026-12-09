@@ -100,7 +100,7 @@ function StockInventory({ businessId, timezone, canManage }: { businessId: Id; t
     {data && !syncing && (needsSetup || (connection && !connection.enabled)) && (data.count > 0 || query.isFetching) &&
       <StatusNotice compact tone="warning" title={t(`management.stock.${stateText}`)} />}
 
-    <div className="max-w-sm">
+    <div className="management-toolbar-search">
       <Input label={t("management.stock.search")} value={search} maxLength={128}
         onChange={event => { setSearch(event.target.value); setPage(1); }} />
     </div>

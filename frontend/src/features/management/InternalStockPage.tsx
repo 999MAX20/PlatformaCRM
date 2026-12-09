@@ -98,11 +98,17 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
       </div>
     </header>
     {dispatched !== undefined && <StatusNotice tone="success" title={t("stockTransfer.dispatchedNotice", { id: dispatched })} />}
-    <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(180px,1fr)_repeat(2,minmax(130px,auto))_auto]">
-      <Input label={t("stock.search")} maxLength={128} value={search} onChange={event => { setSearch(event.target.value); setCursors([0]); }} />
-      <Select label={t("branches.branch")} value={branch} options={branches.map(item => ({ value: item.id, label: item.name }))} onChange={event => setBranch(Number(event.target.value))} />
-      <Select label={t("stock.category")} value={category} options={[{ value: "", label: t("management.all") }, ...categories.map(value => ({ value, label: value }))]}
-        onChange={event => { setCategory(event.target.value); setCursors([0]); }} />
+    <div className="management-toolbar">
+      <div className="management-toolbar-search">
+        <Input label={t("stock.search")} maxLength={128} value={search} onChange={event => { setSearch(event.target.value); setCursors([0]); }} />
+      </div>
+      <div className="management-toolbar-field management-toolbar-branch">
+        <Select label={t("branches.branch")} value={branch} options={branches.map(item => ({ value: item.id, label: item.name }))} onChange={event => setBranch(Number(event.target.value))} />
+      </div>
+      <div className="management-toolbar-field">
+        <Select label={t("stock.category")} value={category} options={[{ value: "", label: t("management.all") }, ...categories.map(value => ({ value, label: value }))]}
+          onChange={event => { setCategory(event.target.value); setCursors([0]); }} />
+      </div>
       <Button variant="secondary" className="self-end" onClick={() => { setSearch(""); setCategory(""); setCursors([0]); }}>{t("management.reset")}</Button>
     </div>
     {query.isPending ? <LoadingState /> : query.error ? <ErrorState error={query.error} onReadRetry={() => query.refetch()} retrying={query.isFetching} /> : rows.length ? <>
