@@ -92,6 +92,7 @@ from apps.payments.finance_account_views import FinanceAccountViewSet
 from apps.payments.finance_expense_views import FinanceExpenseDraftViewSet
 from apps.payments.finance_transfer_views import FinanceTransferDraftViewSet
 from apps.payments.budget_views import BudgetScenarioViewSet
+from apps.payments.payables_views import payables_preview, payables_preview_csv
 from apps.payments.journal_views import journal_report
 from apps.analytics.workspace_records import report_records
 from apps.payments.kpi_attribution_views import kpi_attribution_view
@@ -389,6 +390,8 @@ urlpatterns = [
     path("api/analytics/reports/reconciliation/", report_financial_reconciliation, name="financial_reconciliation"),
     path("api/analytics/reports/balances/<str:register>/", balance_register, name="financial_balance_register"),
     path("api/analytics/reports/cashflow/", cashflow_report, name="financial_cashflow_report"),
+    path("api/payments/payables-preview/", payables_preview, name="supplier_payables_preview"),
+    path("api/payments/payables-preview/csv/", payables_preview_csv, name="supplier_payables_preview_csv"),
     path("api/analytics/reports/material-costs/", visit_cost_report, name="financial_material_costs"),
     path("api/analytics/reports/finance-overview/", finance_overview, name="financial_overview"),
     path("api/analytics/reports/profit-loss/", profit_loss_report, name="financial_profit_loss"),

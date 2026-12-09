@@ -24,6 +24,7 @@ const FinanceAccountsPage = lazy(() => import("../features/payments/FinanceAccou
 const FinanceExpenseDraftsPage = lazy(() => import("../features/payments/FinanceExpenseDraftsPage"));
 const FinanceTransferDraftsPage = lazy(() => import("../features/payments/FinanceTransferDraftsPage"));
 const BudgetScenariosPage = lazy(() => import("../features/payments/BudgetScenariosPage"));
+const PayablesPreviewPage = lazy(() => import("../features/payments/PayablesPreviewPage"));
 const FinanceMigrationPage = lazy(() => import("../features/payments/FinanceMigrationPage"));
 const LoyaltyProgramsPage = lazy(() => import("../features/loyalty/LoyaltyProgramsPage"));
 const LoyaltyAccountsPage = lazy(() => import("../features/loyalty/LoyaltyAccountsPage"));
@@ -100,6 +101,7 @@ export const merchantFeatureRoutes = [
 { path: "finance/expenses/drafts", resource: "payments", element: <PageLoader><FinanceExpenseDraftsPage /></PageLoader> },
 { path: "finance/transfers/drafts", resource: "payments", element: <PageLoader><FinanceTransferDraftsPage /></PageLoader> },
 { path: "finance/budgets", resource: "payments", element: <PageLoader><BudgetScenariosPage /></PageLoader> },
+{ path: "finance/payables", resource: "payments", element: <PageLoader><PayablesPreviewPage /></PageLoader> },
 { path: "finance/migration", resource: "payments", action: "manage", element: <PageLoader><FinanceMigrationPage /></PageLoader> },
 { path: "loyalty/programs", resource: "settings", element: <PageLoader><LoyaltyProgramsPage /></PageLoader> },
 { path: "loyalty/accounts", resource: "settings", element: <PageLoader><LoyaltyAccountsPage /></PageLoader> },
