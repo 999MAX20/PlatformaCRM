@@ -20,6 +20,7 @@ const FinanceOverviewPage = lazy(() => import("../features/analytics/FinanceOver
 const ProfitLossPage = lazy(() => import("../features/analytics/ProfitLossPage"));
 const FinanceSourcesPage = lazy(() => import("../features/analytics/FinanceSourcesPage"));
 const BankTariffsPage = lazy(() => import("../features/payments/BankTariffsPage"));
+const TaxRulesPage = lazy(() => import("../features/payments/TaxRulesPage"));
 const FinanceAccountsPage = lazy(() => import("../features/payments/FinanceAccountsPage"));
 const FinanceExpenseDraftsPage = lazy(() => import("../features/payments/FinanceExpenseDraftsPage"));
 const FinanceTransferDraftsPage = lazy(() => import("../features/payments/FinanceTransferDraftsPage"));
@@ -117,6 +118,7 @@ export const merchantFeatureRoutes = [
 { path: "finance/profit-loss", resource: "analytics", element: <PageLoader><ProfitLossPage /></PageLoader> },
 { path: "finance/settings/integrations", resource: "integrations", element: <PageLoader><FinanceSourcesPage /></PageLoader> },
 { path: "finance/settings/tariffs", resource: "payments", element: <PageLoader><BankTariffsPage /></PageLoader> },
+{ path: "finance/settings/taxes", resource: "payments", element: <PageLoader><TaxRulesPage /></PageLoader> },
 { path: "finance/operations", resource: "analytics", element: <PageLoader><FinanceJournalPage /></PageLoader> },
 { path: "finance/kpi-preview", resource: "analytics", element: <PageLoader><KpiPreviewPage /></PageLoader> },
 { path: "kpi/me", element: <PageLoader><PersonalKpiPage /></PageLoader> },

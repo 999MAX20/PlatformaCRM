@@ -29,6 +29,7 @@ class FinanceCapabilitiesTests(SelectedFinancialSourceFixtures, TestCase):
         self.assertEqual(empty["cash_shifts"], ("setup_required", True))
         self.assertEqual(empty["sources"], ("available", True))
         self.assertEqual(empty["periods"], ("setup_required", True))
+        self.assertEqual(empty["tax_rules"], ("needs_review", True))
         CashRegister.objects.create(branch=self.branch, name="Configured register")
         self.assertEqual(self.capabilities()["cash_shifts"], ("available", True))
         self.business.financial_source_mode = "external"
@@ -48,6 +49,7 @@ class FinanceCapabilitiesTests(SelectedFinancialSourceFixtures, TestCase):
         self.assertEqual(allowed["payments"], ("available", True))
         self.assertEqual(allowed["profile"], ("available", False))
         self.assertEqual(allowed["kpi"], ("unavailable", False))
+        self.assertEqual(allowed["tax_rules"], ("needs_review", True))
         self.assertEqual(self.api.patch(self.url, self.scope).status_code, 405)
         access.all_branches = False
         access.save(update_fields=["all_branches"])

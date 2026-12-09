@@ -96,6 +96,7 @@ from apps.payments.budget_views import BudgetScenarioViewSet
 from apps.payments.payables_views import payables_preview, payables_preview_csv
 from apps.payments.payroll_terms_views import payroll_fixed_terms_view
 from apps.payments.payroll_preview_views import payroll_example_view
+from apps.payments.tax_rule_views import TaxRulesViewSet
 from apps.payments.journal_views import journal_report
 from apps.analytics.workspace_records import report_records
 from apps.payments.kpi_attribution_views import kpi_attribution_view
@@ -235,6 +236,7 @@ router.register("client-payments", PaymentViewSet, basename="client-payment")
 router.register("cash-shifts", CashShiftViewSet, basename="cash-shift")
 router.register("financial-periods", FinancialPeriodViewSet, basename="financial-period")
 router.register("kpi-rule-drafts", KPIRewardRuleViewSet, basename="kpi-rule-draft")
+router.register("tax-rule-drafts", TaxRulesViewSet, basename="tax-rule-draft")
 router.register("pipelines", PipelineViewSet, basename="pipeline")
 router.register("bank-tariffs", BankTariffViewSet, basename="bank-tariff")
 router.register("finance-accounts", FinanceAccountViewSet, basename="finance-account")

@@ -15,6 +15,7 @@ const links = {
   materials: ["management.stock.title", "/app/business/stock"],
   kpi: ["kpiPreview.title", "/app/finance/kpi-preview"],
   sources: ["financeSources.title", "/app/finance/settings/integrations"],
+  tax_rules: ["taxRules.title", "/app/finance/settings/taxes"],
 } as const;
 
 type CapabilityState = "available" | "setup_required" | "needs_review" | "unavailable";

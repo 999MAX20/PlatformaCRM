@@ -13,6 +13,7 @@ from apps.payments.cash_shifts import registers_for
 from apps.payments.period_models import FinancialPeriod
 from apps.payments.period_views import PeriodScope
 from apps.payments.selectors import payment_business
+from apps.payments.tax_rules import has_tax_rules_role, tax_rules_available
 from apps.procurement.stock import catalog_allowed, lot_tracking_enabled
 from apps.procurement.stock_models import StockReceiptDetails
 
@@ -41,6 +42,7 @@ def finance_capabilities(actor, business):
     has_periods = journal and FinancialPeriod.objects.filter(business=business).exists()
     has_lots = stock and StockReceiptDetails.objects.filter(movement__material__business=business,
                                                             movement__lot_tracking=True).exists()
+    tax_allowed = journal and has_tax_rules_role(actor, business)
     return [
         item("profile", "available", can(actor, business, Resources.SETTINGS, Actions.UPDATE).allowed),
         item("payments", "available", True),
@@ -49,7 +51,7 @@ def finance_capabilities(actor, business):
         item("materials", "available" if has_lots else "setup_required" if stock else "unavailable", stock),
         item("kpi", "needs_review" if kpi else "unavailable", kpi),
         item("sources", source_state if integration else "unavailable", integration),
-    ]
+    ] + ([item("tax_rules", "needs_review" if tax_rules_available() else "setup_required", True)] if tax_allowed else [])
 
 
 @api_view(["GET"])
