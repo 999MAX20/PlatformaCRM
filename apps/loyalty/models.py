@@ -45,3 +45,17 @@ class LoyaltyProgramDraft(models.Model):
             models.CheckConstraint(condition=Q(budget_points__isnull=True) | Q(budget_points__gt=0),
                                    name="loyalty_draft_positive_budget"),
         ]
+
+
+class CustomerBonusAccount(models.Model):
+    program = models.ForeignKey(LoyaltyProgram, on_delete=models.PROTECT, related_name="customer_accounts")
+    client = models.ForeignKey("clients.Client", on_delete=models.CASCADE, related_name="bonus_accounts")
+    prepared_in_revision = models.PositiveIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("program", "client"), name="loyalty_customer_account_unique"),
+            models.CheckConstraint(condition=Q(prepared_in_revision__gte=1), name="loyalty_account_positive_revision"),
+        ]

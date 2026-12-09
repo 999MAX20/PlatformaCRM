@@ -26,6 +26,7 @@ const FinanceTransferDraftsPage = lazy(() => import("../features/payments/Financ
 const BudgetScenariosPage = lazy(() => import("../features/payments/BudgetScenariosPage"));
 const FinanceMigrationPage = lazy(() => import("../features/payments/FinanceMigrationPage"));
 const LoyaltyProgramsPage = lazy(() => import("../features/loyalty/LoyaltyProgramsPage"));
+const LoyaltyAccountsPage = lazy(() => import("../features/loyalty/LoyaltyAccountsPage"));
 const FinanceJournalPage = lazy(() => import("../features/analytics/FinanceJournalPage"));
 const KpiRulesPage = lazy(() => import("../features/payments/KpiRulesPage"));
 const KpiAccrualsPage = lazy(() => import("../features/payments/KpiAccrualsPage"));
@@ -101,6 +102,7 @@ export const merchantFeatureRoutes = [
 { path: "finance/budgets", resource: "payments", element: <PageLoader><BudgetScenariosPage /></PageLoader> },
 { path: "finance/migration", resource: "payments", action: "manage", element: <PageLoader><FinanceMigrationPage /></PageLoader> },
 { path: "loyalty/programs", resource: "settings", element: <PageLoader><LoyaltyProgramsPage /></PageLoader> },
+{ path: "loyalty/accounts", resource: "settings", element: <PageLoader><LoyaltyAccountsPage /></PageLoader> },
 { path: "finance/periods", resource: "analytics", element: <PageLoader><FinancialPeriodsPage /></PageLoader> },
 { path: "finance/reconciliation", resource: "analytics", element: <PageLoader><FinancialReconciliationPage /></PageLoader> },
 { path: "finance/receivables", resource: "analytics", element: <PageLoader><BalanceRegisterPage register="receivables" /></PageLoader> },

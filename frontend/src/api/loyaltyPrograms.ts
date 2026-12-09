@@ -9,12 +9,17 @@ export type LoyaltyTerms = {
   starts_on: string | null; ends_on: string | null; budget_points: string | null; evidence: string;
 };
 export type LoyaltyDraft = LoyaltyTerms & { id: Id; revision: number; audience: Audience };
-type LoyaltyPage = { items: LoyaltyDraft[]; next: Id | null; can_edit: boolean; currency: string;
+type LoyaltyPage = { items: LoyaltyDraft[]; next: Id | null; can_edit: boolean; currency: string; can_open_customer_accounts?: boolean;
   export?: { state: "ready"; revision: string } | { state: "too_many"; limit: number } };
 export type LoyaltyFilters = { audience?: Audience; start?: string; end?: string };
 type LoyaltyHistory = { items: LoyaltyDraft[]; next: number | null };
 type LoyaltyPreview = { revision: number; points: string | null; state: "estimate" | "outside_period";
   budget: "unknown" | "exceeded" | "within" | "not_applicable" };
+type CustomerBonusAccount = { id: Id; client: Id; client_name: string; prepared_in_revision: number; created_at: string; state: "prepared" };
+type CustomerAccountPage = {
+  state: "ready"; program: Id; program_name: string | null; current_revision: number | null;
+  items: CustomerBonusAccount[]; next: Id | null; can_edit: boolean;
+} | { state: "setup_required"; items: []; next: null; can_edit: false };
 const path = "/api/loyalty-programs/";
 
 export const loyaltyProgramsApi = {
@@ -35,4 +40,9 @@ export const loyaltyProgramsApi = {
       { business, expected_revision: draft.revision, terms }, { headers: { "Idempotency-Key": key } })).data,
   preview: async (business: Id, draft: LoyaltyDraft, amount: string, day: string) =>
     (await apiClient.post<LoyaltyPreview>(`${path}${draft.id}/preview/`, { business, revision: draft.revision, amount, day })).data,
+  customerAccounts: async (business: Id, program: Id, before?: Id, signal?: AbortSignal) =>
+    (await apiClient.get<CustomerAccountPage>(`${path}${program}/customer-accounts/`, { params: { business, before }, signal })).data,
+  prepareCustomerAccount: async (business: Id, program: Id, client: Id, revision: number, key: string) =>
+    (await apiClient.post<CustomerBonusAccount>(`${path}${program}/customer-accounts/`,
+      { business, client_id: client, expected_revision: revision }, { headers: { "Idempotency-Key": key } })).data,
 };

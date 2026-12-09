@@ -96,6 +96,8 @@ function LoyaltyWorkspace({ business, user }: { business: Business; user: Id }) 
             <div className="flex flex-wrap gap-2">
               <Button variant="secondary" onClick={() => setDetails(draft)}>{t("loyaltyPrograms.details")}</Button>
               {data.can_edit && <Button variant="secondary" onClick={() => setEditor(draft)}>{t("loyaltyPrograms.revise")}</Button>}
+              {draft.audience === "b2c" && data.can_open_customer_accounts && <Link className={linkStyle}
+                to={`/app/loyalty/accounts?program=${draft.id}`}>{t("loyaltyAccounts.title")}</Link>}
             </div>
           </Surface>
         </li>)}</ul>}

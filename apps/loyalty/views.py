@@ -2,6 +2,7 @@ import csv
 from decimal import Decimal
 from io import StringIO
 
+from django.db import connection
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers, viewsets
@@ -12,19 +13,26 @@ from rest_framework.response import Response
 
 from apps.branches.access import assert_all_branch_access
 from apps.businesses.access import Actions, Resources, can
+from apps.businesses.capabilities import resource_is_enabled
 from apps.businesses.models import Business, RolePermission
 from apps.core.audit import write_audit_log
 from apps.core.csv_safety import safe_csv_cell
 from apps.core.idempotency import run_idempotent_crm_command
 from apps.core.models import AuditLog
 
-from . import programs
-from .models import LoyaltyProgram, LoyaltyProgramDraft
+from . import accounts, programs
+from .models import CustomerBonusAccount, LoyaltyProgram, LoyaltyProgramDraft
 
 
 NO_STORE = {"Cache-Control": "private, no-store"}
 MAX_ID = 9223372036854775807
 MAX_REVISION = 2147483647
+
+
+def _may_view_customers(actor, business):
+    return resource_is_enabled(business, Resources.CLIENTS) and (
+        can(actor, business, Resources.CLIENTS, Actions.VIEW).scope == RolePermission.Scopes.BUSINESS
+    )
 
 
 class BusinessInput(serializers.Serializer):
@@ -57,8 +65,22 @@ class DraftsChanged(APIException):
     default_detail = "Refresh the program drafts before downloading."
 
 
+class AccountSetupRequired(APIException):
+    status_code = 503
+    default_detail = "Customer bonus accounts require storage setup."
+
+
 class HistoryInput(BusinessInput):
     before = serializers.IntegerField(min_value=1, max_value=MAX_REVISION, required=False)
+
+
+class AccountListInput(BusinessInput):
+    before = serializers.IntegerField(min_value=1, max_value=MAX_ID, required=False)
+
+
+class AccountPrepareInput(BusinessInput):
+    client_id = serializers.IntegerField(min_value=1, max_value=MAX_ID)
+    expected_revision = serializers.IntegerField(min_value=1, max_value=MAX_REVISION)
 
 
 class TermsInput(serializers.Serializer):
@@ -125,7 +147,7 @@ class LoyaltyProgramViewSet(viewsets.GenericViewSet):
         return Response(result.data, status=result.status_code, headers=NO_STORE)
 
     def list(self, request):
-        _, business, data, can_write = self.setup_request(ListInput)
+        actor, business, data, can_write = self.setup_request(ListInput)
         include_export = data.pop("include_export")
         before = data.pop("before", None)
         metadata = {}
@@ -139,7 +161,8 @@ class LoyaltyProgramViewSet(viewsets.GenericViewSet):
             rows = [programs.draft_data(row) for row in latest[:51]]
         return Response(metadata | {"items": rows[:50],
                          "next": rows[49]["id"] if len(rows) > 50 else None,
-                         "can_edit": can_write, "currency": business.currency}, headers=NO_STORE)
+                         "can_edit": can_write, "can_open_customer_accounts": _may_view_customers(actor, business),
+                         "currency": business.currency}, headers=NO_STORE)
 
     @action(detail=False, methods=["get"], url_path="csv")
     def download_csv(self, request):
@@ -184,3 +207,22 @@ class LoyaltyProgramViewSet(viewsets.GenericViewSet):
         _, business, data, _ = self.setup_request(EstimateInput)
         draft = get_object_or_404(programs.owned_drafts(business), program_id=program_id, revision=data.pop("revision"))
         return Response(programs.estimate(draft, **data), headers=NO_STORE)
+
+    @action(detail=True, methods=["get", "post"], url_path="customer-accounts")
+    def customer_accounts(self, request, pk=None):
+        program_id = serializers.IntegerField(min_value=1, max_value=MAX_ID).run_validation(pk)
+        writing = request.method == "POST"
+        actor, business, data, editable = self.setup_request(AccountPrepareInput if writing else AccountListInput, write=writing)
+        if not _may_view_customers(actor, business):
+            raise PermissionDenied("Business client access is required.")
+        program = accounts.customer_program(business, program_id)
+        if CustomerBonusAccount._meta.db_table not in connection.introspection.table_names():
+            if writing:
+                raise AccountSetupRequired()
+            return Response({"state": "setup_required", "items": [], "next": None, "can_edit": False}, headers=NO_STORE)
+        if writing:
+            accounts.available_client(business, data["client_id"])
+            return self.command(actor, business, "prepare_customer_account", data | {"program_id": program_id},
+                                accounts.prepare_customer_account)
+        result = accounts.list_customer_accounts(program, **data)
+        return Response(result | {"state": "ready", "can_edit": editable}, headers=NO_STORE)
