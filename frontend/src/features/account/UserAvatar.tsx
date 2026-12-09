@@ -14,7 +14,7 @@ export function UserAvatar({ user, className }: { user: CurrentUser | null; clas
   const name = user?.full_name?.trim() || user?.email || "";
   const parts = name.split(/\s+/).filter(Boolean);
   const initials = parts.length > 1 ? `${parts[0][0]}${parts[parts.length - 1][0]}` : name.slice(0, 2);
-  return <span className={cn("grid shrink-0 place-items-center overflow-hidden rounded-full bg-brand-100 font-semibold text-brand-800 ring-1 ring-brand-200/70", className)}>
+  return <span className={cn("grid shrink-0 place-items-center overflow-hidden rounded-full bg-brand-100 font-semibold text-brand-700 ring-1 ring-brand-200/70", className)}>
     {avatar.data?.image ? <img src={avatar.data.image} alt="" className="h-full w-full object-cover" /> : <span aria-hidden="true">{initials.toUpperCase()}</span>}
   </span>;
 }

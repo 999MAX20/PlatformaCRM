@@ -17,16 +17,16 @@ const brand = {
 };
 
 // One versioned value source for CSS, Tailwind and alpha-modified utilities.
-const semanticVariables = Object.fromEntries(
-  Object.entries(palette.tokens).flatMap(([name, value]) => {
+function semanticVariables(tokens: Partial<Record<Token, string>>) {
+  return Object.fromEntries(Object.entries(tokens).flatMap(([name, value]) => {
     const variable = `--color-${name.replaceAll(".", "-")}`;
     const entries = [[variable, value]];
     if (/^#[0-9a-f]{6}$/i.test(value)) {
       entries.push([`${variable}-rgb`, [1, 3, 5].map((offset) => parseInt(value.slice(offset, offset + 2), 16)).join(" ")]);
     }
     return entries;
-  }),
-);
+  }));
+}
 
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
@@ -137,5 +137,11 @@ export default {
       },
     },
   },
-  plugins: [plugin(({ addBase }) => addBase({ ":root": semanticVariables }))],
+  plugins: [plugin(({ addBase }) => addBase({
+    ":root": semanticVariables(palette.tokens),
+    ':root[data-finance-theme="dark"]:has([data-finance-theme-workspace])': {
+      ...semanticVariables(palette.darkTokens),
+      colorScheme: "dark",
+    },
+  }))],
 } satisfies Config;

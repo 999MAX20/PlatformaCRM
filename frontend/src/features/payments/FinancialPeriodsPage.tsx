@@ -7,13 +7,14 @@ import { financialPeriodsApi, type PeriodCommand, type PeriodDetail, type Financ
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
 import { Surface } from "../../components/ui/Card";
+import { calendarText } from "../../components/ui/calendarText";
 import { Input } from "../../components/ui/Input";
 import { Dialog } from "../../components/ui/Overlay";
 import { Select } from "../../components/ui/Select";
 import { EmptyState, ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { StatusNotice } from "../../components/ui/StatusNotice";
 import { useActiveBusiness } from "../../hooks/useBusiness";
-import { formatDate, formatMoney } from "../../lib/format";
+import { formatMoney } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import type { Id } from "../../types";
 import { useAuth } from "../auth/AuthProvider";
@@ -28,7 +29,7 @@ export default function FinancialPeriodsPage() {
 }
 
 function PeriodsWorkspace({ business, user }: { business: Id; user: Id }) {
-  const { t, language } = useI18n();
+  const { t } = useI18n();
   const { setPageHeader } = usePageHeader();
   const cache = useQueryClient();
   const [current, setCurrent] = useState<Id | null>(null);
@@ -68,13 +69,13 @@ function PeriodsWorkspace({ business, user }: { business: Id; user: Id }) {
       {data.can_manage && <Button onClick={() => { setCreating(true); setStart(""); setEnd(""); submit.reset(); }}>{t("financePeriods.create")}</Button>}
     </div>
     {data.periods.length === 0 ? <EmptyState title={t("financePeriods.empty")} description={t("financePeriods.coverage")} /> :
-      <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(220px,1fr)_minmax(0,2fr)]">
-        <Surface padding="md" as="section">
+      <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[minmax(220px,1fr)_minmax(0,2fr)]">
+        <Surface padding="md" as="section" className="min-w-0">
           <Select label={t("financePeriods.select")} value={String(selected)} onChange={event => {
             submit.reset();
             setCurrent(Number(event.target.value));
           }} options={data.periods.map(period => ({ value: String(period.id),
-            label: `${formatDate(period.start, "UTC", language)} – ${formatDate(period.end, "UTC", language)} · ${t(period.closed_at ? "financePeriods.closed" : "financePeriods.open")}` }))} />
+            label: `${calendarText(period.start)} – ${calendarText(period.end)} · ${t(period.closed_at ? "financePeriods.closed" : "financePeriods.open")}` }))} />
         </Surface>
         {detail.isPending ? <LoadingState /> : detail.error ? <ErrorState error={detail.error} onReadRetry={() => detail.refetch()} /> :
           detail.data && <PeriodReportPanel key={`${detail.data.id}:${detail.data.report.revision}:${detail.data.late_facts.map(fact => fact.id).join(",")}`}
@@ -105,14 +106,13 @@ function PeriodReportPanel({ business, user, period, periods, canManage, busy, e
   const [postingDate, setPostingDate] = useState("");
   const [reason, setReason] = useState("");
   const targets = periods.filter(item => !item.closed_at && item.start >= period.end);
-  const date = (value: string) => formatDate(value, "UTC", language);
   const unreconciled = period.closed_at ? 0 : period.report.unreconciled_payments ?? 0;
   const firstConflict = period.report.unreconciled_payment_date;
   const reconciliation = firstConflict ? "?" + new URLSearchParams({ start: firstConflict, end: firstConflict }) : "";
   return <Surface padding="md" as="section" className="min-w-0 space-y-4">
     <div>
-      <h2 className="text-lg font-semibold">{date(period.start)} – {date(period.end)}</h2>
-      <p className="text-sm text-platforma-subtle">{t("financePeriods.end")} {date(period.end)}</p>
+      <h2 className="text-lg font-semibold">{calendarText(period.start)} – {calendarText(period.end)}</h2>
+      <p className="text-sm text-platforma-subtle">{t("financePeriods.end")} {calendarText(period.end)}</p>
       <p role="status" className="text-sm font-medium">{t(period.closed_at ? "financePeriods.closed" : "financePeriods.open")}</p>
     </div>
     <p className="text-sm text-platforma-subtle">{t("financePeriods.coverage")}</p>
@@ -144,7 +144,7 @@ function PeriodReportPanel({ business, user, period, periods, canManage, busy, e
     {period.closed_at && period.late_facts.length > 0 && <section className="space-y-3 border-t border-platforma-border pt-3">
       <h3 className="font-semibold">{t("financePeriods.late")}</h3>
       {!canManage || !targets.length ? <ul className="space-y-1 text-sm">
-        {period.late_facts.map(fact => <li key={fact.id}>#{fact.id} · {date(fact.source_date)} · {formatMoney(fact.amount, "KZT", language)}</li>)}
+        {period.late_facts.map(fact => <li key={fact.id}>#{fact.id} · {calendarText(fact.source_date)} · {formatMoney(fact.amount, "KZT", language)}</li>)}
       </ul> : <form className="space-y-3" onSubmit={event => {
         event.preventDefault();
         submit({ action: "post-late", periodId: period.id, target_id: Number(target), event_id: Number(chosen),
@@ -152,11 +152,11 @@ function PeriodReportPanel({ business, user, period, periods, canManage, busy, e
       }}>
         <Select label={t("financePeriods.fact")} value={chosen} onChange={event => setChosen(event.target.value)} required
           options={[{ value: "", label: t("common.select") }, ...period.late_facts.map(fact => ({
-            value: String(fact.id), label: `#${fact.id} · ${date(fact.source_date)} · ${formatMoney(fact.amount, "KZT", language)}`,
+            value: String(fact.id), label: `#${fact.id} · ${calendarText(fact.source_date)} · ${formatMoney(fact.amount, "KZT", language)}`,
           }))]} />
         <Select label={t("financePeriods.target")} value={target} onChange={event => setTarget(event.target.value)} required
           options={[{ value: "", label: t("common.select") }, ...targets.map(item => ({
-            value: String(item.id), label: `${date(item.start)} – ${date(item.end)}`,
+            value: String(item.id), label: `${calendarText(item.start)} – ${calendarText(item.end)}`,
           }))]} />
         <Input label={t("financePeriods.postingDate")} type="date" required value={postingDate} onChange={event => setPostingDate(event.target.value)} />
         <Input label={t("financePeriods.reason")} maxLength={300} required value={reason} onChange={event => setReason(event.target.value)} />
@@ -189,8 +189,8 @@ function PeriodFacts({ business, user, period }: { business: Id; user: Id; perio
         <ul className="divide-y divide-platforma-border text-sm">
           {rows.data.items.map(row => <li key={row.id} className="space-y-1 py-3">
             <p className="font-medium">{t(factKinds[row.kind] || "financePeriods.fact")} #{row.id} · {formatMoney(row.amount, "KZT", language)}</p>
-            <p>{t("financePeriods.sourceDate")} {formatDate(row.source_date, "UTC", language)}</p>
-            <p>{t("financePeriods.postingDate")} {formatDate(row.posting_date, "UTC", language)}</p>
+            <p>{t("financePeriods.sourceDate")} {calendarText(row.source_date)}</p>
+            <p>{t("financePeriods.postingDate")} {calendarText(row.posting_date)}</p>
           </li>)}
         </ul>
         {(cursors.length > 1 || rows.data.next) && <div className="flex flex-wrap gap-2">

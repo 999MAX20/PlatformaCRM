@@ -284,8 +284,8 @@ export function Dialog({
         )}
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <header role="presentation" className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-platforma-border bg-surface-card px-4 sm:px-5">
-          <h2 id={titleId} className="min-w-0 truncate text-lg font-semibold text-platforma-ink">
+        <header role="presentation" className="flex min-h-16 shrink-0 items-center justify-between gap-3 border-b border-platforma-border bg-surface-card px-4 py-2 sm:h-16 sm:px-5 sm:py-0">
+          <h2 id={titleId} className="min-w-0 break-words text-lg font-semibold text-platforma-ink sm:truncate">
             {title}
           </h2>
           <div className="flex shrink-0 items-center gap-3">{headerActions}<CloseButton onClose={onClose} /></div>

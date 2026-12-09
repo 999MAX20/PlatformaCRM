@@ -14,6 +14,7 @@ import { prepareLanguage, useI18n, type Language } from "../../lib/i18n";
 import { useAuth } from "../auth/AuthProvider";
 import { useActiveBusiness } from "../../hooks/useBusiness";
 import { availableStartPages } from "../../lib/startPage";
+import { getFinanceTheme, setFinanceTheme, type FinanceTheme } from "../../lib/financeTheme";
 import { tokenStorage } from "../../lib/storage";
 import { canOpenFormy } from "../../lib/permissions";
 import type { Business, UserPreference } from "../../types";
@@ -32,8 +33,19 @@ function MerchantInterfaceSettings() {
   const { t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
+  const [theme, setTheme] = useState(getFinanceTheme);
   const formySettingsOpen = ["#formy-settings", "#microphone-settings"].includes(location.hash);
   return <PersonalInterfaceSettings business={business} merchant>
+    <div className="mt-4 max-w-[560px] border-t border-platforma-border pt-4">
+      <Select label={t("account.financeTheme")} value={theme} onChange={(event) => {
+        const next = event.target.value as FinanceTheme;
+        setFinanceTheme(next);
+        setTheme(next);
+      }} options={[
+        { value: "light", label: t("account.financeThemeLight") },
+        { value: "dark", label: t("account.financeThemeDark") },
+      ]} />
+    </div>
     {user && business && canOpenFormy(user, business) && <>
       <div className="mt-4 border-t border-platforma-border pt-4">
         <Button id="account-formy-settings" size="sm" variant="secondary" type="button" aria-haspopup="dialog"

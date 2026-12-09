@@ -9,15 +9,15 @@
   display: inline-flex;
   align-items: center;
   border-radius: .625rem;
-  background: #dcefe6;
-  color: #174f3e;
+  background: var(--platforma-brand-soft);
+  color: var(--platforma-brand-content);
   padding: .35rem .75rem;
   font-size: .875rem;
   font-weight: 750;
   font-variant-numeric: tabular-nums;
 }
 .error-preview h1 {
-  color: #142e25;
+  color: var(--platforma-ink);
   font-size: clamp(2.25rem, 5vw, 3.75rem);
   line-height: 1.04;
   font-weight: 760;

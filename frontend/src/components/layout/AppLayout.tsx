@@ -102,6 +102,8 @@ function CommandPaletteController() {
 export function AppLayout() {
   const [pageHeader, setPageHeader] = useState<PageHeaderConfig | null>(null);
   const location = useLocation();
+  const usesFinanceTheme = /^\/app\/(?:finance|payments|kpi|loyalty|business\/stock)(?:\/|$)/.test(location.pathname)
+    || (/^\/app\/analytics\/?$/.test(location.pathname) && new URLSearchParams(location.search).get("tab") === "finance");
   const isInboxWorkspace = /^\/app\/(?:conversations|inbox)(?:\/|$)/.test(location.pathname);
   const isManagementWorkspace = /^\/app\/business(?:\/(?:services|staff|resources|branches|working-hours|shifts|stock))?\/?$/.test(location.pathname);
   const pageHeaderActions = useMemo(() => ({ setPageHeader }), []);
@@ -116,7 +118,7 @@ export function AppLayout() {
   const workspaceAnimationKey = inboxWorkspaceKey || aiAgentWorkspaceKey || documentsWorkspaceKey || (isManagementWorkspace ? "/app/business" : location.pathname);
 
   return (
-    <div className="min-h-screen bg-surface text-ink [--app-header-height:57px] lg:[--app-header-height:49px] [--account-content-width:min(960px,calc(100vw_-_2rem))] [--global-search-width:calc(var(--account-content-width)*0.5)] sm:[--account-content-width:min(960px,calc(100vw_-_3rem))] lg:[--account-content-width:min(960px,calc(100vw_-_7rem))]">
+    <div data-finance-theme-workspace={usesFinanceTheme ? "" : undefined} className="min-h-screen bg-surface text-ink [--app-header-height:57px] lg:[--app-header-height:49px] [--account-content-width:min(960px,calc(100vw_-_2rem))] [--global-search-width:calc(var(--account-content-width)*0.5)] sm:[--account-content-width:min(960px,calc(100vw_-_3rem))] lg:[--account-content-width:min(960px,calc(100vw_-_7rem))]">
       <PageHeaderContext.Provider value={pageHeaderActions}>
         <div className="relative flex min-h-screen">
           <DesktopSidebar />

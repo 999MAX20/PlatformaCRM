@@ -23,8 +23,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     ghost: "text-platforma-subtle hover:bg-surface-hover hover:text-platforma-text active:bg-surface-muted",
     outline: "border border-platforma-control bg-surface-card text-platforma-text shadow-xs hover:bg-surface-hover active:bg-surface-muted",
     warning: "bg-[var(--platforma-warning-bold)] text-platforma-warning shadow-xs ring-1 ring-platforma-warning/40 hover:bg-[var(--platforma-warning-bold-hover)] active:bg-[var(--platforma-warning-bold-pressed)]",
-    danger: "bg-platforma-danger text-white shadow-xs hover:bg-[var(--platforma-danger-hover)] active:bg-[var(--platforma-danger-pressed)]",
-    ai: "bg-ai-600 text-white shadow-xs hover:bg-ai-700 active:bg-ai-700",
+    danger: "bg-[var(--color-danger-fill)] text-white shadow-xs hover:bg-[var(--platforma-danger-hover)] active:bg-[var(--platforma-danger-pressed)]",
+    ai: "bg-[var(--color-ai-fill)] text-white shadow-xs hover:bg-ai-700 active:bg-ai-700",
     icon: "border border-platforma-control bg-surface-card text-platforma-subtle shadow-xs hover:bg-surface-hover hover:text-platforma-text active:bg-surface-muted",
   };
   const sizes = {

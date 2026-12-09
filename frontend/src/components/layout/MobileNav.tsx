@@ -74,7 +74,7 @@ export function MobileNav({ open, onOpen, onClose }: { open: boolean; onOpen: ()
         <Sidebar forceVisible mobileDrawer onNavigate={onClose} />
       </Drawer>
 
-      <nav className="fixed inset-x-2 bottom-2 z-[60] grid grid-cols-5 rounded-card border border-platforma-border bg-surface-card/[0.96] p-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] shadow-premium backdrop-blur-2xl lg:hidden">
+      <nav className="fixed inset-x-2 bottom-2 z-[60] grid auto-cols-fr grid-flow-col rounded-card border border-platforma-border bg-surface-card/[0.96] p-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] shadow-premium backdrop-blur-2xl lg:hidden">
         {visibleBottomItems.slice(0, 4).map((item) => {
           const Icon = item.icon;
           return (
@@ -94,7 +94,7 @@ export function MobileNav({ open, onOpen, onClose }: { open: boolean; onOpen: ()
               <span className="relative">
                 <Icon size={26} strokeWidth={2.35} />
                 {item.to === "/app/conversations" && unreadMessages ? (
-                  <span className="absolute -right-3 -top-2 min-w-5 rounded-full bg-platforma-danger px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white ring-2 ring-surface">
+                  <span className="absolute -right-3 -top-2 min-w-5 rounded-full bg-[var(--color-danger-fill)] px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white ring-2 ring-surface">
                     {unreadMessages > 99 ? "99+" : unreadMessages}
                   </span>
                 ) : null}
