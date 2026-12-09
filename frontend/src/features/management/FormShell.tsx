@@ -11,7 +11,7 @@ import type { Id } from "../../types";
 
 export const managementQueryKeys = ["management", "branches", "services", "resources", "branch-configuration", "branch-catalog", "working-hours", "available-slots"];
 
-export function FormShell({ title, onClose, save, children, dirty: controlledDirty = false, localDraftSaved = false, queryKeys = managementQueryKeys, submitLabel, canSubmit = true, errorMessage, onDirtyChange, onPendingChange }: { title: string; onClose: () => void; save: () => Promise<unknown>; children: ReactNode; dirty?: boolean; localDraftSaved?: boolean; queryKeys?: string[]; submitLabel?: string; canSubmit?: boolean; errorMessage?: (error: unknown) => string | undefined; onDirtyChange?: (dirty: boolean) => void; onPendingChange?: (pending: boolean) => void }) {
+export function FormShell({ title, onClose, save, children, dirty: controlledDirty = false, localDraftSaved = false, queryKeys = managementQueryKeys, submitLabel, canSubmit = true, errorMessage, onDirtyChange, onPendingChange, fitVisualViewport }: { title: string; onClose: () => void; save: () => Promise<unknown>; children: ReactNode; dirty?: boolean; localDraftSaved?: boolean; queryKeys?: string[]; submitLabel?: string; canSubmit?: boolean; errorMessage?: (error: unknown) => string | undefined; onDirtyChange?: (dirty: boolean) => void; onPendingChange?: (pending: boolean) => void; fitVisualViewport?: boolean }) {
   const { t } = useI18n();
   const formId = useId();
   const [dirty, setDirty] = useState(false);
@@ -35,7 +35,7 @@ export function FormShell({ title, onClose, save, children, dirty: controlledDir
     if (hasChanges && !(await confirm({ title: t("taskWorkspace.discardTitle"), confirmLabel: t("actions.discardChanges"), tone: "warning" })).confirmed) return;
     onClose();
   };
-  return <Modal open title={title} onClose={() => void close()} size="lg" closeOnBackdrop={!mutation.isPending}
+  return <Modal open title={title} onClose={() => void close()} size="lg" closeOnBackdrop={!mutation.isPending} fitVisualViewport={fitVisualViewport}
     footer={<div className="flex flex-wrap justify-end gap-2">
       <Button type="button" variant="secondary" disabled={mutation.isPending} onClick={() => void close()}>{t("common.cancel")}</Button>
       <Button type="submit" form={formId} isLoading={mutation.isPending} disabled={!canSubmit}>{submitLabel || t("common.save")}</Button>

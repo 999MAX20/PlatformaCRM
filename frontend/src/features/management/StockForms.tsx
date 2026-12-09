@@ -18,6 +18,7 @@ import { tokenStorage } from "../../lib/storage";
 import type { Id } from "../../types";
 import { useAuth } from "../auth/AuthProvider";
 import { FormShell } from "./FormShell";
+import { StockReceiptCamera } from "./StockReceiptCamera";
 
 export function useStockKey() {
   const previous = useRef<{ payload: string; key: string } | null>(null);
@@ -84,7 +85,7 @@ export function MaterialEditor({ business, branch, categories, canRequireReceipt
     },
   });
   const similar = searching && duplicates.isSuccess ? duplicates.data : [];
-  return <FormShell title={t("stock.add")} submitLabel={firstReceipt ? t("stock.firstReceiptSubmit") : undefined}
+  return <FormShell title={t("stock.add")} submitLabel={firstReceipt ? t("stock.firstReceiptSubmit") : undefined} fitVisualViewport
     canSubmit={Boolean(fields.unit) && (!firstReceipt || Number(initial) > 0)} queryKeys={["stock"]} onClose={onClose} errorMessage={message} save={() => {
     if (!fields.unit) throw new Error(t("stock.chooseUnit"));
     const quantity = firstReceipt ? { first_receipt_quantity: initial } : initial !== "" ? { initial } : {};
@@ -147,6 +148,7 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
   const material = kind === "receipt" && rows.length === 1 ? rows[0] : undefined;
   const canPrepareFile = Boolean(material && showDetails && onReceiptDocument);
   const [file, setFile] = useState<File>();
+  const [cameraVersion, setCameraVersion] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
   const postedDocument = useRef<ReceiptDocumentDraft | undefined>(undefined);
   const session = user ? readSessionIdentity(tokenStorage.getAccess()) : null;
@@ -240,6 +242,7 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
     else setLocalDraft(null);
   }
   return <FormShell title={t(`stock.${kind}`)} submitLabel={t(awaitingReceipt ? "stock.receiptRetry" : "stock.post")}
+    fitVisualViewport={kind === "receipt"} dirty={Boolean(file)}
     canSubmit={valid && (!material || (online && !expiredRetry && !staleReceipt))} queryKeys={["stock"]}
     localDraftSaved={draftStored && matchesDraft && !file} errorMessage={staleReceipt ? () => t("stock.receiptRefresh") : message} onClose={() => {
       if (postedDocument.current && onReceiptDocument) onReceiptDocument(postedDocument.current);
@@ -346,8 +349,17 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
     </div>
     <Input label={t("stock.reason")} required={needsReason} value={reason} maxLength={250} readOnly={awaitingReceipt} onChange={event => setReason(event.target.value)} />
     {canPrepareFile && (receiptMode === "advanced" || file) && <div className="space-y-2">
-      {receiptMode === "advanced" && <Input ref={fileInput} label={t("stock.receiptFiles.file")} type="file"
-        onChange={event => setFile(event.currentTarget.files?.[0])} />}
+      {receiptMode === "advanced" && <>
+        <StockReceiptCamera key={cameraVersion} onPhoto={photo => {
+          if (fileInput.current) fileInput.current.value = "";
+          setFile(photo);
+        }} />
+        <Input ref={fileInput} label={t("stock.receiptFiles.file")} type="file"
+          onChange={event => {
+            setCameraVersion(current => current + 1);
+            setFile(event.currentTarget.files?.[0]);
+          }} />
+      </>}
       {file && <p className="break-all text-sm">{t("stock.receiptFiles.selected", { name: file.name })}</p>}
       <p className="text-sm text-platforma-subtle">{t("stock.receiptFiles.afterPost")}</p>
       {file && <Button type="button" variant="ghost" onClick={() => {

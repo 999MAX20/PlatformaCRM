@@ -14,6 +14,7 @@ export function Modal({
   footer,
   headerActions,
   backdropClassName,
+  fitVisualViewport,
 }: {
   title: React.ReactNode;
   open: boolean;
@@ -28,6 +29,7 @@ export function Modal({
   footer?: React.ReactNode;
   headerActions?: React.ReactNode;
   backdropClassName?: string;
+  fitVisualViewport?: boolean;
 }) {
   return (
     <Dialog
@@ -43,6 +45,7 @@ export function Modal({
       footer={footer}
       headerActions={headerActions}
       backdropClassName={backdropClassName}
+      fitVisualViewport={fitVisualViewport}
     >
       {children}
     </Dialog>

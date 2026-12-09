@@ -231,6 +231,7 @@ export function Dialog({
   backdropBlur = true,
   backdropClassName,
   mobileFullScreen = false,
+  fitVisualViewport = false,
   headerActions,
   footer,
 }: {
@@ -248,22 +249,52 @@ export function Dialog({
   backdropBlur?: boolean;
   backdropClassName?: string;
   mobileFullScreen?: boolean;
+  fitVisualViewport?: boolean;
   headerActions?: ReactNode;
   footer?: ReactNode;
 }) {
   const titleId = useId();
   const blur = useContext(OverlayBlurContext);
   const dialogRef = useRef<HTMLElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
   const visible = usePageVisible();
   const shown = open && visible;
   useBodyScrollLock(shown);
   useDialogFocus(shown, onClose, dialogRef, focusReturnId);
+  useLayoutEffect(() => {
+    const backdrop = backdropRef.current;
+    const viewport = window.visualViewport;
+    if (!shown || !fitVisualViewport || !backdrop || !viewport) return;
+    const fit = () => {
+      if (viewport.scale === 1 && window.matchMedia("(max-width: 639px)").matches) {
+        backdrop.style.setProperty("--dialog-visible-height", `${viewport.height}px`);
+        backdrop.style.setProperty("--dialog-visible-top", `${viewport.offsetTop}px`);
+      } else {
+        backdrop.style.removeProperty("--dialog-visible-height");
+        backdrop.style.removeProperty("--dialog-visible-top");
+      }
+    };
+    fit();
+    viewport.addEventListener("resize", fit);
+    viewport.addEventListener("scroll", fit);
+    window.addEventListener("resize", fit);
+    return () => {
+      viewport.removeEventListener("resize", fit);
+      viewport.removeEventListener("scroll", fit);
+      window.removeEventListener("resize", fit);
+      backdrop.style.removeProperty("--dialog-visible-height");
+      backdrop.style.removeProperty("--dialog-visible-top");
+    };
+  }, [fitVisualViewport, shown]);
 
   if (!shown) return null;
 
   return createPortal(
     <div
-      className={cn("platforma-overlay-backdrop fixed inset-0 grid place-items-center", backdropClassName || "p-3 sm:p-5")}
+      ref={backdropRef}
+      className={cn("platforma-overlay-backdrop fixed inset-0 grid place-items-center",
+        backdropClassName || (fitVisualViewport ? "p-0 sm:p-5" : "p-3 sm:p-5"),
+        fitVisualViewport && "max-sm:top-[var(--dialog-visible-top,0px)] max-sm:h-[var(--dialog-visible-height,100dvh)] max-sm:bottom-auto")}
       style={{ zIndex: presentation === "entity" ? "var(--platforma-z-drawer)" : "var(--platforma-z-modal)", ...(presentation === "entity" || !blur || !backdropBlur ? { backdropFilter: "none" } : {}) }}
       onMouseDown={closeOnBackdrop ? onClose : undefined}
     >
@@ -280,6 +311,7 @@ export function Dialog({
           presentation === "entity"
             ? "h-[calc(100dvh-1.5rem)] max-h-[calc(100dvh-1.5rem)] max-w-[1080px] sm:h-[90dvh] sm:max-h-[90dvh]"
             : cn(mobileFullScreen ? "h-dvh max-h-dvh sm:h-auto sm:max-h-[90dvh]" : "max-h-[calc(100dvh-1.5rem)] sm:max-h-[90vh]", dialogSizeClass[size]),
+          fitVisualViewport && "max-sm:h-full max-sm:max-h-full max-sm:rounded-none",
           className,
         )}
         onMouseDown={(event) => event.stopPropagation()}
@@ -291,7 +323,8 @@ export function Dialog({
           <div className="flex shrink-0 items-center gap-3">{headerActions}<CloseButton onClose={onClose} /></div>
         </header>
         <div className={cn("min-h-0 flex-1 bg-surface-card", presentation === "entity" ? "flex flex-col overflow-y-auto md:overflow-hidden" : "overflow-auto p-4 sm:p-5", bodyClassName)}>{children}</div>
-        {footer ? <footer className="shrink-0 border-t border-platforma-border bg-surface-card px-4 py-3 sm:px-6">{footer}</footer> : null}
+        {footer ? <footer className={cn("shrink-0 border-t border-platforma-border bg-surface-card px-4 py-3 sm:px-6",
+          fitVisualViewport && "max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))]")}>{footer}</footer> : null}
       </section>
     </div>,
     document.body,
