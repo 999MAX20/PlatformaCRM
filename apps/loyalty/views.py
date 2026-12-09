@@ -3,7 +3,7 @@ from datetime import date
 from decimal import Decimal
 from io import StringIO
 
-from django.db import connection
+from django.db import connection, transaction
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers, viewsets
@@ -22,8 +22,8 @@ from apps.core.csv_safety import safe_csv_cell
 from apps.core.idempotency import run_idempotent_crm_command
 from apps.core.models import AuditLog
 
-from . import account_exports, accounts, programs, receipt_preview
-from .models import CustomerBonusAccount, LoyaltyProgram, LoyaltyProgramDraft, LoyaltyProgramDraftExpiry
+from . import account_exports, accounts, company_accounts, programs, receipt_preview
+from .models import CompanyBonusAccount, CustomerBonusAccount, LoyaltyProgram, LoyaltyProgramDraft, LoyaltyProgramDraftExpiry
 
 
 NO_STORE = {"Cache-Control": "private, no-store"}
@@ -69,12 +69,12 @@ class DraftsChanged(APIException):
 
 class AccountSetupRequired(APIException):
     status_code = 503
-    default_detail = "Customer bonus accounts require storage setup."
+    default_detail = "Bonus accounts require storage setup."
 
 
 class AccountsChanged(APIException):
     status_code = 409
-    default_detail = "Refresh the customer accounts before downloading."
+    default_detail = "Refresh the bonus accounts before downloading."
 
 
 class HistoryInput(BusinessInput):
@@ -96,6 +96,24 @@ class AccountExportInput(AccountFilters):
 
 class AccountPrepareInput(BusinessInput):
     client_id = serializers.IntegerField(min_value=1, max_value=MAX_ID)
+    expected_revision = serializers.IntegerField(min_value=1, max_value=MAX_REVISION)
+
+
+class CompanyAccountFilters(BusinessInput):
+    beneficiary_id = serializers.IntegerField(min_value=1, max_value=MAX_ID, required=False)
+
+
+class CompanyAccountListInput(CompanyAccountFilters):
+    before = serializers.IntegerField(min_value=1, max_value=MAX_ID, required=False)
+    include_export = serializers.BooleanField(default=False)
+
+
+class CompanyAccountExportInput(CompanyAccountFilters):
+    revision = serializers.RegexField(r"^[0-9a-f]{64}$")
+
+
+class CompanyAccountPrepareInput(BusinessInput):
+    beneficiary_id = serializers.IntegerField(min_value=1, max_value=MAX_ID)
     expected_revision = serializers.IntegerField(min_value=1, max_value=MAX_REVISION)
 
 
@@ -195,6 +213,7 @@ class LoyaltyProgramViewSet(viewsets.GenericViewSet):
         return Response(metadata | {"items": rows[:50],
                          "next": rows[49]["id"] if len(rows) > 50 else None,
                          "can_edit": can_write, "can_open_customer_accounts": _may_view_customers(actor, business),
+                         "can_open_company_accounts": business.owner_id == actor.pk,
                          "can_configure_expiry": programs.expiry_available(),
                          "currency": business.currency}, headers=NO_STORE)
 
@@ -306,4 +325,58 @@ class LoyaltyProgramViewSet(viewsets.GenericViewSet):
         response = account_exports.account_csv(program, rows)
         write_audit_log(request, AuditLog.Actions.CREATE, program, business=business,
                         metadata={"kind": "export", "entity_type": "loyalty_customer_accounts", "count": len(rows)})
+        return response
+
+    def setup_company_accounts(self, pk, serializer, *, write=False):
+        program_id = serializers.IntegerField(min_value=1, max_value=MAX_ID).run_validation(pk)
+        actor, issuer, data, editable = self.setup_request(serializer, write=write)
+        company_accounts.assert_company_issuer(actor, issuer)
+        program = company_accounts.company_program(issuer, program_id)
+        ready = CompanyBonusAccount._meta.db_table in connection.introspection.table_names()
+        return actor, issuer, data, editable, program, ready
+
+    @action(detail=True, methods=["get", "post"], url_path="company-accounts")
+    def company_accounts(self, request, pk=None):
+        writing = request.method == "POST"
+        actor, issuer, data, editable, program, ready = self.setup_company_accounts(
+            pk, CompanyAccountPrepareInput if writing else CompanyAccountListInput, write=writing,
+        )
+        if not ready:
+            if writing:
+                raise AccountSetupRequired()
+            return Response({"state": "setup_required", "items": [], "next": None, "can_edit": False}, headers=NO_STORE)
+        beneficiary_id = data.get("beneficiary_id")
+        if writing:
+            with transaction.atomic():
+                company_accounts.lock_company_pair(actor, issuer, beneficiary_id)
+                return self.command(actor, issuer, "prepare_company_account", data | {"program_id": program.pk},
+                                    company_accounts.prepare_company_account)
+        selection = company_accounts.company_account_selection(actor, program, beneficiary_id=beneficiary_id)
+        before = data.get("before")
+        result = {"state": "ready", "can_edit": editable, "can_preview_receipts": False}
+        if data["include_export"]:
+            snapshot, rows = account_exports.company_snapshot(program, selection, beneficiary_id=beneficiary_id)
+            result["export"] = snapshot
+            if snapshot["state"] == "ready":
+                if before is not None:
+                    rows = [row for row in rows if row["id"] < before]
+                return Response(result | accounts.account_page(program, rows), headers=NO_STORE)
+        if before is not None:
+            selection = selection.filter(pk__lt=before)
+        rows = [company_accounts.company_account_data(account) for account in selection[:51]]
+        return Response(result | accounts.account_page(program, rows), headers=NO_STORE)
+
+    @action(detail=True, methods=["get"], url_path="company-accounts-csv")
+    def download_company_accounts(self, request, pk=None):
+        actor, issuer, data, _, program, ready = self.setup_company_accounts(pk, CompanyAccountExportInput)
+        if not ready:
+            raise AccountSetupRequired()
+        beneficiary_id = data.get("beneficiary_id")
+        selection = company_accounts.company_account_selection(actor, program, beneficiary_id=beneficiary_id)
+        snapshot, rows = account_exports.company_snapshot(program, selection, beneficiary_id=beneficiary_id)
+        if snapshot.get("revision") != data["revision"]:
+            raise AccountsChanged()
+        response = account_exports.company_csv(program, rows)
+        write_audit_log(request, AuditLog.Actions.CREATE, program, business=issuer,
+                        metadata={"kind": "export", "entity_type": "loyalty_company_accounts", "count": len(rows)})
         return response

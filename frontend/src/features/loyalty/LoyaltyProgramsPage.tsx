@@ -99,6 +99,8 @@ function LoyaltyWorkspace({ business, user }: { business: Business; user: Id }) 
               {data.can_edit && <Button variant="secondary" onClick={() => setEditor(draft)}>{t("loyaltyPrograms.revise")}</Button>}
               {draft.audience === "b2c" && data.can_open_customer_accounts && <Link className={linkStyle}
                 to={`/app/loyalty/accounts?program=${draft.id}`}>{t("loyaltyAccounts.title")}</Link>}
+              {draft.audience === "b2b" && data.can_open_company_accounts && <Link className={linkStyle}
+                to={`/app/loyalty/accounts?audience=b2b&program=${draft.id}`}>{t("loyaltyAccounts.companyTitle")}</Link>}
             </div>
           </Surface>
         </li>)}</ul>}

@@ -8,9 +8,10 @@ import { ClientPicker } from "../../components/forms/ClientPicker";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
 import { Surface } from "../../components/ui/Card";
+import { Select } from "../../components/ui/Select";
 import { EmptyState, ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { StatusNotice } from "../../components/ui/StatusNotice";
-import { useActiveBusiness } from "../../hooks/useBusiness";
+import { useActiveBusiness, useBusinesses } from "../../hooks/useBusiness";
 import { formatDate } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import type { Business, Id } from "../../types";
@@ -25,55 +26,74 @@ export default function LoyaltyAccountsPage() {
   const [params] = useSearchParams();
   const rawProgram = params.get("program") ?? "";
   const program = Number(rawProgram);
+  const kind = params.get("audience") === "b2b" ? "company" : "customer";
+  const title = t(kind === "company" ? "loyaltyAccounts.companyTitle" : "loyaltyAccounts.title");
   useEffect(() => {
-    setPageHeader({ title: t("loyaltyAccounts.title") });
+    setPageHeader({ title });
     return () => setPageHeader(null);
-  }, [setPageHeader, t]);
+  }, [setPageHeader, title]);
   if (isLoading) return <LoadingState scope="page" />;
   if (error) return <ErrorState error={error} />;
   if (!business || !user) return null;
   return <section className="min-w-0 space-y-4">
-    <h1 className="text-xl font-semibold lg:sr-only">{t("loyaltyAccounts.title")}</h1>
+    <h1 className="text-xl font-semibold lg:sr-only">{title}</h1>
     <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4" to="/app/loyalty/programs">
       {t("loyaltyPrograms.title")}
     </Link>
     {/^[1-9]\d*$/.test(rawProgram) && Number.isSafeInteger(program)
-      ? <AccountsWorkspace business={business} user={user.id} program={program} key={`${business.id}:${user.id}:${program}`} />
-      : <EmptyState title={t("loyaltyAccounts.chooseProgram")} />}
+      ? <AccountsWorkspace business={business} user={user.id} program={program} kind={kind}
+          key={`${business.id}:${user.id}:${program}:${kind}`} />
+      : <EmptyState title={t(kind === "company" ? "loyaltyAccounts.chooseCompanyProgram" : "loyaltyAccounts.chooseProgram")} />}
   </section>;
 }
 
-function AccountsWorkspace({ business, user, program }: { business: Business; user: Id; program: Id }) {
+function CompanyPicker({ business, user, label, value, disabled, onChange }: {
+  business: Id; user: Id; label: string; value: string; disabled: boolean; onChange: (value: string) => void;
+}) {
+  const { t } = useI18n();
+  const available = useBusinesses().data ?? [];
+  const companies = available.filter(item => item.id !== business && item.owner === user &&
+    (item.status === "active" || item.status === "trial"));
+  return <Select label={label} value={value} disabled={disabled || !companies.length}
+    options={[{ value: "", label: t(companies.length ? "loyaltyAccounts.chooseCompany" : "loyaltyAccounts.noCompany") },
+      ...companies.map(item => ({ value: item.id, label: `${item.name} · № ${item.id}` }))]}
+    onChange={event => onChange(event.target.value)} />;
+}
+
+function AccountsWorkspace({ business, user, program, kind }: {
+  business: Business; user: Id; program: Id; kind: "customer" | "company";
+}) {
   const { t, language } = useI18n();
   const queryClient = useQueryClient();
   const [cursors, setCursors] = useState<(Id | undefined)[]>([undefined]);
-  const [client, setClient] = useState("");
-  const [clientFilter, setClientFilter] = useState("");
+  const [recipient, setRecipient] = useState("");
+  const [recipientFilter, setRecipientFilter] = useState("");
   const [prepared, setPrepared] = useState<Id>();
   const [previewAccount, setPreviewAccount] = useState<{ id: Id; client: Id }>();
-  const attempt = useRef<{ client: string; revision: number; key: string } | null>(null);
+  const attempt = useRef<{ recipient: string; revision: number; key: string } | null>(null);
   const cursor = cursors.at(-1);
-  const selectedClient = clientFilter ? Number(clientFilter) : undefined;
-  const queryKey = ["loyalty-customer-accounts", business.id, user, program];
+  const selectedRecipient = recipientFilter ? Number(recipientFilter) : undefined;
+  const company = kind === "company";
+  const queryKey = [`loyalty-${kind}-accounts`, business.id, user, program];
   const report = useQuery({
-    queryKey: [...queryKey, selectedClient, cursor],
-    queryFn: ({ signal }) => loyaltyProgramsApi.customerAccounts(business.id, program, selectedClient, cursor, signal),
+    queryKey: [...queryKey, selectedRecipient, cursor],
+    queryFn: ({ signal }) => loyaltyProgramsApi.accounts(kind, business.id, program, selectedRecipient, cursor, signal),
     retry: false, gcTime: 0, placeholderData: keepPreviousData,
   });
   const download = useMutation({
     mutationFn: ({ revision, filter }: { revision: string; filter: Id | undefined }) =>
-      loyaltyProgramsApi.downloadCustomerAccounts(business.id, program, filter, revision),
+      loyaltyProgramsApi.downloadAccounts(kind, business.id, program, filter, revision),
   });
   const save = useMutation({
     mutationFn: ({ selected, revision }: { selected: string; revision: number }) => {
-      if (attempt.current?.client !== selected || attempt.current.revision !== revision) {
-        attempt.current = { client: selected, revision, key: crypto.randomUUID() };
+      if (attempt.current?.recipient !== selected || attempt.current.revision !== revision) {
+        attempt.current = { recipient: selected, revision, key: crypto.randomUUID() };
       }
-      return loyaltyProgramsApi.prepareCustomerAccount(business.id, program, Number(selected), revision, attempt.current.key);
+      return loyaltyProgramsApi.prepareAccount(kind, business.id, program, Number(selected), revision, attempt.current.key);
     },
     onSuccess: async account => {
       setPrepared(account.id);
-      setClient("");
+      setRecipient("");
       setCursors([undefined]);
       attempt.current = null;
       await queryClient.invalidateQueries({ queryKey });
@@ -87,26 +107,33 @@ function AccountsWorkspace({ business, user, program }: { business: Business; us
   const changed = normalizeAppError(save.error).status === 409;
   const downloadedVersionChanged = normalizeAppError(download.error).status === 409;
   const currentExport = report.isPlaceholderData ? undefined : data.export;
-  const valid = /^[1-9]\d*$/.test(client) && Number.isSafeInteger(Number(client));
+  const valid = /^[1-9]\d*$/.test(recipient) && Number.isSafeInteger(Number(recipient));
+  function changeRecipient(value: string) {
+    setRecipient(value);
+    setPrepared(undefined);
+    save.reset();
+  }
   function changeFilter(value: string) {
-    setClientFilter(value);
+    setRecipientFilter(value);
     setCursors([undefined]);
     download.reset();
   }
   return <>
     <Surface as="section" padding="md" className="space-y-3">
-      <h2 className="break-words font-semibold">{data.program_name ?? t("loyaltyAccounts.chooseProgram")}</h2>
-      <p className="text-sm text-platforma-subtle">{t("loyaltyAccounts.scope")}</p>
+      <h2 className="break-words font-semibold">{data.program_name ?? t(company ? "loyaltyAccounts.chooseCompanyProgram" : "loyaltyAccounts.chooseProgram")}</h2>
+      <p className="text-sm text-platforma-subtle">{t(company ? "loyaltyAccounts.companyScope" : "loyaltyAccounts.scope")}</p>
       {data.can_edit && currentRevision !== null && <form className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]"
         onSubmit={event => {
           event.preventDefault();
           if (!valid || changed || save.isPending) return;
           setPrepared(undefined);
-          save.mutate({ selected: client, revision: currentRevision });
+          save.mutate({ selected: recipient, revision: currentRevision });
         }}>
-        <ClientPicker label={t("common.client")} businessId={business.id} value={client}
-          disabled={save.isPending} showClientNumber
-          onChange={value => { setClient(value); setPrepared(undefined); save.reset(); }} />
+        {company
+          ? <CompanyPicker label={t("loyaltyAccounts.company")} business={business.id} user={user}
+              value={recipient} disabled={save.isPending} onChange={changeRecipient} />
+          : <ClientPicker label={t("common.client")} businessId={business.id} value={recipient}
+              disabled={save.isPending} showClientNumber onChange={changeRecipient} />}
         <Button type="submit" disabled={!valid || changed || report.isFetching} isLoading={save.isPending}>
           {t("loyaltyAccounts.prepare")}
         </Button>
@@ -118,13 +145,16 @@ function AccountsWorkspace({ business, user, program }: { business: Business; us
         }}>{t("common.retry")}</Button>} /> : <ErrorState error={save.error} />)}
     </Surface>
     <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
-      <ClientPicker label={t("loyaltyAccounts.clientFilter")} businessId={business.id}
-        value={clientFilter} onChange={changeFilter} disabled={download.isPending || save.isPending} showClientNumber />
-      <Button variant="secondary" disabled={!clientFilter || download.isPending || save.isPending}
+      {company
+        ? <CompanyPicker label={t("loyaltyAccounts.companyFilter")} business={business.id} user={user}
+            value={recipientFilter} onChange={changeFilter} disabled={download.isPending || save.isPending} />
+        : <ClientPicker label={t("loyaltyAccounts.clientFilter")} businessId={business.id}
+            value={recipientFilter} onChange={changeFilter} disabled={download.isPending || save.isPending} showClientNumber />}
+      <Button variant="secondary" disabled={!recipientFilter || download.isPending || save.isPending}
         onClick={() => changeFilter("")}>{t("common.clearSelection")}</Button>
       {currentExport?.state === "ready" && <Button variant="secondary" isLoading={download.isPending}
         disabled={report.isFetching || save.isPending || downloadedVersionChanged}
-        onClick={() => download.mutate({ revision: currentExport.revision, filter: selectedClient })}>
+        onClick={() => download.mutate({ revision: currentExport.revision, filter: selectedRecipient })}>
         {t("analyticsWorkspace.download")}
       </Button>}
     </div>
@@ -135,16 +165,21 @@ function AccountsWorkspace({ business, user, program }: { business: Business; us
         void report.refetch().then(result => { if (!result.error) download.reset(); });
       }}>{t("common.retry")}</Button>} /> : <ErrorState error={download.error} />)}
     {report.isPlaceholderData ? <LoadingState /> : data.items.length === 0
-      ? <EmptyState title={t(clientFilter ? "loyaltyAccounts.filterEmpty" : "loyaltyAccounts.empty")} /> :
+      ? <EmptyState title={t(recipientFilter
+          ? company ? "loyaltyAccounts.companyFilterEmpty" : "loyaltyAccounts.filterEmpty"
+          : "loyaltyAccounts.empty")} /> :
       <ul className="space-y-2">{data.items.map(account => <li key={account.id}>
         <Surface padding="md" className="space-y-1">
-          <h3 className="break-words font-semibold">{account.client_name} · № {account.client}</h3>
+          <h3 className="break-words font-semibold">{"beneficiary" in account
+            ? `${account.beneficiary_name} · № ${account.beneficiary}`
+            : `${account.client_name} · № ${account.client}`}</h3>
           <p className="text-sm">{t("loyaltyAccounts.preparedNumber", { id: account.id })}</p>
           <p className="text-sm text-platforma-subtle">
             {t("loyaltyPrograms.version", { revision: account.prepared_in_revision })} · {
               formatDate(account.created_at, business.timezone, language)}
           </p>
-          {data.can_preview_receipts && <Button variant="secondary" onClick={() => setPreviewAccount(account)}>
+          {"beneficiary" in account && <p className="text-sm">{t("loyaltyAccounts.pointsUnit")}</p>}
+          {"client" in account && data.can_preview_receipts && <Button variant="secondary" onClick={() => setPreviewAccount(account)}>
             {t("loyaltyReceipt.title")}
           </Button>}
         </Surface>

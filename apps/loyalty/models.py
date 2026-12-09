@@ -74,3 +74,17 @@ class CustomerBonusAccount(models.Model):
             models.UniqueConstraint(fields=("program", "client"), name="loyalty_customer_account_unique"),
             models.CheckConstraint(condition=Q(prepared_in_revision__gte=1), name="loyalty_account_positive_revision"),
         ]
+
+
+class CompanyBonusAccount(models.Model):
+    program = models.ForeignKey(LoyaltyProgram, on_delete=models.PROTECT, related_name="company_accounts")
+    beneficiary = models.ForeignKey("businesses.Business", on_delete=models.PROTECT, related_name="company_bonus_accounts")
+    prepared_in_revision = models.PositiveIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("program", "beneficiary"), name="loyalty_company_account_unique"),
+            models.CheckConstraint(condition=Q(prepared_in_revision__gte=1), name="loyalty_company_account_positive_revision"),
+        ]

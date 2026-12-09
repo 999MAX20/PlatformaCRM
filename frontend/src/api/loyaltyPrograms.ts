@@ -13,16 +13,20 @@ export type LoyaltyTerms = {
 export type LoyaltyDraft = LoyaltyTerms & { id: Id; revision: number; audience: Audience };
 type LoyaltyExport = { state: "ready"; revision: string } | { state: "too_many"; limit: number };
 type LoyaltyPage = { items: LoyaltyDraft[]; next: Id | null; can_edit: boolean; currency: string; can_open_customer_accounts?: boolean;
+  can_open_company_accounts?: boolean;
   can_configure_expiry?: boolean;
   export?: LoyaltyExport };
 export type LoyaltyFilters = { audience?: Audience; start?: string; end?: string };
 type LoyaltyHistory = { items: LoyaltyDraft[]; next: number | null };
 export type LoyaltyPreview = { revision: number; points: string | null; state: "estimate" | "outside_period";
   budget: "unknown" | "exceeded" | "within" | "not_applicable"; expiry?: LoyaltyExpiry & { expires_on: string | null } };
-type CustomerBonusAccount = { id: Id; client: Id; client_name: string; prepared_in_revision: number; created_at: string; state: "prepared" };
-type CustomerAccountPage = {
+type PreparedAccount = { id: Id; prepared_in_revision: number; created_at: string; state: "prepared" };
+type CustomerBonusAccount = PreparedAccount & { client: Id; client_name: string };
+type CompanyBonusAccount = PreparedAccount & { beneficiary: Id; beneficiary_name: string; unit: "points" };
+export type LoyaltyAccountPage = {
   state: "ready"; program: Id; program_name: string | null; current_revision: number | null;
-  items: CustomerBonusAccount[]; next: Id | null; can_edit: boolean; can_preview_receipts?: boolean; export?: LoyaltyExport;
+  items: (CustomerBonusAccount | CompanyBonusAccount)[]; next: Id | null; can_edit: boolean;
+  can_preview_receipts?: boolean; export?: LoyaltyExport;
 } | { state: "setup_required"; items: []; next: null; can_edit: false };
 type ReceiptSource = { fact: Id; payment: Id; amount: string; source_date: string; posting_date: string; branch: Id | null };
 type ReceiptOptions = { state: "options"; account: Id; revision: number; currency: "KZT"; items: ReceiptSource[]; next: Id | null };
@@ -55,17 +59,21 @@ export const loyaltyProgramsApi = {
       { business, expected_revision: draft.revision, terms }, { headers: { "Idempotency-Key": key } })).data,
   preview: async (business: Id, draft: LoyaltyDraft, amount: string, day: string) =>
     (await apiClient.post<LoyaltyPreview>(`${path}${draft.id}/preview/`, { business, revision: draft.revision, amount, day })).data,
-  customerAccounts: async (business: Id, program: Id, client: Id | undefined, before?: Id, signal?: AbortSignal) =>
-    (await apiClient.get<CustomerAccountPage>(`${path}${program}/customer-accounts/`, {
-      params: { business, client_id: client, before, include_export: true }, signal,
+  accounts: async (kind: "customer" | "company", business: Id, program: Id, recipient: Id | undefined, before?: Id, signal?: AbortSignal) =>
+    (await apiClient.get<LoyaltyAccountPage>(`${path}${program}/${kind}-accounts/`, {
+      params: { business, ...recipientFilter(kind, recipient), before, include_export: true }, signal,
     })).data,
-  downloadCustomerAccounts: async (business: Id, program: Id, client: Id | undefined, revision: string) => {
-    const { data } = await apiClient.get<Blob>(`${path}${program}/customer-accounts-csv/`, {
-      params: { business, client_id: client, revision }, responseType: "blob",
+  downloadAccounts: async (kind: "customer" | "company", business: Id, program: Id, recipient: Id | undefined, revision: string) => {
+    const { data } = await apiClient.get<Blob>(`${path}${program}/${kind}-accounts-csv/`, {
+      params: { business, ...recipientFilter(kind, recipient), revision }, responseType: "blob",
     });
-    saveCsv(data, "loyalty-customer-accounts.csv");
+    saveCsv(data, `loyalty-${kind}-accounts.csv`);
   },
-  prepareCustomerAccount: async (business: Id, program: Id, client: Id, revision: number, key: string) =>
-    (await apiClient.post<CustomerBonusAccount>(`${path}${program}/customer-accounts/`,
-      { business, client_id: client, expected_revision: revision }, { headers: { "Idempotency-Key": key } })).data,
+  prepareAccount: async (kind: "customer" | "company", business: Id, program: Id, recipient: Id, revision: number, key: string) =>
+    (await apiClient.post<PreparedAccount>(`${path}${program}/${kind}-accounts/`,
+      { business, ...recipientFilter(kind, recipient), expected_revision: revision }, { headers: { "Idempotency-Key": key } })).data,
 };
+
+function recipientFilter(kind: "customer" | "company", recipient: Id | undefined) {
+  return kind === "company" ? { beneficiary_id: recipient } : { client_id: recipient };
+}
