@@ -1,5 +1,4 @@
 import { useId, useRef, useState } from "react";
-import { ChevronDown } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { normalizeAppError } from "../../api/appError";
 import { stockApi, stockUnits, type StockLine, type StockMaterial, type StockMovement, type StockReceiptInput, type StockUnit } from "../../api/stock";
@@ -10,6 +9,7 @@ import { ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { formatDate, formatDateTime } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import type { Id } from "../../types";
+import { useAuth } from "../auth/AuthProvider";
 import { FormShell } from "./FormShell";
 
 export function useStockKey() {
@@ -68,6 +68,17 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
   canAddReceiptDetails?: boolean; canAddReceiptCost?: boolean; canCountLots?: boolean; onClose: () => void;
 }) {
   const { t, language } = useI18n();
+  const { user } = useAuth();
+  const showDetails = kind === "receipt" && canAddReceiptDetails;
+  const receiptPreference = `platforma.stock.receipt-mode:${business}:${user?.id ?? ""}`;
+  const [receiptMode, setReceiptMode] = useState<"quick" | "standard">(() => {
+    try {
+      if (showDetails && user && localStorage.getItem(receiptPreference) === "standard") return "standard";
+    } catch {
+      // The form still works with session-only settings.
+    }
+    return "quick";
+  });
   const [originalRows] = useState(rows);
   const [values, setValues] = useState<Record<number, string>>({});
   const [details, setDetails] = useState<Record<number, StockReceiptInput>>({});
@@ -75,16 +86,27 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
   const [reason, setReason] = useState("");
   const key = useStockKey();
   const message = useStockError();
-  const showDetails = kind === "receipt" && canAddReceiptDetails;
   const hasDecrease = (row: StockMaterial) => Boolean(values[row.id]) && Number(values[row.id]) < Number(row.quantity);
+  function chooseReceiptMode(mode: "quick" | "standard") {
+    setReceiptMode(mode);
+    if (!user) return;
+    try {
+      localStorage.setItem(receiptPreference, mode);
+    } catch {
+      // Keep the selected mode for the current form.
+    }
+  }
   function updateDetails(rowId: Id, field: keyof StockReceiptInput, value: string) {
     setDetails(current => ({ ...current, [rowId]: { ...current[rowId], [field]: value } }));
+  }
+  function enteredDetails(value?: StockReceiptInput) {
+    return showDetails ? Object.entries(value ?? {}).filter(([field, text]) =>
+      text.trim() && (field !== "unit_cost" || canAddReceiptCost)) : [];
   }
   const lines: StockLine[] = originalRows.filter(row => values[row.id] !== undefined && values[row.id] !== "")
     .map(row => {
       const line = { material: row.id, quantity: values[row.id], revision: row.revision };
-      const entered = showDetails ? Object.entries(details[row.id] ?? {}).filter(([field, value]) =>
-        value.trim() && (field !== "unit_cost" || canAddReceiptCost)) : [];
+      const entered = enteredDetails(details[row.id]);
       const removals = canCountLots && hasDecrease(row) ? Object.entries(lotCounts[row.id] ?? {})
         .filter(([, quantity]) => Number(quantity) > 0)
         .map(([id, quantity]) => ({ receipt_id: Number(id), quantity })) : [];
@@ -93,8 +115,23 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
     });
   const needsReason = lines.some(line => line.lot_removals?.length);
   return <FormShell title={t(`stock.${kind}`)} submitLabel={t("stock.post")} canSubmit={lines.length > 0 && (!needsReason || Boolean(reason.trim()))} queryKeys={["stock"]} errorMessage={message} onClose={onClose}
-    save={() => stockApi.move(business, branch, kind, lines, reason, key({ lines, reason }))}>
+    save={async () => {
+      try {
+        return await stockApi.move(business, branch, kind, lines, reason, key({ lines, reason }));
+      } catch (error) {
+        if (receiptMode === "quick" && lines.some(line => line.receipt_details)) setReceiptMode("standard");
+        throw error;
+      }
+    }}>
     {kind === "count" && <p className="text-sm text-platforma-subtle">{t("stock.countHelp")}</p>}
+    {showDetails && <div role="group" aria-label={t("stock.receiptDetails")} className="flex flex-wrap gap-2">
+      <Button type="button" variant={receiptMode === "quick" ? "primary" : "secondary"}
+        aria-pressed={receiptMode === "quick"} onClick={() => chooseReceiptMode("quick")}>{t("stock.receiptQuick")}</Button>
+      <Button type="button" variant={receiptMode === "standard" ? "primary" : "secondary"}
+        aria-pressed={receiptMode === "standard"} onClick={() => chooseReceiptMode("standard")}>{t("stock.receiptStandard")}</Button>
+    </div>}
+    {showDetails && receiptMode === "quick" && Object.values(details).some(value => enteredDetails(value).length) &&
+      <p className="text-sm text-platforma-subtle">{t("stock.receiptDetailsKept")}</p>}
     <div className="max-h-[50vh] space-y-3 overflow-y-auto">
       {originalRows.map(row => <div key={row.id} className="grid gap-2 border-b border-platforma-border pb-3 sm:grid-cols-2 sm:items-end">
         <div><span className="font-medium">{row.name}</span><p className="text-sm text-platforma-subtle">{t("management.stock.quantity")} {stockAmount(row.quantity, language)} {t(`stock.unit.${row.unit}`)}</p></div>
@@ -104,20 +141,15 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
           counts={lotCounts[row.id]} setCount={(lot, quantity) => setLotCounts(current => ({
             ...current, [row.id]: { ...current[row.id], [lot]: quantity },
           }))} />}
-        {showDetails && <details className="group min-w-0 sm:col-span-2">
-          <summary className="platforma-focus-ring flex min-h-11 cursor-pointer items-center gap-2 rounded-control text-sm font-medium">
-            <ChevronDown size={16} className="group-open:rotate-180" aria-hidden />
-            {t("stock.receiptDetails")}
-          </summary>
-          <div className="grid gap-3 sm:grid-cols-2">
+        {showDetails && receiptMode === "standard" &&
+          <div className="grid min-w-0 gap-3 sm:col-span-2 sm:grid-cols-2">
             <Input label={t("stock.lotCode")} maxLength={80} value={details[row.id]?.lot_code ?? ""}
               onChange={event => updateDetails(row.id, "lot_code", event.target.value)} />
             <Input label={t("stock.expiresOn")} type="date" value={details[row.id]?.expires_on ?? ""}
               onChange={event => updateDetails(row.id, "expires_on", event.target.value)} />
             {canAddReceiptCost && <Input label={`${t("stock.unitCost")} (KZT)`} type="number" min="0" max="9999999999.9999" step="0.0001"
               value={details[row.id]?.unit_cost ?? ""} onChange={event => updateDetails(row.id, "unit_cost", event.target.value)} />}
-          </div>
-        </details>}
+          </div>}
       </div>)}
     </div>
     <Input label={t("stock.reason")} required={needsReason} value={reason} maxLength={250} onChange={event => setReason(event.target.value)} />
