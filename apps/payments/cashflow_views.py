@@ -10,12 +10,12 @@ from rest_framework.response import Response
 
 from apps.analytics.workspace import workspace_period
 from apps.branches.access import accessible_branches
-from apps.businesses.access import Actions, Resources, can
-from apps.businesses.models import RolePermission
 from apps.core.audit import write_audit_log
+from apps.core.export_history import ExportHistorySerializer
+from apps.core.export_jobs import request_cashflow_export
 from apps.core.idempotency import canonical_request_hash
 from apps.core.models import AuditLog
-from .cashflow_exports import cashflow_export
+from .cashflow_exports import can_view_cashflow_registrar, cashflow_export
 from .cashflow_report import confirmed_cashflow
 from .financial_periods import scoped_period_business
 from .models import Payment
@@ -58,10 +58,11 @@ def _group_exports(payload, scope):
     }
 
 
-@api_view(["GET"])
+@api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
 def cashflow_report(request):
-    form = CashflowScope(data=request.query_params)
+    queueing = request.method == "POST"
+    form = CashflowScope(data=request.data if queueing else request.query_params)
     form.is_valid(raise_exception=True)
     data = form.validated_data
     business = scoped_period_business(request.user, data["business"])
@@ -76,10 +77,23 @@ def cashflow_report(request):
             raise ValidationError({"branch": "Select an available branch."})
     method, group_by = data.get("method"), data["group_by"]
     doctor_id, registrar_id = data.get("doctor_id"), data.get("registrar_id")
-    show_registrar = can(request.user, business, Resources.TEAM, Actions.VIEW).scope == RolePermission.Scopes.BUSINESS
+    show_registrar = can_view_cashflow_registrar(request.user, business)
     if registrar_id is not None and not show_registrar:
         raise PermissionDenied("The payment registrar filter requires access to the business team.")
     exporting = "export_revision" in data
+    if queueing:
+        if exporting:
+            raise ValidationError({"export_revision": "Request the background CSV with the report filters only."})
+        job = request_cashflow_export(business=business, actor=request.user, filters={
+            "start": start.isoformat(), "end": end.isoformat(), "branch": branch, "method": method,
+            "doctor_id": doctor_id, "registrar_id": registrar_id, "group_by": group_by,
+            "show_registrar": show_registrar, "timezone": business.timezone,
+        })
+        write_audit_log(request, AuditLog.Actions.CREATE, job, business=business, metadata={
+            "kind": "export", "entity_type": "analytics_report", "report": "cashflow", "queued": True, "format": "csv",
+        })
+        return Response(ExportHistorySerializer(job, context={"request": request}).data, status=202,
+                        headers={"Cache-Control": "private, no-store"})
     payload = confirmed_cashflow(business, start=start, end=end, branch=branch, method=method, group_by=group_by,
         doctor_id=doctor_id, registrar_id=registrar_id, show_registrar=show_registrar,
         include_people=not exporting, include_details=True)

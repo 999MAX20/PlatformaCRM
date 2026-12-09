@@ -1,6 +1,7 @@
 import csv
 from datetime import date, datetime, UTC, timedelta
 from decimal import Decimal
+from hashlib import sha256
 from io import BytesIO, StringIO
 from unittest.mock import patch
 from uuid import uuid4
@@ -16,7 +17,8 @@ from apps.analytics.tests_manual_finance import SelectedFinancialSourceFixtures
 from apps.branches.models import Branch, BranchAccess
 from apps.businesses.access import ensure_default_roles
 from apps.businesses.models import BusinessMember
-from apps.core.models import AuditLog
+from apps.core.export_jobs import process_export_job
+from apps.core.models import AuditLog, ExportJob
 from apps.scheduling.models import Appointment, Resource, VisitPlan
 from .financial_events import record_manual_payment_event, record_plan_allocation_event
 from .models import FinancialEvent, Payment, PlanAllocation, PlanTerms
@@ -72,6 +74,77 @@ class CashflowReportTests(SelectedFinancialSourceFixtures, TestCase):
                     business_timezone=self.business.timezone, correlation_id=str(payment.submission_id), actor=self.owner)
                 for payment in payments
             ])
+
+    def queue_cashflow_export(self, **filters):
+        with patch("apps.core.tasks.process_export_job_task.delay") as dispatch, self.captureOnCommitCallbacks(execute=True):
+            response = self.api.post(self.url, {"business": self.business.pk, "start": "2026-01-01",
+                                               "end": "2026-01-01", **filters}, format="json")
+        self.assertEqual(response.status_code, 202, response.data)
+        job = ExportJob.objects.get(pk=response.data["id"])
+        dispatch.assert_called_once_with(job.pk)
+        self.assertEqual(job.status, ExportJob.Statuses.PENDING)
+        self.assertFalse(job.result_file)
+        return job
+
+    def test_background_cashflow_uses_report_filters_and_controls_the_download(self):
+        payment = self.add_movement("30.50", at=self.next_month, branch=self.first)
+        self.add_movement("4.25", at=self.next_month, branch=self.first, kind="refund", original=payment)
+        self.add_movement("800.00", at=self.previous, branch=self.first)
+        self.add_movement("900.00", at=self.next_month, branch=self.second)
+        self.add_movement("700.00", at=self.next_month, branch=self.first, method="card")
+        job = self.queue_cashflow_export(branch=self.first.pk, method="cash")
+        url = f"/api/export-jobs/{job.pk}/download/"
+        params = {"business": self.business.pk}
+        self.assertNotEqual(self.api.get(url, params).status_code, 200)
+        result = process_export_job(job.pk)
+        self.assertEqual(result.status, ExportJob.Statuses.SUCCEEDED, result.error)
+        self.assertEqual(result.row_count, 2)
+        self.assertEqual(process_export_job(job.pk).result_file.name, result.result_file.name)
+        response = self.api.get(url, params)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        content = b"".join(response.streaming_content)
+        rows = list(csv.DictReader(StringIO(content.decode("utf-8-sig"))))
+        report = self.report(**params, start="2026-01-01", end="2026-01-01", branch=self.first.pk, method="cash").data
+        self.assertEqual([row["id"] for row in rows], [str(row["id"]) for row in report["rows"]])
+        self.assertEqual(result.parameters_json["cashflow_control"], report["totals"] | {
+            "sha256": sha256(content).hexdigest(), "currency": "KZT",
+        })
+        detail = self.api.get(f"/api/export-jobs/{job.pk}/", params)
+        self.assertEqual(detail.data["parameters_json"]["cashflow_control"], result.parameters_json["cashflow_control"])
+        self.api.force_authenticate(self.other_owner)
+        self.assertIn(self.api.get(url, params).status_code, (403, 404))
+
+    @override_settings(EXPORT_MAX_ROWS=2)
+    def test_background_cashflow_over_the_scoped_limit_publishes_no_file_or_controls(self):
+        self.add_bulk_test_receipts(3)
+        job = self.queue_cashflow_export(branch=self.first.pk)
+        with self.assertLogs("apps.core.export_jobs", level="ERROR"):
+            result = process_export_job(job.pk)
+        self.assertEqual(result.status, ExportJob.Statuses.FAILED)
+        self.assertFalse(result.result_file)
+        self.assertNotIn("cashflow_control", result.parameters_json)
+        self.assertIn("2", result.error)
+
+    def test_background_cashflow_rechecks_staff_scope_at_generation_and_download(self):
+        self.add_movement("12.00", at=self.next_month, branch=self.first)
+        member = BusinessMember.objects.create(business=self.business, user=self.other_owner, role="manager",
+            crm_access={resource: {"view": "business"} for resource in
+                        ("analytics", "appointments", "billing", "clients", "payments")})
+        grant = BranchAccess.objects.create(member=member, all_branches=True)
+        grant.branches.add(self.first)
+        self.api.force_authenticate(self.other_owner)
+        ready = self.queue_cashflow_export(branch=self.first.pk)
+        waiting = self.queue_cashflow_export(branch=self.first.pk)
+        self.assertEqual(process_export_job(ready.pk).status, ExportJob.Statuses.SUCCEEDED)
+        grant.all_branches = False
+        grant.save(update_fields=["all_branches"])
+        with self.assertLogs("apps.core.export_jobs", level="ERROR"):
+            result = process_export_job(waiting.pk)
+        self.assertEqual(result.status, ExportJob.Statuses.FAILED)
+        self.assertFalse(result.result_file)
+        response = self.api.get(f"/api/export-jobs/{ready.pk}/download/", {"business": self.business.pk})
+        self.assertIn(response.status_code, (403, 404))
 
     def test_versioned_cashflow_export_matches_all_thousand_rows_and_rechecks_scope(self):
         self.add_bulk_test_receipts(1000)

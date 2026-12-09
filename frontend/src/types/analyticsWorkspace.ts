@@ -166,7 +166,12 @@ export type AnalyticsExportJob = {
   export_key: string;
   created_at: string;
   row_count: number;
-  parameters_json: { start?: string; end?: string; expected_rows?: number };
+  parameters_json: {
+    start?: string;
+    end?: string;
+    expected_rows?: number;
+    cashflow_control?: CashflowTotals & { currency: string; sha256: string };
+  };
 };
 export type AnalyticsWorkspace = {
   business: Id;

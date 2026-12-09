@@ -3,7 +3,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
-from apps.businesses.models import Business, BusinessMember, BusinessRole, RolePermission
+from apps.businesses.models import Business, BusinessMember
 from apps.core.models import ExportJob
 
 
@@ -14,11 +14,9 @@ class ExportHistoryTests(TestCase):
         self.other = User.objects.create_user(username="history-other", email="other@example.test")
         self.business = Business.objects.create(owner=self.owner, name="History", slug="export-history")
         self.foreign = Business.objects.create(owner=self.other, name="Foreign", slug="export-foreign")
-        self.role = BusinessRole.objects.create(business=self.business, name="History reader")
-        self.member = BusinessMember.objects.create(business=self.business, user=self.actor, role="operator", business_role=self.role)
-        self.permission = RolePermission.objects.create(business_role=self.role, resource="leads", action="view", scope="business")
-        self.analytics = RolePermission.objects.create(business_role=self.role, resource="analytics", action="view", scope="business")
-        RolePermission.objects.create(business_role=self.role, resource="clients", action="view", scope="none", is_allowed=False)
+        self.member = BusinessMember.objects.create(business=self.business, user=self.actor, role="operator",
+            crm_access={"leads": {"view": "business"}, "analytics": {"view": "business"},
+                        "clients": {"view": "none"}})
         self.api = APIClient()
         self.api.force_authenticate(self.actor)
 
@@ -45,14 +43,13 @@ class ExportHistoryTests(TestCase):
         own = self.job()
         self.job(actor=self.owner)
         self.job(business=self.foreign)
-        self.job(export_key="clients")  # Explicit denial overrides the operator default.
+        self.job(export_key="clients")  # This member has no client export access.
         self.assertEqual([row["id"] for row in self.api.get("/api/export-jobs/").data["results"]], [own.pk])
-        self.permission.is_allowed = False
-        self.permission.save()
+        self.member.crm_access["leads"]["view"] = "none"
+        self.member.save(update_fields=["crm_access"])
         self.assertEqual(self.api.get("/api/export-jobs/").data["count"], 0)
         self.assertEqual(self.api.get(f"/api/export-jobs/{own.pk}/").status_code, 404)
-        self.permission.is_allowed = True
-        self.permission.save()
+        self.member.crm_access["leads"]["view"] = "business"
         self.member.is_active = False
         self.member.save()
         self.assertEqual(self.api.get("/api/export-jobs/").data["count"], 0)

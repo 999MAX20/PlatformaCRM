@@ -39,6 +39,10 @@ export const analyticsExports = {
     const period = group ? `${filters.group_by}-${group}` : `${filters.start}-${filters.end}`;
     saveReportFile(data, `cashflow-${period}.${format}`);
   },
+  requestCashflow: async (business: Id, filters: CashflowFilters) => {
+    const { data } = await apiClient.post<AnalyticsExportJob>("/api/analytics/reports/cashflow/", { business, ...filters });
+    return data;
+  },
   balances: async (business: Id, register: BalanceRegister, filters: BalanceFilters, options: {
     revision: string; format: CashflowExportFormat; language: "ru" | "kk" | "en";
   }) => {

@@ -479,6 +479,7 @@ export const commerce: Record<string, string> = {
   "financeCashflow.closing": "Конечный остаток",
   "financeCashflow.unknown": "Остатки не определены. Нужны сверенные данные по счетам.",
   "financeCashflow.tooMany": "Больше {limit} операций. Сузьте период или выберите филиал.",
+  "financeCashflow.exportBackground": "Сформировать CSV в фоне",
   "financeCashflow.empty": "За выбранный период нет движений в подтверждённом журнале.",
   "financeCashflow.movements": "Денежные операции",
   "financeCashflow.export": "Скачать CSV отчёта",

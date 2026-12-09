@@ -6,7 +6,7 @@ from rest_framework.test import APIClient
 
 from apps.accounts.models import User
 from apps.branches.models import Branch, BranchAccess
-from apps.businesses.models import Business, BusinessCapability, BusinessMember, BusinessRole, RolePermission, Team, TeamMember
+from apps.businesses.models import Business, BusinessCapability, BusinessMember, Team, TeamMember
 from apps.clients.models import Client
 from apps.core.export_jobs import process_export_job, request_report_export
 from apps.core.models import ExportJob, AuditLog
@@ -20,16 +20,18 @@ class ExportAccessTests(TestCase):
         self.actor = User.objects.create_user(username="export-member", email="export-member@example.test")
         self.other = User.objects.create_user(username="export-other", email="export-other@example.test")
         self.business = Business.objects.create(owner=self.owner, name="Export", slug="export-access")
-        self.role = BusinessRole.objects.create(business=self.business, name="Export role")
-        self.permission = RolePermission.objects.create(business_role=self.role, resource="leads", action="view", scope="business")
-        RolePermission.objects.create(business_role=self.role, resource="analytics", action="view", scope="business")
-        self.member = BusinessMember.objects.create(business=self.business, user=self.actor, role="operator", business_role=self.role)
+        self.member = BusinessMember.objects.create(business=self.business, user=self.actor, role="operator",
+            crm_access={"leads": {"view": "business"}, "analytics": {"view": "business"}})
         self.peer = BusinessMember.objects.create(business=self.business, user=self.other, role="operator")
         customer = Client.objects.create(business=self.business, full_name="Export customer")
         self.mine = Lead.objects.create(business=self.business, client=customer, responsible_user=self.actor, message="own-visible")
         self.theirs = Lead.objects.create(business=self.business, client=customer, responsible_user=self.other, message="peer-private")
         self.api = APIClient()
         self.api.force_authenticate(self.actor)
+
+    def set_lead_scope(self, scope):
+        self.member.crm_access["leads"]["view"] = scope
+        self.member.save(update_fields=["crm_access"])
 
     def export(self):
         response = self.api.get("/api/export/leads/", {"business": self.business.pk})
@@ -42,9 +44,7 @@ class ExportAccessTests(TestCase):
         response = self.api.get(f"/api/export-jobs/{job.pk}/download/")
         self.assertEqual(response.status_code, status)
         if status == 200:
-            content = b"".join(response.streaming_content)
-            response.close()
-            return content
+            return b"".join(response.streaming_content)
         self.assertFalse(response.streaming)
         return response
 
@@ -52,8 +52,7 @@ class ExportAccessTests(TestCase):
         job = self.export()
         self.assertIn(b"peer-private", self.download(job))
         count = AuditLog.objects.filter(metadata__kind="file_download").count()
-        self.permission.scope = "own"
-        self.permission.save()
+        self.set_lead_scope("own")
         self.download(job, 403)
         self.assertEqual(AuditLog.objects.filter(metadata__kind="file_download").count(), count)
         fresh = self.export()
@@ -66,8 +65,7 @@ class ExportAccessTests(TestCase):
         TeamMember.objects.create(team=team, member=self.member)
         peer_link = TeamMember.objects.create(team=team, member=self.peer)
         job = self.export()
-        self.permission.scope = "team"
-        self.permission.save()
+        self.set_lead_scope("team")
         self.download(job, 403)
         team_job = self.export()
         self.assertIn(b"peer-private", self.download(team_job))
@@ -75,8 +73,7 @@ class ExportAccessTests(TestCase):
         self.download(team_job, 403)
 
     def test_reassignment_invalidates_own_scope_without_role_change(self):
-        self.permission.scope = "own"
-        self.permission.save()
+        self.set_lead_scope("own")
         job = self.export()
         self.mine.responsible_user = self.other
         self.mine.save()
@@ -92,8 +89,7 @@ class ExportAccessTests(TestCase):
 
     def test_view_and_membership_revocation(self):
         job = self.export()
-        self.permission.is_allowed = False
-        self.permission.save()
+        self.set_lead_scope("none")
         self.download(job, 403)
         self.member.is_active = False
         self.member.save()
@@ -138,12 +134,13 @@ class ExportAccessTests(TestCase):
 
     def test_worker_uses_scope_at_generation_and_rejects_revoked_actor(self):
         response = self.api.get("/api/export/leads/", {"business": self.business.pk})
-        self.permission.scope = "own"
-        self.permission.save()
+        self.assertEqual(response.status_code, 202, response.data)
+        self.set_lead_scope("own")
         job = process_export_job(response.data["id"])
         self.assertEqual(job.status, ExportJob.Statuses.SUCCEEDED, job.error)
         self.assertNotIn(b"peer-private", self.download(job))
         response = self.api.get("/api/export/leads/", {"business": self.business.pk})
+        self.assertEqual(response.status_code, 202, response.data)
         User.objects.filter(pk=self.actor.pk).update(is_active=False)
         job = process_export_job(response.data["id"])
         self.assertEqual(job.status, ExportJob.Statuses.FAILED)
@@ -155,18 +152,17 @@ class ExportAccessTests(TestCase):
         job = process_export_job(queued.pk)
         self.assertEqual(job.status, ExportJob.Statuses.SUCCEEDED, job.error)
         self.download(job)
-        self.permission.scope = "own"
-        self.permission.save()
+        self.set_lead_scope("own")
         self.download(job, 403)
 
     def test_access_change_during_generation_does_not_publish_file(self):
         from apps.core.import_export import export_entity_response
         def changing_response(*args, **kwargs):
             response = export_entity_response(*args, **kwargs)
-            self.permission.scope = "own"
-            self.permission.save()
+            self.set_lead_scope("own")
             return response
         response = self.api.get("/api/export/leads/", {"business": self.business.pk})
+        self.assertEqual(response.status_code, 202, response.data)
         with patch("apps.core.export_jobs.export_entity_response", side_effect=changing_response):
             job = process_export_job(response.data["id"])
         self.assertEqual(job.status, ExportJob.Statuses.FAILED)

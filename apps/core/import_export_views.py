@@ -22,7 +22,7 @@ from apps.core.import_export import (
     import_resource,
 )
 from apps.core.file_validation import validate_file_upload
-from apps.core.export_jobs import request_entity_export
+from apps.core.export_jobs import CASHFLOW_EXPORT_KEY, request_entity_export
 from apps.core.export_access import assert_export_download_access
 from apps.core.export_history import ExportHistoryPagination, ExportHistoryQuery, ExportHistorySerializer, readable_export_history
 from apps.core.models import AuditLog, ExportJob, ImportJob
@@ -145,7 +145,10 @@ class ExportJobViewSet(ReadOnlyModelViewSet):
             job.actor, job.business, Resources.CLIENTS, "notes"
         ):
             return private_notes_redacted_csv(job.result_file)
-        return FileResponse(job.result_file.open("rb"), as_attachment=True, filename=f"{job.export_key}.csv")
+        response = FileResponse(job.result_file.open("rb"), as_attachment=True, filename=f"{job.export_key}.csv")
+        if job.export_key == CASHFLOW_EXPORT_KEY:
+            response["Cache-Control"] = "private, no-store"
+        return response
 
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])

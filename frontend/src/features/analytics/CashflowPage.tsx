@@ -10,6 +10,7 @@ import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
 import { Surface } from "../../components/ui/Card";
 import { DateRangePicker, isCalendarDate } from "../../components/ui/DateRangePicker";
+import { Dialog } from "../../components/ui/Overlay";
 import { Select } from "../../components/ui/Select";
 import { EmptyState, ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { StatusNotice } from "../../components/ui/StatusNotice";
@@ -19,6 +20,7 @@ import { useI18n } from "../../lib/i18n";
 import type { Business, Id } from "../../types";
 import type { CashflowExportFormat, CashflowFilters, CashflowGroup, CashflowMethod, CashflowReport, CashflowTotals } from "../../types/analyticsWorkspace";
 import { useAuth } from "../auth/AuthProvider";
+import { ExportHistory } from "./ExportHistory";
 
 const methods: CashflowMethod[] = ["cash", "card", "transfer", "other"];
 const groups: CashflowGroup[] = ["day", "week", "month"];
@@ -55,6 +57,7 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
   const [group, setGroup] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const report = useQuery({
     queryKey: ["cashflow", business.id, userId, filters],
     queryFn: ({ signal }) => analyticsApi.cashflow(business.id, filters, signal),
@@ -63,6 +66,10 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
   const download = useMutation({
     mutationFn: (options: { revision: string; group?: string; format: CashflowExportFormat }) =>
       analyticsExports.cashflow(business.id, filters, { ...options, language }),
+  });
+  const backgroundExport = useMutation({
+    mutationFn: () => analyticsExports.requestCashflow(business.id, filters),
+    onSuccess: () => setHistoryOpen(true),
   });
   useEffect(() => {
     setPageHeader({ title: t("financeCashflow.title") });
@@ -79,6 +86,7 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
     setGroup("");
     setPage(1);
     download.reset();
+    backgroundExport.reset();
     if (next.start === filters.start && next.end === filters.end && next.branch === filters.branch
       && next.method === filters.method && next.group_by === filters.group_by
       && next.doctor_id === filters.doctor_id && next.registrar_id === filters.registrar_id) void report.refetch();
@@ -116,9 +124,15 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
   </div>;
   return <section className="min-w-0 space-y-4" data-testid="finance-cashflow">
     <h1 className="sr-only">{t("financeCashflow.title")}</h1>
-    <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4" to="/app/analytics?tab=finance">
-      {t("analyticsWorkspace.finance")}
-    </Link>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4" to="/app/analytics?tab=finance">
+        {t("analyticsWorkspace.finance")}
+      </Link>
+      <Button variant="secondary" onClick={() => setHistoryOpen(true)}>{t("exportHistory.title")}</Button>
+    </div>
+    <Dialog title={t("exportHistory.title")} open={historyOpen} onClose={() => setHistoryOpen(false)} size="lg">
+      {historyOpen && <ExportHistory business={business} userId={userId} />}
+    </Dialog>
     <Surface as="section" padding="md" className="space-y-3">
       <p className="text-sm text-platforma-subtle">{t("financeCashflow.scope")}</p>
       <form className="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-3"
@@ -146,8 +160,8 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
           options={peopleOptions(report.data.registrars, draft.registrar_id)}
           onChange={event => setDraft({ ...draft, registrar_id: event.target.value || undefined })} />}
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" isLoading={report.isFetching} disabled={!valid || download.isPending}>{t("financeCashflow.show")}</Button>
-          <Button type="button" variant="secondary" disabled={report.isFetching || download.isPending}
+          <Button type="submit" isLoading={report.isFetching} disabled={!valid || download.isPending || backgroundExport.isPending}>{t("financeCashflow.show")}</Button>
+          <Button type="button" variant="secondary" disabled={report.isFetching || download.isPending || backgroundExport.isPending}
             onClick={() => {
               const currentDay = dateInTimeZone(new Date(), business.timezone);
               show({ ...draft, start: currentDay, end: currentDay, group_by: "day" });
@@ -157,7 +171,10 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
     </Surface>
     {report.isFetching && !data && <LoadingState />}
     {report.error && <ErrorState error={report.error} />}
-    {data?.state === "too_many" && <StatusNotice tone="info" title={t("financeCashflow.tooMany", { limit: data.limit })} />}
+    {backgroundExport.error && <ErrorState error={backgroundExport.error} />}
+    {data?.state === "too_many" && <StatusNotice tone="info" title={t("financeCashflow.tooMany", { limit: data.limit })}
+      action={<Button variant="secondary" isLoading={backgroundExport.isPending} disabled={report.isFetching}
+        onClick={() => backgroundExport.mutate()}>{t("financeCashflow.exportBackground")}</Button>} />}
     {data?.state === "ready" && <>
       <Surface as="section" padding="md" className="space-y-3">
         {totals(data.totals, ["opening", "receipts", "refunds", "net", "closing"])}

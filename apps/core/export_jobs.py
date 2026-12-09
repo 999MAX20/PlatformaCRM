@@ -18,6 +18,7 @@ from apps.integrations.sanitization import sanitize_error_text
 
 
 logger = logging.getLogger(__name__)
+CASHFLOW_EXPORT_KEY = "cashflow"
 
 
 def _csv_row_count(content):
@@ -54,12 +55,13 @@ def export_resource(export_key):
         "manager_performance": Resources.ANALYTICS,
         "funnel_velocity": Resources.ANALYTICS,
         "retention_ltv": Resources.ANALYTICS,
+        CASHFLOW_EXPORT_KEY: Resources.ANALYTICS,
     }.get(export_key)
 
 
 def request_entity_export(*, business, actor, export_key):
     resource = export_resource(export_key)
-    if resource is None:
+    if export_key == CASHFLOW_EXPORT_KEY or resource is None:
         raise ValidationError("Unsupported export entity.")
     if not resource_is_enabled(business, resource) or not can(actor, business, resource, Actions.VIEW).allowed:
         raise PermissionDenied("Export is not available.")
@@ -80,7 +82,7 @@ def request_entity_export(*, business, actor, export_key):
 
 
 def request_report_export(*, business, actor, report_key, start_date, end_date):
-    if export_resource(report_key) != Resources.ANALYTICS:
+    if report_key == CASHFLOW_EXPORT_KEY or export_resource(report_key) != Resources.ANALYTICS:
         raise ValidationError("Unsupported analytics report.")
     if not resource_is_enabled(business, Resources.ANALYTICS) or not can(actor, business, Resources.ANALYTICS, Actions.VIEW).allowed:
         raise PermissionDenied("Export is not available.")
@@ -103,6 +105,15 @@ def request_report_export(*, business, actor, report_key, start_date, end_date):
         parameters={"start": start_date.isoformat(), "end": end_date.isoformat()},
     )
     return None, job
+
+
+def request_cashflow_export(*, business, actor, filters):
+    from apps.analytics.manual_finance import can_view_manual_accruals
+
+    if not can_view_manual_accruals(business, actor):
+        raise PermissionDenied("Cash flow export is not available.")
+    return _create_job(business=business, actor=actor, kind=ExportJob.Kinds.ANALYTICS_REPORT,
+                       export_key=CASHFLOW_EXPORT_KEY, parameters=filters)
 
 
 def _create_job(*, business, actor, kind, export_key, parameters, row_count=0):
@@ -145,6 +156,7 @@ def process_export_job(job_id):
 
         fingerprint = export_access_fingerprint(job, job.actor)
         resource = export_resource(job.export_key)
+        result_parameters = {}
         if (
             job.actor is None
             or resource is None
@@ -156,6 +168,11 @@ def process_export_job(job_id):
             if entity_export_queryset(job.business, job.export_key, user=job.actor).count() > settings.EXPORT_MAX_ROWS:
                 raise ValidationError({"export": f"Export cannot exceed {settings.EXPORT_MAX_ROWS} rows."})
             response = export_entity_response(job.business, job.export_key, user=job.actor)
+        elif job.kind == ExportJob.Kinds.ANALYTICS_REPORT and job.export_key == CASHFLOW_EXPORT_KEY:
+            from apps.payments.cashflow_exports import export_cashflow_job
+
+            response, control = export_cashflow_job(job.business, job.actor, job.parameters_json)
+            result_parameters["cashflow_control"] = control
         elif job.kind == ExportJob.Kinds.ANALYTICS_REPORT:
             from apps.analytics.reports import export_report_csv
 
@@ -174,7 +191,7 @@ def process_export_job(job_id):
             raise ValidationError({"export": f"Export cannot exceed {settings.EXPORT_MAX_ROWS} rows."})
         if export_access_fingerprint(job, job.actor) != fingerprint:
             raise PermissionDenied("Export access changed during generation. Request a new export.")
-        job.parameters_json = {**job.parameters_json, "access_fingerprint_v1": fingerprint}
+        job.parameters_json = {**job.parameters_json, **result_parameters, "access_fingerprint_v1": fingerprint}
         filename = f"{job.export_key}-{job.id}-{claim_token.hex}.csv"
         job.result_file.save(filename, ContentFile(content), save=False)
         output_name = job.result_file.name

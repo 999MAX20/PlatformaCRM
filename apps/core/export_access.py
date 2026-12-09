@@ -15,7 +15,7 @@ def export_access_fingerprint(job, actor):
     from apps.accounts.models import User
     from apps.businesses.models import Business, BusinessMember
     from apps.branches.access import accessible_branches
-    from apps.core.export_jobs import export_resource
+    from apps.core.export_jobs import CASHFLOW_EXPORT_KEY, export_resource
 
     actor = User.objects.filter(pk=getattr(actor, "pk", None)).first()
     job.business = Business.objects.get(pk=job.business_id)
@@ -40,6 +40,12 @@ def export_access_fingerprint(job, actor):
         "kind": job.kind, "key": job.export_key, "access": access,
         "branches": list(accessible_branches(actor, job.business).order_by("pk").values_list("pk", flat=True)),
     }
+    if job.export_key == CASHFLOW_EXPORT_KEY:
+        from apps.analytics.manual_finance import can_view_manual_accruals
+
+        if actor.pk != job.actor_id or not can_view_manual_accruals(job.business, actor):
+            raise PermissionDenied("Cash flow export access is no longer available.")
+        context["cashflow_timezone"] = job.business.timezone
     if any(value[1] == "team" for value in access.values()):
         context["team"] = sorted(team_user_ids_for(actor, job.business))
     # Restricted scopes can change without editing a role (e.g. reassignment).

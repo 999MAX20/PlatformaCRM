@@ -480,6 +480,7 @@ export const commerce: Record<string, string> = {
   "financeCashflow.closing": "Closing balance",
   "financeCashflow.unknown": "Balances are unknown until account balances are reconciled.",
   "financeCashflow.tooMany": "More than {limit} movements. Narrow the dates or select a branch.",
+  "financeCashflow.exportBackground": "Prepare CSV in background",
   "financeCashflow.empty": "There are no confirmed ledger movements in this period.",
   "financeCashflow.movements": "Cash movements",
   "financeCashflow.export": "Download report CSV",

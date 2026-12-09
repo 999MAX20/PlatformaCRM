@@ -1,18 +1,31 @@
 """Serialize one verified cashflow selection in its requested file format."""
 
 import csv
+import hashlib
+from datetime import date
 from decimal import Decimal
 from io import BytesIO, StringIO
 
+from django.conf import settings
 from django.http import HttpResponse
+from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from apps.branches.access import accessible_branches
+from apps.businesses.access import Actions, Resources, can
+from apps.businesses.models import RolePermission
 from apps.core.csv_safety import safe_csv_cell
+from .cashflow_report import CONFIRMED_COVERAGE, cashflow_row, cashflow_totals, confirmed_cashflow_facts
+from .models import Payment
 
 
 CONTEXT_FIELDS = ("start", "end", "coverage", "currency")
 FIELDS = ("id", "payment", "kind", "amount", "branch", "method", "group", "source_date", "posting_date", "client",
           "doctor_id", "doctor_name", "fiscal_status")
 REGISTRAR_FIELDS = ("registrar_id", "registrar_name")
+
+
+def can_view_cashflow_registrar(actor, business):
+    return can(actor, business, Resources.TEAM, Actions.VIEW).scope == RolePermission.Scopes.BUSINESS
 
 
 def cashflow_export(payload, *, show_registrar, export_format, group, language):
@@ -30,8 +43,10 @@ def cashflow_export(payload, *, show_registrar, export_format, group, language):
     return _csv(payload, fields)
 
 
-def _csv(payload, fields):
+def _csv(payload, fields, *, bom=False):
     buffer = StringIO()
+    if bom:
+        buffer.write("\ufeff")
     writer = csv.writer(buffer)
     writer.writerow([*CONTEXT_FIELDS, *fields])
     for row in payload["rows"]:
@@ -41,6 +56,41 @@ def _csv(payload, fields):
     response = HttpResponse(buffer.getvalue(), content_type="text/csv; charset=utf-8")
     response["Content-Disposition"] = 'attachment; filename="finance-cashflow.csv"'
     return response
+
+
+def export_cashflow_job(business, actor, parameters):
+    show_registrar = can_view_cashflow_registrar(actor, business)
+    if show_registrar != parameters["show_registrar"] or business.timezone != parameters["timezone"]:
+        raise PermissionDenied("Cash flow export scope changed. Request a new export.")
+    branch = parameters.get("branch")
+    if branch not in (None, "unassigned") and not accessible_branches(actor, business).filter(pk=branch).exists():
+        raise PermissionDenied("The cash flow export branch is no longer available.")
+
+    start, end = date.fromisoformat(parameters["start"]), date.fromisoformat(parameters["end"])
+    limit = settings.EXPORT_MAX_ROWS
+    selection, _ = confirmed_cashflow_facts(business, start=start, end=end, branch=branch,
+        method=parameters.get("method"), doctor_id=parameters.get("doctor_id"),
+        registrar_id=parameters.get("registrar_id"), show_registrar=show_registrar, include_details=True)
+    amounts = {Payment.Kinds.RECEIPT: Decimal(0), Payment.Kinds.REFUND: Decimal(0)}
+
+    def rows():
+        for index, fact in enumerate(selection[:limit + 1].iterator(chunk_size=2000), start=1):
+            if index > limit:
+                raise ValidationError(f"Cash flow export cannot exceed {limit} rows.")
+            amounts[fact[2]] += fact[3]
+            _, row = cashflow_row(fact, group_by=parameters["group_by"], include_details=True,
+                                  show_registrar=show_registrar)
+            yield row
+
+    payload = {"start": start.isoformat(), "end": end.isoformat(), "coverage": CONFIRMED_COVERAGE,
+               "currency": business.currency, "rows": rows()}
+    fields = FIELDS + (REGISTRAR_FIELDS if show_registrar else ())
+    response = _csv(payload, fields, bom=True)
+    return response, {
+        **cashflow_totals(amounts[Payment.Kinds.RECEIPT], amounts[Payment.Kinds.REFUND]),
+        "currency": business.currency,
+        "sha256": hashlib.sha256(response.content).hexdigest(),
+    }
 
 
 def xlsx_amount_cell(sheet, value):

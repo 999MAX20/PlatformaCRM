@@ -479,6 +479,7 @@ export const commerce: Record<string, string> = {
   "financeCashflow.closing": "Соңғы қалдық",
   "financeCashflow.unknown": "Қалдықтар белгісіз. Шот деректерін салыстырып тексеру керек.",
   "financeCashflow.tooMany": "{limit} санынан көп операция бар. Кезеңді қысқартыңыз немесе филиалды таңдаңыз.",
+  "financeCashflow.exportBackground": "CSV файлын фондық режимде дайындау",
   "financeCashflow.empty": "Таңдалған кезеңде журналда расталған ақша қозғалысы жоқ.",
   "financeCashflow.movements": "Ақша операциялары",
   "financeCashflow.export": "Есепті CSV түрінде жүктеу",
