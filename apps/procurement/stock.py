@@ -21,6 +21,7 @@ from apps.core.models import AuditLog
 from apps.core.permissions import accessible_businesses
 from apps.scheduling.models import Appointment
 
+from .stock_consumption_outbox import record_consumption_delivery
 from .stock_models import LOT_STOCK_IN, StockLotAllocation, StockMaterial, StockMovement, StockReceiptDetails
 from .stock_lots import net_allocated_quantity, plan_lot_allocations, remaining_lots, return_origins
 
@@ -364,8 +365,10 @@ def post_movements(*, actor, business, branch, kind, lines, reason="", appointme
                        for allocation in plan_lot_allocations(item, day, line.get("lot_removals", ()))]
         if allocations:
             StockLotAllocation.objects.bulk_create(allocations)
-    write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=items[0], business=business,
+    audit = write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=items[0], business=business,
         metadata={"kind": f"stock_{kind}", "branch_id": branch.pk, "movement_ids": [item.pk for item in items]})
+    if kind == StockMovement.Kinds.CONSUMPTION and receipt_details_enabled(business):
+        record_consumption_delivery(business=business, movements=items, audit=audit)
     return CRMCommandResult(data={"items": [movement_item(item) for item in items]}, status_code=201, resource=items[0])
 
 

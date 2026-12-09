@@ -10,6 +10,8 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import close_old_connections, connection, connections
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
@@ -19,6 +21,7 @@ from apps.branches.models import Branch, BranchAccess
 from apps.businesses.models import Business, BusinessMember
 from apps.clients.models import Client
 from apps.core.models import AuditLog
+from apps.integrations.models import BusinessEvent, FINANCE_ACTIVITY_OUTBOX_SOURCE
 from apps.medical.models import DentalMedicalRecord, MedicalEncounter, MedicalEncounterRevision, PatientProfile
 from apps.payments.financial_events import (
     record_booked_visit_event, record_manual_payment_event, record_plan_charge_event, record_recognized_visit_event,
@@ -30,6 +33,7 @@ from apps.scheduling.models import Appointment, AppointmentBookingPreparation, A
 from apps.services.models import Service
 
 from . import stock
+from .stock_consumption_outbox import EVENT_TYPE, replay_consumption_audit
 from .stock_models import StockLotAllocation, StockMovement, StockReceiptDetails, StockReturnSource
 
 
@@ -241,6 +245,16 @@ class InternalStockTests(TestCase):
         visit_route = f"visit/{self.visit.pk}/"
         consumption = {"business": self.business.pk,
                        "lines": [self.line(priced, "2"), self.line(unpriced, "1")]}
+        events = BusinessEvent.all_events.filter(business=self.business, source=FINANCE_ACTIVITY_OUTBOX_SOURCE,
+            event_type=EVENT_TYPE)
+        with patch("apps.procurement.stock_consumption_outbox.acknowledge_activity_delivery",
+                   side_effect=RuntimeError("Synthetic stock delivery unavailable")):
+            self.post(visit_route, consumption, key="df06-issue", expect=500)
+        self.assertFalse(events.exists())
+        self.assertFalse(StockMovement.objects.filter(appointment=self.visit).exists())
+        self.assertFalse(StockLotAllocation.objects.exists())
+        self.assertFalse(AuditLog.objects.filter(business=self.business, metadata__kind="stock_consumption").exists())
+
         issued = self.post(visit_route, consumption, key="df06-issue")
         self.assertEqual(self.post(visit_route, consumption, key="df06-issue"), issued)
         movements = StockMovement.objects.filter(appointment=self.visit)
@@ -253,6 +267,33 @@ class InternalStockTests(TestCase):
                          (receipt, Decimal("2"), Decimal("4500.00")))
         unknown_part = allocations.get(movement__material_id=unpriced)
         self.assertIsNone(unknown_part.unit_cost)
+
+        envelope = events.get()
+        source_id = issued["items"][0]["id"]
+        self.assertEqual(envelope.external_id, str(source_id))
+        movement_ids = [row["id"] for row in issued["items"]]
+        self.assertEqual(envelope.payload_json, {"movement_ids": movement_ids})
+        self.assertFalse(BusinessEvent.objects.filter(source=FINANCE_ACTIVITY_OUTBOX_SOURCE, event_type=EVENT_TYPE).exists())
+        audit = AuditLog.objects.filter(business=self.business, metadata__kind="stock_consumption", entity_id=str(source_id))
+        original = audit.get()
+        with self.assertRaises(CommandError):
+            call_command("replay_dental_stock_consumption", business_id=self.other_business.pk, movement_id=source_id)
+        with self.assertRaises(CommandError):
+            call_command("replay_dental_stock_consumption", business_id=self.business.pk, movement_id=receipt)
+        original.delete()
+        events.update(payload_json={"movement_ids": [source_id, receipt]})
+        with self.assertRaises(CommandError):
+            call_command("replay_dental_stock_consumption", business_id=self.business.pk, movement_id=source_id)
+        self.assertFalse(audit.exists())
+        events.update(payload_json=envelope.payload_json)
+        for _ in range(2):
+            call_command("replay_dental_stock_consumption", business_id=self.business.pk, movement_id=source_id)
+        restored = audit.get()
+        self.assertEqual((restored.created_at, restored.actor_id), (original.created_at, original.actor_id))
+        self.assertEqual(restored.metadata["movement_ids"], movement_ids)
+        self.assertEqual(set(movements.values_list("pk", flat=True)), set(movement_ids))
+        self.assertEqual(set(allocations.values_list("pk", flat=True)), {known_part.pk, unknown_part.pk})
+        self.assertEqual([Decimal(self.row(material)["quantity"]) for material in (priced, unpriced)], [0, 0])
 
         date = str(timezone.localdate(timezone=ZoneInfo(self.business.timezone)))
         params = self.scope | {"start": date, "end": date, "visit": self.visit.pk}
@@ -764,6 +805,35 @@ class StockConcurrencyTests(TransactionTestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             self.assertCountEqual(pool.map(issue, (self.visit.pk, other.pk)), ["saved", "stale"])
         self.assertEqual(StockLotAllocation.objects.get().receipt.movement_id, received.pk)
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_parallel_replay_restores_one_stock_issue_audit(self):
+        InternalStockTests.setUpTestData.__func__(type(self))
+        material = stock.add_material(actor=self.owner, business=self.business, branch=self.branch,
+            fields={"name": "Replay stock", "sku": "", "barcode": "", "category": "", "unit": "piece"},
+            initial=Decimal(2)).resource
+        opening = StockMovement.objects.get(material=material)
+        issue = stock.post_movements(actor=self.owner, business=self.business, branch=self.branch,
+            kind=StockMovement.Kinds.CONSUMPTION, appointment_id=self.visit.pk,
+            lines=[{"material": material.pk, "quantity": Decimal(1), "revision": opening.pk}]).resource
+        audit = AuditLog.objects.filter(business=self.business, entity_type="StockMovement", entity_id=str(issue.pk),
+            metadata__kind="stock_consumption")
+        audit.get().delete()
+        barrier = Barrier(2, timeout=10)
+
+        def replay(_):
+            close_old_connections()
+            try:
+                barrier.wait()
+                return replay_consumption_audit(business_id=self.business.pk, movement_id=issue.pk)
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertCountEqual(pool.map(replay, range(2)), [True, False])
+        self.assertEqual(audit.count(), 1)
+        self.assertEqual(StockMovement.objects.filter(material=material).count(), 2)
+        self.assertEqual(StockLotAllocation.objects.filter(movement=issue).count(), 1)
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_a_return_cannot_restore_the_same_issued_quantity_twice(self):
