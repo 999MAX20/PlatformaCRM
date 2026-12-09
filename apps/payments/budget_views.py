@@ -8,7 +8,7 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.exceptions import APIException, NotFound, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -21,6 +21,7 @@ from apps.core.idempotency import run_idempotent_crm_command
 from apps.core.models import AuditLog
 
 from . import budget_scenarios
+from .budget_cash_activity import confirmed_budget_cash
 from .budget_models import BudgetForecastLine, BudgetScenario, BudgetScenarioDraft
 from .finance_accounts import account_branch, account_business, visible_branches
 from .period_views import PeriodScope
@@ -78,6 +79,15 @@ class DetailScope(PeriodScope):
     revision = serializers.IntegerField(min_value=1, max_value=2147483647, required=False)
 
 
+class BudgetExportScope(DetailScope):
+    cash_revision = serializers.RegexField(r"^[0-9a-f]{64}$", required=False)
+
+
+class BudgetCashChanged(APIException):
+    status_code = 409
+    default_detail = "Refresh the forecast and confirmed cash activity before downloading."
+
+
 class BudgetScenarioViewSet(viewsets.GenericViewSet):
     permission_classes = [IsAuthenticated]
     lookup_value_regex = r"[1-9][0-9]{0,18}"
@@ -106,8 +116,8 @@ class BudgetScenarioViewSet(viewsets.GenericViewSet):
             "currency": business.currency, "state": "ready",
         }, headers=NO_STORE)
 
-    def _detail(self, pk):
-        _, business, data = self.scope(DetailScope)
+    def _detail(self, pk, serializer=DetailScope):
+        actor, business, data = self.scope(serializer)
         if not _available():
             raise InvalidTransition("The budget schema must be installed before opening scenarios.")
         drafts = budget_scenarios.forecasts(business).filter(scenario_id=self._scenario_id(pk))
@@ -115,7 +125,7 @@ class BudgetScenarioViewSet(viewsets.GenericViewSet):
         draft = drafts.first() if revision is None else get_object_or_404(drafts, revision=revision)
         if draft is None:
             raise NotFound()
-        return business, draft, drafts
+        return actor, business, draft, drafts, data
 
     @staticmethod
     def _scenario_id(pk):
@@ -125,20 +135,27 @@ class BudgetScenarioViewSet(viewsets.GenericViewSet):
         return value
 
     def retrieve(self, request, pk=None):
-        business, draft, drafts = self._detail(pk)
+        actor, business, draft, drafts, _ = self._detail(pk)
         revisions = list(drafts.values("revision", "title", "created_at")[:50])
         return Response(budget_scenarios.summary(draft) | budget_scenarios.projection(draft) | {
-            "currency": business.currency, "revisions": revisions,
+            "currency": business.currency, "revisions": revisions, "cash_activity": confirmed_budget_cash(business, actor, draft),
         }, headers=NO_STORE)
 
     @action(detail=True, methods=["get"])
     def export(self, request, pk=None):
-        business, draft, _ = self._detail(pk)
+        actor, business, draft, _, data = self._detail(pk, BudgetExportScope)
+        actual = None
+        if "cash_revision" in data:
+            actual = confirmed_budget_cash(business, actor, draft)
+            if actual["revision"] != data["cash_revision"]:
+                raise BudgetCashChanged()
         forecast = budget_scenarios.projection(draft)
         out = StringIO()
         writer = csv.writer(out)
-        writer.writerow(["state", "scenario", "revision", "currency", "type", "date", "title",
-                         "receipt", "expense", "net", "estimated_balance"])
+        header = ["state", "scenario", "revision", "currency", "type", "date", "title", "receipt", "expense", "net", "estimated_balance"]
+        if actual is not None:
+            header.extend(("refund", "cash_start", "cash_state", "cash_count"))
+        writer.writerow(header)
         base = ("draft", draft.scenario_id, draft.revision, business.currency)
         writer.writerow([*base, "opening", draft.starts_on, safe_csv_cell(draft.title), None, None, None,
                          budget_scenarios.summary(draft)["opening_estimate"]])
@@ -151,8 +168,12 @@ class BudgetScenarioViewSet(viewsets.GenericViewSet):
             writer.writerow([*base, "day", day["day"], None, day["receipt"], day["expense"], None, day["balance"]])
         writer.writerow([*base, "total", draft.ends_on, None, forecast["forecast_receipts"],
                          forecast["forecast_expenses"], forecast["forecast_net"], forecast["closing_estimate"]])
-        for kind in ("obligations", "confirmed_money"):
-            writer.writerow([*base, kind, None, "source_unavailable"])
+        writer.writerow([*base, "obligations", None, "source_unavailable"])
+        if actual is None:
+            writer.writerow([*base, "confirmed_money", None, "source_unavailable"])
+        else:
+            writer.writerow([*base, "crm_cash_activity", actual.get("end"), None, actual.get("receipts"), None,
+                             actual.get("net"), None, actual.get("refunds"), actual.get("start"), actual["state"], actual.get("count")])
         write_audit_log(request, AuditLog.Actions.CREATE, draft, business=business, metadata={"kind": "budget_forecast_export"})
         return HttpResponse(out.getvalue(), content_type="text/csv; charset=utf-8", headers=NO_STORE | {
             "Content-Disposition": 'attachment; filename="budget-forecast.csv"',

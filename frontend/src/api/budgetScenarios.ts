@@ -12,11 +12,18 @@ export type ForecastTerms = {
 type Scenario = Omit<ForecastTerms, "lines"> & {
   id: Id; revision: number; state: "draft"; kind: BudgetKind; branch: Id | null; branch_name: string | null;
 };
+type BudgetCashActivity = { revision: string } & (
+  { state: "ready"; start: string; end: string; count: number; receipts: string; refunds: string; net: string }
+  | { state: "too_many"; start: string; end: string; limit: number }
+  | { state: "empty"; start: string; end: string }
+  | { state: "access_limited" | "future" }
+);
 export type Forecast = Scenario & {
   lines: BudgetLine[];
   revisions: { revision: number; title: string; created_at: string }[];
   currency: "KZT"; forecast_receipts: string; forecast_expenses: string; forecast_net: string;
   closing_estimate: string | null; first_deficit: string | null; obligations: null; confirmed_money: null;
+  cash_activity?: BudgetCashActivity;
   calendar: { day: string; receipt: string; expense: string; balance: string | null }[];
 };
 type ScenarioList = {
@@ -36,9 +43,9 @@ export const budgetScenarios = {
   revise: async (business: Id, id: Id, draft: ForecastTerms, expected_revision: number, key: string) =>
     (await apiClient.post<Scenario>(path + id + "/revisions/", { business, ...draft, expected_revision },
       { headers: { "Idempotency-Key": key } })).data,
-  export: async (business: Id, id: Id, revision: number) => {
+  export: async (business: Id, id: Id, revision: number, cashRevision?: string) => {
     const response = await apiClient.get<Blob>(path + id + "/export/", {
-      params: { business, revision }, responseType: "blob",
+      params: { business, revision, cash_revision: cashRevision }, responseType: "blob",
     });
     saveCsv(response.data, "budget-forecast.csv");
   },

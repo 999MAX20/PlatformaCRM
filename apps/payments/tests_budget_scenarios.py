@@ -1,20 +1,27 @@
 import csv
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from decimal import Decimal
 from io import StringIO
 from threading import Barrier
 from unittest import skipUnless
 from unittest.mock import patch
+from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from django.db import close_old_connections, connection, connections
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase, TransactionTestCase, override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.analytics.tests_manual_finance import SelectedFinancialSourceFixtures
 from apps.branches.models import Branch
 from apps.core.models import AuditLog
+from apps.scheduling.models import Appointment, VisitPlan
 
 from .budget_models import BudgetScenarioDraft
-from .models import FinancialEvent, Payment
+from .financial_events import record_manual_payment_event, record_plan_allocation_event
+from .models import FinancialEvent, Payment, PlanAllocation, PlanTerms
 
 
 class BudgetScenarioFixtures(SelectedFinancialSourceFixtures):
@@ -95,6 +102,71 @@ class BudgetScenarioTests(BudgetScenarioFixtures, TestCase):
         self.assertEqual(self.api.get(detail, own).status_code, 403)
         self.assertEqual(self.api.get(detail + "export/", {"business": self.other_business.pk}).status_code, 404)
         self.assertEqual(self.post(self.root, self.scenario, "blocked-scenario").status_code, 403)
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_confirmed_cash_activity_is_separate_from_forecast_and_tied_to_csv_revision(self):
+        self.business.business_type = "dentistry"
+        self.business.save(update_fields=["business_type"])
+        now = timezone.now()
+        today = timezone.localdate(now, timezone=ZoneInfo(self.business.timezone))
+        other = Branch.objects.create(business=self.business, name="Another forecast branch")
+        visit, other_visit = [
+            Appointment.objects.create(business=self.business, branch=branch, client=self.person, start_at=now,
+                                       end_at=now + timedelta(minutes=25))
+            for branch in (self.branch, other)
+        ]
+
+        def cash(visit, amount, *, at=now, original=None, confirmed=True):
+            row = Payment.objects.create(business=self.business, client=self.person, appointment=visit,
+                amount=Decimal(amount), kind="refund" if original else "receipt", original=original, method="cash",
+                currency="KZT", occurred_at=at, submission_id=uuid4(), request_hash="synthetic forecast cash")
+            if confirmed:
+                record_manual_payment_event(row)
+            return row
+
+        terms = {"starts_on": str(today), "ends_on": str(today + timedelta(days=1)),
+                 "lines": [{"day": str(today), "direction": "receipt", "title": "Expected receipts", "amount": "120.00"}]}
+        scenario = self.post(self.root, self.scenario | terms, "current-forecast")
+        self.assertEqual(scenario.status_code, 201, scenario.data)
+        url = f"{self.root}{scenario.data['id']}/"
+        scope = {"business": self.business.pk}
+        self.assertEqual(self.api.get(url, scope).data["cash_activity"]["state"], "empty")
+        receipt = cash(visit, "90.00")
+        cash(visit, "10.00", original=receipt)
+        cash(other_visit, "500.00")
+        cash(visit, "123.00", confirmed=False)
+        cash(visit, "200.00", at=now + timedelta(days=1))
+        plan = VisitPlan.objects.create(business=self.business, client=self.person,
+                                       responsible_user=self.owner, created_by=self.owner)
+        contract = PlanTerms.objects.create(plan=plan, revision=1, mode="per_visit", currency="KZT", total=Decimal("90.00"),
+            lines=[], composition={}, reason="Synthetic scenario", consent=True, actor=self.owner)
+        allocation = PlanAllocation.objects.create(receipt=receipt, terms=contract, appointment=visit,
+                                                   amount=Decimal("30.00"), actor=self.owner)
+        record_plan_allocation_event(allocation)
+
+        detail = self.api.get(url, scope).data
+        activity = detail["cash_activity"]
+        self.assertEqual((activity["state"], activity["start"], activity["end"], activity["count"]),
+                         ("ready", str(today), str(today), 2))
+        self.assertEqual((activity["receipts"], activity["refunds"], activity["net"]), ("90.00", "10.00", "80.00"))
+        self.assertEqual((detail["forecast_net"], detail["closing_estimate"], detail["obligations"]), ("120.00", "200.50", None))
+        export = url + "export/"
+        export_scope = scope | {"revision": 1, "cash_revision": activity["revision"]}
+        downloaded = self.api.get(export, export_scope)
+        self.assertEqual(downloaded.status_code, 200)
+        actual = next(row for row in csv.DictReader(StringIO(downloaded.content.decode("utf-8"))) if row["type"] == "crm_cash_activity")
+        self.assertEqual((actual["receipt"], actual["refund"], actual["net"], actual["expense"]), ("90.00", "10.00", "80.00", ""))
+        self.assertNotIn(b"crm_cash_activity", self.api.get(export, scope | {"revision": 1}).content)
+
+        with patch("apps.payments.budget_cash_activity.can_view_manual_accruals", return_value=False):
+            self.assertEqual(self.api.get(url, scope).data["cash_activity"]["state"], "access_limited")
+            self.assertEqual(self.api.get(export, export_scope).status_code, 409)
+        cash(visit, "25.00")
+        self.assertEqual(self.api.get(export, export_scope).status_code, 409)
+        future = self.post(self.root, self.scenario | {"starts_on": str(today + timedelta(days=1)),
+            "ends_on": str(today + timedelta(days=2)), "lines": []}, "future-forecast")
+        self.assertEqual(self.api.get(f"{self.root}{future.data['id']}/", scope).data["cash_activity"]["state"], "future")
+        self.assertEqual(FinancialEvent.objects.count(), 6)
 
     def test_failed_audit_rolls_back_data_and_retry_reuses_command(self):
         with patch("apps.payments.budget_scenarios.write_actor_audit_log", side_effect=RuntimeError("audit unavailable")):

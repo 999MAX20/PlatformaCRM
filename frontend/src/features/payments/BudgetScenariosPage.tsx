@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
+import { normalizeAppError } from "../../api/appError";
 
 import { budgetKinds, budgetScenarios, type BudgetKind, type Forecast } from "../../api/budgetScenarios";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
@@ -50,7 +51,7 @@ function BudgetWorkspace({ business, user }: { business: Business; user: Id }) {
     retry: false, gcTime: 0,
   });
   const download = useMutation({
-    mutationFn: (row: Forecast) => budgetScenarios.export(business.id, row.id, row.revision),
+    mutationFn: (row: Forecast) => budgetScenarios.export(business.id, row.id, row.revision, row.cash_activity?.revision),
   });
   useEffect(() => {
     setPageHeader({ title: t("budget.title") });
@@ -106,7 +107,8 @@ function BudgetWorkspace({ business, user }: { business: Business; user: Id }) {
       {forecast && <ForecastPanel row={forecast}
         onSelect={version => select(forecast.id, version)}
         onEdit={data.can_manage && forecast.revision === forecast.revisions[0]?.revision ? () => setEditing(forecast) : undefined}
-        onExport={() => download.mutate(forecast)} exporting={download.isPending} exportError={download.error} />}
+        onExport={() => download.mutate(forecast)} exporting={download.isPending} exportError={download.error}
+        onRefresh={() => { void detail.refetch().then(result => { if (!result.error) download.reset(); }); }} />}
       {editing && data.can_manage && <BudgetScenarioEditor business={business} branches={data.branches}
         draft={editing === "create" ? undefined : editing} defaultKind={kind} defaultBranch={branch}
         onClose={() => setEditing(undefined)} onSave={saved => {
@@ -121,13 +123,15 @@ function BudgetWorkspace({ business, user }: { business: Business; user: Id }) {
   </section>;
 }
 
-function ForecastPanel({ row, onSelect, onEdit, onExport, exporting, exportError }: {
+function ForecastPanel({ row, onSelect, onEdit, onExport, exporting, exportError, onRefresh }: {
   row: Forecast; onSelect: (version: number) => void; onEdit?: () => void; onExport: () => void;
-  exporting: boolean; exportError: unknown;
+  exporting: boolean; exportError: unknown; onRefresh: () => void;
 }) {
   const { t, language } = useI18n();
   const { money } = exactFinanceAmounts(language);
   const date = (value: string) => formatDate(value, "UTC", language);
+  const changed = normalizeAppError(exportError).status === 409;
+  const actual = row.cash_activity;
   return <Surface as="section" padding="md" className="min-w-0 space-y-4">
     <h2 className="break-words text-lg font-semibold">{row.title}</h2>
     <p className="text-sm text-platforma-subtle">{date(row.starts_on)} – {date(row.ends_on)} · {t("budget.draft")}</p>
@@ -137,9 +141,12 @@ function ForecastPanel({ row, onSelect, onEdit, onExport, exporting, exportError
         value: item.revision, label: t("budget.revisionNumber", { number: item.revision }),
       }))} onChange={event => onSelect(Number(event.target.value))} />
       {onEdit && <Button variant="secondary" onClick={onEdit}>{t("budget.newRevision")}</Button>}
-      <Button variant="secondary" isLoading={exporting} onClick={onExport}>{t("financeCashflow.export")}</Button>
+      <Button variant="secondary" isLoading={exporting} disabled={changed} onClick={onExport}>{t("financeCashflow.export")}</Button>
     </div>
-    {Boolean(exportError) && <ErrorState error={exportError} />}
+    {Boolean(exportError) && (changed
+      ? <StatusNotice tone="warning" title={t("financeBalances.changed")}
+          action={<Button variant="secondary" onClick={onRefresh}>{t("common.retry")}</Button>} />
+      : <ErrorState error={exportError} />)}
     <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       {([
         ["receipt", row.forecast_receipts], ["expense", row.forecast_expenses],
@@ -151,10 +158,19 @@ function ForecastPanel({ row, onSelect, onEdit, onExport, exporting, exportError
     </dl>
     {row.first_deficit && <StatusNotice tone="warning" title={t("budget.deficit", { date: date(row.first_deficit) })} />}
     {row.opening_estimate === null && <StatusNotice tone="info" title={t("budget.missingOpening")} />}
-    <div className="grid gap-3 sm:grid-cols-2">
-      <StatusNotice tone="info" title={t("budget.noObligations")} />
-      <StatusNotice tone="info" title={t("budget.noActuals")} />
-    </div>
+    <StatusNotice tone="info" title={t("budget.noObligations")} />
+    {actual?.state === "ready" ? <section className="space-y-2 border-t border-platforma-border pt-3">
+      <h3 className="font-semibold">{t("budget.cashActivity")}</h3>
+      <p className="text-sm text-platforma-subtle">{date(actual.start)} – {date(actual.end)}</p>
+      <dl className="grid gap-3 sm:grid-cols-3">
+        {(["receipts", "refunds", "net"] as const).map(key => <div key={key}>
+          <dt className="text-sm">{t(`financeCashflow.${key}`)}</dt>
+          <dd className="font-semibold tabular-nums">{money(actual[key])}</dd>
+        </div>)}
+      </dl>
+    </section> : <StatusNotice tone="info" title={actual
+      ? t(`budget.cashStates.${actual.state}`, { limit: actual.state === "too_many" ? actual.limit : 0 })
+      : t("budget.noActuals")} />}
     {!!row.calendar.length && <div className="space-y-2">
       <h3 className="font-semibold">{t("budget.calendar")}</h3>
       <ul className="divide-y divide-platforma-border">{row.calendar.map(day => <li key={day.day}
