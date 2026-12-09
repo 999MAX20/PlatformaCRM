@@ -6,16 +6,19 @@ import { medicalClinicalApi } from "../../api/medicalClinical";
 import { medicalDocumentRulesApi } from "../../api/medicalDocumentRules";
 import { medicalReceptionApi } from "../../api/medicalReception";
 import { medicalTemplatesApi } from "../../api/medicalTemplates";
+import { personalKpiApi } from "../../api/personalKpi";
+import type { KpiBasis } from "../../api/kpiPreview";
 import { procurementApi } from "../../api/procurement";
 import { supportApi } from "../../api/support";
 import { tasksApi } from "../../api/tasks";
 import { workQueuesApi } from "../../api/workQueues";
 import { routeMetadata } from "../../app/routeMetadata";
+import { dateInTimeZone } from "../../lib/format";
 import type { FinancialReport } from "../../types";
 
 export type WorkspaceKind = "completion" | "followUpStatus" | "templateQueue" | "documentRules" |
   "operationsBrief" | "teamWorkload" | "financeBrief" | "supportStatus" | "leadsList" | "dealsList" |
-  "dealsWithoutNextAction" | "issuedTasks" | "assignedTasks" | "purchaseRequests";
+  "dealsWithoutNextAction" | "issuedTasks" | "assignedTasks" | "purchaseRequests" | "personalKpi" | "personalKpiAllocated";
 
 type WorkspaceMetric = { label: string; value: number };
 
@@ -29,15 +32,33 @@ export type FormyWorkspace = {
   period?: { start: string; end: string };
   stats?: WorkspaceMetric[];
   finance?: FinancialReport;
+  kpi?: { basis: KpiBasis; amount: string | null };
 };
 
-export async function readFormyWorkspace(kind: WorkspaceKind, { business, appointment, user, branch }: {
-  business: number; appointment?: number; user: number; branch?: number;
+export async function readFormyWorkspace(kind: WorkspaceKind, { business, appointment, user, branch, zone = "UTC" }: {
+  business: number; appointment?: number; user: number; branch?: number; zone?: string;
 },
   signal: AbortSignal): Promise<{ office: FormyWorkspace } | { message: "denied" | "visitContext" }> {
   const denied = { message: "denied" } as const;
   try {
     switch (kind) {
+      case "personalKpi":
+      case "personalKpiAllocated": {
+        const end = dateInTimeZone(new Date(), zone);
+        const start = `${end.slice(0, 7)}-01`;
+        const basis = kind === "personalKpi" ? "rendered" : "allocated";
+        const report = await personalKpiApi.report(business, { start, end, basis }, signal);
+        if (report.start !== start || report.end !== end || report.basis !== basis) return denied;
+        const params = new URLSearchParams({ start, end, basis });
+        const source: FormyWorkspace = { kind, path: `/app/kpi/me?${params}`, period: { start, end }, rows: [] };
+        if (report.state !== "ready") return { office: { ...source,
+          state: report.state === "setup_required" ? "personalKpi.setup" : "voice.office.personalKpiLimited" } };
+        return { office: { ...source, kpi: { basis, amount: report.basis_total },
+          stats: [{ label: "voice.office.kpiConfirmed", value: report.confirmed_count }, {
+            label: "voice.office.kpiReview", value: report.review_count,
+          }],
+          state: report.basis_total === null ? "personalKpi.empty" : undefined } };
+      }
       case "issuedTasks":
       case "assignedTasks": {
         const created = kind === "issuedTasks";

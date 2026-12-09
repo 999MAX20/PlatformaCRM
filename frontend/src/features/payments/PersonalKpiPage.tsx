@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { saveCsv } from "../../api/analyticsExports";
 import { normalizeAppError } from "../../api/appError";
 import { personalKpiApi, type PersonalKpiFilters } from "../../api/personalKpi";
@@ -24,17 +24,24 @@ const bases = ["rendered", "allocated"] as const;
 export default function PersonalKpiPage() {
   const { business, isLoading, error } = useActiveBusiness();
   const { user } = useAuth();
+  const [params] = useSearchParams();
   if (isLoading) return <LoadingState scope="page" />;
   if (error) return <ErrorState error={error} />;
   if (!business || !user) return null;
-  return <PersonalKpiReport key={`${user.id}:${business.id}`} business={business} user={user.id} />;
+  const today = dateInTimeZone(new Date(), business.timezone);
+  const start = params.get("start") ?? "";
+  const end = params.get("end") ?? "";
+  const scoped = isCalendarDate(start) && isCalendarDate(end) && start >= "0002-01-01" && start <= end && end <= today;
+  const basis = params.get("basis") === "allocated" ? "allocated" : "rendered";
+  const initial: PersonalKpiFilters = { start: scoped ? start : `${today.slice(0, 7)}-01`, end: scoped ? end : today, basis };
+  return <PersonalKpiReport key={`${user.id}:${business.id}:${params}`} business={business} user={user.id} initial={initial} />;
 }
 
-function PersonalKpiReport({ business, user }: { business: Business; user: Id }) {
+function PersonalKpiReport({ business, user, initial }: { business: Business; user: Id; initial: PersonalKpiFilters }) {
   const { t, language } = useI18n();
   const { setPageHeader } = usePageHeader();
   const today = dateInTimeZone(new Date(), business.timezone);
-  const [filters, setFilters] = useState<PersonalKpiFilters>({ start: `${today.slice(0, 7)}-01`, end: today, basis: "rendered" });
+  const [filters, setFilters] = useState(initial);
   const [draft, setDraft] = useState(filters);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);

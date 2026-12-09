@@ -303,6 +303,11 @@ export function VoicePanel({ userId, status, currentEntity, currentBranch, initi
         kind === "headDocumentQueue" || kind === "headDocumentGaps") clearClinicalSummaries();
     if (kind === "followUpStatus") setLocalExchanges(previous => previous.filter(exchange =>
       !("result" in exchange && "office" in exchange.result && exchange.result.office.kind === "followUpStatus")));
+    if (kind === "personalKpi" || kind === "personalKpiAllocated") {
+      setCommandResult(undefined);
+      setLocalExchanges(previous => previous.filter(exchange => !("result" in exchange && "office" in exchange.result &&
+        (exchange.result.office.kind === "personalKpi" || exchange.result.office.kind === "personalKpiAllocated"))));
+    }
     const controller = new AbortController();
     commandRequest.current = controller;
     setCommandBusy(true);

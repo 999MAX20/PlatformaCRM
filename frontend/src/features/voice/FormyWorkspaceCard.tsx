@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import { formatMoney } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
+import { exactFinanceAmounts } from "../analytics/financeAmounts";
 import { formatFormyDate } from "./formyDates";
 import type { FormyWorkspace } from "./formyOffice";
 
@@ -13,12 +14,14 @@ export function FormyWorkspaceCard({ result, timeZone, onOpenSource }: {
   const { t, language } = useI18n();
   const heading = t(`voice.office.${result.kind}`);
   const finance = result.finance;
-  const hasData = result.rows.length > 0 || !!result.stats?.length || !!finance;
+  const hasData = result.rows.length > 0 || !!result.stats?.length || !!finance || !!result.kpi;
   return <section className="space-y-2 text-sm" aria-label={heading} data-testid={`formy-office-${result.kind}`}>
     <h3 className="font-semibold">{heading}</h3>
     {result.period ? <p className="text-platforma-subtle">{displayDay(result.period.start)} – {displayDay(result.period.end)}</p> : null}
     {result.state ? <p>{t(result.state)}</p> : null}
     {result.kind === "teamWorkload" && result.rows.length ? <p>{t("voice.office.teamWorkloadBasis")}</p> : null}
+    {result.kpi && <p>{t(`kpiPreview.${result.kpi.basis}`)}
+      {result.kpi.amount !== null && ` · ${exactFinanceAmounts(language).money(result.kpi.amount)}`}</p>}
     {!hasData && (!result.state || result.kind === "teamWorkload") ? <p role="status">{t("voice.office.empty")}</p> : null}
     {result.stats?.length ? <dl className="space-y-1">
       {result.stats.map(item => <div key={item.label} className="flex justify-between gap-3">

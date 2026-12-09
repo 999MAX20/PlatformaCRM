@@ -60,6 +60,12 @@ export async function runFormyCommand(command: NonNullable<ReturnType<typeof for
   const denied = { message: "denied" } as const;
 
   switch (command.kind) {
+    case "personalKpi":
+    case "personalKpiAllocated": {
+      if (!input.dental) return denied;
+      const { readFormyWorkspace } = await import("./formyOffice");
+      return readFormyWorkspace(command.kind, { business, user: input.userId, zone }, signal);
+    }
     case "followUpRequest": {
       if (!input.dental || !input.medical || !allowedAppointments) return denied;
       if (!appointmentId) return { message: "visitContext" };
