@@ -158,9 +158,10 @@ def movement_item(item):
             "actor": actor_name, "created_at": item.created_at}
 
 
-def lot_history_rows(rows):
-    return rows.prefetch_related(Prefetch("lot_allocations", queryset=StockLotAllocation.objects
-                                          .select_related("receipt").order_by("pk")))
+def lot_history_rows(rows, allocations=None):
+    if allocations is None:
+        allocations = StockLotAllocation.objects.all()
+    return rows.prefetch_related(Prefetch("lot_allocations", queryset=allocations.select_related("receipt").order_by("pk")))
 
 
 def lot_allocations_for_history(row, can_see_cost=False):
@@ -175,11 +176,17 @@ def lot_allocations_for_history(row, can_see_cost=False):
     ]
 
 
-def material_history(actor, business, branch, material_id, before):
+def material_history(actor, business, branch, material_id, before, *, receipt_id=None):
     material = get_object_or_404(StockMaterial, business=business, pk=material_id)
     rows = StockMovement.objects.filter(branch=branch, material=material).select_related("material", "actor")
+    allocations = None
+    if receipt_id is not None:
+        receipt = get_object_or_404(StockReceiptDetails, movement_id=receipt_id, movement__branch=branch,
+            movement__material=material, movement__lot_tracking=True, movement__kind__in=LOT_STOCK_IN)
+        allocations = StockLotAllocation.objects.filter(receipt=receipt)
+        rows = rows.filter(Q(pk=receipt_id) | Q(pk__in=allocations.values("movement_id")))
     rows = (rows.filter(pk__lt=before) if before else rows).order_by("-pk")
-    if not lot_tracking_enabled(business):
+    if receipt_id is None and not lot_tracking_enabled(business):
         return page(rows, movement_item)
     can_see_cost = receipt_cost_visible(actor, business)
 
@@ -189,15 +196,23 @@ def material_history(actor, business, branch, material_id, before):
             details = getattr(row, "receipt_details", None)
             item["receipt_details"] = {"lot_code": details.lot_code if details else None,
                                        "expires_on": details.expires_on if details else None}
+            if details and row.lot_tracking:
+                item["lot_receipt_id"] = row.pk
             if can_see_cost:
                 item["receipt_details"]["unit_cost"] = str(details.unit_cost) if details and details.unit_cost is not None else None
                 item["receipt_details"]["currency"] = details.currency if details else None
         elif row.kind in {StockMovement.Kinds.COUNT, StockMovement.Kinds.CONSUMPTION, StockMovement.Kinds.RETURN,
                           StockMovement.Kinds.TRANSFER_OUT}:
             item["lot_allocations"] = lot_allocations_for_history(row)
+        if receipt_id is not None:
+            if row.pk == receipt_id:
+                item["lot_delta"] = item["delta"]
+            else:
+                amount = next(iter(row.lot_allocations.all())).quantity
+                item["lot_delta"] = str(-amount if row.quantity < row.previous else amount)
         return item
 
-    return page(lot_history_rows(rows.select_related("receipt_details")), render, with_return_origins=True)
+    return page(lot_history_rows(rows.select_related("receipt_details"), allocations), render, with_return_origins=True)
 
 
 def count_lots(business, branch, material_id, after):

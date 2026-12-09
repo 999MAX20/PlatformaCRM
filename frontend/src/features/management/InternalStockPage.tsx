@@ -132,11 +132,22 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
 function StockHistory({ business, branch, timezone, material, onClose }: { business: Id; branch: Id; timezone?: string; material: StockMaterial; onClose: () => void }) {
   const { t } = useI18n();
   const [cursors, setCursors] = useState([0]);
-  const query = useQuery({ queryKey: ["stock", "history", business, branch, material.id, cursors.at(-1)],
-    queryFn: ({ signal }) => stockApi.history(business, branch, material.id, cursors.at(-1) || undefined, signal) });
+  const [lot, setLot] = useState<{ id: Id; code: string | null }>();
+  const query = useQuery({ queryKey: ["stock", "history", business, branch, material.id, lot?.id, cursors.at(-1)],
+    queryFn: ({ signal }) => stockApi.history(business, branch, material.id,
+      { before: cursors.at(-1) || undefined, receipt: lot?.id }, signal) });
   return <Modal open title={`${t("stock.history")} · ${material.name}`} onClose={onClose}>
+    {lot && <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <p role="status" className="min-w-0 break-words text-sm">
+        {lot.code && `${lot.code} · `}{t("stock.receiptReference", { id: lot.id })}
+      </p>
+      <Button type="button" variant="secondary" onClick={() => { setLot(undefined); setCursors([0]); }}>
+        {t("stock.allLotMovements")}
+      </Button>
+    </div>}
     {query.isPending ? <LoadingState /> : query.error ? <ErrorState error={query.error} onReadRetry={() => query.refetch()} /> : <>
-      <MovementList items={query.data?.items || []} timezone={timezone} />
+      <MovementList items={query.data?.items || []} timezone={timezone}
+        onLotHistory={lot ? undefined : (id, code) => { setLot({ id, code }); setCursors([0]); }} />
       <CursorButtons cursors={cursors} next={query.data?.next ?? null} previousPage={() => setCursors(current => current.slice(0, -1))} nextPage={cursor => setCursors(current => [...current, cursor])} />
     </>}
   </Modal>;

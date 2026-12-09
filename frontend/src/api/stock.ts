@@ -10,6 +10,7 @@ export type StockLine = { material: Id; quantity: string; revision: number; rece
   lot_removals?: { receipt_id: Id; quantity: string }[] };
 export type StockKind = "count" | "receipt";
 export type StockMovement = { id: Id; name: string; kind: StockKind | "opening" | "consumption" | "return" | "transfer_out" | "transfer_in"; unit: StockUnit; quantity: string; delta: string; reason: string; actor: string; created_at: string;
+  lot_receipt_id?: Id; lot_delta?: string;
   receipt_details?: { lot_code: string | null; expires_on: string | null; unit_cost?: string | null; currency?: string | null };
   lot_allocations?: StockLot[];
   cost_status?: "known" | "partial" | "unknown"; recorded_cost?: string | null; source_movement?: Id };
@@ -92,8 +93,8 @@ export const stockApi = {
     (await apiClient.get<StockPage<StockMaterial>>(root, { params: { business, branch, search, category, after }, signal })).data,
   add: async (business: Id, branch: Id, material: Pick<StockMaterial, "name" | "sku" | "barcode" | "category" | "unit"> & { initial?: string }, key: string) =>
     (await apiClient.post<{ id: Id }>(root, { business, branch, ...material }, keyHeaders(key))).data,
-  history: async (business: Id, branch: Id, material: Id, before?: number, signal?: AbortSignal) =>
-    (await apiClient.get<StockPage<StockMovement>>(`${root}${material}/history/`, { params: { business, branch, before }, signal })).data,
+  history: async (business: Id, branch: Id, material: Id, filters: { before?: number; receipt?: Id }, signal?: AbortSignal) =>
+    (await apiClient.get<StockPage<StockMovement>>(`${root}${material}/history/`, { params: { business, branch, ...filters }, signal })).data,
   countLots: async (business: Id, branch: Id, material: Id, after: number, signal?: AbortSignal) =>
     (await apiClient.get<StockPage<StockLot & { receipt_id: Id }>>(`${root}${material}/lots/`, { params: { business, branch, after }, signal })).data,
   expiry: async (business: Id, branch: Id, window: number, state: ExpiryState | "", price: LotPriceState | "",

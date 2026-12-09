@@ -321,11 +321,15 @@ function CountLotFields({ business, branch, material, counts, setCount }: {
   </fieldset>;
 }
 
-export function MovementList({ items, timezone, visit = false, onReturn }: {
+export function MovementList({ items, timezone, visit = false, onReturn, onLotHistory }: {
   items: StockMovement[]; timezone?: string; visit?: boolean; onReturn?: (item: StockMovement) => void;
+  onLotHistory?: (id: Id, code: string | null) => void;
 }) {
   const { t, language } = useI18n();
   if (!items.length) return <p className="text-sm text-platforma-subtle">{t(visit ? "stock.noVisit" : "stock.noHistory")}</p>;
+  const lotButton = (id: Id, code: string | null) => <button type="button"
+    className="platforma-focus-ring min-h-11 text-start text-platforma-text underline underline-offset-4"
+    onClick={() => onLotHistory?.(id, code)}>{t("stock.lotMovementHistory", { id })}</button>;
   return <ul className="divide-y divide-platforma-border">
     {items.map(item => <li key={item.id} className="flex flex-wrap items-start justify-between gap-2 py-3 text-sm">
       <div className="min-w-0 break-words">
@@ -338,7 +342,9 @@ export function MovementList({ items, timezone, visit = false, onReturn }: {
         </p>}
         {item.reason && <p className="text-platforma-subtle">{item.reason}</p>}
         {item.receipt_details && <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-platforma-subtle">
-          <dt>{t("stock.lotCode")}</dt><dd>{item.receipt_details.lot_code ?? t("stock.detailUnknown")}</dd>
+          <dt>{t("stock.lotCode")}</dt><dd>{item.receipt_details.lot_code ?? t("stock.detailUnknown")}
+            {onLotHistory && item.lot_receipt_id != null && <div>{lotButton(item.lot_receipt_id, item.receipt_details.lot_code)}</div>}
+          </dd>
           <dt>{t("stock.expiresOn")}</dt><dd>{item.receipt_details.expires_on
             ? formatDate(item.receipt_details.expires_on, "UTC", language) : t("stock.detailUnknown")}</dd>
           {item.receipt_details.unit_cost !== undefined && <>
@@ -351,6 +357,7 @@ export function MovementList({ items, timezone, visit = false, onReturn }: {
           {item.lot_allocations?.map(lot => <li key={lot.receipt_id ?? "untracked"}>
             {lot.lot_code || (lot.receipt_id ? t("stock.receiptReference", { id: lot.receipt_id }) : t("stock.untrackedLot"))}
             {" · "}{stockAmount(lot.quantity, language)} {t(`stock.unit.${item.unit}`)}
+            {onLotHistory && lot.receipt_id != null && <div>{lotButton(lot.receipt_id, lot.lot_code)}</div>}
           </li>)}
         </ul>}
         {item.cost_status && <p className="mt-2 text-platforma-subtle" data-testid="stock-consumption-cost">
@@ -361,7 +368,10 @@ export function MovementList({ items, timezone, visit = false, onReturn }: {
         </p>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="tabular-nums">{(!visit || item.kind === "return") && Number(item.delta) > 0 ? "+" : ""}{stockAmount(visit ? String(Math.abs(Number(item.delta))) : item.delta, language)} {t(`stock.unit.${item.unit}`)}</span>
+        <span className="tabular-nums">
+          {(!visit || item.kind === "return") && Number(item.lot_delta ?? item.delta) > 0 ? "+" : ""}
+          {stockAmount(visit ? String(Math.abs(Number(item.delta))) : (item.lot_delta ?? item.delta), language)} {t(`stock.unit.${item.unit}`)}
+        </span>
         {onReturn && item.kind === "consumption" && item.lot_allocations?.some(lot => lot.receipt_id !== null) &&
           <Button type="button" variant="secondary" onClick={() => onReturn(item)}>{t("stock.returnMaterial")}</Button>}
       </div>

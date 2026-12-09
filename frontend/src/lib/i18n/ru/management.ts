@@ -255,6 +255,8 @@ export const management = {
   "stock.error.stock_lot_balance_review": "Остатки партий нужно сверить со складом.",
   "stock.error.stock_count_requires_lot": "Для уменьшения остатка укажите партию, в которой обнаружена недостача.",
   "stock.receiptReference": "Приход №{id}",
+  "stock.lotMovementHistory": "Движения по приходу №{id}",
+  "stock.allLotMovements": "Вся история материала",
   "stock.untrackedLot": "Партия не определена",
   "stock.consumptionCost.known": "Фактическая себестоимость",
   "stock.consumptionCost.partial": "Известная часть себестоимости",

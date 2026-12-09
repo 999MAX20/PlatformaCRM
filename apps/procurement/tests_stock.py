@@ -94,6 +94,46 @@ class InternalStockTests(TestCase):
         self.assertTrue(history[1]["actor"])
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_material_history_filters_exact_receipt_and_uses_its_share_of_a_mixed_movement(self):
+        material = self.add(initial="0")["id"]
+        receipts = []
+        for quantity, cost in (("2", "12.50"), ("4", "9.25")):
+            line = self.line(material, quantity) | {"receipt_details": {"lot_code": "SAME", "unit_cost": cost}}
+            receipts.append(self.post("movements/", self.scope | {"kind": "receipt", "lines": [line]})["items"][0]["id"])
+        first, second = receipts
+        used = self.post(f"visit/{self.visit.pk}/", {"business": self.business.pk, "lines": [self.line(material, "3")]})
+        consumption = used["items"][0]["id"]
+        url = f"/api/stock/{material}/history/"
+        movement_count = StockMovement.objects.count()
+
+        full = self.api.get(url, self.scope).data["items"]
+        self.assertEqual([row["lot_receipt_id"] for row in full if "lot_receipt_id" in row], [second, first])
+        self.assertEqual([part["receipt_id"] for part in full[0]["lot_allocations"]], receipts)
+        for receipt, delta, price in ((first, "-2", "12.50"), (second, "-1", "9.25")):
+            response = self.api.get(url, self.scope | {"receipt": receipt})
+            self.assertEqual(response.status_code, 200, response.data)
+            issued, received = response.data["items"]
+            self.assertEqual((issued["id"], received["id"], Decimal(issued["lot_delta"])), (consumption, receipt, Decimal(delta)))
+            self.assertEqual([part["receipt_id"] for part in issued["lot_allocations"]], [receipt])
+            self.assertEqual(Decimal(received["receipt_details"]["unit_cost"]), Decimal(price))
+            page = self.api.get(url, self.scope | {"receipt": receipt, "before": consumption}).data["items"]
+            self.assertEqual([row["id"] for row in page], [receipt])
+
+        self.assertEqual(self.api.get(url, self.scope | {"receipt": consumption}).status_code, 404)
+        self.assertEqual(self.api.get(url, self.scope | {"receipt": first, "branch": self.other_branch.pk}).status_code, 404)
+        reader = get_user_model().objects.create_user(username="lot-history-reader", email="lot-history-reader@example.test")
+        member = BusinessMember.objects.create(business=self.business, user=reader, role="specialist",
+            crm_access={"clinic_services": {"view": "business"}})
+        BranchAccess.objects.create(member=member).branches.add(self.branch)
+        self.api.force_authenticate(reader)
+        visible = self.api.get(url, self.scope | {"receipt": first})
+        self.assertEqual(visible.status_code, 200, visible.data)
+        self.assertNotIn("unit_cost", visible.data["items"][1]["receipt_details"])
+        self.api.force_authenticate(self.foreign)
+        self.assertEqual(self.api.get(url, self.scope | {"receipt": first}).status_code, 404)
+        self.assertEqual(StockMovement.objects.count(), movement_count)
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_expiry_report_uses_remaining_lots_and_hides_prices_from_stock_readers(self):
         material = self.add(name="=Gloves M", initial="5")["id"]
         day = timezone.localdate(timezone=ZoneInfo(self.business.timezone))

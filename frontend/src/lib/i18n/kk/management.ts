@@ -255,6 +255,8 @@ export const management = {
   "stock.error.stock_lot_balance_review": "Партия қалдықтарын қоймамен салыстыру қажет.",
   "stock.error.stock_count_requires_lot": "Қалдықты азайту үшін жетіспеушілік анықталған партияны көрсетіңіз.",
   "stock.receiptReference": "№{id} кіріс",
+  "stock.lotMovementHistory": "№{id} кіріс бойынша қозғалыстар",
+  "stock.allLotMovements": "Материалдың толық тарихы",
   "stock.untrackedLot": "Партия белгісіз",
   "stock.consumptionCost.known": "Нақты өзіндік құн",
   "stock.consumptionCost.partial": "Өзіндік құнның белгілі бөлігі",

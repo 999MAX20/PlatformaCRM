@@ -255,6 +255,8 @@ export const management = {
   "stock.error.stock_lot_balance_review": "Reconcile the lot balances with the warehouse.",
   "stock.error.stock_count_requires_lot": "Specify the affected lot to reduce its stock count.",
   "stock.receiptReference": "Receipt #{id}",
+  "stock.lotMovementHistory": "Movements for receipt #{id}",
+  "stock.allLotMovements": "Full material history",
   "stock.untrackedLot": "Unidentified lot",
   "stock.consumptionCost.known": "Actual cost",
   "stock.consumptionCost.partial": "Known portion of cost",
