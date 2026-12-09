@@ -23,7 +23,7 @@ from apps.procurement.views import PurchaseRequestViewSet
 from apps.procurement.stock_views import StockViewSet
 from apps.procurement.stock_count_views import StockCountDraftViewSet
 from apps.procurement.stock_transfer_views import StockTransferViewSet
-from apps.procurement.stock_receipt_preview_views import stock_receipt_match_view, stock_receipt_preview_view
+from apps.procurement.stock_receipt_preview_views import stock_receipt_match_view, stock_receipt_post_view, stock_receipt_preview_view
 from apps.medical.procurement_prompt_views import MedicalProcurementPromptViewSet
 from apps.medical.assistance_views import MedicalAssistanceViewSet
 from apps.medical.document_rule_views import MedicalDocumentKindViewSet
@@ -325,6 +325,7 @@ router.register("pricing/kaspi/change-logs", KaspiPriceChangeLogViewSet, basenam
 urlpatterns = [
     path("api/stock/receipt-preview/", stock_receipt_preview_view, name="stock_receipt_preview"),
     path("api/stock/receipt-preview/match/", stock_receipt_match_view, name="stock_receipt_match"),
+    path("api/stock/receipt-preview/post/", stock_receipt_post_view, name="stock_receipt_post"),
     path("api/medical/portal/<slug:business_slug>/", MedicalDocumentPortalView.as_view(), name="medical-document-portal"),
     path("api/medical/documents/versions/<int:version_id>/invite-patient-sms/", PatientSmsInviteView.as_view(), name="medical-patient-sms-invite"),
     path("api/medical/documents/versions/<int:version_id>/send-patient-sms-link/", PatientSmsSendLinkView.as_view(), name="medical-patient-sms-link"),

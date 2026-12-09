@@ -24,7 +24,7 @@ from apps.core.models import AuditLog
 
 from . import stock
 from .stock_models import StockMaterial
-from .stock_receipt_preview_models import StockReceiptPreviewMatch, StockReceiptPreviewVersion
+from .stock_receipt_preview_models import StockReceiptPostingLine, StockReceiptPreviewMatch, StockReceiptPreviewVersion
 
 
 FIELDS = ("row_id", "sku", "unit", "quantity", "lot", "expires_on", "unit_cost")
@@ -43,6 +43,10 @@ def available():
 
 def matching_available():
     return StockReceiptPreviewMatch._meta.db_table in connection.introspection.table_names()
+
+
+def posting_available():
+    return StockReceiptPostingLine._meta.db_table in connection.introspection.table_names()
 
 
 @dataclass(frozen=True)
@@ -224,6 +228,15 @@ def preview_report(source, *, actor, business, branch, today, key, document, mat
     ready = sum(row["state"] == "matched" for row in results)
     report = {"fingerprint": source.fingerprint, "currency": business.currency, "rows": results, "matched": ready,
               "state": "empty" if not results else "checked" if ready == len(results) else "review_required"}
+    if document is not None and posting_available():
+        posted = StockReceiptPostingLine.objects.filter(
+            original__business=business, original__branch=branch, original__document_key=key, original__version=1,
+            document__business=business, document__branch=branch, document__document_key=key,
+            movement__branch=branch, movement__material__business=business,
+            row_id__in={item["row_id"] for item in results if item["row_id"] is not None},
+        ).order_by("row_id")
+        report["posted"] = {row_id: {"movement": movement, "version": revision}
+                            for row_id, movement, revision in posted.values_list("row_id", "movement_id", "document__version")}
     version = {field: value for field, value in document.items() if field != "state"} if document else None
     report["export_revision"] = canonical_request_hash([business.pk, branch.pk, key, version, report])
     return report | {"document": document}
@@ -278,7 +291,8 @@ def save_match(*, actor, business, branch, key, source, today, row_number, mater
                             key=key, document=document, matches=matches)
     if report["export_revision"] != review_revision:
         raise InvalidTransition("Refresh this receipt preview before saving a match.")
-    row = next((item for item in report["rows"] if item["row"] == row_number and item["can_match"]), None)
+    row = next((item for item in report["rows"] if item["row"] == row_number and item["can_match"]
+                and item["row_id"] not in report.get("posted", {})), None)
     if row is None:
         raise ValidationError({"row": "Select a receipt line that requires SKU review."})
     current = StockMaterial.objects.filter(business=business).select_for_update(no_key=True).values(*CATALOG_FIELDS)

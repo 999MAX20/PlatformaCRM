@@ -6,7 +6,7 @@ from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -16,7 +16,7 @@ from apps.core.csv_safety import safe_csv_cell
 from apps.core.domain_errors import InvalidTransition
 from apps.core.models import AuditLog
 
-from . import stock, stock_receipt_preview
+from . import stock, stock_receipt_posting, stock_receipt_preview
 from .stock_views import BranchScope, validated
 
 
@@ -45,6 +45,17 @@ class ReceiptMatchInput(ReceiptDocumentInput):
     review_revision = serializers.RegexField(r"^[0-9a-f]{64}$")
 
 
+class ReceiptPostInput(ReceiptDocumentInput):
+    token = serializers.CharField(max_length=1024)
+    lines = serializers.ListField(child=serializers.IntegerField(min_value=2, max_value=stock_receipt_preview.MAX_BYTES),
+                                  min_length=1, max_length=stock_receipt_posting.MAX_SELECTED)
+
+    def validate_lines(self, lines):
+        if len(lines) != len(set(lines)):
+            raise ValidationError("Select each receipt line once.")
+        return sorted(lines)
+
+
 def _context(actor, data):
     business = stock.stock_business(actor, data["business"])
     branch = stock.branch_for(actor, business, data["branch"])
@@ -63,21 +74,29 @@ def _export(request, business, branch, report):
     writer = csv.writer(out)
     writer.writerow(["fingerprint", "version", "currency", "branch", "row", "row_id", "sku", "material",
                      "unit", "quantity", "lot", "expires_on", "unit_cost", "state", "issues",
-                     "matched_sku", "manual_selected_sku", "mapping_state", "mapping_revision"])
+                     "matched_sku", "manual_selected_sku", "mapping_state", "mapping_revision",
+                     "posted_movement", "posted_version"])
     base = [report["fingerprint"], report["document"]["version"], report["currency"], branch.pk]
+    posted = report.get("posted", {})
     for row in report["rows"]:
         material = row["material"]
         mapping = row["manual_match"] or {}
+        saved = posted.get(row["row_id"], {})
         writer.writerow([*base, row["row"], safe_csv_cell(row["row_id"]), safe_csv_cell(row["sku"]),
                          safe_csv_cell(material["name"] if material else None),
                          row["unit"], row["quantity"], safe_csv_cell(row["lot"]), row["expires_on"],
                          row["unit_cost"], row["state"], "|".join(row["issues"]),
                          safe_csv_cell(material["sku"] if material else None),
-                         safe_csv_cell(mapping.get("selected_sku")), mapping.get("state"), mapping.get("revision")])
+                         safe_csv_cell(mapping.get("selected_sku")), mapping.get("state"), mapping.get("revision"),
+                         saved.get("movement"), saved.get("version")])
     write_audit_log(request, AuditLog.Actions.CREATE, branch, business=business,
         metadata={"kind": "export", "report": "stock_receipt_preview", "count": len(report["rows"])})
     return HttpResponse(out.getvalue(), content_type="text/csv; charset=utf-8",
                         headers=NO_STORE | {"Content-Disposition": 'attachment; filename="stock-receipt-preview.csv"'})
+
+
+def _preview_result(actor, business, branch, report):
+    return report | {"posting_token": stock_receipt_posting.confirmation_token(actor, business, branch, report)}
 
 
 @api_view(["POST"])
@@ -102,7 +121,7 @@ def stock_receipt_preview_view(request):
         if document is None or data["export_revision"] != report["export_revision"]:
             raise InvalidTransition("Run this receipt preview again before exporting.")
         return _export(request, business, branch, report)
-    return Response(report, headers=NO_STORE)
+    return Response(_preview_result(actor, business, branch, report), headers=NO_STORE)
 
 
 @api_view(["POST"])
@@ -124,4 +143,26 @@ def stock_receipt_match_view(request):
     document = stock_receipt_preview.for_export(business, branch, key, source.fingerprint)
     report = stock_receipt_preview.preview_report(source, actor=actor, business=business, branch=branch,
                                                    today=today, key=key, document=document)
-    return Response(report, headers=NO_STORE)
+    return Response(_preview_result(actor, business, branch, report), headers=NO_STORE)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def stock_receipt_post_view(request):
+    data = validated(ReceiptPostInput, request.data)
+    actor = request.user
+    business, branch, today, key = _context(actor, data)
+    if not stock_receipt_preview.posting_available():
+        raise InvalidTransition("Install the stock receipt posting schema.")
+    if not stock.receipt_details_enabled(business):
+        raise PermissionDenied("Stock receipt posting is not available for this business.")
+    source = stock_receipt_preview.read_source(data["csv"])
+    command_data = {"selected": data["lines"], "token": data["token"]}
+    result = stock.idempotent_stock_command(actor=actor, business=business, action="receipt_lines_post",
+        key=request.headers.get("Idempotency-Key"),
+        payload=command_data | {"branch": branch.pk, "document_key": key, "fingerprint": source.fingerprint},
+        operation=lambda: stock_receipt_posting.post_lines(actor, business, branch, key=key, source=source, **command_data))
+    document = stock_receipt_preview.for_export(business, branch, key, source.fingerprint)
+    report = stock_receipt_preview.preview_report(source, actor=actor, business=business, branch=branch,
+                                                  today=today, key=key, document=document)
+    return Response(_preview_result(actor, business, branch, report) | result.data, status=result.status_code, headers=NO_STORE)

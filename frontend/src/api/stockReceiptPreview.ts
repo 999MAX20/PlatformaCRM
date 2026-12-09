@@ -20,6 +20,8 @@ export type ReceiptPreview = {
     can_match: boolean;
   }[];
   export_revision: string;
+  posted?: Record<string, { movement: Id; version: number }>;
+  posting_token?: string | null;
 };
 
 const path = "/api/stock/receipt-preview/";
@@ -28,6 +30,9 @@ export const stockReceiptPreviewApi = {
   preview: async (input: ReceiptPreviewInput) => (await apiClient.post<ReceiptPreview>(path, input)).data,
   match: async (input: ReceiptPreviewInput, row: number, material: Id, review_revision: string, key: string) =>
     (await apiClient.post<ReceiptPreview>(`${path}match/`, { ...input, row, material, review_revision },
+      { headers: { "Idempotency-Key": key } })).data,
+  post: async (input: ReceiptPreviewInput, lines: number[], token: string, key: string) =>
+    (await apiClient.post<ReceiptPreview & { movements: Id[] }>(`${path}post/`, { ...input, lines, token },
       { headers: { "Idempotency-Key": key } })).data,
   export: async (input: ReceiptPreviewInput, export_revision: string) =>
     (await apiClient.post<Blob>(path, { ...input, export_revision }, { responseType: "blob" })).data,

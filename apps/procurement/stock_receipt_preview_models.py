@@ -39,3 +39,13 @@ class StockReceiptPreviewMatch(models.Model):
             models.CheckConstraint(condition=models.Q(row_number__gte=2, revision__gte=1),
                                    name="stock_receipt_match_positive"),
         ]
+
+
+class StockReceiptPostingLine(models.Model):
+    original = models.ForeignKey(StockReceiptPreviewVersion, on_delete=models.PROTECT, related_name="posted_lines")
+    document = models.ForeignKey(StockReceiptPreviewVersion, on_delete=models.PROTECT, related_name="posted_version_lines")
+    row_id = models.CharField(max_length=80)
+    movement = models.OneToOneField("procurement.StockMovement", on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("original", "row_id"), name="stock_receipt_post_once")]
