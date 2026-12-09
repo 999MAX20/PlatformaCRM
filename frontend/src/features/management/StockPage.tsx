@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { businessConnectorsApi } from "../../api/connectors";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
@@ -27,13 +27,19 @@ export function StockPage() {
   const { user } = useAuth();
   const { t } = useI18n();
   const [source, setSource] = useState<Source>("internal");
+  const [params, setParams] = useSearchParams();
   if (isLoading) return <LoadingState initial />;
   if (!business) return <ForbiddenState />;
   const { internal, external } = stockSources(user, business.id);
   if (!internal && !external) return <ForbiddenState />;
-  const shown = internal && external ? source : internal ? "internal" : "moysklad";
+  const expiry = params.get("view") === "expiry";
+  if (expiry && !internal) return <ForbiddenState />;
+  const shown = expiry ? "internal" : internal && external ? source : internal ? "internal" : "moysklad";
   return <div className="space-y-5">
-    {internal && external && <Tabs<Source> value={shown} onChange={setSource} appearance="underline" idPrefix="stock-source" ariaLabel={t("stock.source")}
+    {internal && external && <Tabs<Source> value={shown} onChange={value => {
+      setSource(value);
+      if (expiry && value === "moysklad") setParams({}, { replace: true });
+    }} appearance="underline" idPrefix="stock-source" ariaLabel={t("stock.source")}
       options={[{ value: "internal", label: t("stock.internal") }, { value: "moysklad", label: "МойСклад" }]} />}
     <div role={internal && external ? "tabpanel" : undefined} aria-labelledby={internal && external ? `stock-source-tab-${shown}` : undefined} id={`stock-source-panel-${shown}`}>
       {shown === "internal" ? <InternalStockPage key={business.id} business={business.id} timezone={business.timezone} />

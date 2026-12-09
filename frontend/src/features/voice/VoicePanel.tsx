@@ -13,7 +13,7 @@ import { ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { appErrorNoticeTone, StatusNotice } from "../../components/ui/StatusNotice";
 import { useRecoveryDelay } from "../../components/actions/useRecoveryDelay";
 import { useI18n } from "../../lib/i18n";
-import { canOpenFormy, hasPermission } from "../../lib/permissions";
+import { canOpenFormy, hasPermission, stockSources } from "../../lib/permissions";
 import { useAuth } from "../auth/AuthProvider";
 import { VoiceWaveform } from "./VoiceWaveform";
 import { VoiceTurnResult } from "./VoiceTurnResult";
@@ -308,7 +308,7 @@ export function VoicePanel({ userId, status, currentEntity, currentBranch, initi
       setLocalExchanges(previous => previous.filter(exchange => !("result" in exchange && "office" in exchange.result &&
         (exchange.result.office.kind === "personalKpi" || exchange.result.office.kind === "personalKpiAllocated"))));
     }
-    if (kind === "profitSummary") {
+    if (kind === "profitSummary" || kind === "stockQuality") {
       setCommandResult(undefined);
       setLocalExchanges(previous => previous.filter(exchange =>
         !("result" in exchange && "office" in exchange.result && exchange.result.office.kind === kind)));
@@ -317,14 +317,22 @@ export function VoicePanel({ userId, status, currentEntity, currentBranch, initi
     commandRequest.current = controller;
     setCommandBusy(true);
     const key = location.key;
+    let branch = currentBranch;
+    if (kind === "stockQuality" && location.pathname === "/app/business/stock") {
+      const search = new URLSearchParams(location.search);
+      branch = search.has("branch") ? branchIdFromSearch(location.search) ?? 0 : undefined;
+    }
+    if (kind === "profitSummary" && location.pathname === "/app/finance/profit-loss") {
+      branch = branchIdFromSearch(location.search);
+    }
     try {
       const result = "destination" in command ? await openFormyDestination(command, {
         business: status.business, context: currentEntity, patientPath, signal: controller.signal,
         allowed: (resource, action) => hasPermission(user, status.business, resource, action),
       }) : await runFormyCommand(command, {
         business: status.business, userId, zone: business?.timezone || "UTC", context: currentEntity,
-        branch: kind === "profitSummary" && location.pathname === "/app/finance/profit-loss"
-          ? branchIdFromSearch(location.search) : currentBranch,
+        branch,
+        internalStock: stockSources(user, status.business).internal,
         dental, dentalBooking, medical: capability?.modules?.medical_records === true, medicalWorkspace: capability?.medical_workspace,
         allowed: (resource, action) => hasPermission(user, status.business, resource, action),
         patientPath,

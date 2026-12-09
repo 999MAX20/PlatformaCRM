@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowRightLeft, CalendarClock, ClipboardList, FileUp, History, PackagePlus, Plus } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { stockApi, type StockMaterial } from "../../api/stock";
+import { stockApi, stockExpiryPath, type StockMaterial } from "../../api/stock";
 import { ActionMenu } from "../../components/ui/ActionMenu";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
@@ -37,7 +37,8 @@ export function InternalStockPage({ business, timezone }: { business: Id; timezo
   if (context.error) return <ErrorState error={context.error} onReadRetry={() => context.refetch()} retrying={context.isFetching} />;
   if (!context.data) return null;
   const { branches, categories, can_manage: canManage, can_view_receipt_files: canViewFiles } = context.data;
-  const branch = branches.find(item => item.id === selected) || branches[0];
+  const requestedBranch = stockId(params.get("branch"));
+  const branch = branches.find(item => item.id === (requestedBranch ?? selected)) || branches[0];
   if (params.get("view") === "movement") {
     const branchId = stockId(params.get("branch"));
     const materialId = stockId(params.get("material"));
@@ -51,15 +52,18 @@ export function InternalStockPage({ business, timezone }: { business: Id; timezo
         setParams({}, { replace: true });
       }} />;
   }
-  if (branch && params.get("view") === "expiry") {
-    return <StockExpiryReport key={branch.id} business={business} branch={branch.id} branches={branches} setBranch={setSelected} />;
+  if (params.get("view") === "expiry") {
+    const reportBranch = params.has("branch") ? branches.find(item => item.id === requestedBranch) : branch;
+    if (!reportBranch && params.has("branch")) return <ForbiddenState />;
+    if (reportBranch) return <StockExpiryReport key={reportBranch.id} business={business} branch={reportBranch.id}
+      branches={branches} setBranch={id => { setSelected(id); setParams({ view: "expiry", branch: String(id) }); }} />;
   }
   return <div className="space-y-5">
     {branch ? <StockCatalog key={`${business}:${branch.id}`} business={business} timezone={timezone} branch={branch.id} branches={branches} categories={categories}
       canManage={canManage} canViewFiles={canViewFiles} canAddReceiptDetails={context.data.can_add_receipt_details === true}
       canAddReceiptCost={context.data.can_add_receipt_cost === true} canAddReceiptSupplier={context.data.can_add_receipt_supplier === true}
       canCountLots={context.data.can_count_lots === true}
-      setBranch={setSelected} /> : <section className="space-y-3"><h2 className="text-xl font-semibold">{t("management.stock.title")}</h2>
+      setBranch={id => { setSelected(id); setParams({ branch: String(id) }); }} /> : <section className="space-y-3"><h2 className="text-xl font-semibold">{t("management.stock.title")}</h2>
       <p className="text-sm text-platforma-subtle">{t("stock.noBranch")}</p></section>}
   </div>;
 }
@@ -86,7 +90,7 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-xl font-semibold">{t("management.stock.title")}</h2>
       <div className="flex flex-wrap items-center gap-2">
-        <Link to="?view=expiry" className="platforma-focus-ring inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-platforma-text underline-offset-4 hover:underline">
+        <Link to={stockExpiryPath(branch)} className="platforma-focus-ring inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-platforma-text underline-offset-4 hover:underline">
           <CalendarClock size={17} aria-hidden />{t("stock.expiry.title")}
         </Link>
         {branches.length > 1 && <Button variant="secondary" onClick={() => setEditor({ kind: "transfers" })}>

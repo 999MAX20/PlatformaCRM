@@ -31,6 +31,13 @@ export type StockCountDraft = StockCountSummary & {
 };
 export type StockCountLot = { id: Id; receipt: Id; lot_code: string | null; quantity: string };
 export const expiryStates = ["expired", "expiring", "later", "unknown"] as const;
+export const defaultExpiryWindow = 30;
+
+export function stockExpiryPath(branch?: Id) {
+  const params = new URLSearchParams({ view: "expiry" });
+  if (branch !== undefined) params.set("branch", String(branch));
+  return `/app/business/stock?${params}`;
+}
 export type ExpiryState = typeof expiryStates[number];
 export const lotPriceStates = ["known", "missing"] as const;
 export type LotPriceState = typeof lotPriceStates[number];

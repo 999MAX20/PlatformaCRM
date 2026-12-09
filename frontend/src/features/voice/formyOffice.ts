@@ -10,6 +10,7 @@ import { personalKpiApi } from "../../api/personalKpi";
 import type { KpiBasis } from "../../api/kpiPreview";
 import { profitLossApi, type ProfitLossPeriod } from "../../api/profitLoss";
 import { procurementApi } from "../../api/procurement";
+import { defaultExpiryWindow, stockApi, stockExpiryPath } from "../../api/stock";
 import { supportApi } from "../../api/support";
 import { tasksApi } from "../../api/tasks";
 import { workQueuesApi } from "../../api/workQueues";
@@ -20,7 +21,7 @@ import type { FinancialReport } from "../../types";
 export type WorkspaceKind = "completion" | "followUpStatus" | "templateQueue" | "documentRules" |
   "operationsBrief" | "teamWorkload" | "financeBrief" | "supportStatus" | "leadsList" | "dealsList" |
   "dealsWithoutNextAction" | "issuedTasks" | "assignedTasks" | "purchaseRequests" | "personalKpi" | "personalKpiAllocated" |
-  "profitSummary";
+  "profitSummary" | "stockQuality";
 
 type WorkspaceMetric = { label: string; value: number };
 
@@ -46,6 +47,20 @@ export async function readFormyWorkspace(kind: WorkspaceKind, { business, appoin
   const denied = { message: "denied" } as const;
   try {
     switch (kind) {
+      case "stockQuality": {
+        const context = await stockApi.context(business, signal);
+        const source = branch === undefined ? context.branches[0] : context.branches.find(item => item.id === branch);
+        if (!source) {
+          if (branch !== undefined) return denied;
+          return { office: { kind, path: stockExpiryPath(), rows: [], state: "stock.noBranch" } };
+        }
+        const { quality } = await stockApi.expiry(business, source.id, defaultExpiryWindow, "", "", "", 0, signal);
+        const stats = Object.entries(quality.fields).flatMap(([field, counts]) => counts.applicable > counts.known
+          ? [{ label: `stock.expiry.quality.${field}`, value: counts.applicable - counts.known }] : []);
+        return { office: { kind, path: stockExpiryPath(source.id), rows: [], branchName: source.name, stats,
+          state: !quality.applicable ? "stock.expiry.quality.empty" : stats.length
+            ? "voice.office.stockQualityGaps" : "voice.office.stockQualityComplete" } };
+      }
       case "profitSummary": {
         const end = dateInTimeZone(new Date(), zone);
         const start = `${end.slice(0, 7)}-01`;

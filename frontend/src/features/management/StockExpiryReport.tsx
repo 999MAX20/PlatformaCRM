@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { saveCsv } from "../../api/analyticsExports";
 import { normalizeAppError } from "../../api/appError";
-import { expiryStates, lotPriceStates, stockApi, type ExpiryState, type LotPriceState } from "../../api/stock";
+import { defaultExpiryWindow, expiryStates, lotPriceStates, stockApi, type ExpiryState, type LotPriceState } from "../../api/stock";
 import { Button } from "../../components/ui/Button";
 import { Select } from "../../components/ui/Select";
 import { ErrorState, LoadingState } from "../../components/ui/StateViews";
@@ -21,7 +21,7 @@ export function StockExpiryReport({ business, branch, branches, setBranch }: {
   setBranch: (id: Id) => void;
 }) {
   const { t, language } = useI18n();
-  const [window, setWindow] = useState(30);
+  const [window, setWindow] = useState(defaultExpiryWindow);
   const [state, setState] = useState<ExpiryState | "">("");
   const [price, setPrice] = useState<LotPriceState | "">("");
   const [supplier, setSupplier] = useState<"missing" | "">("");
