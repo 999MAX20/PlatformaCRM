@@ -306,10 +306,14 @@ function StockMovementForm({ business, branch, rows, kind, canAddReceiptDetails 
   const postedDocument = useRef<ReceiptDocumentDraft | undefined>(undefined);
   const [localDraft, setLocalDraft] = useState(restored?.draft ?? null);
   const [draftStored, setDraftStored] = useState(restored?.stored ?? false);
+  const [requireSavedAttempt, setRequireSavedAttempt] = useState(Boolean(restored));
   const [storageError, setStorageError] = useState(Boolean(restored && !restored.stored));
+  const [pendingStorageError, setPendingStorageError] = useState(false);
   const [draftLocked, setDraftLocked] = useState(locked);
   const [storing, setStoring] = useState(false);
-  const [staleReceipt, setStaleReceipt] = useState(false);
+  const [staleReceipt, setStaleReceipt] = useState(Boolean(
+    restored?.draft.needsRefresh && restored.draft.line.revision === material?.revision,
+  ));
   const firstSentAt = localDraft?.firstSentAt ?? null;
   const awaitingReceipt = firstSentAt !== null;
   const expiredRetry = firstSentAt !== null && Date.now() - firstSentAt >= receiptRetryWindow;
@@ -356,7 +360,7 @@ function StockMovementForm({ business, branch, rows, kind, canAddReceiptDetails 
     return showDetails ? Object.entries(value ?? {}).filter(([field, text]) =>
       text.trim() && (field !== "unit_cost" || canAddReceiptCost) && (field !== "supplier_name" || canAddReceiptSupplier)) : [];
   }
-  const lines: StockLine[] = awaitingReceipt && localDraft ? [localDraft.line] : originalRows.filter(row => values[row.id] !== undefined && values[row.id] !== "")
+  const enteredLines: StockLine[] = originalRows.filter(row => values[row.id] !== undefined && values[row.id] !== "")
     .map(row => {
       const line = { material: row.id, quantity: values[row.id], revision: row.revision,
         ...(inPackages && { units_per_package: unitsPerPackage }) };
@@ -367,10 +371,15 @@ function StockMovementForm({ business, branch, rows, kind, canAddReceiptDetails 
       if (removals.length) return { ...line, lot_removals: removals };
       return entered.length ? { ...line, receipt_details: Object.fromEntries(entered) } : line;
     });
+  const sameDraftInput = Boolean(localDraft && enteredLines.length === 1 &&
+    JSON.stringify([localDraft.line, localDraft.reason]) ===
+    JSON.stringify([{ ...enteredLines[0], revision: localDraft.line.revision }, reason]));
+  // A catalog refresh is not an edit. Preserve the original command on an exact retry.
+  const matchesDraft = sameDraftInput && !localDraft?.needsRefresh;
+  const lines = localDraft && (awaitingReceipt || matchesDraft) ? [localDraft.line] : enteredLines;
   const needsReason = lines.some(line => line.lot_removals?.length);
   const packaged = inPackages && material ? packagedQuantity(values[material.id] ?? "", unitsPerPackage, material.unit) : null;
   const valid = lines.length > 0 && (!needsReason || Boolean(reason.trim())) && (!inPackages || packaged !== null);
-  const matchesDraft = Boolean(localDraft && JSON.stringify([localDraft.line, localDraft.reason]) === JSON.stringify([lines[0], reason]));
   function receiptDraft(firstSentAt: number | null) {
     return {
       line: lines[0], reason, firstSentAt,
@@ -378,13 +387,15 @@ function StockMovementForm({ business, branch, rows, kind, canAddReceiptDetails 
     };
   }
   async function storeLocally(form: HTMLFormElement | null) {
-    if (!reportReceiptExpiryValidity(form)) return;
+    if (staleReceipt || !reportReceiptExpiryValidity(form)) return;
     const draft = receiptDraft(null);
     setStoring(true);
     const stored = await writeReceiptDraft(draftSlot, draft);
     setStoring(false);
     setStorageError(!stored);
     if (stored) {
+      setPendingStorageError(false);
+      setRequireSavedAttempt(true);
       setDraftStored(true);
       setLocalDraft(draft);
     }
@@ -397,13 +408,18 @@ function StockMovementForm({ business, branch, rows, kind, canAddReceiptDetails 
     if (!removed) return;
     setDraftLocked(false);
     setDraftStored(false);
+    setRequireSavedAttempt(false);
+    setPendingStorageError(false);
+    setStaleReceipt(false);
     if (awaitingReceipt) onClose();
     else setLocalDraft(null);
   }
   return <FormShell title={t(`stock.${kind}`)} submitLabel={t(awaitingReceipt ? "stock.receiptRetry" : "stock.post")}
     fitVisualViewport={kind === "receipt"} dirty={Boolean(file)}
     canSubmit={valid && !storing && !draftLocked && (!material || (online && !expiredRetry && !staleReceipt))} queryKeys={["stock"]}
-    localDraftSaved={draftStored && matchesDraft && !file} errorMessage={staleReceipt ? () => t("stock.receiptRefresh") : message} onClose={() => {
+    localDraftSaved={draftStored && (awaitingReceipt || sameDraftInput) && !file}
+    errorMessage={staleReceipt || pendingStorageError ? () =>
+      t(staleReceipt ? "stock.receiptRefresh" : "stock.receiptDraftPendingUnavailable") : message} onClose={() => {
       if (storing) return;
       if (postedDocument.current && onReceiptDocument) onReceiptDocument(postedDocument.current);
       else onClose();
@@ -416,6 +432,9 @@ function StockMovementForm({ business, branch, rows, kind, canAddReceiptDetails 
         const stored = await writeReceiptDraft(draftSlot, draft);
         if (generation !== tokenStorage.getGeneration()) throw new Error(t("stock.receiptAccessLost"));
         setStorageError(!stored);
+        setPendingStorageError(requireSavedAttempt && !stored);
+        if (requireSavedAttempt && !stored) throw new Error(t("stock.receiptDraftPendingUnavailable"));
+        if (stored) setRequireSavedAttempt(true);
         setDraftStored(stored);
         setLocalDraft(draft);
       }
@@ -444,7 +463,7 @@ function StockMovementForm({ business, branch, rows, kind, canAddReceiptDetails 
             void cache.invalidateQueries({ queryKey: ["stock", "context", business] });
           } else if (status === 400 || status === 422 ||
               (status === 409 && isAxiosError(error) && error.response?.data?.code === "stock_changed")) {
-            const rejected = { ...draft, firstSentAt: null };
+            const rejected = { ...draft, firstSentAt: null, needsRefresh: status === 409 };
             const stored = await writeReceiptDraft(draftSlot, rejected);
             setStorageError(!stored);
             setDraftStored(stored);
@@ -466,12 +485,12 @@ function StockMovementForm({ business, branch, rows, kind, canAddReceiptDetails 
       {awaitingReceipt ? <p>{t(expiredRetry ? "stock.receiptRetryExpired" : "stock.receiptUnconfirmed")}</p> :
         localDraft && (localDraft.line.revision !== material.revision
           ? <p>{t("stock.receiptDraftUpdated")}</p>
-          : matchesDraft && <p>{t("stock.receiptDraftSaved")}</p>)}
-      {storageError && <p>{t("stock.receiptDraftUnavailable")}</p>}
+          : draftStored && sameDraftInput && <p>{t("stock.receiptDraftSaved")}</p>)}
+      {storageError && <p>{t(pendingStorageError ? "stock.receiptDraftPendingUnavailable" : "stock.receiptDraftUnavailable")}</p>}
       {draftLocked && <p>{t("stock.receiptDraftLocked")}</p>}
     </div>}
     {material && <div className="flex flex-wrap gap-2">
-      {!awaitingReceipt && <Button type="button" variant="secondary" disabled={!valid || draftLocked} isLoading={storing}
+      {!awaitingReceipt && <Button type="button" variant="secondary" disabled={!valid || draftLocked || staleReceipt} isLoading={storing}
         onClick={event => void storeLocally(event.currentTarget.form)}>
         {t("stock.receiptSaveDraft")}
       </Button>}

@@ -9,6 +9,7 @@ export type StockReceiptDraft = {
   line: StockLine;
   reason: string;
   firstSentAt: number | null;
+  needsRefresh?: boolean;
 };
 
 export function receiptDraftSlot(session: string, business: number, branch: number, material: number) {
@@ -45,23 +46,32 @@ export async function readReceiptDraft(slot: string, material: number, canAddDet
       !Number.isSafeInteger(draft.line.revision) || typeof draft.reason !== "string" || draft.line.lot_removals !== undefined ||
       typeof draft.key !== "string" || !draft.key ||
       (draft.firstSentAt !== null && !Number.isFinite(draft.firstSentAt)) ||
+      (draft.needsRefresh !== undefined && typeof draft.needsRefresh !== "boolean") ||
       !validDetails || (details && (!canAddDetails || (!canAddCost && details.unit_cost !== undefined) ||
                                    (!canAddSupplier && details.supplier_name !== undefined)))) {
     if (sessionStorage.getItem(slot) === raw) sessionStorage.removeItem(slot);
     return null;
   }
-  const stored = payload.version === 2 || await writeReceiptDraft(slot, draft);
-  return savedGeneration === receiptDraftGeneration ? { draft, stored } : null;
+  const stored = payload.version === 2 || await writeReceiptDraft(slot, draft, raw);
+  if (savedGeneration !== receiptDraftGeneration) return null;
+  if (!stored) {
+    try {
+      if (sessionStorage.getItem(slot) === raw) sessionStorage.removeItem(slot);
+    } catch {
+      // The form can still display the recovered draft without sending it.
+    }
+  }
+  return { draft, stored };
 }
 
-export async function writeReceiptDraft(slot: string | null, draft: StockReceiptDraft | null) {
+export async function writeReceiptDraft(slot: string | null, draft: StockReceiptDraft | null, expectedRaw?: string) {
   if (!slot) return false;
   try {
     if (draft) {
       const savedGeneration = receiptDraftGeneration;
       const current = () => savedGeneration === receiptDraftGeneration;
       const sealed = await sealReceiptDraft(sessionFor(slot), slot, JSON.stringify(draft), current);
-      if (!current()) return false;
+      if (!current() || (expectedRaw !== undefined && sessionStorage.getItem(slot) !== expectedRaw)) return false;
       sessionStorage.setItem(slot, JSON.stringify(sealed));
     } else sessionStorage.removeItem(slot);
     return true;
