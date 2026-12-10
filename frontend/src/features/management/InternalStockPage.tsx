@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRightLeft, Barcode, Calculator, CalendarClock, ClipboardList, Factory, FileText, FileUp, History, Package, PackagePlus, Plus, QrCode, SlidersHorizontal, Tags } from "lucide-react";
+import { ArrowRightLeft, Barcode, Calculator, CalendarClock, CalendarDays, ClipboardList, Factory, FileText, FileUp, History, Package, PackagePlus, Plus, QrCode, SlidersHorizontal, Tags } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { stockApi, stockExpiryPath, stockMovementHref, type StockContext, type StockMaterial, type StockTransferSuggestion } from "../../api/stock";
@@ -21,6 +21,7 @@ import { StockExcessDialog } from "./StockExcessDialog";
 import { StockMaterialLabelDialog } from "./StockMaterialLabelDialog";
 import { StockMaterialReceiptDocuments } from "./StockMaterialReceiptDocuments";
 import { StockPurchaseSimulationDialog } from "./StockPurchaseSimulationDialog";
+import { StockPreparedDemandDialog } from "./StockPreparedDemandDialog";
 import { StockCountDraftsDialog, StockCountReviewDialog } from "./StockCountDraftsDialog";
 import { StockReceiptPreviewDialog } from "./StockReceiptPreviewDialog";
 import { StockReceiptDraftQueueDialog } from "./StockReceiptDraftQueueDialog";
@@ -30,7 +31,7 @@ import { StockTransferDispatchDialog, StockTransferSuggestionsDialog, StockTrans
 import { CursorButtons, MaterialEditor, MaterialGTINEditor, MaterialManufacturerEditor, MaterialStorageInstruction,
   MovementList, PurchasePackagingEditor, StockCountEditor, stockAmount, useStockReceiptSession, type ReceiptDocumentDraft } from "./StockForms";
 
-type Editor = { kind: "add" | "count" | "count-review" | "receipt-preview" | "barcode-receipt" | "transfers" | "receipt-drafts" } |
+type Editor = { kind: "add" | "count" | "count-review" | "receipt-preview" | "barcode-receipt" | "transfers" | "receipt-drafts" | "prepared-demand" } |
   ({ kind: "receipt-document" } & ReceiptDocumentDraft) |
   { kind: "receipt"; material: StockMaterial; fromDrafts?: boolean; verifiedContext?: StockContext } |
   { kind: "transfer"; material: StockMaterial; suggestion?: StockTransferSuggestion } |
@@ -90,6 +91,7 @@ export function InternalStockPage({ business, timezone }: { business: Id; timezo
     {branch ? <StockCatalog key={`${business}:${branch.id}:${label ?? ""}`} business={business} timezone={timezone} branch={branch.id} branches={branches} categories={categories}
       canManage={canManage} canViewFiles={canViewFiles} canAddReceiptDetails={context.data.can_add_receipt_details === true}
       canViewPurchasePrices={context.data.can_view_receipt_cost === true}
+      canViewPreparedDemand={context.data.can_view_prepared_demand === true}
       canManageManufacturer={context.data.can_manage_manufacturer_details === true}
       canManageGTIN={context.data.can_manage_gtin === true}
       canManageStorageInstruction={context.data.can_manage_storage_instruction === true}
@@ -128,12 +130,12 @@ function StockExternalReceiptWorkspace({ business, branch, branches, timezone, c
   </section>;
 }
 
-function StockCatalog({ business, timezone, branch, branches, categories, canManage, canViewFiles, canViewPurchasePrices,
+function StockCatalog({ business, timezone, branch, branches, categories, canManage, canViewFiles, canViewPurchasePrices, canViewPreparedDemand,
   canManageManufacturer, canManageGTIN, canManageStorageInstruction, canAddReceiptDetails,
   canAddReceiptCost, canAddReceiptSupplier, canRequireReceiptLot, canManagePurchasePackaging, canCountLots,
   label, clearLabel, canUseLabels, canManageLimits, setBranch }: {
   business: Id; timezone?: string; branch: Id; branches: { id: Id; name: string }[]; categories: string[]; canManage: boolean;
-  canViewFiles?: boolean; canViewPurchasePrices: boolean; canManageManufacturer: boolean; canManageGTIN: boolean;
+  canViewFiles?: boolean; canViewPurchasePrices: boolean; canViewPreparedDemand: boolean; canManageManufacturer: boolean; canManageGTIN: boolean;
   canManageStorageInstruction: boolean;
   canAddReceiptDetails: boolean; canAddReceiptCost: boolean; canAddReceiptSupplier: boolean;
   canRequireReceiptLot: boolean; canManagePurchasePackaging: boolean; canCountLots: boolean; setBranch: (id: Id) => void;
@@ -164,6 +166,9 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
         <Link to={stockExpiryPath(branch)} className="platforma-focus-ring inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-platforma-text underline-offset-4 hover:underline">
           <CalendarClock size={17} aria-hidden />{t("stock.expiry.title")}
         </Link>
+        {canViewPreparedDemand && <Button variant="secondary" onClick={() => setEditor({ kind: "prepared-demand" })}>
+          <CalendarDays size={17} aria-hidden />{t("stock.preparedDemand.title")}
+        </Button>}
         {branches.length > 1 && <Button variant="secondary" onClick={() => setEditor({ kind: "transfers" })}>
           <ArrowRightLeft size={17} aria-hidden />{t("stockTransfer.title")}
         </Button>}
@@ -323,6 +328,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
     {editor?.kind === "count-review" && <StockCountReviewDialog business={business} branch={branch} timezone={timezone}
       branchName={branches.find(item => item.id === branch)?.name}
       onOpen={row => setEditor({ kind: "count-drafts", material: row.material, draft: row.id })} onClose={close} />}
+    {canViewPreparedDemand && editor?.kind === "prepared-demand" && <StockPreparedDemandDialog business={business} branch={branch}
+      branchName={branches.find(item => item.id === branch)?.name} onClose={close} />}
     {canManage && editor?.kind === "barcode-receipt" && <StockBarcodeReceiptDialog business={business} branch={branch}
       onClose={close} onChoose={material => setEditor({ kind: "receipt", material })} />}
     {editor?.kind === "receipt-preview" && <StockReceiptPreviewDialog business={business} branch={branch}

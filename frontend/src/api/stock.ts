@@ -53,6 +53,10 @@ export type StockMovement = { id: Id; name: string; kind: StockKind | "opening" 
 type ReturnSource = { id: Id; lot_code: string | null; receipt_id: Id; expires_on: string | null; remaining: string };
 type StockReturn = { source: Id; quantity: string; reason: string; physically_confirmed: boolean };
 type StockPage<T> = { items: T[]; next: number | null };
+export type StockPreparedDemand = StockPage<{
+  material: Id; name: string; sku: string; unit: StockUnit; known_quantity: string | null;
+  known_records: number; missing_records: number;
+}> & { from: string; through: string; prepared: number; unprepared: number; review: number };
 export type StockCountScope = { business: Id; branch: Id; material: Id };
 export type StockCountSummary = {
   id: Id; state: "draft"; receipt: Id; lot_code: string | null; snapshot_movement: Id;
@@ -125,6 +129,7 @@ export type StockContext = { branches: { id: Id; name: string }[]; categories: s
   can_manage_manufacturer_details?: boolean;
   can_manage_gtin?: boolean;
   can_manage_storage_instruction?: boolean;
+  can_view_prepared_demand?: boolean;
   can_manage_purchase_packaging?: boolean; can_use_material_labels?: boolean; can_manage_branch_limits?: boolean;
   external_authority?: boolean; can_prepare_receipt?: boolean };
 
@@ -189,6 +194,8 @@ export const stockCountApi = {
 
 export const stockApi = {
   context: async (business: Id, signal?: AbortSignal) => (await apiClient.get<StockContext>(root + "context/", { params: { business }, signal })).data,
+  preparedDemand: async (business: Id, branch: Id, days: number, after: Id, signal?: AbortSignal) =>
+    (await apiClient.get<StockPreparedDemand>(root + "prepared-demand/", { params: { business, branch, days, after }, signal })).data,
   list: async (business: Id, branch: Id, search: string, category: string, after: number, signal?: AbortSignal, label?: string) =>
     (await apiClient.get<StockPage<StockMaterial>>(root, { params: { business, branch, search, category, after, label }, signal })).data,
   receiptByBarcode: async (business: Id, branch: Id, barcode: string, after: number, signal?: AbortSignal) =>

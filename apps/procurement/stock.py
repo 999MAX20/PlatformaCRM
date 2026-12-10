@@ -168,6 +168,13 @@ def assert_receipt_details(actor, business, kind, lines):
         raise PermissionDenied("Financial management access is required for prices.")
 
 
+def prepared_demand_allowed(actor, business):
+    if business.business_type != Business.BusinessTypes.DENTISTRY or not resource_is_enabled(business, Resources.APPOINTMENTS):
+        return False
+    permission = can(actor, business, Resources.APPOINTMENTS, Actions.VIEW)
+    return permission.allowed and permission.scope == RolePermission.Scopes.BUSINESS
+
+
 def inventory_context(actor, business):
     assert_catalog(actor, business, Actions.VIEW)
     can_prepare = catalog_allowed(actor, business, Actions.UPDATE)
@@ -185,6 +192,7 @@ def inventory_context(actor, business):
             "can_manage_gtin": can_manage_shared_catalog and gtin_details_available(),
             "can_manage_storage_instruction": can_manage_shared_catalog and storage_instruction_available(),
             "can_use_material_labels": not external_authority and material_labels_available(),
+            "can_view_prepared_demand": not external_authority and prepared_demand_allowed(actor, business),
             "can_manage_branch_limits": can_manage and branch_limits_available(),
             "can_add_receipt_supplier": can_add_details and receipt_suppliers_available(),
             "can_view_receipt_files": can_view_receipt_cost, "can_view_receipt_cost": can_view_receipt_cost,

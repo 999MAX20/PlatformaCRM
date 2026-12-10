@@ -140,6 +140,11 @@ def _materials(appointment, lines):
     return rows
 
 
+def prepared_materials_match(payload, *, branch_id, service_id):
+    kit = payload.get("kit")
+    return branch_id == payload.get("branch") and (not kit or service_id in {None, kit["service"]})
+
+
 def _audit(actor, appointment, kind, operation, details=None):
     write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=appointment,
                           metadata={"booking_preparation": kind, "operation": operation, **(details or {})})
@@ -196,8 +201,7 @@ def read_booking_preparation(*, actor, appointment):
                 _assert_materials(actor, appointment)
                 value = {"items": [], "available": False}
                 kit = row.payload.get("kit")
-                matches_service = not kit or appointment.service_id in {None, kit["service"]}
-                if appointment.branch_id == row.payload["branch"] and matches_service:
+                if prepared_materials_match(row.payload, branch_id=appointment.branch_id, service_id=appointment.service_id):
                     try:
                         materials = _materials(appointment, row.payload["lines"])
                     except ValidationError:
@@ -246,11 +250,11 @@ def consume_booking_preparation(*, actor, appointment, token, kind, template_ver
     _assert_appointment(actor, appointment)
     _assert_active(appointment)
     row = AppointmentBookingPreparation.objects.select_for_update().filter(appointment=appointment, token=token, kind=kind).first()
-    if (row is None or (kind == Kind.MATERIALS and row.payload["branch"] != appointment.branch_id)
-            or (kind == Kind.TEMPLATE and row.payload["version_id"] != template_version)):
+    if row is None or (kind == Kind.TEMPLATE and row.payload["version_id"] != template_version):
         raise PreparationChanged()
     kit = row.payload.get("kit") if kind == Kind.MATERIALS else None
-    if kit and appointment.service_id not in {None, kit["service"]}:
+    if kind == Kind.MATERIALS and not prepared_materials_match(
+            row.payload, branch_id=appointment.branch_id, service_id=appointment.service_id):
         raise PreparationChanged()
     if kind == Kind.PAYMENT:
         _assert_payment(actor, appointment, row.prepared_by_id, write=True)

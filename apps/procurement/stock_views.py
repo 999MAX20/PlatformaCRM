@@ -15,7 +15,7 @@ from apps.core.audit import write_audit_log
 from apps.core.csv_safety import safe_csv_cell
 from apps.core.models import AuditLog
 
-from . import stock, stock_excess, stock_kits, stock_receipt_expiry, stock_receipt_metadata_batch, stock_returns
+from . import stock, stock_excess, stock_kits, stock_prepared_demand, stock_receipt_expiry, stock_receipt_metadata_batch, stock_returns
 from .stock_expiry import EXPIRY_STATES, EXPIRY_WINDOWS, PRICE_STATES, expiry_report
 from .stock_models import StockMaterial, StockMovement
 from .views import StrictSerializer
@@ -81,6 +81,10 @@ class HistoryScope(BranchScope):
 
 class LotsScope(BranchScope):
     after = serializers.IntegerField(min_value=0, default=0)
+
+
+class PreparedDemandScope(LotsScope):
+    days = serializers.IntegerField(min_value=1, max_value=30, default=7)
 
 
 class ExcessStockScope(LotsScope):
@@ -386,6 +390,13 @@ class StockViewSet(viewsets.GenericViewSet):
         business_id = validated(BusinessScope, request.query_params)["business"]
         business = stock.stock_business(request.user, business_id)
         return Response(stock.inventory_context(request.user, business))
+
+    @action(detail=False, methods=["get"], url_path="prepared-demand")
+    def prepared_demand(self, request):
+        data = validated(PreparedDemandScope, request.query_params)
+        actor, business, branch = self.scoped(data)
+        result = stock_prepared_demand.prepared_demand(actor, business, branch, days=data["days"], after=data["after"])
+        return Response(result, headers={"Cache-Control": "private, no-store"})
 
     @action(detail=False, methods=["get", "post"], url_path="material-kits")
     def material_kits(self, request):

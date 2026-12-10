@@ -1,0 +1,75 @@
+"""Planned material quantities from explicitly prepared, confirmed bookings."""
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import datetime, time, timedelta
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+from django.db.models import OuterRef, Subquery
+from django.utils import timezone
+from rest_framework.exceptions import PermissionDenied
+
+from apps.branches.access import assert_branch_access
+from apps.businesses.access import Actions
+from apps.scheduling.booking_preparation import prepared_materials_match
+from apps.scheduling.models import Appointment, AppointmentBookingPreparation
+
+from . import stock
+from .stock_models import StockMaterial
+
+
+@dataclass
+class PreparedQuantity:
+    known: Decimal = stock.ZERO
+    known_records: int = 0
+    missing_records: int = 0
+
+    def add(self, amount):
+        if amount in (None, ""):
+            self.missing_records += 1
+        else:
+            self.known += Decimal(amount)
+            self.known_records += 1
+
+    def item(self, material):
+        return {"material": material.pk, "name": material.name, "sku": material.sku, "unit": material.unit,
+                "known_quantity": format(self.known, "f") if self.known_records else None,
+                "known_records": self.known_records, "missing_records": self.missing_records}
+
+
+def prepared_demand(actor, business, branch, *, days, after):
+    stock.assert_catalog(actor, business, Actions.VIEW)
+    assert_branch_access(actor, business, branch, active=True)
+    stock.assert_internal_authority(business)
+    if not stock.prepared_demand_allowed(actor, business):
+        raise PermissionDenied()
+
+    now = timezone.now()
+    zone = ZoneInfo(business.timezone)
+    start = now.astimezone(zone).date()
+    until = start + timedelta(days=days)
+    end = datetime.combine(until, time.min, tzinfo=zone)
+    preparation = AppointmentBookingPreparation.objects.filter(
+        appointment_id=OuterRef("pk"), kind=AppointmentBookingPreparation.Kind.MATERIALS,
+    ).values("payload")[:1]
+    appointments = Appointment.objects.filter(
+        business=business, branch=branch, status=Appointment.Statuses.CONFIRMED, is_archived=False,
+        start_at__gte=now, start_at__lt=end,
+    ).annotate(material_preparation=Subquery(preparation)).order_by().values_list("service_id", "material_preparation")
+    unprepared = review = prepared = 0
+    totals = defaultdict(PreparedQuantity)
+    for service_id, payload in appointments.iterator():
+        if payload is None:
+            unprepared += 1
+            continue
+        if not prepared_materials_match(payload, branch_id=branch.pk, service_id=service_id):
+            review += 1
+            continue
+        prepared += 1
+        for line in payload["lines"]:
+            totals[line["material"]].add(line["quantity"])
+
+    catalog = StockMaterial.objects.filter(business=business, pk__gt=after, pk__in=totals).order_by("pk")
+    result = stock.page(catalog, lambda material: totals[material.pk].item(material))
+    return result | {"from": start.isoformat(), "through": (until - timedelta(days=1)).isoformat(),
+                     "prepared": prepared, "unprepared": unprepared, "review": review}

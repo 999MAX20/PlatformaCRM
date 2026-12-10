@@ -16,8 +16,10 @@ from apps.medical.models import MedicalDocument, MedicalRoleAssignment
 from apps.medical.template_reviews import decide_template_review
 from apps.medical.tests_patient_services import key
 from apps.payments.models import FinancialEvent, Payment
+from apps.procurement.models import PurchaseRequest
 from apps.procurement.stock_models import StockMaterial, StockMovement, StockServiceKitVersion
 
+from .booking_preparation import store_booking_preparation
 from .models import Appointment, AppointmentBookingPreparation
 from .tests_waitlist import ZONE, seed_waitlist_clinic
 
@@ -72,6 +74,83 @@ class BookingPreparationTests(TestCase):
 
     def get_preparation(self, visit):
         return self.api.get(f"/api/appointments/{visit}/booking-preparation/")
+
+    def test_stock_prepared_demand_uses_confirmed_future_bookings_in_the_authorized_branch(self):
+        watched = StockMaterial.objects.create(business=self.business, name="Training gel", unit="gram", sku="GEL")
+        north, south = self.north["branch"], self.south["branch"]
+        materials = {"branch": north.pk, "lines": [{"material": self.material.pk, "quantity": "2"}]}
+        booked = self.book({"materials": materials}, key="demand-booking")
+        self.assertEqual(booked.status_code, 201, booked.data)
+        known = booked.data["id"]
+        self.assertEqual(self.api.post(f"/api/appointments/{known}/confirm/").status_code, 200)
+
+        today = timezone.localdate(timezone.now(), ZONE)
+        boundary = datetime.combine(today + timedelta(days=7), time.min, tzinfo=ZONE)
+        next_day = datetime.combine(self.day, time(12), tzinfo=ZONE)
+
+        def visit(area, at, status=Appointment.Statuses.CONFIRMED, *, archived=False):
+            return Appointment.objects.create(business=self.business, branch=area["branch"], client=area["patient"],
+                resource=area["doctor"], service=self.service, start_at=at, end_at=at + timedelta(minutes=30),
+                status=status, is_archived=archived)
+
+        def prepare(record, quantity, material=self.material):
+            store_booking_preparation(actor=self.owner, appointment=record, preparation={"materials": {
+                "branch": record.branch_id, "lines": [{"material": material.pk, "quantity": quantity}],
+            }})
+
+        prepare(visit(self.north, next_day), None)
+        prepare(visit(self.north, next_day + timedelta(hours=1)), None, watched)
+        prepare(visit(self.south, next_day), Decimal(9))
+        prepare(visit(self.north, boundary), Decimal(8))
+        prepare(visit(self.north, timezone.now() - timedelta(minutes=15)), Decimal(8))
+        prepare(visit(self.north, next_day, Appointment.Statuses.CREATED), Decimal(8))
+        prepare(visit(self.north, next_day, archived=True), Decimal(8))
+        visit(self.north, next_day)
+        review = visit(self.south, next_day)
+        prepare(review, Decimal(7))
+        Appointment.objects.filter(pk=review.pk).update(branch=north)
+
+        url = "/api/stock/prepared-demand/"
+        scope = {"business": self.business.pk, "branch": north.pk}
+        models = StockMovement, FinancialEvent, Payment, PurchaseRequest
+        before = {model: model.objects.count() for model in models}
+        report = self.api.get(url, scope)
+        self.assertEqual(report.status_code, 200, report.data)
+        self.assertEqual(report["Cache-Control"], "private, no-store")
+        self.assertEqual({"from", "through", "prepared", "unprepared", "review", "items", "next"}, set(report.data))
+        self.assertEqual((report.data["from"], report.data["through"]), (today.isoformat(), (today + timedelta(days=6)).isoformat()))
+        self.assertEqual((report.data["prepared"], report.data["unprepared"], report.data["review"]), (3, 1, 1))
+        self.assertEqual(report.data["items"], [
+            {"material": self.material.pk, "name": self.material.name, "sku": "", "unit": "piece",
+             "known_quantity": "2.000", "known_records": 1, "missing_records": 1},
+            {"material": watched.pk, "name": watched.name, "sku": "GEL", "unit": "gram",
+             "known_quantity": None, "known_records": 0, "missing_records": 1},
+        ])
+        self.assertEqual(self.api.get(url, scope | {"after": self.material.pk}).data["items"], report.data["items"][1:])
+        self.assertEqual(Decimal(self.api.get(url, scope | {"days": 8}).data["items"][0]["known_quantity"]), 10)
+        south_report = self.api.get(url, scope | {"branch": south.pk})
+        self.assertEqual(Decimal(south_report.data["items"][0]["known_quantity"]), 9)
+        self.assertEqual(self.api.get(url, scope | {"days": 31}).status_code, 400)
+
+        self.api.force_authenticate(self.recipient)
+        self.assertEqual(self.api.get(url, scope).status_code, 200)
+        self.assertEqual(self.api.get(url, scope | {"branch": south.pk}).status_code, 404)
+        member = BusinessMember.objects.get(business=self.business, user=self.recipient)
+        member.crm_access["appointments"]["view"] = "own"
+        member.save(update_fields=["crm_access"])
+        self.assertEqual(self.api.get(url, scope).status_code, 403)
+        self.api.force_authenticate(self.reader)
+        self.assertEqual(self.api.get(url, scope).status_code, 403)
+        self.api.force_authenticate(self.foreign)
+        self.assertEqual(self.api.get(url, scope).status_code, 404)
+
+        self.api.force_authenticate(self.owner)
+        response = self.api.post(f"/api/appointments/{known}/cancel/", {"reason": "Synthetic cancellation"}, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        after = self.api.get(url, scope).data
+        self.assertEqual(after["prepared"], 2)
+        self.assertIsNone(after["items"][0]["known_quantity"])
+        self.assertEqual({model: model.objects.count() for model in models}, before)
 
     @override_settings(MEDICAL_DATA_KEYS={"test": key(7)}, MEDICAL_DATA_ACTIVE_KEY_ID="test", MEDICAL_IDENTITY_INDEX_KEY=key(8))
     def test_owner_can_select_approved_template_without_a_clinical_role(self):
