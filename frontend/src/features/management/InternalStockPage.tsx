@@ -24,15 +24,15 @@ import { StockReceiptPreviewDialog } from "./StockReceiptPreviewDialog";
 import { StockReceiptFiles } from "./StockReceiptFiles";
 import { StockReceiptExpiryEditor, StockReceiptMetadataEditor, StockReceiptOpeningEditor } from "./StockReceiptExpiryEditor";
 import { StockTransferDispatchDialog, StockTransferSuggestionsDialog, StockTransfersDialog } from "./StockTransfersDialog";
-import { CursorButtons, MaterialEditor, MaterialGTINEditor, MaterialManufacturerEditor, MovementList, PurchasePackagingEditor, StockCountEditor,
-  stockAmount, type ReceiptDocumentDraft } from "./StockForms";
+import { CursorButtons, MaterialEditor, MaterialGTINEditor, MaterialManufacturerEditor, MaterialStorageInstruction,
+  MovementList, PurchasePackagingEditor, StockCountEditor, stockAmount, type ReceiptDocumentDraft } from "./StockForms";
 
 type Editor = { kind: "add" | "count" | "count-review" | "receipt-preview" | "barcode-receipt" | "transfers" } |
   ({ kind: "receipt-document" } & ReceiptDocumentDraft) |
   { kind: "transfer"; material: StockMaterial; suggestion?: StockTransferSuggestion } |
   { kind: "count-drafts"; material: Pick<StockMaterial, "id" | "name" | "unit">; draft?: Id } |
   { kind: "history" | "purchase-prices" | "purchase-simulation" | "receipt" | "transfer-suggestions" | "purchase-packaging" | "manufacturer" |
-    "label" | "branch-limits" | "material-documents" | "gtin"; material: StockMaterial };
+    "label" | "branch-limits" | "material-documents" | "gtin" | "storage-instruction"; material: StockMaterial };
 
 function stockId(value: string | null) {
   const id = Number(value);
@@ -88,6 +88,7 @@ export function InternalStockPage({ business, timezone }: { business: Id; timezo
       canViewPurchasePrices={context.data.can_view_receipt_cost === true}
       canManageManufacturer={context.data.can_manage_manufacturer_details === true}
       canManageGTIN={context.data.can_manage_gtin === true}
+      canManageStorageInstruction={context.data.can_manage_storage_instruction === true}
       canAddReceiptCost={context.data.can_add_receipt_cost === true} canAddReceiptSupplier={context.data.can_add_receipt_supplier === true}
       canRequireReceiptLot={context.data.can_require_receipt_lot === true}
       canManagePurchasePackaging={context.data.can_manage_purchase_packaging === true}
@@ -124,11 +125,12 @@ function StockExternalReceiptWorkspace({ business, branch, branches, timezone, c
 }
 
 function StockCatalog({ business, timezone, branch, branches, categories, canManage, canViewFiles, canViewPurchasePrices,
-  canManageManufacturer, canManageGTIN, canAddReceiptDetails,
+  canManageManufacturer, canManageGTIN, canManageStorageInstruction, canAddReceiptDetails,
   canAddReceiptCost, canAddReceiptSupplier, canRequireReceiptLot, canManagePurchasePackaging, canCountLots,
   label, clearLabel, canUseLabels, canManageLimits, setBranch }: {
   business: Id; timezone?: string; branch: Id; branches: { id: Id; name: string }[]; categories: string[]; canManage: boolean;
   canViewFiles?: boolean; canViewPurchasePrices: boolean; canManageManufacturer: boolean; canManageGTIN: boolean;
+  canManageStorageInstruction: boolean;
   canAddReceiptDetails: boolean; canAddReceiptCost: boolean; canAddReceiptSupplier: boolean;
   canRequireReceiptLot: boolean; canManagePurchasePackaging: boolean; canCountLots: boolean; setBranch: (id: Id) => void;
   label?: string; clearLabel: () => void; canUseLabels: boolean; canManageLimits: boolean;
@@ -240,6 +242,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
               onSelect: () => setEditor({ kind: "manufacturer", material: row }) }] : []),
             ...(canManageGTIN ? [{ key: "gtin", label: "GTIN", icon: Barcode,
               onSelect: () => setEditor({ kind: "gtin", material: row }) }] : []),
+            ...(row.storage_instruction ? [{ key: "storage-instruction", label: t("stock.storageInstruction.title"), icon: FileText,
+              onSelect: () => setEditor({ kind: "storage-instruction", material: row }) }] : []),
             ...(canManageLimits ? [{ key: "branch-limits", label: t("stock.limits.title"), icon: SlidersHorizontal,
               onSelect: () => setEditor({ kind: "branch-limits", material: row }) }] : []),
             ...(canManage ? [{ key: "receipt", label: t("stock.receipt"), icon: PackagePlus, onSelect: () => setEditor({ kind: "receipt", material: row }) }] : []),
@@ -276,6 +280,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
       branch={branch} material={editor.material} onClose={close} />}
     {canManageGTIN && editor?.kind === "gtin" && <MaterialGTINEditor business={business}
       branch={branch} material={editor.material} onClose={close} />}
+    {editor?.kind === "storage-instruction" && <MaterialStorageInstruction business={business}
+      branch={branch} material={editor.material} canEdit={canManageStorageInstruction} onClose={close} />}
     {canManage && editor?.kind === "receipt" && <StockCountEditor key={`${canAddReceiptDetails}:${canAddReceiptCost}:${canAddReceiptSupplier}`}
       business={business} branch={branch} rows={[editor.material]} kind="receipt"
       canAddReceiptDetails={canAddReceiptDetails} canAddReceiptCost={canAddReceiptCost}

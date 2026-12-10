@@ -9,8 +9,10 @@ import { Button } from "../../components/ui/Button";
 import { useActionConfirm } from "../../components/actions/ActionConfirmProvider";
 import { useNotification } from "../../components/notifications/NotificationProvider";
 import { Input } from "../../components/ui/Input";
+import { Modal } from "../../components/ui/Modal";
 import { Select } from "../../components/ui/Select";
 import { ErrorState, LoadingState } from "../../components/ui/StateViews";
+import { Textarea } from "../../components/ui/Textarea";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 import { formatDate, formatDateTime } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
@@ -184,6 +186,45 @@ export function MaterialGTINEditor({ business, branch, material, onClose }: {
     <Input label="GTIN" inputMode="numeric" autoComplete="off" aria-describedby="stock-gtin-hint"
       value={number} onChange={event => setNumber(event.target.value)} />
     <p id="stock-gtin-hint" className="text-sm text-platforma-subtle">{t("stock.gtin.hint")}</p>
+  </FormShell>;
+}
+
+export function MaterialStorageInstruction({ business, branch, material, canEdit, onClose }: {
+  business: Id; branch: Id; material: StockMaterial; canEdit: boolean; onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const saved = material.storage_instruction;
+  const [instructions, setInstructions] = useState(saved?.instructions ?? "");
+  const [source, setSource] = useState(saved?.source ?? "");
+  const key = useStockKey();
+  const error = useStockError();
+  const title = t("stock.storageInstruction.title");
+  if (!canEdit) {
+    return <Modal open title={title} onClose={onClose}>
+      <h3 className="break-words font-semibold">{material.name}</h3>
+      {saved?.instructions ? <dl className="mt-4 space-y-3 text-sm">
+        <div>
+          <dt className="font-semibold">{t("stock.storageInstruction.instructions")}</dt>
+          <dd className="whitespace-pre-wrap break-words">{saved.instructions}</dd>
+        </div>
+        <div>
+          <dt className="font-semibold">{t("stock.storageInstruction.source")}</dt>
+          <dd className="break-words">{saved.source}</dd>
+        </div>
+      </dl> : <p className="mt-4 text-sm text-platforma-subtle">{t("stock.storageInstruction.empty")}</p>}
+    </Modal>;
+  }
+  const changed = instructions.trim() !== (saved?.instructions ?? "") || source.trim() !== (saved?.source ?? "");
+  return <FormShell title={title} onClose={onClose} canSubmit={changed} dirty={changed}
+    queryKeys={["stock"]} errorMessage={error} save={() => {
+      const values = { instructions: instructions.trim(), source: source.trim(), expected_revision: saved?.revision ?? 0 };
+      return stockApi.saveStorageInstruction({ business, branch, material: material.id }, values, key(values));
+    }}>
+    <p className="break-words font-semibold">{material.name}</p>
+    <Textarea label={t("stock.storageInstruction.instructions")} rows={3} maxLength={500} value={instructions}
+      onChange={event => setInstructions(event.target.value)} />
+    <Input label={t("stock.storageInstruction.source")} maxLength={160} value={source}
+      onChange={event => setSource(event.target.value)} />
   </FormShell>;
 }
 

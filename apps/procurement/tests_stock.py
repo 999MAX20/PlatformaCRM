@@ -37,7 +37,7 @@ from .models import PurchaseRequest
 from .stock_consumption_outbox import EVENT_TYPE, replay_consumption_audit
 from .stock_models import (
     StockExternalAuthority, StockLotAllocation, StockMaterialBranchLimits, StockMaterialGTIN, StockMaterialLabel,
-    StockMaterialManufacturer,
+    StockMaterialManufacturer, StockMaterialStorageInstruction,
     StockMovement, StockReceiptDetails,
     StockReceiptSupplier, StockReturnSource,
 )
@@ -217,6 +217,62 @@ class InternalStockTests(TestCase):
         self.assertEqual([(event.metadata["before"]["number"], event.metadata["after"]["number"]) for event in audit],
                          [("", number), (number, "4006381333931"), ("4006381333931", "")])
         self.assertEqual({model: model.objects.count() for model in before}, before)
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_catalog_storage_instruction_tracks_source_without_changing_stock(self):
+        material = self.add(initial="2")["id"]
+        instructions = "Use original packaging.\nKeep away from direct light."
+        source = "Synthetic maker instructions rev. 4"
+        before = self.row(material)
+        frozen = {model: model.objects.count() for model in (StockMovement, StockReceiptDetails, Payment, FinancialEvent)}
+
+        def save(text, reference, version, **kwargs):
+            return self.post(f"{material}/storage-instruction/", self.scope | {
+                "instructions": text, "source": reference, "expected_revision": version,
+            }, **kwargs)
+
+        empty = {"instructions": "", "source": "", "revision": 0}
+        self.assertEqual(before["storage_instruction"], empty)
+        save(instructions, "", 0, expect=400)
+        save("", source, 0, expect=400)
+        save(instructions, "two\nlines", 0, expect=400)
+        self.assertFalse(StockMaterialStorageInstruction.objects.exists())
+        saved = save(instructions, source, 0, key="storage-source", expect=200)
+        self.assertEqual(saved, {"instructions": instructions, "source": source, "revision": 1})
+        self.assertEqual(save(instructions, source, 0, key="storage-source", expect=200), saved)
+        self.assertEqual(save(instructions, source, 1, expect=200), saved)
+        save(instructions, "Outdated", 0, expect=409)
+        self.assertEqual(self.row(material, branch=self.other_branch.pk)["storage_instruction"], saved)
+        self.assertNotIn("storage_instruction", self.row(material, purpose="receipt_match"))
+
+        member = BusinessMember.objects.get(business=self.business, user=self.doctor)
+        member.crm_access = {"clinic_services": {"view": "business"}}
+        member.save(update_fields=["crm_access"])
+        self.api.force_authenticate(self.doctor)
+        self.assertEqual(self.row(material)["storage_instruction"], saved)
+        self.assertFalse(self.api.get("/api/stock/context/", {"business": self.business.pk}).data[
+            "can_manage_storage_instruction"])
+        save(instructions, "Reader cannot change source", 1, expect=403)
+        self.assertEqual(self.api.get("/api/stock/", self.scope | {"branch": self.other_branch.pk}).status_code, 404)
+        member.crm_access["clinic_services"]["update"] = "business"
+        member.save(update_fields=["crm_access"])
+        save(instructions, "Editor of one branch", 1, expect=403)
+        self.api.force_authenticate(self.foreign)
+        save(instructions, "Foreign", 1, expect=404)
+
+        self.api.force_authenticate(self.owner)
+        with patch("apps.procurement.stock.storage_instruction_available", return_value=False):
+            self.assertNotIn("storage_instruction", self.row(material))
+            save("", "", 1, expect=409)
+        self.assertEqual(save("", "", 1, expect=200), empty | {"revision": 2})
+        after = self.row(material)
+        self.assertEqual({key: value for key, value in before.items() if key != "storage_instruction"},
+                         {key: value for key, value in after.items() if key != "storage_instruction"})
+        audit = AuditLog.objects.filter(metadata__kind="stock_material_storage_instruction_changed").order_by("pk")
+        self.assertEqual([(entry.metadata["before"]["source"], entry.metadata["after"]["source"]) for entry in audit],
+                         [("", source), (source, "")])
+        self.assertTrue(all(entry.actor_id == self.owner.pk for entry in audit))
+        self.assertEqual({model: model.objects.count() for model in frozen}, frozen)
 
     def test_purchase_simulation_uses_current_branch_stock_and_creates_no_records(self):
         material = self.post("", self.scope | {"name": "Compound", "sku": "SIM", "unit": "gram", "initial": "2.5"})["id"]

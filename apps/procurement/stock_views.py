@@ -204,6 +204,23 @@ class GTINInput(BranchScope):
         return value
 
 
+class StorageInstructionInput(BranchScope):
+    expected_revision = serializers.IntegerField(min_value=0, max_value=2147483647)
+    instructions = serializers.CharField(max_length=500, allow_blank=True)
+    source = serializers.CharField(max_length=160, allow_blank=True)
+
+    def validate_instructions(self, value):
+        value = value.replace("\r\n", "\n")
+        if any(line and not line.isprintable() for line in value.split("\n")):
+            raise ValidationError("stock_storage_instruction_text")
+        return value
+
+    def validate_source(self, value):
+        if value and not value.isprintable():
+            raise ValidationError("stock_storage_instruction_text")
+        return value
+
+
 class LotRemovalInput(StrictSerializer):
     receipt_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
     quantity = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=Decimal("0.001"))
@@ -334,6 +351,7 @@ class StockViewSet(viewsets.GenericViewSet):
                             headers={"Cache-Control": "private, no-store"})
         include_manufacturer = not receipt_matching and stock.manufacturer_details_available()
         include_gtin = not receipt_matching and stock.gtin_details_available()
+        include_storage_instruction = not receipt_matching and stock.storage_instruction_available()
         rows = stock.material_rows(business, branch, search=data["search"], category=data["category"],
                                   after=data["after"], label=data.get("label"), barcode=data.get("barcode"),
                                   include_manufacturer=include_manufacturer, include_gtin=include_gtin)
@@ -349,10 +367,12 @@ class StockViewSet(viewsets.GenericViewSet):
             rows = rows.select_related("manufacturer_details")
         if include_gtin:
             rows = rows.select_related("gtin_details")
+        if include_storage_instruction:
+            rows = rows.select_related("storage_instruction")
         rows = stock.with_branch_limits(rows, branch)
         return Response(stock.page(rows, lambda row: stock.catalog_material_item(row,
                             include_purchase_packaging=include_packaging, include_manufacturer=include_manufacturer,
-                            include_gtin=include_gtin)),
+                            include_gtin=include_gtin, include_storage_instruction=include_storage_instruction)),
                         headers={"Cache-Control": "private, no-store"} if barcode_lookup or "label" in data else None)
 
     @action(detail=True, methods=["get", "post"], url_path="label")
@@ -417,6 +437,16 @@ class StockViewSet(viewsets.GenericViewSet):
         return self.command(business, "save_gtin", data | {"material": material_id},
             lambda: stock.save_gtin(actor=actor, business=business, branch=branch, material_id=material_id,
                 expected_revision=data["expected_revision"], number=data["number"]))
+
+    @action(detail=True, methods=["post"], url_path="storage-instruction")
+    def storage_instruction(self, request, pk=None):
+        material_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807).run_validation(pk)
+        data = validated(StorageInstructionInput, request.data)
+        actor, business, branch = self.scoped(data)
+        stock.assert_storage_instruction_access(actor, business, branch)
+        return self.command(business, "save_storage_instruction", data | {"material": material_id},
+            lambda: stock.save_storage_instruction(actor=actor, business=business, branch=branch, material_id=material_id,
+                expected_revision=data["expected_revision"], instructions=data["instructions"], source=data["source"]))
 
     @action(detail=True, methods=["post"], url_path="purchase-simulation")
     def purchase_simulation(self, request, pk=None):

@@ -39,6 +39,13 @@ class StockMaterialGTIN(models.Model):
     revision = models.PositiveIntegerField(default=1)
 
 
+class StockMaterialStorageInstruction(models.Model):
+    material = models.OneToOneField(StockMaterial, on_delete=models.PROTECT, related_name="storage_instruction")
+    instructions = models.CharField(max_length=500, blank=True)
+    source = models.CharField(max_length=160, blank=True)
+    revision = models.PositiveIntegerField(default=1)
+
+
 class StockMaterialLabel(models.Model):
     material = models.OneToOneField(StockMaterial, on_delete=models.PROTECT, related_name="internal_label")
     code = models.UUIDField(default=uuid4, unique=True, editable=False)

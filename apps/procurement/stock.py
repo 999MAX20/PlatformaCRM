@@ -25,7 +25,8 @@ from .stock_consumption_outbox import record_consumption_delivery
 from .stock_models import (
     LOT_STOCK_IN, StockExternalAuthority, StockLotAllocation, StockMaterial, StockMaterialBranchLimits, StockMaterialGTIN,
     StockMaterialLabel,
-    StockMaterialLotRequirement, StockMaterialManufacturer, StockMaterialPurchasePackaging, StockMovement,
+    StockMaterialLotRequirement, StockMaterialManufacturer, StockMaterialPurchasePackaging,
+    StockMaterialStorageInstruction, StockMovement,
     StockReceiptDetails, StockReceiptSupplier,
 )
 from .stock_lots import (
@@ -117,6 +118,10 @@ def gtin_details_available():
     return StockMaterialGTIN._meta.db_table in connection.introspection.table_names()
 
 
+def storage_instruction_available():
+    return StockMaterialStorageInstruction._meta.db_table in connection.introspection.table_names()
+
+
 def material_labels_available():
     return StockMaterialLabel._meta.db_table in connection.introspection.table_names()
 
@@ -178,6 +183,7 @@ def inventory_context(actor, business):
             "can_manage_purchase_packaging": can_manage_shared_catalog and purchase_packaging_available(),
             "can_manage_manufacturer_details": can_manage_shared_catalog and manufacturer_details_available(),
             "can_manage_gtin": can_manage_shared_catalog and gtin_details_available(),
+            "can_manage_storage_instruction": can_manage_shared_catalog and storage_instruction_available(),
             "can_use_material_labels": not external_authority and material_labels_available(),
             "can_manage_branch_limits": can_manage and branch_limits_available(),
             "can_add_receipt_supplier": can_add_details and receipt_suppliers_available(),
@@ -290,7 +296,14 @@ def gtin_data(details):
     return {"number": details.number, "revision": details.revision} if details else {"number": "", "revision": 0}
 
 
-def catalog_material_item(material, *, include_purchase_packaging=False, include_manufacturer=False, include_gtin=False):
+def storage_instruction_data(instruction):
+    return {"instructions": instruction.instructions, "source": instruction.source, "revision": instruction.revision} if instruction else {
+        "instructions": "", "source": "", "revision": 0,
+    }
+
+
+def catalog_material_item(material, *, include_purchase_packaging=False, include_manufacturer=False, include_gtin=False,
+                          include_storage_instruction=False):
     item = material_item(material)
     if hasattr(material, "usable"):
         item["quantity_without_expired_lots"] = str(max(material.usable or ZERO, ZERO))
@@ -303,6 +316,8 @@ def catalog_material_item(material, *, include_purchase_packaging=False, include
         item["manufacturer_details"] = manufacturer_data(getattr(material, "manufacturer_details", None))
     if include_gtin:
         item["gtin_details"] = gtin_data(getattr(material, "gtin_details", None))
+    if include_storage_instruction:
+        item["storage_instruction"] = storage_instruction_data(getattr(material, "storage_instruction", None))
     selected_limits = getattr(material, "selected_branch_limits", ())
     if selected_limits:
         item["branch_limits"] = branch_limits_data(selected_limits[0])
@@ -686,6 +701,38 @@ def save_gtin(*, actor, business, branch, material_id, expected_revision, number
     after = gtin_data(current)
     write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=material, business=business,
         metadata={"kind": "stock_material_gtin_changed", "branch_id": branch.pk, "before": before, "after": after})
+    return CRMCommandResult(data=after, status_code=200, resource=material)
+
+
+def assert_storage_instruction_access(actor, business, branch):
+    assert_shared_catalog_edit(actor, business, branch)
+    if not storage_instruction_available():
+        raise InvalidTransition("Install the storage instructions schema to edit the material.")
+
+
+@transaction.atomic
+def save_storage_instruction(*, actor, business, branch, material_id, expected_revision, instructions, source):
+    assert_storage_instruction_access(actor, business, branch)
+    if bool(instructions) != bool(source):
+        field = "source" if instructions else "instructions"
+        raise ValidationError({field: "stock_storage_instruction_pair"})
+    material = get_object_or_404(StockMaterial.objects.select_for_update(), business=business, pk=material_id)
+    current = StockMaterialStorageInstruction.objects.filter(material=material).first()
+    before = storage_instruction_data(current)
+    if expected_revision != before["revision"]:
+        raise StaleStock()
+    if (instructions, source) == (before["instructions"], before["source"]):
+        return CRMCommandResult(data=before, status_code=200, resource=material)
+    if current is None:
+        current = StockMaterialStorageInstruction.objects.create(material=material, instructions=instructions, source=source)
+    else:
+        current.instructions = instructions
+        current.source = source
+        current.revision += 1
+        current.save(update_fields=["instructions", "source", "revision"])
+    after = storage_instruction_data(current)
+    write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=material, business=business,
+        metadata={"kind": "stock_material_storage_instruction_changed", "branch_id": branch.pk, "before": before, "after": after})
     return CRMCommandResult(data=after, status_code=200, resource=material)
 
 
