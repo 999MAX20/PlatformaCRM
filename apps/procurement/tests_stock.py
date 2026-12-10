@@ -192,6 +192,66 @@ class InternalStockTests(TestCase):
         self.assertFalse(Payment.objects.exists())
         self.assertFalse(FinancialEvent.objects.exists())
 
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_material_purchase_price_history_filters_before_paging_and_rechecks_cost_access(self):
+        material = self.add(name="Shared name", sku="PRICE", initial="0")["id"]
+        duplicate = self.add(name="Shared name", sku="OTHER", initial="0")["id"]
+        receipts = []
+        for index, price in enumerate(("12.50", "0", None), start=1):
+            values = {"lot_code": f"LOT-{index}"}
+            if price is not None:
+                values["unit_cost"] = price
+            line = self.line(material, "2") | {"receipt_details": values}
+            receipts.append(self.post("movements/", self.scope | {"kind": "receipt", "lines": [line]})["items"][0]["id"])
+        self.post("movements/", self.scope | {"kind": "receipt", "lines": [self.line(duplicate, "1")]})
+        stock.post_movements(actor=self.owner, business=self.business, branch=self.other_branch,
+            kind=StockMovement.Kinds.RECEIPT, lines=[{"material": material, "quantity": Decimal(1),
+                "revision": 0, "receipt_details": {"unit_cost": Decimal("3"), "lot_code": "OTHER-BRANCH"}}])
+        transfer = StockMovement.objects.create(material_id=material, branch=self.branch,
+            kind=StockMovement.Kinds.TRANSFER_IN, previous=6, quantity=7, lot_tracking=True)
+        StockReceiptDetails.objects.create(movement=transfer, unit_cost=Decimal("17.50"), currency="KZT", lot_code="TRANSFER")
+        StockMovement.objects.bulk_create([
+            StockMovement(material_id=material, branch=self.branch, kind=StockMovement.Kinds.COUNT,
+                          previous=7, quantity=7, lot_tracking=True)
+            for _ in range(51)
+        ])
+        path = f"/api/stock/{material}/history/"
+        scope = self.scope | {"purchase_prices": "true"}
+        before = {model: model.objects.count() for model in (StockMovement, AuditLog, Payment, FinancialEvent)}
+        self.assertNotIn(receipts[0], [item["id"] for item in self.api.get(path, self.scope).data["items"]])
+        priced = self.api.get(path, scope)
+        self.assertEqual(priced.status_code, 200, priced.data)
+        self.assertEqual(priced["Cache-Control"], "private, no-store")
+        self.assertEqual([item["id"] for item in priced.data["items"]], receipts[::-1])
+        values = [item["receipt_details"] for item in priced.data["items"]]
+        self.assertEqual((values[0]["unit_cost"], values[0]["currency"]), (None, None))
+        self.assertEqual((Decimal(values[1]["unit_cost"]), values[1]["currency"]), (Decimal(0), "KZT"))
+        self.assertEqual((Decimal(values[2]["unit_cost"]), values[2]["currency"]), (Decimal("12.50"), "KZT"))
+        self.assertEqual([item["id"] for item in self.api.get(path, scope | {"before": receipts[1]}).data["items"]], receipts[:1])
+        self.assertEqual(self.api.get(path, scope | {"movement": transfer.pk}).data["items"], [])
+        exact = self.api.get(path, self.scope | {"movement": receipts[0]})
+        self.assertEqual(exact.data["items"], priced.data["items"][-1:])
+        other = self.api.get(path, scope | {"branch": self.other_branch.pk}).data["items"]
+        self.assertEqual([row["receipt_details"]["lot_code"] for row in other], ["OTHER-BRANCH"])
+
+        reader = BusinessMember.objects.get(business=self.business, user=self.doctor)
+        reader.crm_access = {"clinic_services": {"view": "business"}, "payments": {"view": "business"},
+                             "sensitive_fields": {"view_all": "business"}}
+        reader.save(update_fields=["crm_access"])
+        self.api.force_authenticate(self.doctor)
+        context = {"business": self.business.pk}
+        self.assertTrue(self.api.get("/api/stock/context/", context).data["can_view_receipt_cost"])
+        self.assertEqual(self.api.get(path, scope).status_code, 200)
+        self.assertEqual(self.api.get(path, scope | {"branch": self.other_branch.pk}).status_code, 404)
+        reader.crm_access.pop("sensitive_fields")
+        reader.save(update_fields=["crm_access"])
+        self.assertFalse(self.api.get("/api/stock/context/", context).data["can_view_receipt_cost"])
+        self.assertEqual(self.api.get(path, scope).status_code, 403)
+        self.assertNotIn("unit_cost", self.api.get(path, self.scope | {"movement": receipts[0]}).data["items"][0]["receipt_details"])
+        self.api.force_authenticate(self.foreign)
+        self.assertEqual(self.api.get(path, scope).status_code, 404)
+        self.assertEqual({model: model.objects.count() for model in before}, before)
+
     def test_opening_count_receipt_history_branch_and_idempotency(self):
         material = self.add(key="same-create")["id"]
         self.assertEqual(self.add(key="same-create")["id"], material)

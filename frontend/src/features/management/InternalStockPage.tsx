@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRightLeft, Barcode, CalendarClock, ClipboardList, FileText, FileUp, History, Package, PackagePlus, Plus, QrCode, SlidersHorizontal } from "lucide-react";
+import { ArrowRightLeft, Barcode, CalendarClock, ClipboardList, FileText, FileUp, History, Package, PackagePlus, Plus, QrCode, SlidersHorizontal, Tags } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { stockApi, stockExpiryPath, type StockMaterial } from "../../api/stock";
+import { stockApi, stockExpiryPath, stockMovementHref, type StockMaterial } from "../../api/stock";
 import { ActionMenu } from "../../components/ui/ActionMenu";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
@@ -27,7 +27,7 @@ import { CursorButtons, MaterialEditor, MovementList, PurchasePackagingEditor, S
 
 type Editor = { kind: "add" | "count" | "receipt-preview" | "barcode-receipt" | "transfers" } |
   ({ kind: "receipt-document" } & ReceiptDocumentDraft) |
-  { kind: "history" | "receipt" | "count-drafts" | "transfer" | "purchase-packaging" | "label" | "branch-limits" | "material-documents"; material: StockMaterial };
+  { kind: "history" | "purchase-prices" | "receipt" | "count-drafts" | "transfer" | "purchase-packaging" | "label" | "branch-limits" | "material-documents"; material: StockMaterial };
 
 function stockId(value: string | null) {
   const id = Number(value);
@@ -80,6 +80,7 @@ export function InternalStockPage({ business, timezone }: { business: Id; timezo
   return <div className="space-y-5">
     {branch ? <StockCatalog key={`${business}:${branch.id}:${label ?? ""}`} business={business} timezone={timezone} branch={branch.id} branches={branches} categories={categories}
       canManage={canManage} canViewFiles={canViewFiles} canAddReceiptDetails={context.data.can_add_receipt_details === true}
+      canViewPurchasePrices={context.data.can_view_receipt_cost === true}
       canAddReceiptCost={context.data.can_add_receipt_cost === true} canAddReceiptSupplier={context.data.can_add_receipt_supplier === true}
       canRequireReceiptLot={context.data.can_require_receipt_lot === true}
       canManagePurchasePackaging={context.data.can_manage_purchase_packaging === true}
@@ -115,11 +116,11 @@ function StockExternalReceiptWorkspace({ business, branch, branches, timezone, c
   </section>;
 }
 
-function StockCatalog({ business, timezone, branch, branches, categories, canManage, canViewFiles, canAddReceiptDetails,
+function StockCatalog({ business, timezone, branch, branches, categories, canManage, canViewFiles, canViewPurchasePrices, canAddReceiptDetails,
   canAddReceiptCost, canAddReceiptSupplier, canRequireReceiptLot, canManagePurchasePackaging, canCountLots,
   label, clearLabel, canUseLabels, canManageLimits, setBranch }: {
   business: Id; timezone?: string; branch: Id; branches: { id: Id; name: string }[]; categories: string[]; canManage: boolean;
-  canViewFiles?: boolean; canAddReceiptDetails: boolean; canAddReceiptCost: boolean; canAddReceiptSupplier: boolean;
+  canViewFiles?: boolean; canViewPurchasePrices: boolean; canAddReceiptDetails: boolean; canAddReceiptCost: boolean; canAddReceiptSupplier: boolean;
   canRequireReceiptLot: boolean; canManagePurchasePackaging: boolean; canCountLots: boolean; setBranch: (id: Id) => void;
   label?: string; clearLabel: () => void; canUseLabels: boolean; canManageLimits: boolean;
 }) {
@@ -208,6 +209,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
             { key: "history", label: t("stock.history"), icon: History, onSelect: () => setEditor({ kind: "history", material: row }) },
             ...(canViewFiles ? [{ key: "documents", label: t("stock.materialDocuments.title"), icon: FileText,
               onSelect: () => setEditor({ kind: "material-documents", material: row }) }] : []),
+            ...(canViewPurchasePrices ? [{ key: "purchase-prices", label: t("stock.purchasePrices.title"), icon: Tags,
+              onSelect: () => setEditor({ kind: "purchase-prices", material: row }) }] : []),
             ...(canUseLabels ? [{ key: "label", label: t("stock.label.title"), icon: QrCode,
               onSelect: () => setEditor({ kind: "label", material: row }) }] : []),
             { key: "count-drafts", label: t("stockCount.title"), icon: ClipboardList,
@@ -248,7 +251,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
       <p role="status" className="mb-3 text-sm">{t("stock.receiptFiles.posted")}</p>
       <StockReceiptFiles business={business} receipt={editor.receipt} canAdd draftFile={editor.file} />
     </Modal>}
-    {editor?.kind === "history" && <StockHistory business={business} branch={branch} timezone={timezone}
+    {(editor?.kind === "history" || editor?.kind === "purchase-prices") && <StockHistory business={business} branch={branch} timezone={timezone}
+      purchasePrices={editor.kind === "purchase-prices"} branchName={branches.find(item => item.id === branch)?.name}
       canViewFiles={canViewFiles} canAddFiles={canManage}
       materialId={editor.material.id} materialName={editor.material.name} onClose={close} />}
     {editor?.kind === "count-drafts" && <StockCountDraftsDialog business={business} branch={branch}
@@ -263,8 +267,9 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
   </section>;
 }
 
-function StockHistory({ business, branch, timezone, materialId, materialName, target, canViewFiles, canAddFiles, historical, onClose }: {
+function StockHistory({ business, branch, branchName, timezone, materialId, materialName, target, purchasePrices, canViewFiles, canAddFiles, historical, onClose }: {
   business: Id; branch: Id; timezone?: string; materialId: Id; materialName?: string;
+  branchName?: string; purchasePrices?: boolean;
   target?: { movement: Id; receipt?: Id }; canViewFiles?: boolean; canAddFiles: boolean; historical?: boolean; onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -272,11 +277,16 @@ function StockHistory({ business, branch, timezone, materialId, materialName, ta
   const [lot, setLot] = useState<{ id: Id; code: string | null }>();
   const [receiptEditor, setReceiptEditor] = useState<{ kind: "expiry" | "lotCode" | "supplier" | "opening"; id: Id }>();
   const receipt = target?.receipt ?? lot?.id;
-  const query = useQuery({ queryKey: ["stock", "history", business, branch, materialId, receipt, target?.movement, cursors.at(-1)],
+  const query = useQuery({
+    queryKey: ["stock", "history", business, branch, materialId, receipt, target?.movement, cursors.at(-1), purchasePrices],
     queryFn: ({ signal }) => stockApi.history(business, branch, materialId,
-      { before: cursors.at(-1) || undefined, receipt, movement: target?.movement }, signal) });
+      { before: cursors.at(-1) || undefined, receipt, movement: target?.movement, purchase_prices: purchasePrices || undefined }, signal),
+    gcTime: purchasePrices ? 0 : undefined,
+  });
   const name = materialName ?? query.data?.items[0]?.name;
-  return <><Modal open title={name ? `${t("stock.history")} · ${name}` : t("stock.history")} onClose={onClose}>
+  const title = t(purchasePrices ? "stock.purchasePrices.title" : "stock.history");
+  return <><Modal open title={name ? `${title} · ${name}` : title} onClose={onClose}>
+    {purchasePrices && branchName && <p className="mb-3 text-sm text-platforma-subtle">{branchName}</p>}
     {historical && <p className="mb-3 text-sm text-platforma-subtle">{t("stock.erpHistorical")}</p>}
     {target && receipt && <p className="mb-3 text-sm">{t("stock.receiptReference", { id: receipt })}</p>}
     {lot && <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -288,8 +298,12 @@ function StockHistory({ business, branch, timezone, materialId, materialName, ta
       </Button>
     </div>}
     {query.isPending ? <LoadingState /> : query.error ? <ErrorState error={query.error} onReadRetry={() => query.refetch()} /> : <>
-      <MovementList items={query.data?.items || []} timezone={timezone} materialId={materialId}
-        receiptActions={item => canViewFiles || item.can_clarify_expiry || item.can_clarify_lot_code ||
+      {purchasePrices && !query.data?.items.length ? <p className="text-sm text-platforma-subtle">{t("stock.purchasePrices.empty")}</p> :
+        <MovementList items={query.data?.items || []} timezone={timezone} materialId={materialId}
+        receiptActions={item => purchasePrices ? <Link className="platforma-focus-ring inline-flex min-h-11 items-center underline underline-offset-4"
+          to={stockMovementHref(branch, materialId, item.id, null)} onClick={onClose}>
+          {t("stock.receiptReference", { id: item.id })}
+        </Link> : canViewFiles || item.can_clarify_expiry || item.can_clarify_lot_code ||
           item.can_clarify_supplier || item.can_record_receipt_opening ? <div className="w-full min-w-0 space-y-1">
           {item.can_clarify_expiry && <Button type="button" variant="secondary"
             onClick={() => setReceiptEditor({ kind: "expiry", id: item.id })}>{t("stock.expiryClarification.action")}</Button>}
@@ -301,7 +315,7 @@ function StockHistory({ business, branch, timezone, materialId, materialName, ta
             onClick={() => setReceiptEditor({ kind: "opening", id: item.id })}>{t("stock.receiptOpening.action")}</Button>}
           {canViewFiles && <StockReceiptFiles business={business} receipt={item.id} canAdd={canAddFiles} />}
         </div> : null}
-        onLotHistory={target || lot ? undefined : (id, code) => { setLot({ id, code }); setCursors([0]); }} />
+        onLotHistory={target || lot || purchasePrices ? undefined : (id, code) => { setLot({ id, code }); setCursors([0]); }} />}
       <CursorButtons cursors={cursors} next={query.data?.next ?? null} previousPage={() => setCursors(current => current.slice(0, -1))} nextPage={cursor => setCursors(current => [...current, cursor])} />
     </>}
   </Modal>

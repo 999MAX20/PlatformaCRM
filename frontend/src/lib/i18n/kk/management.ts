@@ -139,6 +139,8 @@ export const management = {
   "stock.expiry.unitPrice": "Бірлігіне {amount}",
   "stock.receipt": "Кіріс",
   "stock.history": "Қозғалыстар",
+  "stock.purchasePrices.title": "Сатып алу бағаларының тарихы",
+  "stock.purchasePrices.empty": "Таңдалған филиалда бұл материал бойынша түсім әлі жоқ.",
   "stock.post": "Өткізу",
   "stock.materials": "Материалдар",
   "stock.used": "Пайдаланылған материалдар",

@@ -158,6 +158,7 @@ def inventory_context(actor, business):
     external_authority = external_authority_enabled(business)
     can_manage = can_prepare and not external_authority
     can_add_details = can_manage and receipt_details_enabled(business)
+    can_view_receipt_cost = receipt_cost_visible(actor, business)
     return {"branches": list(accessible_branches(actor, business, active_only=True).order_by("name", "id").values("id", "name")),
             "can_manage": can_manage, "can_add_receipt_details": can_add_details,
             "external_authority": external_authority, "can_prepare_receipt": can_prepare,
@@ -166,7 +167,7 @@ def inventory_context(actor, business):
             "can_use_material_labels": not external_authority and material_labels_available(),
             "can_manage_branch_limits": can_manage and branch_limits_available(),
             "can_add_receipt_supplier": can_add_details and receipt_suppliers_available(),
-            "can_view_receipt_files": receipt_cost_visible(actor, business),
+            "can_view_receipt_files": can_view_receipt_cost, "can_view_receipt_cost": can_view_receipt_cost,
             "can_count_lots": can_manage and lot_tracking_enabled(business),
             "can_add_receipt_cost": can_add_details and receipt_cost_manageable(actor, business),
             "categories": list(StockMaterial.objects.filter(business=business).exclude(category="")
@@ -357,11 +358,15 @@ def lot_allocations_for_history(row, can_see_cost=False):
     ]
 
 
-def material_history(actor, business, branch, material_id, before, *, receipt_id=None, movement_id=None):
+def material_history(actor, business, branch, material_id, before, *, receipt_id=None, movement_id=None, purchase_prices=False):
     from .stock_transfers import receipt_origins
 
+    if purchase_prices and not receipt_cost_visible(actor, business):
+        raise PermissionDenied("Financial access is required for purchase prices.")
     material = get_object_or_404(StockMaterial, business=business, pk=material_id)
     rows = StockMovement.objects.filter(branch=branch, material=material).select_related("material", "actor")
+    if purchase_prices:
+        rows = rows.filter(kind=StockMovement.Kinds.RECEIPT)
     allocations = None
     if receipt_id is not None:
         receipt = get_object_or_404(StockReceiptDetails, movement_id=receipt_id, movement__branch=branch,
@@ -376,9 +381,9 @@ def material_history(actor, business, branch, material_id, before, *, receipt_id
         metadata__kind=RECEIPT_PACKAGING_AUDIT_KIND,
     )
     rows = rows.annotate(receipt_packaging=Subquery(packaging.values("metadata")[:1]))
-    if receipt_id is None and not lot_tracking_enabled(business):
+    if not purchase_prices and receipt_id is None and not lot_tracking_enabled(business):
         return page(rows, movement_item)
-    can_see_cost = receipt_cost_visible(actor, business)
+    can_see_cost = purchase_prices or receipt_cost_visible(actor, business)
     supplier_available = receipt_suppliers_available()
     if supplier_available:
         rows = rows.select_related("receipt_supplier")

@@ -139,6 +139,8 @@ export const management = {
   "stock.expiry.unitPrice": "{amount} за ед.",
   "stock.receipt": "Поступление",
   "stock.history": "Движения",
+  "stock.purchasePrices.title": "История закупочных цен",
+  "stock.purchasePrices.empty": "В выбранном филиале ещё нет приходов этого материала.",
   "stock.post": "Провести",
   "stock.materials": "Материалы",
   "stock.used": "Использованные материалы",

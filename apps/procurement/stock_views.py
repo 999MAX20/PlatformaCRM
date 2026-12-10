@@ -47,6 +47,7 @@ class HistoryScope(BranchScope):
     before = serializers.IntegerField(min_value=1, required=False)
     receipt = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
     movement = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
+    purchase_prices = serializers.BooleanField(default=False)
 
 
 class LotsScope(BranchScope):
@@ -350,7 +351,8 @@ class StockViewSet(viewsets.GenericViewSet):
         actor, business, branch = self.scoped(data)
         stock.assert_catalog(actor, business, Actions.VIEW)
         history = stock.material_history(actor, business, branch, pk, data.get("before"),
-                                         receipt_id=data.get("receipt"), movement_id=data.get("movement"))
+                                         receipt_id=data.get("receipt"), movement_id=data.get("movement"),
+                                         purchase_prices=data["purchase_prices"])
         return Response(history, headers={"Cache-Control": "private, no-store"})
 
     @action(detail=True, methods=["post"], url_path="purchase-packaging")

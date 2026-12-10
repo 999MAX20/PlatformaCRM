@@ -139,6 +139,8 @@ export const management = {
   "stock.expiry.unitPrice": "{amount} per unit",
   "stock.receipt": "Receipt",
   "stock.history": "Movements",
+  "stock.purchasePrices.title": "Purchase price history",
+  "stock.purchasePrices.empty": "This material has no receipts at the selected branch.",
   "stock.post": "Post",
   "stock.materials": "Materials",
   "stock.used": "Materials used",
