@@ -19,6 +19,7 @@ class MaterialPreparationInput(serializers.Serializer):
 class StockPreparationInput(serializers.Serializer):
     branch = serializers.IntegerField(min_value=1)
     lines = MaterialPreparationInput(many=True, min_length=1, max_length=50)
+    kit_version = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
 
 
 class BookingPreparationInput(serializers.Serializer):

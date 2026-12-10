@@ -1,4 +1,6 @@
 from datetime import datetime, time, timedelta
+from decimal import Decimal
+from unittest.mock import patch
 from uuid import uuid4
 
 from django.test import TestCase, override_settings
@@ -8,12 +10,13 @@ from rest_framework.test import APIClient
 from apps.accounts.models import User
 from apps.branches.models import BranchAccess
 from apps.businesses.models import BusinessMember, BusinessRole, RolePermission
+from apps.core.models import AuditLog
 from apps.medical.common_template_services import save_common_template_draft, submit_common_template
 from apps.medical.models import MedicalDocument, MedicalRoleAssignment
 from apps.medical.template_reviews import decide_template_review
 from apps.medical.tests_patient_services import key
-from apps.payments.models import Payment
-from apps.procurement.stock_models import StockMaterial, StockMovement
+from apps.payments.models import FinancialEvent, Payment
+from apps.procurement.stock_models import StockMaterial, StockMovement, StockServiceKitVersion
 
 from .models import Appointment, AppointmentBookingPreparation
 from .tests_waitlist import ZONE, seed_waitlist_clinic
@@ -52,14 +55,14 @@ class BookingPreparationTests(TestCase):
         self.api = APIClient()
         self.api.force_authenticate(self.owner)
 
-    def book(self, preparation, key="prepare-training"):
+    def book(self, preparation, key="prepare-training", **fields):
         start = datetime.combine(self.day, time(10), tzinfo=ZONE)
         return self.api.post("/api/appointments/create-record-with-preparation/", {
             "business": self.business.pk, "client": self.north["patient"].pk, "branch": self.north["branch"].pk,
             "resource": self.north["doctor"].pk, "service": self.service.pk, "start_at": start.isoformat(),
             "calendar_booking": {"room": self.north["room"].pk, "end_at": (start + timedelta(minutes=30)).isoformat()},
             "booking_preparation": preparation,
-        }, format="json", HTTP_IDEMPOTENCY_KEY=key)
+        } | fields, format="json", HTTP_IDEMPOTENCY_KEY=key)
 
     def preparation(self):
         return {
@@ -187,6 +190,88 @@ class BookingPreparationTests(TestCase):
         self.assertEqual(self.api.post(route, data, format="json", HTTP_IDEMPOTENCY_KEY="consume-prepared").data, saved.data)
         self.assertNotIn("materials", self.get_preparation(visit).data)
         self.assertEqual(StockMovement.objects.get(appointment_id=visit).quantity, 8)
+
+    def test_versioned_kit_prepares_exact_visit_and_audits_adjusted_consumption(self):
+        second = StockMaterial.objects.create(business=self.business, name="Training gauze", unit="piece")
+        second_opening = StockMovement.objects.create(material=second, branch=self.north["branch"],
+            actor=self.owner, kind="opening", previous=0, quantity=5)
+        route = "/api/stock/material-kits/"
+        scope = {"business": self.business.pk, "branch": self.north["branch"].pk, "service": self.service.pk}
+        lines = [{"material": self.material.pk, "quantity": "2"}, {"material": second.pk, "quantity": "1"}]
+
+        def save(name, revision, key, **options):
+            return self.api.post(route, scope | {"name": name, "expected_revision": revision, "lines": lines} | options,
+                                 format="json", HTTP_IDEMPOTENCY_KEY=key)
+
+        first = save("Training kit", 0, "kit-first")
+        self.assertEqual(first.status_code, 201, first.data)
+        self.assertEqual(save("Training kit", 0, "kit-first").data, first.data)
+        changed_lines = [lines[0] | {"quantity": "4"}, lines[1]]
+        second_version = save("Training kit", 1, "kit-second", lines=changed_lines)
+        self.assertEqual(second_version.status_code, 201, second_version.data)
+        self.assertEqual(save("Stale revision", 1, "kit-stale").status_code, 409)
+        versions = self.api.get(route, scope)
+        self.assertEqual([item["revision"] for item in versions.data["items"]], [2, 1])
+        self.assertEqual(versions.headers["Cache-Control"], "private, no-store")
+        self.assertEqual(self.api.get(route, scope | {"before": second_version.data["id"]}).data["items"][0]["id"], first.data["id"])
+        self.assertEqual(StockServiceKitVersion.objects.get(pk=first.data["id"]).lines[0]["quantity"], "2.000")
+        self.assertEqual(save("Foreign materials", 2, "kit-missing-material", lines=[{"material": 999999, "quantity": "1"}]).status_code, 400)
+        with patch("apps.procurement.stock_kits.kit_schema_available", return_value=False):
+            self.assertFalse(self.api.get(route, scope).data["available"])
+            self.assertEqual(save("New kit", 2, "kit-schema-missing").status_code, 409)
+        elsewhere = save("South kit", 0, "kit-different-branch", branch=self.south["branch"].pk)
+        self.assertEqual(elsewhere.status_code, 201, elsewhere.data)
+        self.api.force_authenticate(self.recipient)
+        self.assertEqual(self.api.get(route, scope).status_code, 200)
+        branch_versions = self.api.get(route, {key: value for key, value in scope.items() if key != "service"})
+        self.assertEqual([item["id"] for item in branch_versions.data["items"]], [second_version.data["id"], first.data["id"]])
+        self.assertEqual(branch_versions.data["items"][0]["service_name"], self.service.name)
+        self.assertEqual(save("Read only", 2, "kit-viewer").status_code, 403)
+        self.api.force_authenticate(self.reader)
+        self.assertEqual(self.api.get(route, scope).status_code, 403)
+        self.api.force_authenticate(self.other_branch)
+        self.assertEqual(self.api.get(route, scope).status_code, 404)
+        self.api.force_authenticate(self.foreign)
+        self.assertEqual(self.api.get(route, scope).status_code, 404)
+
+        self.api.force_authenticate(self.owner)
+        preparation = {"materials": {"branch": scope["branch"], "lines": lines, "kit_version": elsewhere.data["id"]}}
+        self.assertEqual(self.book(preparation, key="wrong-kit-branch").status_code, 409)
+        preparation["materials"]["kit_version"] = first.data["id"]
+        reason_only = {"service": None, "booking_reason": "Synthetic preparation"}
+        booked = self.book(preparation, key="book-with-kit", **reason_only)
+        self.assertEqual(booked.status_code, 201, booked.data)
+        visit = booked.data["id"]
+        self.assertIsNone(Appointment.objects.get(pk=visit).service_id)
+        self.assertEqual(self.book(preparation, key="book-with-kit", **reason_only).data["id"], visit)
+        self.assertFalse(StockMovement.objects.filter(appointment_id=visit).exists())
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
+        prepared = self.get_preparation(visit).data["materials"]
+        self.assertEqual(prepared["kit"], first.data)
+        self.assertEqual(prepared["items"][0]["quantity"], "2.000")
+
+        Appointment.objects.filter(pk=visit).update(status=Appointment.Statuses.COMPLETED)
+        movement_route = f"/api/stock/visit/{visit}/"
+        body = {"business": self.business.pk, "preparation_token": str(prepared["token"]),
+                "lines": [{"material": self.material.pk, "quantity": "3", "revision": 0},
+                          {"material": second.pk, "quantity": "1", "revision": second_opening.pk}]}
+        failed = self.api.post(movement_route, body, format="json", HTTP_IDEMPOTENCY_KEY="kit-invalid-consumption")
+        self.assertEqual(failed.status_code, 409, failed.data)
+        self.assertTrue(self.get_preparation(visit).data["materials"]["available"])
+        self.assertFalse(AuditLog.objects.filter(metadata__kind="stock_service_kit_consumption").exists())
+        body["lines"][0]["revision"] = self.opening.pk
+        posted = self.api.post(movement_route, body, format="json", HTTP_IDEMPOTENCY_KEY="kit-consumption")
+        self.assertEqual(posted.status_code, 201, posted.data)
+        self.assertEqual(self.api.post(movement_route, body, format="json", HTTP_IDEMPOTENCY_KEY="kit-consumption").data, posted.data)
+        self.assertNotIn("materials", self.get_preparation(visit).data)
+        audit = AuditLog.objects.get(metadata__kind="stock_service_kit_consumption", entity_id=str(visit))
+        self.assertEqual(audit.metadata["kit"], first.data)
+        self.assertEqual([Decimal(item["quantity"]) for item in audit.metadata["prepared"]], [2, 1])
+        self.assertEqual([Decimal(item["quantity"]) for item in audit.metadata["actual"]], [3, 1])
+        self.assertEqual(StockMovement.objects.filter(appointment_id=visit).count(), 2)
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
 
     def test_discard_requires_section_permission_and_the_exact_token(self):
         visit = self.book(self.preparation()).data["id"]

@@ -46,6 +46,19 @@ class StockMaterialStorageInstruction(models.Model):
     revision = models.PositiveIntegerField(default=1)
 
 
+class StockServiceKitVersion(models.Model):
+    branch = models.ForeignKey("branches.Branch", on_delete=models.PROTECT)
+    service = models.ForeignKey("services.Service", on_delete=models.PROTECT)
+    revision = models.PositiveIntegerField()
+    name = models.CharField(max_length=120)
+    lines = models.JSONField()
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["branch", "service", "revision"], name="stock_service_kit_revision")]
+
+
 class StockMaterialLabel(models.Model):
     material = models.OneToOneField(StockMaterial, on_delete=models.PROTECT, related_name="internal_label")
     code = models.UUIDField(default=uuid4, unique=True, editable=False)

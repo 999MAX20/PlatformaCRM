@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { normalizeAppError } from "../../../api/appError";
 import { bookingPreparationApi, type BookingTemplateOption } from "../../../api/bookingPreparation";
+import type { StockKitIdentity, StockKitVersion } from "../../../api/stock";
 import { Button } from "../../../components/ui/Button";
 import { Input } from "../../../components/ui/Input";
 import { Select } from "../../../components/ui/Select";
@@ -12,6 +13,7 @@ import { BookingSecondAssignment, type SecondDraft } from "../../../components/f
 import { formatMoney } from "../../../lib/format";
 import { useI18n } from "../../../lib/i18n";
 import { VisitStockPicker, type PickedStock } from "../../management/VisitStockPanel";
+import { StockKitPicker } from "../../management/StockKitPicker";
 import type { PaymentPreparation } from "../../payments/PaymentForm";
 import { CalendarPatientPlans } from "./CalendarPatientPlans";
 
@@ -29,7 +31,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 const Empty = ({ children }: { children: ReactNode }) => <p className="rounded-control bg-surface-muted px-3 py-2 text-sm text-platforma-subtle">{children}</p>;
 
 export function CalendarBookingPreview({ tab, value, businessId, userId, currency, openChild, assistant, onAssistantChange, second,
-  onSecondChange, busy, preparationEnabled, payment, onPayment, stock, canPrepareStock, onStock, template, onTemplate }: {
+  onSecondChange, busy, preparationEnabled, payment, onPayment, stock, canPrepareStock, onStock, kit, onKit, template, onTemplate }: {
   tab: BookingPreviewTab; value?: BookingPreview; currency: string; openChild?: () => void;
   businessId: number; userId?: number;
   assistant: string; onAssistantChange: (value: string) => void; busy: boolean;
@@ -37,6 +39,7 @@ export function CalendarBookingPreview({ tab, value, businessId, userId, currenc
   second: SecondDraft; onSecondChange: (value: SecondDraft) => void;
   payment?: PaymentPreparation; onPayment?: (draft: PaymentPreparation) => void;
   stock: PickedStock; canPrepareStock: boolean; onStock: (draft: PickedStock) => void;
+  kit?: StockKitIdentity; onKit: (version: StockKitVersion) => void;
   template?: BookingTemplateOption; onTemplate: (template?: BookingTemplateOption) => void;
 }) {
   const { t, language } = useI18n();
@@ -84,8 +87,13 @@ export function CalendarBookingPreview({ tab, value, businessId, userId, currenc
       return <>
         {heading("visitMaterials", !preparationEnabled ? "preparationUnavailable" : canPrepareStock ? "stockPreparationHint" : "materialsHint")}
         <Section title={copy("branchStock")}>
-          {value?.branchId && canPrepareStock ? <VisitStockPicker key={value.branchId} business={businessId} scope={{ branch: value.branchId }}
-            picked={stock} onChange={onStock} disabled={busy} /> : <Empty>{canPrepareStock ? copy("chooseBranch") : t("medical.clinical.readOnly")}</Empty>}
+          {value?.branchId && canPrepareStock ? <>
+            <StockKitPicker key={`${value.branchId}:${value.service?.id ?? ""}`}
+              business={businessId} branch={value.branchId} service={value.service?.id} applied={kit}
+              hasMaterials={stock.length > 0} disabled={busy} onApply={onKit} />
+            <VisitStockPicker key={value.branchId} business={businessId} scope={{ branch: value.branchId }}
+              picked={stock} onChange={onStock} disabled={busy} />
+          </> : <Empty>{canPrepareStock ? copy("chooseBranch") : t("medical.clinical.readOnly")}</Empty>}
         </Section>
         {emptySection("stockLog", "noStockMoves")}
       </>;

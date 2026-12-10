@@ -843,6 +843,7 @@ def visit_history(actor, business, appointment, before):
 def post_movements(*, actor, business, branch, kind, lines, reason="", appointment_id=None, preparation_token=None):
     if not lines or len(lines) > 50:
         raise ValidationError({"lines": "stock_invalid_material"})
+    preparation = None
     if appointment_id is not None:
         if kind != StockMovement.Kinds.CONSUMPTION:
             raise ValidationError({"kind": "Invalid appointment movement."})
@@ -852,7 +853,7 @@ def post_movements(*, actor, business, branch, kind, lines, reason="", appointme
         if preparation_token:
             from apps.scheduling.booking_preparation import Kind, consume_booking_preparation
 
-            consume_booking_preparation(actor=actor, appointment=appointment, token=preparation_token, kind=Kind.MATERIALS)
+            preparation = consume_booking_preparation(actor=actor, appointment=appointment, token=preparation_token, kind=Kind.MATERIALS)
     else:
         if preparation_token:
             raise ValidationError({"preparation_token": "Select an appointment."})
@@ -938,6 +939,13 @@ def post_movements(*, actor, business, branch, kind, lines, reason="", appointme
             StockLotAllocation.objects.bulk_create(allocations)
     audit = write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=items[0], business=business,
         metadata={"kind": f"stock_{kind}", "branch_id": branch.pk, "movement_ids": [item.pk for item in items]})
+    if preparation and "kit" in preparation:
+        write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=appointment, business=business,
+            metadata={"kind": "stock_service_kit_consumption", "branch_id": branch.pk, "kit": preparation["kit"],
+                "prepared": preparation["lines"], "actual": [
+                    {"material": item.material_id, "quantity": str(item.previous - item.quantity), "movement": item.pk}
+                    for item in items
+                ]})
     if kind == StockMovement.Kinds.CONSUMPTION and receipt_details_enabled(business):
         record_consumption_delivery(business=business, movements=items, audit=audit)
     return CRMCommandResult(data={"items": [movement_item(item) for item in items]}, status_code=201, resource=items[0])

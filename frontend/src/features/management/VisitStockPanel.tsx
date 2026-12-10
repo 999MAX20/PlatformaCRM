@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { normalizeAppError } from "../../api/appError";
-import { stockApi, type StockLine, type StockMaterial, type StockMovement, type VisitReceiptLot } from "../../api/stock";
+import { stockApi, type StockKitIdentity, type StockLine, type StockMaterial, type StockMovement, type VisitReceiptLot } from "../../api/stock";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import { Select } from "../../components/ui/Select";
@@ -20,7 +20,7 @@ type DraftState = { onDirtyChange: (dirty: boolean) => void; onPendingChange: (p
 export type PickedStock = { material: StockMaterial; quantity: string; confirmedLot?: VisitReceiptLot }[];
 
 export function VisitStockPanel({ business, appointment, timezone, onDirtyChange, onPendingChange, showUnavailable = false, preparation, discardPreparation, onPreparationUsed }: VisitProps & DraftState & {
-  showUnavailable?: boolean; preparation?: { token: string; available: boolean; items: PickedStock };
+  showUnavailable?: boolean; preparation?: { token: string; available: boolean; items: PickedStock; kit?: StockKitIdentity };
   discardPreparation?: ReactNode; onPreparationUsed?: () => void;
 }) {
   const { t, language } = useI18n();
@@ -42,6 +42,9 @@ export function VisitStockPanel({ business, appointment, timezone, onDirtyChange
     {preparation && <div className="flex flex-wrap items-start justify-between gap-2 rounded-card bg-surface-muted p-4 text-sm">
       <div className="min-w-0 space-y-1 break-words">
         {!preparation.available ? <p role="status">{t("medical.booking.saved.stockUnavailable")}</p> : <>
+          {preparation.kit && <p className="font-medium">{t("stock.kit.versionLabel", {
+            name: preparation.kit.name, version: preparation.kit.revision,
+          })}</p>}
           {!query.data?.can_consume && <p role="status" className="text-platforma-subtle">{t("medical.booking.draft.stockPreparationWaiting")}</p>}
           <ul>{preparation.items.map(item => <li key={item.material.id}>
             {item.material.name}{item.quantity && ` · ${stockAmount(item.quantity, language)} ${t(`stock.unit.${item.material.unit}`)}`}

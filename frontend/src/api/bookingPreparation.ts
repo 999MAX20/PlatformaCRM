@@ -1,19 +1,19 @@
 import { apiClient } from "./client";
 import type { PaymentMethod } from "./payments";
-import type { StockMaterial } from "./stock";
+import type { StockKitIdentity, StockMaterial } from "./stock";
 
 type Prepared = { token: string; can_discard: boolean };
 export type BookingTemplateOption = { version_id: number; title: string; revision: number };
 
 export type BookingPreparationDraft = {
   payment?: { amount: string | null; method: PaymentMethod; note: string };
-  materials?: { branch: number; lines: { material: number; quantity: string | null }[] };
+  materials?: { branch: number; kit_version?: number; lines: { material: number; quantity: string | null }[] };
   template?: number;
 };
 
 export type BookingPreparation = {
   payment?: Prepared & { amount: string; method: PaymentMethod; note: string };
-  materials?: Prepared & { available: boolean; items: { material: StockMaterial; quantity: string }[] };
+  materials?: Prepared & { available: boolean; items: { material: StockMaterial; quantity: string }[]; kit?: StockKitIdentity };
   template?: Prepared & ({ available: true; version_id: number; title: string } | { available: false });
 };
 

@@ -58,7 +58,7 @@ function createSchema(t: (key: string) => string, registerPatient = false, witho
 
 export type BookingPreview = {
   date: string; start: string; end: string; branch: string; room: string; doctor: string;
-  branchId?: number; patientId?: number; service?: { title: string; price: string }; patient?: string; child: boolean;
+  branchId?: number; patientId?: number; service?: { id?: number; title: string; price: string }; patient?: string; child: boolean;
   maskedIin?: string; representative?: string; relationship?: string;
   assistants?: Array<{ id: number; name: string }>;
   secondDoctors?: Resource[];
@@ -558,7 +558,7 @@ export function AppointmentForm({
       branch: (selectedBranch || calendarBranch)?.name || "", room: calendar?.roomName || "", doctor: currentDoctor?.name || "",
       branchId: (selectedBranch || calendarBranch)?.id,
       patientId: patientMode === "existing" ? patientId || undefined : undefined,
-      service: selectedService ? { title: selectedService.name, price: String(selectedService.price_from) } : undefined,
+      service: selectedService ? { id: selectedService.id, title: selectedService.name, price: String(selectedService.price_from) } : undefined,
       patient: patientMode === "existing" ? contactPatient?.full_name : basicBookingRegistration ? basicName : basicRegistration.full_name,
       child: patientMode === "child",
       maskedIin: allowRegistration && !basicBookingRegistration ? medicalPreview.maskedIin : undefined,

@@ -8,6 +8,10 @@ export type StockBranchLimits = { minimum: string | null; maximum: string | null
 export type StockManufacturerDetails = { name: string; article: string; revision: number };
 export type StockGTINDetails = { number: string; revision: number };
 export type StockStorageInstruction = { instructions: string; source: string; revision: number };
+export type StockKitIdentity = { id: Id; revision: number; name: string; service: Id };
+export type StockKitVersion = StockKitIdentity & {
+  service_name: string; available: boolean; items: { material: StockMaterial; quantity: string }[];
+};
 export type StockPurchaseAssumptions = { quantity: string; unit_price: string; delivery_cost: string;
   arrival_on: string; payment_on: string; expires_on?: string };
 export type StockPurchaseSimulation = { current_quantity: string; projected_quantity: string; over_maximum: string | null;
@@ -212,6 +216,12 @@ export const stockApi = {
     selection?: { receipt: Id; quantity: string }, signal?: AbortSignal) =>
     (await apiClient.get<StockExcess>(`${root}${material}/excess-stock/`,
       { params: { business, branch, after, ...selection }, signal })).data,
+  materialKits: async (scope: { business: Id; branch: Id; service?: Id }, before?: number, signal?: AbortSignal) =>
+    (await apiClient.get<StockPage<StockKitVersion> & { available: boolean }>(`${root}material-kits/`,
+      { params: { ...scope, before }, signal })).data,
+  saveMaterialKit: async (scope: { business: Id; branch: Id; service: Id },
+    body: { name: string; expected_revision: number; lines: { material: Id; quantity: string }[] }, key: string) =>
+    (await apiClient.post<StockKitIdentity>(`${root}material-kits/`, { ...scope, ...body }, keyHeaders(key))).data,
   saveManufacturer: async (scope: StockCountScope, values: Omit<StockManufacturerDetails, "revision"> & { expected_revision: number }, key: string) =>
     (await apiClient.post<StockManufacturerDetails>(`${root}${scope.material}/manufacturer/`,
       { business: scope.business, branch: scope.branch, ...values }, keyHeaders(key))).data,

@@ -7,7 +7,7 @@ from .stock_receipt_preview_models import StockReceiptPostingLine, StockReceiptP
 from .stock_models import (  # noqa: F401 — register stock models
     StockExternalAuthority, StockLotAllocation, StockMaterial, StockMaterialBranchLimits, StockMaterialGTIN, StockMaterialLabel,
     StockMaterialLotRequirement, StockMaterialPurchasePackaging, StockMovement, StockReceiptDetails, StockReceiptSupplier,
-    StockMaterialStorageInstruction, StockReturnSource, StockTransfer,
+    StockMaterialStorageInstruction, StockReturnSource, StockServiceKitVersion, StockTransfer,
 )
 
 

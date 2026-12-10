@@ -9,7 +9,7 @@ import { useI18n } from "../../lib/i18n";
 import type { Id } from "../../types";
 import { managementQueryKeys } from "./FormShell";
 
-export function EntityActions({ business, kind, id, name, active, archived, canManage, canDelete, edit, absence, branch, priceScenario }: { business: Id; kind: ManagementKind; id: Id; name: string; active: boolean; archived: boolean; canManage: boolean; canDelete: boolean; edit: () => void; absence?: () => void; branch?: Id; priceScenario?: () => void }) {
+export function EntityActions({ business, kind, id, name, active, archived, canManage, canDelete, edit, absence, branch, priceScenario, materialKit }: { business: Id; kind: ManagementKind; id: Id; name: string; active: boolean; archived: boolean; canManage: boolean; canDelete: boolean; edit: () => void; absence?: () => void; branch?: Id; priceScenario?: () => void; materialKit?: () => void }) {
   const { t } = useI18n();
   const cache = useQueryClient();
   const confirm = useActionConfirm();
@@ -34,6 +34,10 @@ export function EntityActions({ business, kind, id, name, active, archived, canM
             if (details.current) details.current.open = false;
             priceScenario();
           }}>{t("management.servicePriceScenario.title")}</Button>}
+          {materialKit && <Button variant="secondary" onClick={() => {
+            if (details.current) details.current.open = false;
+            materialKit();
+          }}>{t("stock.kit.title")}</Button>}
           {canManage && <>
             {!archived && <Button variant="secondary" disabled={mutation.isPending} onClick={() => void perform(active ? "deactivate" : "activate")}>{t(active ? "management.deactivate" : "management.activate")}</Button>}
             <Button variant="secondary" disabled={mutation.isPending} onClick={() => void perform(archived ? "restore" : "archive")}>{t(archived ? "management.restore" : "management.archive")}</Button>

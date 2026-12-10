@@ -5,6 +5,7 @@ import { useLocation, useNavigate } from "react-router";
 import { taggedObjectsApi } from "../../../api/activities";
 import { normalizeAppError } from "../../../api/appError";
 import { bookingPreparationApi, type BookingPreparationDraft, type BookingTemplateOption } from "../../../api/bookingPreparation";
+import type { StockKitIdentity } from "../../../api/stock";
 import { crmCardsApi } from "../../../api/crmCards";
 import { isAppointmentPatientProfileRequired, medicalClinicalApi } from "../../../api/medicalClinical";
 import { medicalPatientsApi } from "../../../api/medicalPatients";
@@ -69,7 +70,7 @@ export function CalendarAppointmentDialog({ visit, business, close, onSaved, rec
   const [bookingAssistant, setBookingAssistant] = useState("");
   const [second, setSecond] = useState(emptySecondAssignment);
   const [paymentPreparation, setPaymentPreparation] = useState<PaymentPreparation>();
-  const [stockPreparation, setStockPreparation] = useState<{ branch: number; items: PickedStock }>();
+  const [stockPreparation, setStockPreparation] = useState<{ branch: number; items: PickedStock; kit?: StockKitIdentity }>();
   const [templatePreparation, setTemplatePreparation] = useState<BookingTemplateOption>();
   const [childRequest, setChildRequest] = useState(0);
   const [more, setMore] = useState(false);
@@ -135,14 +136,18 @@ export function CalendarAppointmentDialog({ visit, business, close, onSaved, rec
     retry: false,
   });
   const draftBranch = draftPreview?.branchId;
-  const draftStock = draftBranch && stockPreparation?.branch === draftBranch ? stockPreparation.items : [];
+  const draftMaterials = draftBranch && stockPreparation?.branch === draftBranch
+    && (!stockPreparation.kit || !draftPreview?.service?.id || stockPreparation.kit.service === draftPreview.service.id)
+    ? stockPreparation : undefined;
+  const draftStock = draftMaterials?.items || [];
   const hasPreparation = !!(paymentPreparation || draftStock.length || templatePreparation);
   const hasUnsaved = dirty || (!!draft && hasPreparation);
   const bookingPreparation: BookingPreparationDraft | undefined = hasPreparation ? {
     ...(paymentPreparation ? { payment: { ...paymentPreparation, amount: paymentPreparation.amount.trim().replace(",", ".") || null } } : {}),
-    ...(draftStock.length && draftBranch ? { materials: { branch: draftBranch, lines: draftStock.map(row => ({
-      material: row.material.id, quantity: row.quantity || null,
-    })) } } : {}),
+    ...(draftStock.length && draftBranch ? { materials: {
+      branch: draftBranch, ...(draftMaterials?.kit ? { kit_version: draftMaterials.kit.id } : {}),
+      lines: draftStock.map(row => ({ material: row.material.id, quantity: row.quantity || null })),
+    } } : {}),
     ...(templatePreparation ? { template: templatePreparation.version_id } : {}),
   } : undefined;
   const completed = appointment?.status === "completed";
@@ -392,7 +397,13 @@ export function CalendarAppointmentDialog({ visit, business, close, onSaved, rec
             assistant={bookingAssistant} onAssistantChange={setBookingAssistant} busy={pending}
             second={second} onSecondChange={setSecond}
             preparationEnabled={hasPreparationAccess} payment={paymentPreparation} onPayment={canPreparePayment && hasPreparationAccess ? setPaymentPreparation : undefined}
-            stock={draftStock} canPrepareStock={canPrepareStock && hasPreparationAccess} onStock={items => { if (draftBranch) setStockPreparation({ branch: draftBranch, items }); }}
+            stock={draftStock} canPrepareStock={canPrepareStock && hasPreparationAccess} kit={draftMaterials?.kit}
+            onStock={items => { if (draftBranch) setStockPreparation({ branch: draftBranch, items, kit: items.length ? draftMaterials?.kit : undefined }); }}
+            onKit={kit => {
+              if (draftBranch) setStockPreparation({
+                branch: draftBranch, items: kit.items, kit: { id: kit.id, name: kit.name, revision: kit.revision, service: kit.service },
+              });
+            }}
             template={templatePreparation} onTemplate={setTemplatePreparation}
             openChild={hasPermission(user, business.id, "clients", "create") && !("prefill" in draft && draft.fixedClient)
               ? () => { setChildRequest(value => value + 1); setTab("visit"); } : undefined} />

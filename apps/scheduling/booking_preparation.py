@@ -140,9 +140,9 @@ def _materials(appointment, lines):
     return rows
 
 
-def _audit(actor, appointment, kind, operation):
+def _audit(actor, appointment, kind, operation, details=None):
     write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=appointment,
-                          metadata={"booking_preparation": kind, "operation": operation})
+                          metadata={"booking_preparation": kind, "operation": operation, **(details or {})})
 
 
 def store_booking_preparation(*, actor, appointment, preparation):
@@ -166,12 +166,17 @@ def store_booking_preparation(*, actor, appointment, preparation):
                 {"material": line["material"], "quantity": str(line["quantity"]) if line["quantity"] is not None else ""}
                 for line in value["lines"]
             ]}
+            if "kit_version" in value:
+                from apps.procurement.stock_kits import kit_for_preparation
+
+                payload["kit"] = kit_for_preparation(actor, appointment, value["kit_version"])
         else:
             _assert_template(actor, appointment)
             _shared_template(actor, appointment, value)
             payload = {"version_id": value}
         AppointmentBookingPreparation.objects.create(token=uuid4(), appointment=appointment, prepared_by=actor, kind=kind, payload=payload)
-        _audit(actor, appointment, kind, "prepared")
+        details = {"kit": payload["kit"], "lines": payload["lines"]} if "kit" in payload else None
+        _audit(actor, appointment, kind, "prepared", details)
 
 
 def read_booking_preparation(*, actor, appointment):
@@ -190,7 +195,9 @@ def read_booking_preparation(*, actor, appointment):
             elif row.kind == Kind.MATERIALS:
                 _assert_materials(actor, appointment)
                 value = {"items": [], "available": False}
-                if appointment.branch_id == row.payload["branch"]:
+                kit = row.payload.get("kit")
+                matches_service = not kit or appointment.service_id in {None, kit["service"]}
+                if appointment.branch_id == row.payload["branch"] and matches_service:
                     try:
                         materials = _materials(appointment, row.payload["lines"])
                     except ValidationError:
@@ -200,6 +207,8 @@ def read_booking_preparation(*, actor, appointment):
                             {"material": stock.material_item(materials[line["material"]]), "quantity": line["quantity"]}
                             for line in row.payload["lines"]
                         ]}
+                        if kit:
+                            value["kit"] = kit
                 editable = True
             else:
                 _assert_template(actor, appointment)
@@ -240,7 +249,11 @@ def consume_booking_preparation(*, actor, appointment, token, kind, template_ver
     if (row is None or (kind == Kind.MATERIALS and row.payload["branch"] != appointment.branch_id)
             or (kind == Kind.TEMPLATE and row.payload["version_id"] != template_version)):
         raise PreparationChanged()
+    kit = row.payload.get("kit") if kind == Kind.MATERIALS else None
+    if kit and appointment.service_id not in {None, kit["service"]}:
+        raise PreparationChanged()
     if kind == Kind.PAYMENT:
         _assert_payment(actor, appointment, row.prepared_by_id, write=True)
     row.delete()
-    _audit(actor, appointment, kind, "used")
+    _audit(actor, appointment, kind, "used", {"kit": kit} if kit else None)
+    return row.payload

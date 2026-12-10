@@ -15,7 +15,7 @@ from apps.core.audit import write_audit_log
 from apps.core.csv_safety import safe_csv_cell
 from apps.core.models import AuditLog
 
-from . import stock, stock_excess, stock_receipt_expiry, stock_receipt_metadata_batch, stock_returns
+from . import stock, stock_excess, stock_kits, stock_receipt_expiry, stock_receipt_metadata_batch, stock_returns
 from .stock_expiry import EXPIRY_STATES, EXPIRY_WINDOWS, PRICE_STATES, expiry_report
 from .stock_models import StockMaterial, StockMovement
 from .views import StrictSerializer
@@ -27,6 +27,31 @@ class BusinessScope(StrictSerializer):
 
 class BranchScope(BusinessScope):
     branch = serializers.IntegerField(min_value=1)
+
+
+class StockKitScope(BranchScope):
+    service = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
+
+
+class StockKitHistoryScope(BranchScope):
+    service = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
+    before = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
+
+
+class StockKitLine(StrictSerializer):
+    material = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
+    quantity = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=Decimal("0.001"))
+
+
+class StockKitInput(StockKitScope):
+    expected_revision = serializers.IntegerField(min_value=0, max_value=2147483646)
+    name = serializers.CharField(max_length=120)
+    lines = StockKitLine(many=True, min_length=1, max_length=50)
+
+    def validate_name(self, value):
+        if not value.isprintable():
+            raise ValidationError("Use single-line text.")
+        return value
 
 
 class CatalogScope(BranchScope):
@@ -347,6 +372,20 @@ class StockViewSet(viewsets.GenericViewSet):
         business_id = validated(BusinessScope, request.query_params)["business"]
         business = stock.stock_business(request.user, business_id)
         return Response(stock.inventory_context(request.user, business))
+
+    @action(detail=False, methods=["get", "post"], url_path="material-kits")
+    def material_kits(self, request):
+        if request.method == "GET":
+            data = validated(StockKitHistoryScope, request.query_params)
+            actor, business, branch = self.scoped(data)
+            return Response(stock_kits.list_kits(actor, business, branch, data.get("service"), data.get("before")),
+                            headers={"Cache-Control": "private, no-store"})
+        data = validated(StockKitInput, request.data)
+        actor, business, branch = self.scoped(data)
+        stock_kits.service_for_kit(actor, business, branch, data["service"], edit=True)
+        return self.command(business, "save_service_kit", data,
+            lambda: stock_kits.save_kit(actor, business, branch, data["service"],
+                expected_revision=data["expected_revision"], name=data["name"], lines=data["lines"]))
 
     def list(self, request):
         data = validated(CatalogScope, request.query_params)
