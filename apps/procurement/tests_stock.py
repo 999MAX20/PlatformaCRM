@@ -86,6 +86,60 @@ class InternalStockTests(TestCase):
     def line(self, material, quantity):
         return {"material": material, "quantity": quantity, "revision": self.row(material)["revision"]}
 
+    def test_purchase_simulation_uses_current_branch_stock_and_creates_no_records(self):
+        material = self.post("", self.scope | {"name": "Compound", "sku": "SIM", "unit": "gram", "initial": "2.5"})["id"]
+        whole_material = self.add(initial="0")["id"]
+        StockMaterialBranchLimits.objects.create(material_id=material, branch=self.branch, maximum=Decimal("5.75"))
+        day = timezone.localdate(timezone=ZoneInfo(self.business.timezone))
+        arrival = day + timedelta(days=4)
+        params = self.scope | {"quantity": "3.750", "unit_price": "12.0050", "delivery_cost": "1.25",
+            "arrival_on": arrival.isoformat(), "payment_on": day.isoformat(),
+            "expires_on": (arrival - timedelta(days=1)).isoformat()}
+        models = (StockMovement, StockReceiptDetails, AuditLog, Payment, FinancialEvent, PurchaseRequest)
+        before = {model: model.objects.count() for model in models}
+
+        def simulate(content=None, target=material):
+            return self.api.post(f"/api/stock/{target}/purchase-simulation/", params if content is None else content, format="json")
+
+        first = simulate()
+        self.assertEqual(first.status_code, 200, first.data)
+        self.assertEqual(first["Cache-Control"], "private, no-store")
+        self.assertEqual(first.data, simulate().data)
+        self.assertEqual(first.data["currency"], self.business.currency)
+        self.assertEqual(first.data["days_to_expiry"], -1)
+        self.assertEqual(first.data["arrival_on"], arrival)
+        self.assertEqual(first.data["payment_on"], day)
+        expected = {"current_quantity": "2.5", "projected_quantity": "6.25", "over_maximum": "0.5", "total": "46.26875"}
+        self.assertEqual({key: Decimal(first.data[key]) for key in expected},
+                         {key: Decimal(value) for key, value in expected.items()})
+        second = simulate({key: value for key, value in params.items() if key != "expires_on"} |
+            {"branch": self.other_branch.pk, "unit_price": "0", "delivery_cost": "0"})
+        self.assertEqual(second.status_code, 200, second.data)
+        self.assertEqual(Decimal(second.data["current_quantity"]), 0)
+        self.assertEqual(Decimal(second.data["projected_quantity"]), Decimal("3.75"))
+        self.assertEqual(Decimal(second.data["total"]), 0)
+        self.assertNotIn("E", second.data["total"])
+        self.assertIsNone(second.data["days_to_expiry"])
+        self.assertIsNone(second.data["over_maximum"])
+        self.assertEqual(simulate(params | {"expires_on": arrival.isoformat()}).data["days_to_expiry"], 0)
+        self.assertEqual(simulate(params | {"expires_on": (arrival + timedelta(days=5)).isoformat()}).data["days_to_expiry"], 5)
+        self.assertEqual(simulate(target=whole_material).status_code, 400)
+        self.assertEqual(simulate(params | {"delivery_cost": "-1"}).status_code, 400)
+        self.assertEqual(simulate(params | {"arrival_on": (day - timedelta(days=1)).isoformat()}).status_code, 400)
+
+        reader = BusinessMember.objects.get(business=self.business, user=self.doctor)
+        reader.crm_access = {"clinic_services": {"view": "business"}}
+        reader.save(update_fields=["crm_access"])
+        self.api.force_authenticate(self.doctor)
+        self.assertEqual(simulate().status_code, 403)
+        self.assertEqual(simulate(params | {"branch": self.other_branch.pk}).status_code, 404)
+        self.api.force_authenticate(self.foreign)
+        self.assertEqual(simulate().status_code, 404)
+        self.api.force_authenticate(self.owner)
+        StockExternalAuthority.objects.create(business=self.business)
+        self.assertEqual(simulate().status_code, 409)
+        self.assertEqual({model: model.objects.count() for model in models}, before)
+
     def test_receipt_barcode_lookup_is_exact_and_the_receipt_remains_an_explicit_command(self):
         path = "/api/stock/"
         code = "000712"

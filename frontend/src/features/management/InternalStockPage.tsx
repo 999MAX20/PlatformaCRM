@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRightLeft, Barcode, CalendarClock, ClipboardList, FileText, FileUp, History, Package, PackagePlus, Plus, QrCode, SlidersHorizontal, Tags } from "lucide-react";
+import { ArrowRightLeft, Barcode, Calculator, CalendarClock, ClipboardList, FileText, FileUp, History, Package, PackagePlus, Plus, QrCode, SlidersHorizontal, Tags } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { stockApi, stockExpiryPath, stockMovementHref, type StockMaterial } from "../../api/stock";
@@ -18,6 +18,7 @@ import { StockBranchLimitsEditor } from "./StockBranchLimitsEditor";
 import { StockExpiryReport } from "./StockExpiryReport";
 import { StockMaterialLabelDialog } from "./StockMaterialLabelDialog";
 import { StockMaterialReceiptDocuments } from "./StockMaterialReceiptDocuments";
+import { StockPurchaseSimulationDialog } from "./StockPurchaseSimulationDialog";
 import { StockCountDraftsDialog } from "./StockCountDraftsDialog";
 import { StockReceiptPreviewDialog } from "./StockReceiptPreviewDialog";
 import { StockReceiptFiles } from "./StockReceiptFiles";
@@ -27,7 +28,7 @@ import { CursorButtons, MaterialEditor, MovementList, PurchasePackagingEditor, S
 
 type Editor = { kind: "add" | "count" | "receipt-preview" | "barcode-receipt" | "transfers" } |
   ({ kind: "receipt-document" } & ReceiptDocumentDraft) |
-  { kind: "history" | "purchase-prices" | "receipt" | "count-drafts" | "transfer" | "purchase-packaging" | "label" | "branch-limits" | "material-documents"; material: StockMaterial };
+  { kind: "history" | "purchase-prices" | "purchase-simulation" | "receipt" | "count-drafts" | "transfer" | "purchase-packaging" | "label" | "branch-limits" | "material-documents"; material: StockMaterial };
 
 function stockId(value: string | null) {
   const id = Number(value);
@@ -220,6 +221,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
             ...(canManageLimits ? [{ key: "branch-limits", label: t("stock.limits.title"), icon: SlidersHorizontal,
               onSelect: () => setEditor({ kind: "branch-limits", material: row }) }] : []),
             ...(canManage ? [{ key: "receipt", label: t("stock.receipt"), icon: PackagePlus, onSelect: () => setEditor({ kind: "receipt", material: row }) }] : []),
+            ...(canManage ? [{ key: "purchase-simulation", label: t("stock.purchaseSimulation.title"), icon: Calculator,
+              onSelect: () => setEditor({ kind: "purchase-simulation", material: row }) }] : []),
             ...(canAddReceiptDetails && branches.length > 1 && Number(row.quantity) > 0 ? [{
               key: "transfer", label: t("stockTransfer.dispatch"), icon: ArrowRightLeft, onSelect: () => setEditor({ kind: "transfer", material: row }),
             }] : []),
@@ -233,6 +236,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
     {editor?.kind === "branch-limits" && <StockBranchLimitsEditor business={business} branch={branch}
       branchName={branches.find(item => item.id === branch)?.name} material={editor.material} onClose={close} />}
     {editor?.kind === "material-documents" && <StockMaterialReceiptDocuments business={business} branch={branch}
+      branchName={branches.find(item => item.id === branch)?.name} material={editor.material} timezone={timezone} onClose={close} />}
+    {canManage && editor?.kind === "purchase-simulation" && <StockPurchaseSimulationDialog business={business} branch={branch}
       branchName={branches.find(item => item.id === branch)?.name} material={editor.material} timezone={timezone} onClose={close} />}
     {editor?.kind === "add" && <MaterialEditor business={business} branch={branch} categories={categories}
       canRequireReceiptLot={canRequireReceiptLot} onClose={close}

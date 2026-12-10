@@ -475,6 +475,35 @@ def validate_packaging_factor(material, factor):
         raise ValidationError({"units_per_package": "stock_packaging_factor"})
 
 
+def simulate_purchase(*, actor, business, branch, material_id, quantity, unit_price, delivery_cost,
+                      arrival_on, payment_on, expires_on=None):
+    assert_catalog(actor, business, Actions.UPDATE)
+    assert_branch_access(actor, business, branch, active=True)
+    assert_internal_authority(business)
+    today = timezone.localdate(timezone=ZoneInfo(business.timezone))
+    dates = {"arrival_on": arrival_on, "payment_on": payment_on}
+    past = {field: "Select today or a future date." for field, day in dates.items() if day < today}
+    if past:
+        raise ValidationError(past)
+    material = get_object_or_404(with_branch_limits(material_rows(business, branch), branch), pk=material_id)
+    quantity_valid(material, quantity)
+    current = material.balance or ZERO
+    projected = current + quantity
+    quantity_valid(material, projected)
+    limits = getattr(material, "selected_branch_limits", ())
+    maximum = limits[0].maximum if limits else None
+    return {
+        "current_quantity": str(current),
+        "projected_quantity": str(projected),
+        "over_maximum": str(max(projected - maximum, ZERO)) if maximum is not None else None,
+        "total": format(quantity * unit_price + delivery_cost, "f"),
+        "currency": business.currency,
+        "arrival_on": arrival_on,
+        "payment_on": payment_on,
+        "days_to_expiry": (expires_on - arrival_on).days if expires_on is not None else None,
+    }
+
+
 def assert_branch_limits_access(actor, business, branch):
     assert_catalog(actor, business, Actions.UPDATE)
     assert_branch_access(actor, business, branch, active=True)

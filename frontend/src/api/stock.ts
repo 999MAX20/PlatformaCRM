@@ -5,6 +5,10 @@ export const stockUnits = ["piece", "pair", "pack", "ml", "gram"] as const;
 export type StockUnit = typeof stockUnits[number];
 export type StockPurchasePackaging = { units_per_package: string | null; revision: number };
 export type StockBranchLimits = { minimum: string | null; maximum: string | null; revision: number };
+export type StockPurchaseAssumptions = { quantity: string; unit_price: string; delivery_cost: string;
+  arrival_on: string; payment_on: string; expires_on?: string };
+export type StockPurchaseSimulation = { current_quantity: string; projected_quantity: string; over_maximum: string | null;
+  total: string; currency: string; arrival_on: string; payment_on: string; days_to_expiry: number | null };
 export type StockMaterial = { id: Id; name: string; sku: string; barcode: string; category: string; unit: StockUnit;
   quantity: string; quantity_without_expired_lots?: string; numbered_quantity?: string; requires_receipt_lot?: boolean;
   revision: number; purchase_packaging?: StockPurchasePackaging; branch_limits?: StockBranchLimits };
@@ -175,6 +179,9 @@ export const stockApi = {
   saveBranchLimits: async (scope: StockCountScope, body: Omit<StockBranchLimits, "revision"> & { expected_revision: number }, key: string) =>
     (await apiClient.post<StockBranchLimits>(`${root}${scope.material}/branch-limits/`,
       { business: scope.business, branch: scope.branch, ...body }, keyHeaders(key))).data,
+  simulatePurchase: async (scope: StockCountScope, assumptions: StockPurchaseAssumptions) =>
+    (await apiClient.post<StockPurchaseSimulation>(`${root}${scope.material}/purchase-simulation/`,
+      { business: scope.business, branch: scope.branch, ...assumptions })).data,
   history: async (business: Id, branch: Id, material: Id, filters: { before?: number; receipt?: Id; movement?: Id; purchase_prices?: boolean }, signal?: AbortSignal) =>
     (await apiClient.get<StockPage<StockMovement>>(`${root}${material}/history/`, { params: { business, branch, ...filters }, signal })).data,
   countLots: async (business: Id, branch: Id, material: Id, after: number, signal?: AbortSignal) =>

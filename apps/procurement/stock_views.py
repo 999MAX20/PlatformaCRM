@@ -184,6 +184,15 @@ class LotRemovalInput(StrictSerializer):
     quantity = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=Decimal("0.001"))
 
 
+class PurchaseSimulationInput(BranchScope):
+    quantity = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=Decimal("0.001"))
+    unit_price = serializers.DecimalField(max_digits=14, decimal_places=4, min_value=Decimal(0))
+    delivery_cost = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal(0))
+    arrival_on = serializers.DateField()
+    payment_on = serializers.DateField()
+    expires_on = serializers.DateField(required=False)
+
+
 class InventoryMovementLine(MovementLine):
     units_per_package = serializers.DecimalField(max_digits=12, decimal_places=3,
                                                  min_value=Decimal("0.001"), required=False)
@@ -354,6 +363,15 @@ class StockViewSet(viewsets.GenericViewSet):
                                          receipt_id=data.get("receipt"), movement_id=data.get("movement"),
                                          purchase_prices=data["purchase_prices"])
         return Response(history, headers={"Cache-Control": "private, no-store"})
+
+    @action(detail=True, methods=["post"], url_path="purchase-simulation")
+    def purchase_simulation(self, request, pk=None):
+        material_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807).run_validation(pk)
+        data = validated(PurchaseSimulationInput, request.data)
+        actor, business, branch = self.scoped(data)
+        assumptions = {key: value for key, value in data.items() if key not in {"business", "branch"}}
+        payload = stock.simulate_purchase(actor=actor, business=business, branch=branch, material_id=material_id, **assumptions)
+        return Response(payload, headers={"Cache-Control": "private, no-store"})
 
     @action(detail=True, methods=["post"], url_path="purchase-packaging")
     def purchase_packaging(self, request, pk=None):
