@@ -17,7 +17,9 @@ from apps.medical.template_reviews import decide_template_review
 from apps.medical.tests_patient_services import key
 from apps.payments.models import FinancialEvent, Payment
 from apps.procurement.models import PurchaseRequest
-from apps.procurement.stock_models import StockMaterial, StockMovement, StockServiceKitVersion
+from apps.procurement.stock_models import (
+    StockMaterial, StockMaterialLotRequirement, StockMovement, StockReceiptDetails, StockServiceKitVersion,
+)
 
 from .booking_preparation import store_booking_preparation
 from .models import Appointment, AppointmentBookingPreparation
@@ -88,6 +90,20 @@ class BookingPreparationTests(TestCase):
         boundary = datetime.combine(today + timedelta(days=7), time.min, tzinfo=ZONE)
         next_day = datetime.combine(self.day, time(12), tzinfo=ZONE)
 
+        StockMaterialLotRequirement.objects.create(material=self.material)
+
+        def receive(material, branch, previous, quantity, lot_code, expires_on):
+            movement = StockMovement.objects.create(material=material, branch=branch, actor=self.owner,
+                kind=StockMovement.Kinds.RECEIPT, previous=previous, quantity=quantity, lot_tracking=True)
+            StockReceiptDetails.objects.create(movement=movement, lot_code=lot_code, expires_on=expires_on)
+
+        receive(self.material, north, 10, 14, "expired", today - timedelta(days=1))
+        receive(self.material, north, 14, 15, "expires-today", today)
+        receive(self.material, north, 15, 17, None, today + timedelta(days=10))
+        receive(self.material, south, 0, 11, "south-lot", today + timedelta(days=10))
+        receive(watched, north, 0, Decimal("1.25"), "expired-gel", today - timedelta(days=1))
+        receive(watched, north, Decimal("1.25"), Decimal("3.5"), None, None)
+
         def visit(area, at, status=Appointment.Statuses.CONFIRMED, *, archived=False):
             return Appointment.objects.create(business=self.business, branch=area["branch"], client=area["patient"],
                 resource=area["doctor"], service=self.service, start_at=at, end_at=at + timedelta(minutes=30),
@@ -122,14 +138,18 @@ class BookingPreparationTests(TestCase):
         self.assertEqual((report.data["prepared"], report.data["unprepared"], report.data["review"]), (3, 1, 1))
         self.assertEqual(report.data["items"], [
             {"material": self.material.pk, "name": self.material.name, "sku": "", "unit": "piece",
-             "known_quantity": "2.000", "known_records": 1, "missing_records": 1},
+             "known_quantity": "2.000", "known_records": 1, "missing_records": 1,
+             "usable_today": "1.000", "known_shortfall_today": "1.000"},
             {"material": watched.pk, "name": watched.name, "sku": "GEL", "unit": "gram",
-             "known_quantity": None, "known_records": 0, "missing_records": 1},
+             "known_quantity": None, "known_records": 0, "missing_records": 1,
+             "usable_today": "2.250", "known_shortfall_today": None},
         ])
         self.assertEqual(self.api.get(url, scope | {"after": self.material.pk}).data["items"], report.data["items"][1:])
         self.assertEqual(Decimal(self.api.get(url, scope | {"days": 8}).data["items"][0]["known_quantity"]), 10)
         south_report = self.api.get(url, scope | {"branch": south.pk})
         self.assertEqual(Decimal(south_report.data["items"][0]["known_quantity"]), 9)
+        self.assertEqual(south_report.data["items"][0]["usable_today"], "11.000")
+        self.assertEqual(south_report.data["items"][0]["known_shortfall_today"], "0.000")
         self.assertEqual(self.api.get(url, scope | {"days": 31}).status_code, 400)
 
         self.api.force_authenticate(self.recipient)
@@ -150,6 +170,8 @@ class BookingPreparationTests(TestCase):
         after = self.api.get(url, scope).data
         self.assertEqual(after["prepared"], 2)
         self.assertIsNone(after["items"][0]["known_quantity"])
+        self.assertIsNone(after["items"][0]["known_shortfall_today"])
+        self.assertEqual(after["items"][0]["usable_today"], "1.000")
         self.assertEqual({model: model.objects.count() for model in models}, before)
 
     @override_settings(MEDICAL_DATA_KEYS={"test": key(7)}, MEDICAL_DATA_ACTIVE_KEY_ID="test", MEDICAL_IDENTITY_INDEX_KEY=key(8))

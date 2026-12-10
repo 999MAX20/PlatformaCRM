@@ -15,7 +15,6 @@ from apps.scheduling.booking_preparation import prepared_materials_match
 from apps.scheduling.models import Appointment, AppointmentBookingPreparation
 
 from . import stock
-from .stock_models import StockMaterial
 
 
 @dataclass
@@ -32,9 +31,14 @@ class PreparedQuantity:
             self.known_records += 1
 
     def item(self, material):
+        available = material.numbered_quantity if material.requires_receipt_lot else getattr(material, "usable", material.balance)
+        usable_today = max(available or stock.ZERO, stock.ZERO)
+        shortfall = max(self.known - usable_today, stock.ZERO) if self.known_records else None
         return {"material": material.pk, "name": material.name, "sku": material.sku, "unit": material.unit,
                 "known_quantity": format(self.known, "f") if self.known_records else None,
-                "known_records": self.known_records, "missing_records": self.missing_records}
+                "known_records": self.known_records, "missing_records": self.missing_records,
+                "usable_today": format(usable_today, ".3f"),
+                "known_shortfall_today": format(shortfall, ".3f") if shortfall is not None else None}
 
 
 def prepared_demand(actor, business, branch, *, days, after):
@@ -69,7 +73,10 @@ def prepared_demand(actor, business, branch, *, days, after):
         for line in payload["lines"]:
             totals[line["material"]].add(line["quantity"])
 
-    catalog = StockMaterial.objects.filter(business=business, pk__gt=after, pk__in=totals).order_by("pk")
+    catalog = stock.material_rows(business, branch, after=after).filter(pk__in=totals)
+    if stock.lot_tracking_enabled(business):
+        catalog = stock.with_usable_quantity(catalog, business, branch, day=start)
+    catalog = stock.with_numbered_quantity(catalog, business, branch, day=start)
     result = stock.page(catalog, lambda material: totals[material.pk].item(material))
     return result | {"from": start.isoformat(), "through": (until - timedelta(days=1)).isoformat(),
                      "prepared": prepared, "unprepared": unprepared, "review": review}

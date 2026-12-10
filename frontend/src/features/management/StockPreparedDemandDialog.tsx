@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { stockApi } from "../../api/stock";
+import { stockApi, type StockUnit } from "../../api/stock";
 import { Modal } from "../../components/ui/Modal";
 import { Select } from "../../components/ui/Select";
 import { ErrorState, LoadingState } from "../../components/ui/StateViews";
@@ -25,6 +25,7 @@ export function StockPreparedDemandDialog({ business, branch, branchName, onClos
     retry: false,
   });
   const result = demand.data;
+  const quantityWithUnit = (quantity: string, unit: StockUnit) => `${stockCost(quantity, language)} ${t(`stock.unit.${unit}`)}`;
 
   return <Modal open title={t("stock.preparedDemand.title")} onClose={onClose} fitVisualViewport>
     <div className="space-y-3">
@@ -49,18 +50,24 @@ export function StockPreparedDemandDialog({ business, branch, branchName, onClos
             {result.review > 0 && <><dt>{t("stock.preparedDemand.review")}</dt><dd>{result.review}</dd></>}
           </dl>
           {result.items.length > 0 ? <ul className="divide-y divide-platforma-border border-t border-platforma-border">
-            {result.items.map(item => <li key={item.material} className="flex flex-wrap justify-between gap-2 py-3 text-sm">
+            {result.items.map(item => <li key={item.material} className="grid gap-2 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
               <div className="min-w-0">
                 <p className="break-words font-semibold">{item.name}</p>
                 {item.sku && <p className="break-all text-xs text-platforma-subtle">{item.sku}</p>}
-              </div>
-              <div>
-                <p>{item.known_quantity === null ? t("stock.preparedDemand.quantityUnknown") :
-                  `${stockCost(item.known_quantity, language)} ${t(`stock.unit.${item.unit}`)}`}</p>
                 {item.missing_records > 0 && <p className="text-xs text-platforma-subtle">
                   {t("stock.preparedDemand.missing", { count: item.missing_records })}
                 </p>}
               </div>
+              <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1">
+                <dt>{t("stock.preparedDemand.knownPlan")}</dt>
+                <dd>{item.known_quantity === null ? t("stock.preparedDemand.quantityUnknown") : quantityWithUnit(item.known_quantity, item.unit)}</dd>
+                <dt>{t("stock.preparedDemand.usableToday")}</dt>
+                <dd>{quantityWithUnit(item.usable_today, item.unit)}</dd>
+                {item.known_shortfall_today !== null && <>
+                  <dt>{t("stock.preparedDemand.shortfallToday")}</dt>
+                  <dd>{quantityWithUnit(item.known_shortfall_today, item.unit)}</dd>
+                </>}
+              </dl>
             </li>)}
           </ul> : <p className="text-sm text-platforma-subtle">{t("stock.preparedDemand.empty")}</p>}
           <CursorButtons cursors={cursors} next={result.next}

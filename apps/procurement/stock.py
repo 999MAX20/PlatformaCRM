@@ -353,8 +353,8 @@ def available_material_rows(business, branch, *, search="", after=0):
     )
 
 
-def with_numbered_quantity(materials, business, branch):
-    day = timezone.localdate(timezone=ZoneInfo(business.timezone))
+def with_numbered_quantity(materials, business, branch, *, day=None):
+    day = day if day is not None else timezone.localdate(timezone=ZoneInfo(business.timezone))
     received = StockMovement.objects.filter(
         material_id=OuterRef("pk"), branch=branch, lot_tracking=True, kind__in=LOT_STOCK_IN,
     ).filter(numbered_usable_lot(day, "receipt_details__")).order_by().values("material_id").annotate(
@@ -373,8 +373,8 @@ def with_numbered_quantity(materials, business, branch):
     ))
 
 
-def with_usable_quantity(materials, business, branch):
-    day = timezone.localdate(timezone=ZoneInfo(business.timezone))
+def with_usable_quantity(materials, business, branch, *, day=None):
+    day = day if day is not None else timezone.localdate(timezone=ZoneInfo(business.timezone))
     expired = StockMovement.objects.filter(material=OuterRef("pk"), branch=branch, lot_tracking=True,
         kind__in=LOT_STOCK_IN, receipt_details__expires_on__lt=day)
     expired_qty = expired.order_by().values("material").annotate(total=Sum(F("quantity") - F("previous"))).values("total")
