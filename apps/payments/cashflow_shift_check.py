@@ -56,7 +56,9 @@ def _check_shift(business, shift, start, end):
         payment__appointment__branch_id=shift.register.branch_id,
         occurred_at__gte=shift.opened_at.replace(second=0, microsecond=0), occurred_at__lte=shift.counted_at,
         recorded_at__lte=shift.counted_at, posting_day__lte=counted_day,
-    ).order_by("payment_id").values_list("payment_id", "kind", "amount", "occurred_at"))
+    ).exclude(late_posting__created_at__gt=shift.counted_at).order_by("payment_id").values_list(
+        "payment_id", "kind", "amount", "occurred_at",
+    ))
     if posted != linked:
         return result
 

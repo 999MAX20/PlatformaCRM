@@ -307,6 +307,60 @@ class CashflowReportTests(SelectedFinancialSourceFixtures, TestCase):
         self.assertEqual((result["state"], result["opening"], result["counted"]), ("incomplete", "20.00", "69.50"))
         self.assertTrue(all(result[key] is None for key in ("net", "receipts", "refunds", "closing", "difference")))
 
+    def test_closed_cash_shift_uses_exact_posting_time_for_same_day_adjustments(self):
+        periods_url = "/api/financial-periods/"
+        scope = {"business": self.business.pk}
+
+        def period_command(path, key, status=201, **data):
+            result = self.api.post(periods_url + path, scope | data, format="json", HTTP_IDEMPOTENCY_KEY=key)
+            self.assertEqual(result.status_code, status, result.data)
+            return result.data
+
+        actor_scope = {"actor": self.owner, "business": self.business}
+        with patch("django.utils.timezone.now", return_value=self.previous):
+            original = period_command("", "original", start="2025-12-01", end="2026-01-01")
+            target = period_command("", "target", start="2026-01-01", end="2026-02-01")
+            shifts = []
+            for branch in (self.first, self.second):
+                register = CashRegister.objects.create(branch=branch, name="Overnight drawer")
+                shift = open_shift(**actor_scope, register_id=register.pk, opening_amount=Decimal("20.00")).resource
+                shifts.append((branch, shift))
+        with patch("django.utils.timezone.now", return_value=self.next_month):
+            original_path = f"{original['id']}/"
+            preview = self.api.get(periods_url + original_path, scope)
+            self.assertEqual(preview.status_code, 200, preview.data)
+            period_command(original_path + "close/", "close", status=200,
+                           revision=preview.data["report"]["revision"], acknowledged=True)
+            receipts = []
+            for branch, shift in shifts:
+                receipt = self.add_movement("50.00", at=self.previous + timedelta(minutes=10), branch=branch)
+                facts = FinancialEvent.objects.filter(payment=receipt)
+                facts.update(recorded_at=timezone.now())
+                linked = link_payment(**actor_scope, shift_id=shift.pk, payment_id=receipt.pk,
+                                      revision=shift.revision).resource
+                receipts.append((receipt.pk, facts.get().pk, linked))
+        (_, before_event, before_shift), (_, after_event, after_shift) = receipts
+
+        def post_adjustment(event_id, minutes, key):
+            with patch("django.utils.timezone.now", return_value=self.next_month + timedelta(minutes=minutes)):
+                period_command(original_path + "post-late/", key, target_id=target["id"], event_id=event_id,
+                               posting_date="2026-01-01", reason="Post the receipt to the open period")
+
+        post_adjustment(before_event, 5, "before-count")
+        with patch("django.utils.timezone.now", return_value=self.next_month + timedelta(minutes=10)):
+            for _, _, shift in receipts:
+                count_shift(**actor_scope, shift_id=shift.pk, revision=shift.revision,
+                            counted_amount=Decimal("70.00"), reason="")
+        post_adjustment(after_event, 20, "after-count")
+
+        report = self.report(start="2026-01-01", end="2026-01-01").data
+        self.assertEqual([(row["payment"], row["source_date"], row["posting_date"]) for row in report["rows"]],
+                         [(payment_id, "2025-12-31", "2026-01-01") for payment_id, _, _ in receipts])
+        for shift, expected in ((before_shift, ("balanced", "70.00")), (after_shift, ("incomplete", None))):
+            result = self.shift_check(shift=shift.pk).data
+            self.assertEqual(result["counted"], "70.00")
+            self.assertEqual((result["state"], result["closing"]), expected)
+
     def test_closed_cash_shift_accepts_confirmed_zero_and_rechecks_branch_grants(self):
         shift_id, _ = self.close_test_shift(opening="0.00", counted="0.00", movements=False)
         ensure_default_roles(self.business)
