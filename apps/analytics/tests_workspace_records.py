@@ -2,8 +2,8 @@ from django.test import TestCase
 
 from apps.analytics import tests_workspace as fixtures
 from apps.accounts.models import User
-from apps.businesses.models import BusinessMember, BusinessCapability, BusinessRole, RolePermission
-from apps.scheduling.models import Resource
+from apps.businesses.models import BusinessMember, BusinessCapability
+from apps.scheduling.models import Appointment, Resource
 
 
 class WorkspaceRecordTests(TestCase):
@@ -50,12 +50,24 @@ class WorkspaceRecordTests(TestCase):
                 self.assertEqual(self.detail(**params).status_code, 400)
         self.assertEqual(self.api.post("/api/analytics/reports/records/", {}).status_code, 405)
 
+    def test_without_service_matches_the_unassigned_summary_group(self):
+        unassigned = self.appointment(status="no_show", is_archived=True)
+        outside_period = self.appointment(at="2026-10-15T00:00:00+05:00", status="no_show")
+        assigned = self.appointment(status="no_show")
+        Appointment.objects.filter(pk__in=[unassigned.pk, outside_period.pk]).update(service=None)
+
+        group = next(row for row in self.report().data["services"] if row["service_id"] is None)
+        response = self.detail(without_service="true", metric="no_show")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], group["no_show"])
+        self.assertEqual([row["id"] for row in response.data["results"]], [unassigned.pk])
+        self.assertEqual(self.detail(service=assigned.service_id).data["count"], 1)
+        self.assertEqual(self.detail(service=assigned.service_id, without_service="true").status_code, 400)
+
     def test_tenant_role_own_scope_and_member_boundary(self):
         manager = User.objects.create_user(username="detail-manager", email="detail-manager@example.test")
-        role = BusinessRole.objects.create(business=self.business, name="Own detail")
-        for resource in ("analytics", "appointments"):
-            RolePermission.objects.create(business_role=role, resource=resource, action="view", scope="own")
-        BusinessMember.objects.create(business=self.business, user=manager, role="manager", business_role=role)
+        BusinessMember.objects.create(business=self.business, user=manager, role="manager",
+            crm_access={"analytics": {"view": "own", "team_performance": "own"}, "appointments": {"view": "own"}})
         resource = Resource.objects.create(business=self.business, name="Own specialist", linked_user=manager)
         mine = self.appointment(responsible_user=manager, resource=resource)
         hidden = self.appointment(responsible_user=self.owner)
@@ -63,11 +75,13 @@ class WorkspaceRecordTests(TestCase):
         self.assertEqual([row["id"] for row in self.detail().data["results"]], [mine.pk])
         self.assertEqual(self.detail(responsible_user=self.owner.pk).status_code, 400)
         self.assertEqual(self.detail(business=self.other_business.pk).status_code, 400)
+        self.assertEqual(self.detail(business=self.other_business.pk, without_service="true").status_code, 400)
         self.assertNotIn(str(hidden.pk), [str(row["id"]) for row in self.detail().data["results"]])
         operator = User.objects.create_user(username="detail-operator", email="detail-operator@example.test")
         BusinessMember.objects.create(business=self.business, user=operator, role="operator")
         self.api.force_authenticate(operator)
         self.assertEqual(self.detail().status_code, 403)
+        self.assertEqual(self.detail(without_service="true").status_code, 403)
         self.api.force_authenticate(self.owner)
         BusinessCapability.objects.update_or_create(business=self.business, module_key="appointments", defaults={"is_enabled": False})
         self.assertEqual(self.detail().status_code, 403)

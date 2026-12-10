@@ -18,9 +18,15 @@ class WorkspaceRecordQuery(serializers.Serializer):
     metric = serializers.ChoiceField(choices=("total", "completed", "cancelled", "no_show", "planned"), default="total")
     source = serializers.ChoiceField(choices=Appointment.Sources.choices, required=False)
     service = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
+    without_service = serializers.BooleanField(default=False)
     responsible_user = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
     page = serializers.IntegerField(min_value=1, required=False)
     page_size = serializers.IntegerField(min_value=1, max_value=100, required=False)
+
+    def validate(self, attrs):
+        if attrs.get("without_service") and "service" in attrs:
+            raise serializers.ValidationError({"without_service": "Select a service or visits without a service."})
+        return attrs
 
 
 class WorkspaceRecordSerializer(ClientProjectionMixin, serializers.ModelSerializer):
@@ -59,6 +65,8 @@ def workspace_records(business, *, user, start_date, end_date, filters):
         records = records.filter(responsible_user_id=filters["responsible_user"])
     if "service" in filters:
         records = records.filter(service_id=filters["service"])
+    elif filters.get("without_service"):
+        records = records.filter(service_id__isnull=True)
     if "source" in filters:
         records = records.filter(source=filters["source"])
     return records.select_related("business", "client", "service", "responsible_user").distinct().order_by("start_at", "pk")

@@ -2217,7 +2217,8 @@ ANALYTICS-DETAIL-COMPARE-20261111: workspace принимает необязат
 `GET /api/analytics/reports/records/` раскрывает тот же набор Appointment по start_at,
 включая архив, с обязательным analytics+appointments view/capability и независимым
 маскированием клиента. Фильтры: `metric` (total/completed/cancelled/no_show/planned),
-`source`, `service`, `responsible_user` из доступных строк команды; пагинация `page`,
+`source`, `service`, `responsible_user` из доступных строк команды. `without_service=true`
+отбирает записи без назначенной услуги и несовместим с конкретным `service`. Пагинация `page`,
 `page_size` (по умолчанию25, максимум100), порядок start_at/id. Запрос ничего не меняет.
 Доли открывают записи числителя. Деньги не получают новый transaction drilldown.
 [Локальная приёмка и границы](../testing/evidence/analytics-detail-compare-20261111.md).

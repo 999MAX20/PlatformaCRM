@@ -1,11 +1,15 @@
-import { ArrowUpRight } from "lucide-react";
-import type { ReactNode } from "react";
+import { ArrowUpRight, ChevronDown, ChevronRight, Search } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { Card, CardBody, CardHeader } from "../../components/ui/Card";
+import { Button } from "../../components/ui/Button";
+import { Card, CardHeader, Surface } from "../../components/ui/Card";
+import { Input } from "../../components/ui/Input";
+import { Select } from "../../components/ui/Select";
 import { ForbiddenState } from "../../components/ui/StateViews";
 import { useI18n } from "../../lib/i18n";
 import { RecordMetric, type ReportProps } from "./Comparison";
 import { includePreviousGroups } from "./comparisonValues";
+import { MetricsTable } from "./MetricsTable";
 
 export function MetricValue({ value, percent = false }: { value: number | null; percent?: boolean }) {
   const { language } = useI18n();
@@ -25,83 +29,221 @@ export function ReportTable({ title, columns, rows }: { title: string; columns: 
   </Card>;
 }
 
-function Breakdown({ title, rows, unavailable }: { title: string; rows: { label: string; value: number; danger?: boolean; content?: ReactNode }[]; unavailable?: boolean }) {
+const metrics = ["total", "completed", "cancelled", "no_show"] as const;
+type Metric = typeof metrics[number];
+const metricLabels: Record<Metric, string> = {
+  total: "appointments.title", completed: "records.completed",
+  cancelled: "records.cancelled", no_show: "records.no_show",
+};
+const serviceMetrics = ["total", "completed", "no_show"] as const;
+
+function MetricSort<T extends Metric>({ value, onChange, options }: {
+  value: T; onChange: (value: T) => void; options: readonly T[];
+}) {
   const { t } = useI18n();
-  const maximum = Math.max(1, ...rows.map(row => row.value));
-  return <Card><CardHeader><h2 className="text-base font-bold">{title}</h2></CardHeader><CardBody>
-    {unavailable ? <p className="text-sm text-platforma-subtle">{t("analyticsWorkspace.unavailable")}</p>
-      : rows.every(row => !row.value && !row.content) ? <p className="text-sm text-platforma-subtle">{t("analyticsWorkspace.empty")}</p>
-      : <dl className="space-y-4">{rows.map(row => <div key={row.label} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 text-[13px] sm:grid-cols-[minmax(120px,1fr)_1fr_auto]">
-        <dt>{row.label}</dt><div aria-hidden="true" className="col-start-1 row-start-2 h-2 overflow-hidden rounded-full bg-surface-muted sm:col-start-auto sm:row-start-auto"><div className={`h-full rounded-full ${row.danger ? "bg-platforma-danger" : "bg-brand-500"}`} style={{ width: `${row.value / maximum * 100}%` }} /></div>
-        <dd className="text-right font-semibold tabular-nums">{row.content ?? <MetricValue value={row.value} />}</dd></div>)}</dl>}
-  </CardBody></Card>;
+  return <Select aria-label={t("analyticsWorkspace.sort")} value={value} portal
+    onChange={event => onChange(event.target.value as T)}
+    options={options.map(metric => ({ value: metric, label: t(`analyticsWorkspace.sort.${metric}`) }))} />;
 }
 
 export function SourcesTable({ data, onRecords }: ReportProps) {
-  const previous = data.comparison?.available ? data.comparison.record_sources : [];
-  const rows = includePreviousGroups(data.record_sources, previous, row => row.source, row => ({ ...row, total: 0, completed: 0, cancelled: 0, no_show: 0 }));
-  const { t } = useI18n();
+  const [sort, setSort] = useState<Metric>("total");
+  const { t, language } = useI18n();
   if (!data.availability.appointments) return <ForbiddenState />;
-  return <ReportTable title={t("records.sources")}
-    columns={[t("analyticsWorkspace.source"), t("appointments.title"), t("records.completed"), t("records.cancelled"), t("records.no_show")]}
-    rows={rows.map(row => [t(`appointment.source.${row.source}`), ...(["total", "completed", "cancelled", "no_show"] as const).map(metric => <RecordMetric data={data} onRecords={onRecords} label={`${t(`appointment.source.${row.source}`)} · ${t(metric === "total" ? "appointments.title" : `records.${metric}`)}`} value={row[metric]} previous={previous.find(old => old.source === row.source)?.[metric] ?? 0} filters={{ source: row.source, metric }} />)])} />;
+  const previous = data.comparison?.available ? data.comparison.record_sources : [];
+  const comparison = new Map(previous.map(row => [row.source, row]));
+  const rows = includePreviousGroups(data.record_sources, previous, row => row.source, row => ({ ...row, total: 0, completed: 0, cancelled: 0, no_show: 0 }))
+    .map(row => ({ ...row, label: t(`appointment.source.${row.source}`) }))
+    .sort((left, right) => right[sort] - left[sort] || left.label.localeCompare(right.label, language));
+  return <MetricsTable title={t("records.sources")} firstColumn={t("analyticsWorkspace.source")}
+    columns={metrics.map(metric => ({ key: metric, label: t(metricLabels[metric]) }))}
+    actions={rows.length > 0 && <MetricSort value={sort} onChange={setSort} options={metrics} />}
+    testId="analytics-source-table"
+    rows={rows.map(row => ({
+      key: row.source, label: row.label,
+      cells: metrics.map(metric => <RecordMetric data={data} onRecords={onRecords}
+        label={`${row.label} · ${t(metricLabels[metric])}`} value={row[metric]} previous={comparison.get(row.source)?.[metric] ?? 0}
+        filters={{ source: row.source, metric }} />),
+    }))} />;
 }
 
 export function ServicesTable({ data, onRecords }: ReportProps) {
-  const previous = data.comparison?.available ? data.comparison.services : [];
-  const rows = includePreviousGroups(data.services, previous, row => row.service_id, row => ({ ...row, total: 0, completed: 0, no_show: 0 }));
-  const { t } = useI18n();
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<typeof serviceMetrics[number]>("total");
+  const { t, language } = useI18n();
   if (!data.availability.appointments) return <ForbiddenState />;
-  return <ReportTable title={t("analyticsWorkspace.services")}
-    columns={[t("analyticsWorkspace.service"), t("nav.appointments"), t("analyticsWorkspace.completed"), t("analytics.noShow")]}
-    rows={rows.map(row => [row.service__name, ...(["total", "completed", "no_show"] as const).map(metric => <RecordMetric data={data} onRecords={onRecords} label={`${row.service__name} · ${t(metric === "total" ? "appointments.title" : `records.${metric}`)}`} value={row[metric]} previous={previous.find(old => old.service_id === row.service_id)?.[metric] ?? 0} filters={{ service: row.service_id, metric }} />)])} />;
+  const previous = data.comparison?.available ? data.comparison.services : [];
+  const comparison = new Map(previous.map(row => [row.service_id, row]));
+  const query = search.trim().toLocaleLowerCase(language);
+  const rows = includePreviousGroups(data.services, previous, row => row.service_id ?? "without-service", row => ({ ...row, total: 0, completed: 0, no_show: 0 }))
+    .map(row => ({ ...row, label: row.service__name ?? t("leadForm.noService") }))
+    .filter(row => row.label.toLocaleLowerCase(language).includes(query))
+    .sort((left, right) => right[sort] - left[sort] || left.label.localeCompare(right.label, language));
+  const hasServices = data.services.length > 0 || previous.length > 0;
+  const number = new Intl.NumberFormat(language);
+  return <MetricsTable title={t("analyticsWorkspace.services")} firstColumn={t("analyticsWorkspace.service")}
+    columns={serviceMetrics.map(metric => ({ key: metric, label: t(metricLabels[metric]) }))}
+    testId="analytics-service-table"
+    actions={hasServices && <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:w-full">
+      <div className="w-64 max-w-full max-sm:w-full">
+        <Input type="search" value={search} aria-label={t("analyticsWorkspace.searchServices")} placeholder={t("analyticsWorkspace.searchServices")}
+          leftIcon={<Search size={16} />} onChange={event => setSearch(event.target.value)} />
+      </div>
+      <MetricSort value={sort} onChange={setSort} options={serviceMetrics} />
+    </div>}
+    empty={query && hasServices ? <div className="flex flex-wrap items-center gap-2">
+      <p>{t("common.noResults")}</p><Button variant="ghost" className="min-h-11" onClick={() => setSearch("")}>{t("common.clear")}</Button>
+    </div> : undefined}
+    rows={rows.map(row => ({
+      key: row.service_id ?? "without-service", label: row.label,
+      cells: serviceMetrics.map(metric => {
+        const service = row.service_id === null ? { without_service: true as const } : { service: row.service_id };
+        return <>
+          <RecordMetric data={data} onRecords={onRecords}
+            label={`${row.label} · ${t(metricLabels[metric])}`} value={row[metric]} previous={comparison.get(row.service_id)?.[metric] ?? 0}
+            filters={{ ...service, metric }} />
+          {metric !== "total" && row.total > 0 && <span className="block text-xs text-platforma-subtle">
+            {t("analyticsWorkspace.metricFraction", { numerator: number.format(row[metric]), total: number.format(row.total) })}
+          </span>}
+        </>;
+      }),
+    }))} />;
 }
 
 export function TeamTable({ data, onRecords }: ReportProps) {
-  const previous = data.comparison?.available ? data.comparison.team : [];
+  const [view, setView] = useState<"period" | "now">("period");
   const { t } = useI18n();
   if (!data.team.available) return <ForbiddenState title={t("analytics.teamHidden")} />;
-  return <div className="space-y-4">
-    <p className="text-sm text-platforma-subtle">{t(`analyticsWorkspace.scope.${data.team.scope}`)} {t("analyticsWorkspace.teamCoverage")}</p>
-    <ReportTable title={t("analytics.employees")}
-    columns={[t("appointment.responsible"), t("appointments.title"), t("records.completed")]}
-    rows={data.team.rows.map(row => [row.name, ...(["appointments", "completed_appointments"] as const).map(key => <RecordMetric data={data} onRecords={onRecords} label={`${row.name} · ${t(key === "appointments" ? "appointments.title" : "records.completed")}`} value={row[key]} previous={previous.find(old => old.id === row.id)?.[key] ?? null} filters={{ responsible_user: row.id, metric: key === "appointments" ? "total" : "completed" }} />)])} />
-    <ReportTable title={t("analyticsWorkspace.workloadNow")}
-      columns={[t("analyticsWorkspace.employee"), t("dashboard.openTasks"), t("analytics.overdueTasks"), t("analytics.unansweredConversations")]}
-      rows={data.team.rows.map(row => [row.name, <MetricValue value={row.open_tasks} />, <MetricValue value={row.overdue_tasks} />, <MetricValue value={row.unanswered} />])} />
+  const previous = new Map(data.comparison?.available ? data.comparison.team.map(row => [row.id, row]) : []);
+  const period = view === "period";
+  const columns = period
+    ? [{ key: "appointments", label: t("appointments.title") }, { key: "completed", label: t("records.completed") }]
+    : [{ key: "open", label: t("dashboard.openTasks") }, { key: "overdue", label: t("analytics.overdueTasks") },
+      { key: "unanswered", label: t("analytics.unansweredConversations") }];
+  return <div className="space-y-3">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-platforma-subtle">
+      <p className="font-medium">{t(`analyticsWorkspace.scope.${data.team.scope}`)}</p>
+      {period ? <details className="group">
+        <summary className="platforma-focus-ring flex min-h-8 cursor-pointer list-none items-center gap-1 rounded-control [&::-webkit-details-marker]:hidden">
+          {t("analyticsWorkspace.teamCoverageTitle")} <ChevronDown className="group-open:rotate-180" size={14} aria-hidden="true" />
+        </summary>
+        <p className="pb-1.5">{t("analyticsWorkspace.teamCoverage")}</p>
+      </details> : <p className="leading-5">{t("analyticsWorkspace.queueScope")}</p>}
+    </div>
+    <MetricsTable title={t("analytics.employees")} firstColumn={t("analyticsWorkspace.employee")}
+      columns={columns} testId="analytics-team-table"
+      actions={<div className="flex flex-wrap gap-1" role="group" aria-label={t("analyticsWorkspace.teamView")}>
+        {(["period", "now"] as const).map(option => <Button key={option} variant={view === option ? "secondary" : "ghost"}
+          className="min-h-11" aria-pressed={view === option} onClick={() => setView(option)}>
+          {t(`analyticsWorkspace.teamView.${option}`)}
+        </Button>)}
+      </div>}
+      rows={data.team.rows.map(row => ({
+        key: row.id, label: row.name,
+        cells: period ? (["appointments", "completed_appointments"] as const).map((key, index) => <RecordMetric
+          data={data} onRecords={onRecords} label={`${row.name} · ${columns[index].label}`} value={row[key]} previous={previous.get(row.id)?.[key] ?? null}
+          filters={{ responsible_user: row.id, metric: key === "appointments" ? "total" : "completed" }} />) : [
+          <MetricValue value={row.open_tasks} />, <MetricValue value={row.overdue_tasks} />, <MetricValue value={row.unanswered} />,
+        ],
+      }))} />
   </div>;
 }
 
-export function Overview({ data, onRecords }: ReportProps) {
+export function Overview({ data, onRecords, sourcesHref }: ReportProps & { sourcesHref: string }) {
   const previous = data.comparison?.available ? data.comparison.appointments : null;
-  const oldStatuses = previous?.by_status || {};
   const { t } = useI18n();
-  const stats = [
-    { label: t("appointments.title"), value: data.appointments.total, previous: previous?.total ?? null, metric: "total" as const },
-    { label: t("records.completionRate"), value: data.appointments.completion_rate, previous: previous?.completion_rate ?? null, metric: "completed" as const, percent: true },
-    { label: t("records.completed"), value: data.appointments.completed, previous: previous?.completed ?? null, metric: "completed" as const },
-    { label: t("analytics.noShowRate"), value: data.appointments.no_show_rate, previous: previous?.no_show_rate ?? null, metric: "no_show" as const, percent: true },
-  ];
-  const statuses = data.appointments.by_status || {};
-  const appointmentRows = [
+  const { appointments } = data;
+  const statuses = appointments.by_status || {};
+  const oldStatuses = previous?.by_status || {};
+  const hasAppointments = data.availability.appointments;
+  const statusRows = [
     { label: t("analyticsWorkspace.completed"), value: statuses.completed || 0, previous: oldStatuses.completed || 0, metric: "completed" as const },
     { label: t("analyticsWorkspace.planned"), value: (statuses.created || 0) + (statuses.confirmed || 0) + (statuses.rescheduled || 0), previous: (oldStatuses.created || 0) + (oldStatuses.confirmed || 0) + (oldStatuses.rescheduled || 0), metric: "planned" as const },
     { label: t("analyticsWorkspace.cancelled"), value: statuses.cancelled || 0, previous: oldStatuses.cancelled || 0, metric: "cancelled" as const },
-    { label: t("analytics.noShow"), value: statuses.no_show || 0, previous: oldStatuses.no_show || 0, metric: "no_show" as const, danger: true },
+    { label: t("analytics.noShow"), value: statuses.no_show || 0, previous: oldStatuses.no_show || 0, metric: "no_show" as const },
   ];
+  const stats = [
+    { label: t("appointments.title"), value: appointments.total, previous: previous?.total ?? null, metric: "total" as const },
+    { label: t("records.completed"), value: appointments.completed, previous: previous?.completed ?? null, metric: "completed" as const,
+      rate: { label: t("records.completionRate"), value: appointments.completion_rate, previous: previous?.completion_rate ?? null } },
+    { label: t("analytics.noShow"), value: hasAppointments ? statuses.no_show ?? 0 : null, previous: previous?.by_status ? oldStatuses.no_show ?? 0 : null, metric: "no_show" as const,
+      rate: { label: t("analytics.noShowRate"), value: appointments.no_show_rate, previous: previous?.no_show_rate ?? null } },
+  ];
+  const sourceTotals = new Map(data.comparison?.available ? data.comparison.record_sources.map(row => [row.source, row.total]) : []);
+  const topSources = [...data.record_sources].sort((left, right) => right.total - left.total).filter(row => row.total > 0).slice(0, 5);
+  const max = Math.max(1, ...statusRows.map(row => row.value));
   const attention = [
     { label: t("analytics.overdueTasks"), value: data.current.overdue_tasks, href: "/app/tasks?tab=all&bucket=overdue" },
     { label: t("analytics.unansweredConversations"), value: data.current.unanswered, href: "/app/conversations?status=open&unanswered=true" },
     { label: t("records.pendingResult"), value: data.current.pending_records, href: "/app/appointments?attention=pending_result" },
-  ];
-  return <div className="space-y-4">
-    <Card><dl className="grid grid-cols-2 divide-platforma-border lg:grid-cols-4">{stats.map((stat, index) => <div key={stat.label} className={`px-4 py-4 ${index ? "lg:border-l" : ""}`}><dt className="text-xs font-semibold text-platforma-subtle">{stat.label}</dt><dd className="mt-2 text-[26px] font-bold leading-8 tabular-nums"><RecordMetric data={data} onRecords={onRecords} label={stat.label} value={stat.value} previous={stat.previous} percent={stat.percent} filters={{ metric: stat.metric }} /></dd></div>)}</dl></Card>
-    <div className="grid items-start gap-4 lg:grid-cols-2">
-      <Breakdown title={t("nav.appointments")} unavailable={!data.availability.appointments} rows={appointmentRows.map(row => ({ ...row, content: <RecordMetric data={data} onRecords={onRecords} label={row.label} value={row.value} previous={row.previous} filters={{ metric: row.metric }} /> }))} />
-      <SourcesTable data={data} onRecords={onRecords} />
-    </div>
-    <Card><CardHeader><h2 className="text-base font-bold">{t("analyticsWorkspace.attentionNow")}</h2></CardHeader><ul className="divide-y divide-platforma-border">
-      {attention.filter(item => item.value !== null).map(item => <li key={item.href}><Link to={item.href} className="flex min-h-12 items-center gap-3 px-4 py-3 text-sm hover:bg-surface-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500"><span className="flex-1">{item.label}</span><span className="font-semibold tabular-nums"><MetricValue value={item.value} /></span><ArrowUpRight size={16} aria-hidden="true" /></Link></li>)}
-    </ul></Card>
+  ].filter(item => item.value !== null);
+  return <div className="space-y-3" data-testid="analytics-overview">
+    {hasAppointments ? <>
+      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {stats.map(stat => <Surface as="div" key={stat.metric} padding="sm"
+          className={stat.metric === "total" ? "max-sm:col-span-full" : "min-w-0"}>
+          <dt className="text-sm font-medium text-platforma-subtle">{stat.label}</dt>
+          <dd className="mt-1 flex flex-wrap items-start gap-x-5 gap-y-1">
+            <span className="text-xl font-semibold tabular-nums text-platforma-ink">
+              <RecordMetric data={data} onRecords={onRecords} label={stat.label} value={stat.value}
+                previous={stat.previous} filters={{ metric: stat.metric }} />
+            </span>
+            {stat.rate && <span className="text-base font-medium tabular-nums text-platforma-ink">
+              <RecordMetric data={data} onRecords={onRecords} label={stat.rate.label} value={stat.rate.value}
+                previous={stat.rate.previous} filters={{ metric: stat.metric }} percent />
+            </span>}
+          </dd>
+        </Surface>)}
+      </dl>
+      <div className="grid items-start gap-3 lg:grid-cols-2">
+        <Card>
+          <CardHeader><h2 className="font-semibold text-platforma-ink">{t("analyticsWorkspace.statusBreakdown")}</h2></CardHeader>
+          <dl className="divide-y divide-platforma-border px-4">
+            {statusRows.map(row => <div key={row.metric} className="grid grid-cols-[minmax(0,1fr)_9rem] items-center gap-2 py-1.5 text-sm">
+              <dt className="grid min-w-0 items-center gap-2 sm:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+                <span className="break-words">{row.label}</span>
+                <span aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-surface-muted">
+                  <span className={`block h-full rounded-full ${row.metric === "no_show" ? "bg-platforma-danger" : "bg-brand-500"}`}
+                    style={{ width: `${row.value / max * 100}%` }} />
+                </span>
+              </dt>
+              <dd className="text-right font-semibold tabular-nums"><RecordMetric data={data} onRecords={onRecords} label={row.label}
+                value={row.value} previous={row.previous} filters={{ metric: row.metric }} /></dd>
+            </div>)}
+          </dl>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <h2 className="font-semibold text-platforma-ink">{t("analyticsWorkspace.topSources")}</h2>
+            <Link className="platforma-focus-ring inline-flex min-h-8 items-center gap-1 rounded-control text-sm text-brand-600 hover:underline" to={sourcesHref}>
+              {t("analyticsWorkspace.allSources")}<ChevronRight size={15} aria-hidden="true" />
+            </Link>
+          </CardHeader>
+          {topSources.length ? <dl className="divide-y divide-platforma-border px-4">
+            {topSources.map(row => {
+              const label = t(`appointment.source.${row.source}`);
+              return <div className="flex items-center justify-between gap-2 py-1.5 text-sm" key={row.source}>
+                <dt className="min-w-0 break-words">{label}</dt>
+                <dd className="text-right font-semibold tabular-nums"><RecordMetric data={data} onRecords={onRecords}
+                  label={label} value={row.total} previous={sourceTotals.get(row.source) ?? 0} filters={{ metric: "total", source: row.source }} /></dd>
+              </div>;
+            })}
+          </dl> : <p className="p-4 text-sm text-platforma-subtle">{t("analyticsWorkspace.empty")}</p>}
+        </Card>
+      </div>
+    </> : <ForbiddenState />}
+    {attention.length > 0 && <Card>
+      <CardHeader>
+        <h2 className="font-semibold text-platforma-ink">{t("analyticsWorkspace.attentionNow")}</h2>
+        <p className="mt-1 text-xs text-platforma-subtle">{t("analyticsWorkspace.queueScope")}</p>
+      </CardHeader>
+      <ul className="divide-y divide-platforma-border">
+        {attention.map(item => <li key={item.href}><Link to={item.href}
+          className="platforma-focus-ring flex min-h-11 items-center gap-3 rounded-control px-4 py-2.5 text-sm hover:bg-surface-hover">
+          <span className="min-w-0 flex-1">{item.label}</span>
+          <span className="font-semibold tabular-nums"><MetricValue value={item.value} /></span><ArrowUpRight size={16} aria-hidden="true" />
+        </Link></li>)}
+      </ul>
+    </Card>}
   </div>;
 }

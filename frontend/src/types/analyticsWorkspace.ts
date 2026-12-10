@@ -195,7 +195,7 @@ export type AnalyticsWorkspace = {
     by_status: Record<string, number> | null; no_show_rate: number | null };
   record_sources: { source: string; total: number; completed: number; cancelled: number; no_show: number }[];
   sources: { source: string; leads: number; converted: number | null; conversion_rate: number | null }[];
-  services: { service_id: Id; service__name: string; total: number; completed: number; no_show: number }[];
+  services: { service_id: Id | null; service__name: string | null; total: number; completed: number; no_show: number }[];
   team: { available: boolean; scope: string; rows: {
     appointments: number | null; completed_appointments: number | null;
     id: Id; name: string; role: string; leads: number | null; converted: number | null; conversion_rate: number | null;
@@ -219,7 +219,7 @@ export type WorkspaceComparison = { available: false; reason: string; period: nu
 
 export type WorkspaceRecordFilter = {
   metric?: "total" | "completed" | "cancelled" | "no_show" | "planned";
-  service?: Id; source?: string; responsible_user?: Id;
+  service?: Id; without_service?: true; source?: string; responsible_user?: Id;
 };
 export type WorkspaceRecordSelection = { title: string; period: AnalyticsPeriod; filters: WorkspaceRecordFilter };
 export type WorkspaceRecord = {

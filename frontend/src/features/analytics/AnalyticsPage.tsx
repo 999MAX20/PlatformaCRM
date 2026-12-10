@@ -55,6 +55,8 @@ function AnalyticsWorkspacePage({ business, userId }: { business: Business; user
   const start = params.get("start") || defaults.from;
   const end = params.get("end") || defaults.to;
   const active = tabs.includes(params.get("tab") as Tab) ? params.get("tab") as Tab : "overview";
+  const sourcesParams = new URLSearchParams(params);
+  sourcesParams.set("tab", "sources");
   const context = `${userId}:${business.id}:${start}:${end}:${active}`;
   const periodAnchor = useRef<HTMLButtonElement>(null);
   const tabList = useRef<HTMLElement>(null);
@@ -150,7 +152,11 @@ function AnalyticsWorkspacePage({ business, userId }: { business: Business; user
     {retainReport ? <ErrorState error={metrics.error} title={t("analyticsWorkspace.refreshFailed")} action={<Button variant="secondary" disabled={metrics.isFetching || !periodValid} onClick={() => void metrics.refetch()}>{t("analyticsWorkspace.refresh")}</Button>} /> : null}
     {metrics.isPending ? <LoadingState scope="page" /> : metrics.error && !retainReport ? (periodValid ? <ErrorState error={metrics.error} action={errorCategory === "permission" || errorCategory === "authentication" ? undefined : <Button variant="secondary" onClick={() => void metrics.refetch()}>{t("analyticsWorkspace.refresh")}</Button>} /> : null) : metrics.data ? <>
       <div aria-busy={metrics.isFetching}>
-        {active === "overview" ? <Overview data={metrics.data} onRecords={openRecords} /> : active === "sources" ? <SourcesTable data={metrics.data} onRecords={openRecords} /> : active === "services" ? <ServicesTable data={metrics.data} onRecords={openRecords} /> : active === "team" ? <TeamTable data={metrics.data} onRecords={openRecords} /> : <FinancialSummary report={metrics.data.financial} comparison={metrics.data.comparison} />}
+        {active === "overview" ? <Overview data={metrics.data} onRecords={openRecords} sourcesHref={`?${sourcesParams}`} />
+          : active === "sources" ? <SourcesTable data={metrics.data} onRecords={openRecords} />
+          : active === "services" ? <ServicesTable data={metrics.data} onRecords={openRecords} />
+          : active === "team" ? <TeamTable data={metrics.data} onRecords={openRecords} />
+          : <FinancialSummary report={metrics.data.financial} comparison={metrics.data.comparison} />}
       </div>
       <p className="text-xs text-platforma-subtle">{t("analyticsWorkspace.updated", { time: new Intl.DateTimeFormat(language, { dateStyle: "short", timeStyle: "short", timeZone: business.timezone }).format(new Date(metrics.data.generated_at)) })} · {metrics.data.period.timezone}</p>
     </> : null}
