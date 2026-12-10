@@ -4,6 +4,7 @@ from io import StringIO
 from time import perf_counter
 from zoneinfo import ZoneInfo
 
+from django.db import transaction
 from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework import serializers
@@ -24,6 +25,7 @@ from .stock_views import BranchScope, validated
 
 NO_STORE = {"Cache-Control": "private, no-store"}
 logger = logging.getLogger("zani.stock_receipt_preview")
+posting_logger = logging.getLogger("zani.stock_receipt_posting")
 
 
 class ReceiptDocumentInput(BranchScope):
@@ -201,6 +203,7 @@ def stock_receipt_post_view(request):
         raise InvalidTransition("Install the stock receipt posting schema.")
     if not stock.receipt_details_enabled(business):
         raise PermissionDenied("Stock receipt posting is not available for this business.")
+    started_at = perf_counter()
     source = _source(data)
     command_data = {"selected": data["lines"], "token": data["token"]}
     result = stock.idempotent_stock_command(actor=actor, business=business, action="receipt_lines_post",
@@ -208,6 +211,16 @@ def stock_receipt_post_view(request):
         payload=command_data | {"branch": branch.pk, "document_key": key, "fingerprint": source.fingerprint},
         operation=lambda: stock_receipt_posting.post_lines(actor, business, branch, key=key, source=source,
                                                            supplier_name=data["supplier"], **command_data))
+    details = {"receipt_file_format": "xlsx" if "xlsx" in data else "csv",
+               "receipt_post_result": "replayed" if result.replayed else "posted",
+               "receipt_new_lines": 0 if result.replayed else len(result.data["movements"]),
+               "status_code": result.status_code}
+
+    def log_committed_posting():
+        posting_logger.info("stock.receipt_post_completed",
+                            extra=details | {"duration_ms": round((perf_counter() - started_at) * 1000, 2)})
+
+    transaction.on_commit(log_committed_posting, robust=True)
     document = stock_receipt_preview.for_export(business, branch, key, source.fingerprint)
     report = stock_receipt_preview.preview_report(source, actor=actor, business=business, branch=branch,
                                                   today=today, key=key, document=document)

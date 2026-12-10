@@ -1,4 +1,5 @@
 import csv
+import json
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from io import StringIO
@@ -14,6 +15,7 @@ from rest_framework.test import APIClient
 from apps.branches.models import BranchAccess
 from apps.businesses.models import BusinessMember
 from apps.core.domain_errors import InvalidTransition
+from apps.core.logging import JsonLogFormatter
 from apps.payments.models import FinancialEvent, Payment
 
 from . import stock
@@ -31,6 +33,32 @@ class ReceiptPostingFixtures(ReceiptPreviewFixtures):
 
 @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
 class StockReceiptPostingTests(ReceiptPostingFixtures, TestCase):
+    def test_posting_telemetry_counts_only_committed_new_lines(self):
+        document = self.file(("1", "LOCAL", "piece", "3", "PRIVATE-POST-LOT", "", "12.3456"),
+                             ("2", "LOCAL", "piece", "2", "SECOND", "", ""))
+        report = self.preview(document).data
+        with (self.assertLogs("zani.stock_receipt_posting", level="INFO") as capture,
+              self.captureOnCommitCallbacks(execute=True)):
+            posted = self.confirm(document, report, [2, 3], key="PRIVATE-POST-IDEMPOTENCY")
+            self.assertEqual(posted.status_code, 201, posted.data)
+            replay = self.confirm(document, report, [3, 2], key="PRIVATE-POST-IDEMPOTENCY")
+            self.assertEqual(replay.status_code, 201)
+            self.assertEqual(replay.data["movements"], posted.data["movements"])
+            self.assertEqual(self.confirm(document, report, [2]).status_code, 409)
+
+        formatted = [JsonLogFormatter().format(record) for record in capture.records]
+        events = [json.loads(record) for record in formatted]
+        self.assertEqual([(event["receipt_post_result"], event["receipt_new_lines"]) for event in events],
+                         [("posted", 2), ("replayed", 0)])
+        self.assertTrue(all(event["receipt_file_format"] == "csv" and event["status_code"] == 201 and event["duration_ms"] >= 0
+                            for event in events))
+        for private in (self.scope["supplier"], self.scope["document_number"], "PRIVATE-POST-LOT", "12.3456",
+                        "PRIVATE-POST-IDEMPOTENCY", report["posting_token"]):
+            self.assertNotIn(private, "\n".join(formatted))
+        self.assertEqual(StockMovement.objects.count(), 2)
+        self.assertFalse(FinancialEvent.objects.exists())
+        self.assertFalse(Payment.objects.exists())
+
     def test_external_authority_keeps_receipt_lines_as_versioned_export_only(self):
         document = self.file(("1", "LOCAL", "piece", "3", "HISTORICAL", "", ""),
                              ("2", "LOCAL", "piece", "2", "ERP-DRAFT", "", ""))
@@ -200,7 +228,8 @@ class StockReceiptPostingTests(ReceiptPostingFixtures, TestCase):
             processed.append(receipt.resource.pk)
             return receipt
 
-        with patch("apps.procurement.stock_receipt_posting.stock.post_movements", side_effect=save):
+        with (patch("apps.procurement.stock_receipt_posting.stock.post_movements", side_effect=save),
+              self.assertNoLogs("zani.stock_receipt_posting", level="INFO"), self.captureOnCommitCallbacks(execute=True)):
             self.assertEqual(self.confirm(document, report, [2, 3], key="atomic-csv").status_code, 409)
         self.assertEqual(len(processed), 1)
         self.assertFalse(StockReceiptPostingLine.objects.exists())
@@ -227,7 +256,10 @@ class ConcurrentStockReceiptPostingTests(ReceiptPostingFixtures, TransactionTest
             finally:
                 connections.close_all()
 
+        keys = (uuid4().hex, uuid4().hex)
         with ThreadPoolExecutor(max_workers=2) as pool:
-            self.assertEqual(sorted(pool.map(send, (uuid4().hex, uuid4().hex))), [201, 409])
+            statuses = list(pool.map(send, keys))
+        self.assertEqual(sorted(statuses), [201, 409])
+        self.assertEqual(self.confirm(document, report, [2], key=keys[statuses.index(201)]).status_code, 201)
         self.assertEqual(StockReceiptPostingLine.objects.count(), 1)
         self.assertEqual(StockMovement.objects.get().quantity, Decimal(3))
