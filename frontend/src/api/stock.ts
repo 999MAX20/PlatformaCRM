@@ -6,6 +6,7 @@ export type StockUnit = typeof stockUnits[number];
 export type StockPurchasePackaging = { units_per_package: string | null; revision: number };
 export type StockBranchLimits = { minimum: string | null; maximum: string | null; revision: number };
 export type StockManufacturerDetails = { name: string; article: string; revision: number };
+export type StockGTINDetails = { number: string; revision: number };
 export type StockPurchaseAssumptions = { quantity: string; unit_price: string; delivery_cost: string;
   arrival_on: string; payment_on: string; expires_on?: string };
 export type StockPurchaseSimulation = { current_quantity: string; projected_quantity: string; over_maximum: string | null;
@@ -13,7 +14,7 @@ export type StockPurchaseSimulation = { current_quantity: string; projected_quan
 export type StockMaterial = { id: Id; name: string; sku: string; barcode: string; category: string; unit: StockUnit;
   quantity: string; quantity_without_expired_lots?: string; numbered_quantity?: string; requires_receipt_lot?: boolean;
   revision: number; purchase_packaging?: StockPurchasePackaging; branch_limits?: StockBranchLimits;
-  manufacturer_details?: StockManufacturerDetails };
+  manufacturer_details?: StockManufacturerDetails; gtin_details?: StockGTINDetails };
 export type StockReceiptInput = { lot_code?: string; expires_on?: string; unit_cost?: string; supplier_name?: string };
 export type StockLot = { lot_code: string | null; receipt_id: Id | null; expires_on: string | null; quantity: string };
 export type VisitReceiptLot = StockLot & { id: Id; receipt_id: Id; lot_code: string };
@@ -105,6 +106,7 @@ type Context = { branches: { id: Id; name: string }[]; categories: string[]; can
   can_add_receipt_details?: boolean; can_add_receipt_cost?: boolean; can_add_receipt_supplier?: boolean;
   can_count_lots?: boolean; can_view_receipt_files?: boolean; can_view_receipt_cost?: boolean; can_require_receipt_lot?: boolean;
   can_manage_manufacturer_details?: boolean;
+  can_manage_gtin?: boolean;
   can_manage_purchase_packaging?: boolean; can_use_material_labels?: boolean; can_manage_branch_limits?: boolean;
   external_authority?: boolean; can_prepare_receipt?: boolean };
 
@@ -199,6 +201,9 @@ export const stockApi = {
       { business: scope.business, branch: scope.branch, ...assumptions })).data,
   saveManufacturer: async (scope: StockCountScope, values: Omit<StockManufacturerDetails, "revision"> & { expected_revision: number }, key: string) =>
     (await apiClient.post<StockManufacturerDetails>(`${root}${scope.material}/manufacturer/`,
+      { business: scope.business, branch: scope.branch, ...values }, keyHeaders(key))).data,
+  saveGTIN: async (scope: StockCountScope, values: { number: string; expected_revision: number }, key: string) =>
+    (await apiClient.post<StockGTINDetails>(`${root}${scope.material}/gtin/`,
       { business: scope.business, branch: scope.branch, ...values }, keyHeaders(key))).data,
   history: async (business: Id, branch: Id, material: Id, filters: { before?: number; receipt?: Id; movement?: Id; purchase_prices?: boolean }, signal?: AbortSignal) =>
     (await apiClient.get<StockPage<StockMovement>>(`${root}${material}/history/`, { params: { business, branch, ...filters }, signal })).data,

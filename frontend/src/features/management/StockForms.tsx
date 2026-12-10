@@ -166,6 +166,27 @@ export function MaterialManufacturerEditor({ business, branch, material, onClose
   </FormShell>;
 }
 
+export function MaterialGTINEditor({ business, branch, material, onClose }: {
+  business: Id; branch: Id; material: StockMaterial; onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const details = material.gtin_details;
+  const [number, setNumber] = useState(details?.number ?? "");
+  const changed = number.trim() !== (details?.number ?? "");
+  const key = useStockKey();
+  const error = useStockError();
+  return <FormShell title="GTIN" onClose={onClose} canSubmit={changed} dirty={changed}
+    queryKeys={["stock"]} errorMessage={error} save={() => {
+      const values = { number: number.trim(), expected_revision: details?.revision ?? 0 };
+      return stockApi.saveGTIN({ business, branch, material: material.id }, values, key(values));
+    }}>
+    <p className="break-words font-semibold">{material.name}</p>
+    <Input label="GTIN" inputMode="numeric" autoComplete="off" aria-describedby="stock-gtin-hint"
+      value={number} onChange={event => setNumber(event.target.value)} />
+    <p id="stock-gtin-hint" className="text-sm text-platforma-subtle">{t("stock.gtin.hint")}</p>
+  </FormShell>;
+}
+
 export function PurchasePackagingEditor({ business, branch, material, onClose }: {
   business: Id; branch: Id; material: StockMaterial; onClose: () => void;
 }) {

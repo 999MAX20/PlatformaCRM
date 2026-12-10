@@ -23,7 +23,8 @@ from apps.scheduling.models import Appointment
 
 from .stock_consumption_outbox import record_consumption_delivery
 from .stock_models import (
-    LOT_STOCK_IN, StockExternalAuthority, StockLotAllocation, StockMaterial, StockMaterialBranchLimits, StockMaterialLabel,
+    LOT_STOCK_IN, StockExternalAuthority, StockLotAllocation, StockMaterial, StockMaterialBranchLimits, StockMaterialGTIN,
+    StockMaterialLabel,
     StockMaterialLotRequirement, StockMaterialManufacturer, StockMaterialPurchasePackaging, StockMovement,
     StockReceiptDetails, StockReceiptSupplier,
 )
@@ -35,6 +36,7 @@ from .stock_lots import (
 
 ZERO = Decimal("0.000")
 MAX_QUANTITY = Decimal("999999999.999")
+GTIN_LENGTHS = (8, 12, 13, 14)
 RECEIPT_PACKAGING_AUDIT_KIND = "stock_receipt_packaging"
 WHOLE_UNITS = {StockMaterial.Units.PIECE, StockMaterial.Units.PAIR, StockMaterial.Units.PACK}
 RECEIPT_EXPIRY_AUDIT_KIND = "stock_receipt_expiry_clarified"
@@ -111,6 +113,10 @@ def manufacturer_details_available():
     return StockMaterialManufacturer._meta.db_table in connection.introspection.table_names()
 
 
+def gtin_details_available():
+    return StockMaterialGTIN._meta.db_table in connection.introspection.table_names()
+
+
 def material_labels_available():
     return StockMaterialLabel._meta.db_table in connection.introspection.table_names()
 
@@ -171,6 +177,7 @@ def inventory_context(actor, business):
             "can_require_receipt_lot": can_add_details and lot_requirements_available(),
             "can_manage_purchase_packaging": can_manage_shared_catalog and purchase_packaging_available(),
             "can_manage_manufacturer_details": can_manage_shared_catalog and manufacturer_details_available(),
+            "can_manage_gtin": can_manage_shared_catalog and gtin_details_available(),
             "can_use_material_labels": not external_authority and material_labels_available(),
             "can_manage_branch_limits": can_manage and branch_limits_available(),
             "can_add_receipt_supplier": can_add_details and receipt_suppliers_available(),
@@ -181,7 +188,18 @@ def inventory_context(actor, business):
                                .order_by("category").values_list("category", flat=True).distinct())}
 
 
-def material_rows(business, branch, *, search="", category="", after=0, label=None, barcode=None, include_manufacturer=False):
+def valid_gtin(number):
+    if len(number) not in GTIN_LENGTHS or not number.isascii() or not number.isdecimal():
+        return False
+    if not number.strip("0"):
+        return False
+    weighted = sum(int(digit) * (3 if position % 2 else 1)
+                   for position, digit in enumerate(reversed(number)))
+    return weighted % 10 == 0
+
+
+def material_rows(business, branch, *, search="", category="", after=0, label=None, barcode=None,
+                  include_manufacturer=False, include_gtin=False):
     latest = StockMovement.objects.filter(branch=branch, material_id=OuterRef("pk")).order_by("-pk")
     materials = StockMaterial.objects.filter(business=business, pk__gt=after).annotate(
         balance=Subquery(latest.values("quantity")[:1]), revision=Subquery(latest.values("pk")[:1]))
@@ -197,6 +215,10 @@ def material_rows(business, branch, *, search="", category="", after=0, label=No
         matches = Q(name__icontains=search) | Q(sku_key__contains=search.casefold()) | Q(barcode__icontains=search)
         if include_manufacturer:
             matches |= Q(manufacturer_details__name__icontains=search) | Q(manufacturer_details__article__icontains=search)
+        if include_gtin and valid_gtin(search):
+            significant = search.lstrip("0")
+            matches |= Q(gtin_details__number__in=[significant.zfill(length) for length in GTIN_LENGTHS
+                                                  if len(significant) <= length])
         materials = materials.filter(matches)
     if category:
         materials = materials.filter(category=category)
@@ -264,7 +286,11 @@ def manufacturer_data(details):
     }
 
 
-def catalog_material_item(material, *, include_purchase_packaging=False, include_manufacturer=False):
+def gtin_data(details):
+    return {"number": details.number, "revision": details.revision} if details else {"number": "", "revision": 0}
+
+
+def catalog_material_item(material, *, include_purchase_packaging=False, include_manufacturer=False, include_gtin=False):
     item = material_item(material)
     if hasattr(material, "usable"):
         item["quantity_without_expired_lots"] = str(max(material.usable or ZERO, ZERO))
@@ -275,6 +301,8 @@ def catalog_material_item(material, *, include_purchase_packaging=False, include
         item["purchase_packaging"] = purchase_packaging_data(getattr(material, "purchase_packaging", None))
     if include_manufacturer:
         item["manufacturer_details"] = manufacturer_data(getattr(material, "manufacturer_details", None))
+    if include_gtin:
+        item["gtin_details"] = gtin_data(getattr(material, "gtin_details", None))
     selected_limits = getattr(material, "selected_branch_limits", ())
     if selected_limits:
         item["branch_limits"] = branch_limits_data(selected_limits[0])
@@ -595,11 +623,15 @@ def save_purchase_packaging(*, actor, business, branch, material_id, expected_re
     return CRMCommandResult(data=after, status_code=200, resource=material)
 
 
-def assert_manufacturer_details_access(actor, business, branch):
+def assert_shared_catalog_edit(actor, business, branch):
     assert_catalog(actor, business, Actions.UPDATE)
     assert_branch_access(actor, business, branch, active=True)
     assert_all_branch_access(actor, business)
     assert_internal_authority(business)
+
+
+def assert_manufacturer_details_access(actor, business, branch):
+    assert_shared_catalog_edit(actor, business, branch)
     if not manufacturer_details_available():
         raise InvalidTransition("Install the manufacturer details schema to edit the material.")
 
@@ -624,6 +656,36 @@ def save_manufacturer_details(*, actor, business, branch, material_id, expected_
     after = manufacturer_data(current)
     write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=material, business=business,
         metadata={"kind": "stock_material_manufacturer_changed", "branch_id": branch.pk, "before": before, "after": after})
+    return CRMCommandResult(data=after, status_code=200, resource=material)
+
+
+def assert_gtin_access(actor, business, branch):
+    assert_shared_catalog_edit(actor, business, branch)
+    if not gtin_details_available():
+        raise InvalidTransition("Install the GTIN schema to edit the material.")
+
+
+@transaction.atomic
+def save_gtin(*, actor, business, branch, material_id, expected_revision, number):
+    assert_gtin_access(actor, business, branch)
+    if number and not valid_gtin(number):
+        raise ValidationError({"number": "stock_invalid_gtin"})
+    material = get_object_or_404(StockMaterial.objects.select_for_update(), business=business, pk=material_id)
+    current = StockMaterialGTIN.objects.filter(material=material).first()
+    before = gtin_data(current)
+    if expected_revision != before["revision"]:
+        raise StaleStock()
+    if number == before["number"]:
+        return CRMCommandResult(data=before, status_code=200, resource=material)
+    if current is None:
+        current = StockMaterialGTIN.objects.create(material=material, number=number)
+    else:
+        current.number = number
+        current.revision += 1
+        current.save(update_fields=["number", "revision"])
+    after = gtin_data(current)
+    write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=material, business=business,
+        metadata={"kind": "stock_material_gtin_changed", "branch_id": branch.pk, "before": before, "after": after})
     return CRMCommandResult(data=after, status_code=200, resource=material)
 
 

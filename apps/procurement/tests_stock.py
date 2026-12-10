@@ -36,7 +36,8 @@ from . import stock, stock_receipt_expiry
 from .models import PurchaseRequest
 from .stock_consumption_outbox import EVENT_TYPE, replay_consumption_audit
 from .stock_models import (
-    StockExternalAuthority, StockLotAllocation, StockMaterialBranchLimits, StockMaterialLabel, StockMaterialManufacturer,
+    StockExternalAuthority, StockLotAllocation, StockMaterialBranchLimits, StockMaterialGTIN, StockMaterialLabel,
+    StockMaterialManufacturer,
     StockMovement, StockReceiptDetails,
     StockReceiptSupplier, StockReturnSource,
 )
@@ -145,6 +146,76 @@ class InternalStockTests(TestCase):
         audit = AuditLog.objects.filter(metadata__kind="stock_material_manufacturer_changed", entity_id=str(first)).order_by("pk")
         self.assertEqual([(event.metadata["before"]["name"], event.metadata["after"]["name"]) for event in audit],
                          [("", "Maker Alpha"), ("Maker Alpha", "Maker Gamma"), ("Maker Gamma", "")])
+        self.assertEqual({model: model.objects.count() for model in before}, before)
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_catalog_gtin_is_versioned_and_distinct_from_exact_receipt_barcode(self):
+        number = "000096385074"
+        first = self.post("", self.scope | {"name": "Similar", "sku": "FIRST", "barcode": "00074",
+                                           "unit": "piece", "initial": "2"})["id"]
+        second = self.add("Similar", "SECOND", initial="0")["id"]
+        barcode_match = self.post("", self.scope | {"name": "Packaging", "sku": "THIRD",
+                                                   "barcode": number, "unit": "piece"})["id"]
+
+        def save(material, value, revision, **kwargs):
+            return self.post(f"{material}/gtin/", self.scope | {
+                "number": value, "expected_revision": revision,
+            }, **kwargs)
+
+        def ids(**filters):
+            result = self.api.get("/api/stock/", self.scope | filters)
+            self.assertEqual(result.status_code, 200, result.data)
+            return [row["id"] for row in result.data["items"]]
+
+        before = {model: model.objects.count() for model in (StockMovement, StockReceiptDetails, Payment, FinancialEvent)}
+        self.assertEqual(self.row(first)["gtin_details"], {"number": "", "revision": 0})
+        for invalid in (96385074, "96385075", "00000000", "９６３８５０７４", "00 0096385074", "00096385074"):
+            with self.subTest(invalid=invalid):
+                save(first, invalid, 0, expect=400)
+        self.assertFalse(StockMaterialGTIN.objects.exists())
+        saved = save(first, f" {number} ", 0, key="save-gtin", expect=200)
+        self.assertEqual(saved, {"number": number, "revision": 1})
+        self.assertEqual(save(first, number, 0, key="save-gtin", expect=200), saved)
+        self.assertEqual(save(first, number, 1, expect=200), saved)
+        save(first, "012345678905", 0, expect=409)
+        save(second, "96385074", 0, expect=200)
+        self.assertEqual(ids(search="00000096385074"), [first, second])
+        self.assertEqual(ids(search="96385075"), [])
+        self.assertEqual(ids(search="96385074"), [first, second, barcode_match])
+        self.assertEqual(ids(barcode=number), [barcode_match])
+        self.assertEqual(ids(barcode="00074"), [first])
+        self.assertEqual(self.row(first, branch=self.other_branch.pk)["gtin_details"], saved)
+        self.assertEqual(self.row(first)["sku"], "FIRST")
+
+        member = BusinessMember.objects.get(business=self.business, user=self.doctor)
+        member.crm_access = {"clinic_services": {"view": "business", "update": "business"}}
+        member.save(update_fields=["crm_access"])
+        grant = BranchAccess.objects.get(member=member)
+        self.api.force_authenticate(self.doctor)
+        self.assertEqual(self.row(first)["gtin_details"], saved)
+        self.assertFalse(self.api.get("/api/stock/context/", {"business": self.business.pk}).data["can_manage_gtin"])
+        self.assertEqual(self.api.get("/api/stock/", self.scope | {"branch": self.other_branch.pk}).status_code, 404)
+        save(first, "4006381333931", 1, expect=403)
+        grant.branches.add(self.other_branch)
+        changed = save(first, "4006381333931", 1, key="gtin-scope", expect=200)
+        self.assertEqual(changed["revision"], 2)
+        grant.branches.remove(self.other_branch)
+        save(first, "4006381333931", 1, key="gtin-scope", expect=403)
+        self.api.force_authenticate(self.foreign)
+        save(first, "10012345678902", 2, expect=404)
+        foreign_branch = Branch.objects.create(business=self.other_business, name="Foreign storage")
+        self.assertEqual(self.api.get("/api/stock/", {"business": self.other_business.pk, "branch": foreign_branch.pk,
+                                                     "search": "4006381333931"}).data["items"], [])
+
+        self.api.force_authenticate(self.owner)
+        with patch("apps.procurement.stock.gtin_details_available", return_value=False):
+            self.assertNotIn("gtin_details", self.row(first))
+            save(first, "", 2, expect=409)
+        self.assertEqual(save(first, "", 2, expect=200), {"number": "", "revision": 3})
+        self.assertEqual(ids(search="4006381333931"), [])
+        audit = AuditLog.objects.filter(metadata__kind="stock_material_gtin_changed", entity_id=str(first)).order_by("pk")
+        self.assertEqual([(event.metadata["before"]["number"], event.metadata["after"]["number"]) for event in audit],
+                         [("", number), (number, "4006381333931"), ("4006381333931", "")])
         self.assertEqual({model: model.objects.count() for model in before}, before)
 
     def test_purchase_simulation_uses_current_branch_stock_and_creates_no_records(self):
