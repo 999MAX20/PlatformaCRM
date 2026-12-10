@@ -17,6 +17,7 @@ export type ReceiptPreview = {
     lot: string | null; expires_on: string | null; unit_cost: string | null;
     material: { id: Id; name: string; sku: string; unit: StockUnit } | null; state: "matched" | "review_required"; issues: string[];
     manual_match: { revision: number; selected_sku: string; state: "applied" | "recheck" } | null;
+    receipt_reconciliation?: { received_quantity: string | null; received_unit: StockUnit | null; difference: string | null };
     can_match: boolean;
   }[];
   export_revision: string;

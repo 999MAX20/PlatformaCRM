@@ -203,6 +203,11 @@ function ReceiptPreviewResults({ report, selected, selectionDisabled, onSelect, 
       const posted = row.row_id && report.posted && Object.prototype.hasOwnProperty.call(report.posted, row.row_id)
         ? report.posted[row.row_id] : undefined;
       const checked = selected.includes(row.row);
+      const reconciliation = row.receipt_reconciliation;
+      const invoiceQuantity = row.quantity === null ? null : {
+        quantity: stockAmount(row.quantity, language),
+        unit: row.unit ? t(`stock.unit.${row.unit}`) : "",
+      };
       return <li key={row.row} className="min-w-0 space-y-1 py-3">
         <p className="break-words text-sm font-semibold">
           {t("stockReceiptPreview.row", { row: row.row })}{row.sku && ` · ${row.sku}`}
@@ -212,7 +217,8 @@ function ReceiptPreviewResults({ report, selected, selectionDisabled, onSelect, 
           {t("stockReceiptPreview.manualMatch", { sku: row.manual_match.selected_sku, revision: row.manual_match.revision })}
         </p>}
         <p className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-platforma-subtle">
-          {row.quantity !== null && <span>{stockAmount(row.quantity, language)} {row.unit ? t(`stock.unit.${row.unit}`) : ""}</span>}
+          {invoiceQuantity && <span>{posted ? t("stockReceiptPreview.invoicedQuantity", invoiceQuantity) :
+            `${invoiceQuantity.quantity} ${invoiceQuantity.unit}`}</span>}
           {row.lot !== null && <span className="break-all">{t("stock.lotCode")} · {row.lot}</span>}
           {row.expires_on !== null && <span>{t("stock.expiresOn")} · {formatDate(row.expires_on, "UTC", language)}</span>}
           {row.unit_cost !== null && <span>{t("stock.unitCost")} · {money(row.unit_cost)}</span>}
@@ -224,6 +230,16 @@ function ReceiptPreviewResults({ report, selected, selectionDisabled, onSelect, 
         {posted ? <p className="text-sm font-semibold">{t("stockReceiptPreview.postedRow", {
           movement: posted.movement, revision: posted.version,
         })}</p> : renderMatch(row)}
+        {reconciliation && <ul className="space-y-1 text-sm">
+          {reconciliation.received_quantity !== null && reconciliation.received_unit && <li>{t("stockReceiptPreview.receivedQuantity", {
+            quantity: stockAmount(reconciliation.received_quantity, language), unit: t(`stock.unit.${reconciliation.received_unit}`),
+          })}</li>}
+          <li>{reconciliation.difference === null ? t("stockReceiptPreview.reconciliationReview") :
+            t("stockReceiptPreview.quantityDifference", {
+              quantity: (Number(reconciliation.difference) > 0 ? "+" : "") + stockAmount(reconciliation.difference, language),
+              unit: invoiceQuantity?.unit ?? "",
+            })}</li>
+        </ul>}
         {!posted && row.state === "matched" && report.posting_token && <label className="flex min-h-11 items-center gap-2 text-sm">
           <input type="checkbox" className="size-4 shrink-0 accent-brand-600" checked={checked}
             disabled={selectionDisabled || (!checked && selected.length >= maxSelected)}

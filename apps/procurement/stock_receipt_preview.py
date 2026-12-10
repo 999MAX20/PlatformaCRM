@@ -23,7 +23,7 @@ from apps.core.idempotency import CRMCommandResult, canonical_request_hash
 from apps.core.models import AuditLog
 
 from . import stock
-from .stock_models import StockMaterial
+from .stock_models import StockMaterial, StockMovement
 from .stock_receipt_preview_models import StockReceiptPostingLine, StockReceiptPreviewMatch, StockReceiptPreviewVersion
 
 
@@ -216,6 +216,30 @@ def _classify(number, columns, matches, repeated, *, today, cost_allowed, saved,
     return result | {"state": "review_required" if issues else "matched", "issues": issues}
 
 
+def _reconcile_posted_rows(rows, posted, duplicates):
+    receipts = {line["row_id"]: line for line in posted.values(
+        "row_id", "movement_id", "document__version", "movement__kind", "movement__material_id",
+        "movement__material__unit", "movement__quantity", "movement__previous",
+    )}
+    for row in rows:
+        line = receipts.get(row["row_id"])
+        if line is None:
+            continue
+        received = line["movement__quantity"] - line["movement__previous"]
+        unit = line["movement__material__unit"]
+        measured = (row["row"] not in duplicates and line["movement__kind"] == StockMovement.Kinds.RECEIPT
+                    and received > stock.ZERO and unit in StockMaterial.Units.values)
+        comparable = (measured and row["quantity"] is not None and row["unit"] == unit
+                      and row["material"] is not None and row["material"]["id"] == line["movement__material_id"])
+        row["receipt_reconciliation"] = {
+            "received_quantity": format(received, "f") if measured else None,
+            "received_unit": unit if measured else None,
+            "difference": format(Decimal(row["quantity"]) - received, "f") if comparable else None,
+        }
+    return {row_id: {"movement": line["movement_id"], "version": line["document__version"]}
+            for row_id, line in receipts.items()}
+
+
 def preview_report(source, *, actor, business, branch, today, key, document, matches=None):
     matches = _catalog_matches(business, source.rows) if matches is None else matches
     duplicates = _duplicates(source.rows)
@@ -235,8 +259,7 @@ def preview_report(source, *, actor, business, branch, today, key, document, mat
             movement__branch=branch, movement__material__business=business,
             row_id__in={item["row_id"] for item in results if item["row_id"] is not None},
         ).order_by("row_id")
-        report["posted"] = {row_id: {"movement": movement, "version": revision}
-                            for row_id, movement, revision in posted.values_list("row_id", "movement_id", "document__version")}
+        report["posted"] = _reconcile_posted_rows(results, posted, duplicates)
     version = {field: value for field, value in document.items() if field != "state"} if document else None
     if stock.external_authority_enabled(business):
         report["erp_draft"] = True

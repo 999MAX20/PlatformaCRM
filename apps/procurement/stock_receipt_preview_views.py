@@ -79,13 +79,16 @@ def _export(request, business, branch, report):
     writer.writerow(["fingerprint", "version", "currency", "branch", "row", "row_id", "sku", "material",
                      "unit", "quantity", "lot", "expires_on", "unit_cost", "state", "issues",
                      "matched_sku", "manual_selected_sku", "mapping_state", "mapping_revision",
-                     "posted_movement", "posted_version", *(["record_status"] if erp_draft else [])])
+                     "posted_movement", "posted_version", *(["record_status"] if erp_draft else []),
+                     "received_quantity", "received_unit", "quantity_difference", "quantity_comparison"])
     base = [report["fingerprint"], report["document"]["version"], report["currency"], branch.pk]
     posted = report.get("posted", {})
     for row in report["rows"]:
         material = row["material"]
         mapping = row["manual_match"] or {}
         saved = posted.get(row["row_id"], {})
+        reconciliation = row.get("receipt_reconciliation", {})
+        difference = reconciliation.get("difference")
         writer.writerow([*base, row["row"], safe_csv_cell(row["row_id"]), safe_csv_cell(row["sku"]),
                          safe_csv_cell(material["name"] if material else None),
                          row["unit"], row["quantity"], safe_csv_cell(row["lot"]), row["expires_on"],
@@ -93,7 +96,9 @@ def _export(request, business, branch, report):
                          safe_csv_cell(material["sku"] if material else None),
                          safe_csv_cell(mapping.get("selected_sku")), mapping.get("state"), mapping.get("revision"),
                          saved.get("movement"), saved.get("version"),
-                         *(["crm_historical" if saved else "erp_draft"] if erp_draft else [])])
+                         *(["crm_historical" if saved else "erp_draft"] if erp_draft else []),
+                         reconciliation.get("received_quantity"), reconciliation.get("received_unit"), difference,
+                         ("compared" if difference is not None else "review_required") if reconciliation else None])
     write_audit_log(request, AuditLog.Actions.CREATE, branch, business=business,
         metadata={"kind": "export", "report": "stock_receipt_preview", "count": len(report["rows"])})
     filename = "stock-receipt-erp-draft.csv" if erp_draft else "stock-receipt-preview.csv"

@@ -101,12 +101,62 @@ class StockReceiptPostingTests(ReceiptPostingFixtures, TestCase):
         current = self.preview(updated).data
         self.assertEqual(current["document"]["version"], 2)
         self.assertEqual(set(current["posted"]), {"1", "2"})
+        self.assertEqual([row.get("receipt_reconciliation") for row in current["rows"]], [
+            {"received_quantity": "3.000", "received_unit": "piece", "difference": "6.000"},
+            {"received_quantity": "2.000", "received_unit": "piece", "difference": "0.000"},
+            None,
+        ])
+        self.assertEqual(self.preview(updated, export_revision=result.data["export_revision"]).status_code, 409)
+        exported = self.preview(updated, export_revision=current["export_revision"])
+        rows = list(csv.DictReader(StringIO(exported.content.decode("utf-8"))))
+        self.assertEqual([(row["quantity"], row["received_quantity"], row["quantity_difference"]) for row in rows],
+                         [("9", "3.000", "6.000"), ("2", "2.000", "0.000"), ("1", "", "")])
+        prior = self.preview(document).data
+        self.assertEqual(prior["rows"][0]["receipt_reconciliation"]["difference"], "0.000")
+        self.assertEqual(StockMovement.objects.count(), 2)
         self.assertEqual(self.confirm(updated, current, [2]).status_code, 400)
         confirmed = self.confirm(updated, current, [4])
         self.assertEqual(confirmed.status_code, 201, confirmed.data)
         self.assertEqual(confirmed.data["posted"]["3"]["version"], 2)
         self.assertEqual(StockMovement.objects.filter(branch=self.branch).latest("pk").quantity, Decimal(6))
         self.assertEqual(StockReceiptPostingLine.objects.count(), 3)
+        self.assertFalse(FinancialEvent.objects.exists())
+        self.assertFalse(Payment.objects.exists())
+
+    def test_receipt_reconciliation_requires_unique_rows_and_matching_material_and_unit(self):
+        first = ("1", "LOCAL", "piece", "3", "FIRST", "", "12.50")
+        other_material = ("1", "ANOTHER", "piece", "4", "", "", "")
+        other_unit = ("1", "LOCAL", "gram", "4", "", "", "")
+        self.material("ANOTHER", "Another item")
+        document = self.file(first)
+        initial = self.preview(document).data
+        accepted = self.confirm(document, initial, [2])
+        self.assertEqual(accepted.status_code, 201)
+        received = {"received_quantity": "3.000", "received_unit": "piece", "difference": None}
+        for line in (other_material, other_unit):
+            with self.subTest(line=line):
+                self.assertEqual(self.preview(self.file(line)).data["rows"][0]["receipt_reconciliation"], received)
+
+        smaller = self.file(("1", "LOCAL", "piece", "2", "", "", ""))
+        self.assertEqual(self.preview(smaller).data["rows"][0]["receipt_reconciliation"]["difference"], "-1.000")
+        repeated = self.preview(self.file(first, first)).data["rows"]
+        self.assertEqual(repeated[0]["receipt_reconciliation"]["received_quantity"], "3.000")
+        self.assertIsNone(repeated[1]["receipt_reconciliation"]["received_quantity"])
+        conflicts = self.preview(self.file(first, other_material)).data["rows"]
+        self.assertTrue(all(row["receipt_reconciliation"]["received_quantity"] is None for row in conflicts))
+        self.assertNotIn("receipt_reconciliation", self.preview(document, branch=self.other_branch.pk).data["rows"][0])
+
+        member = BusinessMember.objects.create(business=self.business, user=self.foreign, role="manager",
+            crm_access={"clinic_services": {"view": "business", "update": "business"}})
+        access = BranchAccess.objects.create(member=member)
+        access.branches.add(self.branch)
+        self.api.force_authenticate(self.foreign)
+        restricted = self.preview(document).data["rows"][0]
+        self.assertIsNone(restricted["unit_cost"])
+        self.assertEqual(restricted["receipt_reconciliation"]["received_quantity"], "3.000")
+        access.branches.clear()
+        self.assertEqual(self.preview(document).status_code, 404)
+        self.assertEqual(StockMovement.objects.count(), 1)
         self.assertFalse(FinancialEvent.objects.exists())
         self.assertFalse(Payment.objects.exists())
 
