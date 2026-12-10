@@ -36,6 +36,52 @@ class AIRequestLog(models.Model):
         return f"{self.source}:{self.prompt_type} for {self.business}"
 
 
+class AICommunicationPolicy(TimeStampedModel):
+    """The single platform-wide configuration for customer and employee dialogue."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    revision = models.PositiveIntegerField(default=1)
+    formal_russian = models.BooleanField(default=True)
+    inbox_helpful_style = models.BooleanField(default=True)
+    formy_helpful_style = models.BooleanField(default=True)
+    inbox_price_next_step = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(id=1), name="ai_policy_singleton")]
+
+
+class AIModelCall(models.Model):
+    """Operational metadata for a generation call. Request and response text stay out."""
+
+    class Surfaces(models.TextChoices):
+        FORMY = "formy", "Formy"
+        INBOX = "inbox", "Inbox"
+        PREVIEW = "preview", "Test chat"
+        CRM = "crm", "CRM agent"
+
+    class Outcomes(models.TextChoices):
+        SUCCESS = "success", "Success"
+        FAILED = "failed", "Failed"
+        MOCK = "mock", "Mock"
+        BLOCKED = "blocked", "Blocked"
+
+    business = models.ForeignKey(Business, on_delete=models.CASCADE)
+    request_log = models.OneToOneField(AIRequestLog, null=True, on_delete=models.SET_NULL)
+    surface = models.CharField(max_length=12, choices=Surfaces.choices)
+    operation = models.CharField(max_length=64)
+    provider = models.CharField(max_length=32, blank=True)
+    model = models.CharField(max_length=128, blank=True)
+    outcome = models.CharField(max_length=12, choices=Outcomes.choices)
+    error_code = models.CharField(max_length=64, blank=True)
+    elapsed_ms = models.PositiveIntegerField()
+    tokens = models.PositiveIntegerField(default=0)
+    policy_revision = models.PositiveIntegerField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["surface", "-created_at"], name="ai_model_call_surface_recent")]
+
+
 class AgentConversation(TimeStampedModel):
     """Private employee threads or one existing customer conversation; never both."""
     class Kinds(models.TextChoices):

@@ -171,6 +171,10 @@ export const PlatformOverviewPage = lazy(() =>
     default: module.PlatformOverviewPage,
   })),
 );
+export const PlatformAiPage = lazy(() =>
+  import("../features/platform/PlatformAiPage").then((module) => ({ default: module.PlatformAiPage })),
+);
+
 export const PlatformOperationsPage = lazy(() =>
   import("../features/platform/PlatformOperationsPage").then((module) => ({
     default: module.PlatformOperationsPage,

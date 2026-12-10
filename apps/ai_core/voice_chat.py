@@ -27,5 +27,7 @@ def prepare_voice_chat(turn, language):
                 or not isinstance(value["reply"], str) or not 1 <= len(value["reply"].strip()) <= 4000):
             raise ValueError
     except (ValueError, TypeError):
+        from apps.ai_core.model_call_monitor import mark_invalid_result
+        mark_invalid_result(log)
         raise AIClientError(code="invalid_action_plan", retryable=False) from None
     return {"response": value["reply"].strip(), "sources": [], "references": [], "request_log_id": log.pk}

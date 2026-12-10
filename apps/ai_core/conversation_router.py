@@ -301,7 +301,12 @@ def route_turn(*, thread, user, message, memory, context, mode="work", language=
                 route_text = json.dumps(wrapped["route"])
         except (ValueError, TypeError):
             pass
-    route = normalize_new_requests(parse_route(route_text, inputs, message))
+    try:
+        route = normalize_new_requests(parse_route(route_text, inputs, message))
+    except AIClientError:
+        from apps.ai_core.model_call_monitor import mark_invalid_result
+        mark_invalid_result(log)
+        raise
     if mode == "analytics" and route.get("read") and re.search(
             r"\b(?:created_at|updated_at|due_at|start_at|status)\s*[:=<>]", route["read"].get("query", ""), re.I):
         raise AIClientError(code="invalid_action_plan", retryable=False)

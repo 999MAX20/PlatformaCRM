@@ -8,10 +8,11 @@ from apps.businesses.access import effective_permissions_for, user_is_business_o
 from apps.businesses.capabilities import capability_payload
 from apps.businesses.models import BusinessMember
 from apps.businesses.serializers import BusinessSerializer
-from apps.core.permissions import accessible_businesses
+from apps.core.permissions import accessible_businesses, is_platform_admin
 
 
 class CurrentUserSerializer(serializers.ModelSerializer):
+    is_platform_admin = serializers.SerializerMethodField()
     is_platform_user = serializers.BooleanField(read_only=True)
     is_merchant_user = serializers.BooleanField(read_only=True)
     is_business_manager = serializers.BooleanField(read_only=True)
@@ -32,6 +33,7 @@ class CurrentUserSerializer(serializers.ModelSerializer):
             "phone",
             "role",
             "is_platform_user",
+            "is_platform_admin",
             "is_merchant_user",
             "is_business_manager",
             "businesses",
@@ -42,6 +44,9 @@ class CurrentUserSerializer(serializers.ModelSerializer):
             "preferences",
             "social_identities",
         ]
+
+    def get_is_platform_admin(self, obj):
+        return is_platform_admin(obj)
 
     def get_businesses(self, obj):
         if obj.is_platform_user and not obj.is_merchant_user:

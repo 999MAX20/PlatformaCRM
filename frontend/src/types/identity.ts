@@ -8,6 +8,7 @@ export type User = {
   phone?: string;
   role?: "platform_admin" | "platform_manager" | "business_owner" | "business_manager" | "business_operator" | "manager" | "admin" | "operator" | "specialist" | "marketer" | "accountant" | "support" | "staff" | "doctor";
   is_platform_user?: boolean;
+  is_platform_admin?: boolean;
   is_merchant_user?: boolean;
   is_business_manager?: boolean;
 };

@@ -101,6 +101,10 @@ def create_outbound_message(
         from apps.bots.runtime_configuration import agent_runtime_fingerprint
         runtime_fingerprint = agent_runtime_fingerprint(conversation)
 
+    if sender_type == BotMessage.SenderTypes.BOT or handoff_notice:
+        from apps.ai_core.communication_policy import apply_formal_address
+        text = apply_formal_address(text)
+
     try:
         with transaction.atomic():
             message = BotMessage.objects.create(

@@ -290,6 +290,9 @@ def _commit_preparation(turn_id, user, result):
             plan["steps"][proposal["step"]]["tool_call_id"] = log.pk
         turn.plan_json = plan
         turn.response = result.get("response", "")
+        if thread.kind == "voice" and turn.response:
+            from apps.ai_core.communication_policy import apply_formal_address
+            turn.response = apply_formal_address(turn.response)
         turn.status = result.get("status", AgentTurn.Statuses.COMPLETED)
         turn.sources_json = result.get("sources", [])
         turn.references_json = list({(item["entity"], item["id"]): item for item in references}.values())

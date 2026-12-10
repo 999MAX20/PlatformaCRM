@@ -5,7 +5,9 @@ from dataclasses import replace
 from decimal import Decimal
 
 from apps.ai_core.context_service import is_knowledge_excerpt
+from apps.ai_core.communication_policy import communication_policy
 from apps.bots.customer_intent import PRICE_QUESTION, REFERENTIAL_PRICE, public_topics
+from apps.bots.models import BotMessage
 from apps.bots.safety_content import safety_text
 from apps.bots.scheduling_context import _name_matches
 
@@ -21,6 +23,11 @@ TENGE_IN_TEXT = re.compile(r"(?<![\w.,])(\d{1,3}(?:[., \u00a0\u202f]\d{3})+|\d+)
 CATALOG_LIST = {"ru": "Услуги", "kk": "Қызметтер", "en": "Services"}
 DURATION_UNIT = {"ru": "мин.", "kk": "минут", "en": "min."}
 CATALOG_TOPICS = {"service_catalog", "service_duration"}
+PRICE_NEXT_STEP = {
+    "ru": "Если Вы захотите записаться, помогу подобрать время.",
+    "kk": "Жазылғыңыз келсе, ыңғайлы уақытты таңдауға көмектесемін.",
+    "en": "If you'd like to book, I can help you find a time.",
+}
 
 
 def customer_price_label(value, currency, language):
@@ -73,6 +80,25 @@ def catalog_price_reply(text, context, language, *, previous_text=""):
         return ""
     amount = minimum_price_label(service["price_from"], context["currency"], language)
     return f"{service['name']} — {amount}."
+
+
+def with_price_next_step(reply, *, conversation, config, messages, language):
+    if (not reply or config.mode != "customer_actions" or not config.create_appointment
+            or not conversation.bot.settings_json.get("memory_enabled", True)
+            or not communication_policy().inbox_price_next_step):
+        return reply
+    if any(message["direction"] == "outbound" and any(
+            message["text"].endswith(phrase) for phrase in PRICE_NEXT_STEP.values()) for message in messages):
+        return reply
+    if conversation.pk:
+        from django.db.models import Q
+
+        offers = Q(text__endswith=PRICE_NEXT_STEP["ru"]) | Q(text__endswith=PRICE_NEXT_STEP["kk"]) | Q(text__endswith=PRICE_NEXT_STEP["en"])
+        if conversation.messages.filter(offers, direction=BotMessage.Directions.OUTBOUND, sender_type=BotMessage.SenderTypes.BOT,
+                                        status=BotMessage.Statuses.SENT).exists():
+            return reply
+    extended = f"{reply} {PRICE_NEXT_STEP[language]}"
+    return extended if len(extended) <= config.max_auto_reply_chars else reply
 
 
 def _published_excerpt(output, knowledge, question, max_chars):
@@ -149,12 +175,14 @@ def _management_fact(conversation, context, question, topics, language):
     return f"{selected['name']}, {day:%d.%m.%Y} — {hours}." if hours else ""
 
 
-def render_public_reply(result, conversation, *, question, previous_text, context, knowledge, language, max_chars):
+def render_public_reply(result, conversation, *, question, previous_text, context, knowledge, language, config, messages):
+    max_chars = config.max_auto_reply_chars
     topics = public_topics(question)
     if topics & CATALOG_TOPICS:
         answer = _catalog_fact(context, question, topics, language, max_chars)
     else:
-        answer = catalog_price_reply(question, context, language, previous_text=previous_text)
+        answer = with_price_next_step(catalog_price_reply(question, context, language, previous_text=previous_text),
+                                      conversation=conversation, config=config, messages=messages, language=language)
         if not REFERENTIAL_PRICE.fullmatch(question.strip()):
             answer = answer or _management_fact(conversation, context, question, topics, language)
             if not answer or len(answer) > max_chars:

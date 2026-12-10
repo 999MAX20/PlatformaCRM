@@ -173,6 +173,8 @@ def qualify_conversation(*, conversation: BotConversation, user=None, allow_mock
     qualification = _parse_qualification(result.output_text)
     if qualification is None:
         if not result.is_mock:
+            from apps.ai_core.model_call_monitor import mark_invalid_result
+            mark_invalid_result(log)
             raise InvalidConversationQualification(log)
         qualification = _fallback_qualification(messages=message_context, services=service_catalog)
         qualification.is_fallback = True

@@ -133,7 +133,7 @@ def suggest_bot_reply(*, conversation, user=None, auto_mode=False, qualification
         result = render_public_reply(result, conversation, question=question, previous_text=preceding_customer_text(message_context),
                                      context=scheduling_context,
                                      knowledge=log.input_json.get("context", []), language=language,
-                                     max_chars=config.max_auto_reply_chars)
+                                     config=config, messages=message_context)
     elif auto_mode and scheduling_context.get("booking_intent"):
         result = render_booking_reply(result, context=scheduling_context, language=language,
                                       show_slots=config.create_appointment)

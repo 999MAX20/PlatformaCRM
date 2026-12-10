@@ -146,6 +146,7 @@ from apps.core.import_workspace.views import ImportWorkspaceViewSet
 from apps.core.import_export_views import ExportJobViewSet, ImportJobViewSet, export_entity, import_template, manual_catalog_item, manual_sale
 from apps.core.pilot_views import PilotReadinessView
 from apps.core.platform_worklists import platform_worklist
+from apps.ai_core.platform_views import platform_ai_rules, platform_ai_calls
 from apps.core.platform_crm_views import platform_clinic_records, platform_clinic_record, platform_clinic_record_section, platform_clinic_access_log
 from apps.core.platform_details_views import platform_business_details
 from apps.businesses.ownership_views import (
@@ -428,6 +429,8 @@ urlpatterns = [
     path("api/platform/overview/", platform_overview, name="platform_overview"),
     path("api/platform/operations-health/", platform_operations_health_view, name="platform_operations_health"),
     path("api/platform/operations-worklist/", platform_worklist, name="platform_operations_worklist"),
+    path("api/platform/ai/rules/", platform_ai_rules, name="platform_ai_rules"),
+    path("api/platform/ai/calls/", platform_ai_calls, name="platform_ai_calls"),
     path("api/platform/merchants/", platform_merchants, name="platform_merchants"),
     path("api/platform/merchants/<int:business_id>/", platform_merchant_detail, name="platform_merchant_detail"),
     path("api/platform/merchants/<int:business_id>/crm/<str:kind>/", platform_clinic_records),

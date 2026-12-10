@@ -10,6 +10,8 @@ from apps.ai_core.ai_client import AIClientResult, generate_text
 from apps.ai_core.agent_runtime import agent_binding, bind_runtime, conversation_binding
 from apps.ai_core.context_service import get_business_knowledge_context
 from apps.ai_core.models import AIJob, AIRequestLog
+from apps.ai_core.communication_policy import communication_policy, style_instruction
+from apps.ai_core.model_call_monitor import call_surface, observe_model_call
 from apps.ai_core.prompt_service import build_prompt
 from apps.ai_core.grounding import ANSWER_CONTRACT, source_catalog, validate_answer
 from apps.ai_core.job_access import crm_result_fingerprint
@@ -23,7 +25,14 @@ from apps.billing.usage import increment_usage
 logger = logging.getLogger(__name__)
 
 
-def run_ai_request(
+def run_ai_request(**kwargs):
+    surface = call_surface(kwargs.get("source", AIRequestLog.Sources.CRM), kwargs.get("input_json") or {})
+    policy = communication_policy() if surface != "crm" else None
+    with observe_model_call(business=kwargs["business"], surface=surface, operation=kwargs["prompt_type"], policy=policy) as call:
+        return _run_ai_request(**kwargs, communication=policy, surface=surface, observation=call)
+
+
+def _run_ai_request(
     *,
     business,
     prompt_type,
@@ -40,6 +49,9 @@ def run_ai_request(
     response_schema=None,
     response_schema_name="analytics_route",
     reserve_preview_call=None,
+    communication,
+    surface,
+    observation,
 ):
     assert_entitlement_allows(business, EntitlementMetrics.AI_REQUESTS)
     runtime_context = dict(input_json or {})
@@ -105,6 +117,10 @@ def run_ai_request(
     prompt = build_prompt(prompt_type=prompt_type, user_input=user_input, context=context, runtime_context=runtime_context,
                           response_language=response_language, agent_preferences=agent_preferences, escalation_rules=escalation_rules,
                           customer_language=source == AIRequestLog.Sources.BOT)
+    if communication and prompt_type in {"bot_suggest_reply", "crm_assistant", "voice_chat", "business_history_analyst"}:
+        rule_text = style_instruction(communication, surface=surface, language=response_language)
+        if rule_text:
+            prompt.messages[0]["content"] += " Platform communication policy. " + rule_text
     if grounded:
         prompt.messages[0]["content"] += ANSWER_CONTRACT
     if response_contract:
@@ -150,7 +166,8 @@ def run_ai_request(
                     raise AIClientError(code="customer_call_limit", retryable=False)
             elif reserve_preview_call is not None and not reserve_preview_call(prompt_type):
                 raise AIClientError(code="customer_call_limit", retryable=False)
-        result = generate_text(
+        observation.start(operation=prompt_type, model=model, model_tier=model_tier)
+        result = observation.result = generate_text(
             prompt, prompt_type=prompt_type, model=model, model_tier=model_tier,
             temperature=temperature, allow_mock=allow_mock,
         )
@@ -170,7 +187,7 @@ def run_ai_request(
             raise PermissionDenied("Agent knowledge changed while preparing the answer. Please retry.")
     if grounded and not no_sources:
         result = validate_answer(result, sources, response_language or "ru")
-    log = AIRequestLog.objects.create(
+    log = observation.log = AIRequestLog.objects.create(
         business=business,
         user=user,
         source=source,

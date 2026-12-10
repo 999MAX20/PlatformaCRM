@@ -164,7 +164,7 @@ class CustomerBoundaryTests(TestCase):
                 )
                 classify.assert_called_once()
                 self.assertEqual(decision.qualification.intent, "appointment_request")
-                self.assertEqual(decision.reply_message.text, "На какой день вас записать?")
+                self.assertEqual(decision.reply_message.text, "На какой день Вас записать?")
 
     def test_waiting_batch_keeps_booking_before_a_greeting(self):
         from apps.ai_core.conversation_memory import inbox_memory
@@ -360,7 +360,7 @@ class CustomerBoundaryTests(TestCase):
                 offer = maybe_run_auto_pipeline(conversation=self.conversation, message=self.incoming(text))
                 self.conversation.refresh_from_db()
                 self.assertEqual(offer.reason, "booking_staff_offer")
-                self.assertEqual(offer.reply_message.text, "Запись может оформить администратор. Передать ему ваш запрос?")
+                self.assertEqual(offer.reply_message.text, "Запись может оформить администратор. Передать ему Ваш запрос?")
                 self.assertFalse(self.conversation.handoff_required)
                 self.assertFalse((self.conversation.metadata_json.get("auto_booking") or {}).get("offered_slots"))
                 BotMessage.objects.filter(pk=offer.reply_message.pk).update(status=BotMessage.Statuses.SENT)

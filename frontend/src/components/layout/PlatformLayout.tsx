@@ -1,4 +1,4 @@
-import { Activity, LayoutDashboard, LifeBuoy, LogOut, Settings2, ShieldCheck, Store, UserRound } from "lucide-react";
+import { Activity, Bot, LayoutDashboard, LifeBuoy, LogOut, Settings2, ShieldCheck, Store, UserRound } from "lucide-react";
 import { useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useAuth } from "../../features/auth/AuthProvider";
@@ -12,6 +12,7 @@ const platformNav = [
   { to: "/platform/merchants", label: "platform.nav.merchants", icon: Store },
   { to: "/platform/support", label: "supportCases.title", icon: LifeBuoy },
   { to: "/platform/operations", label: "platform.nav.operations", icon: Activity },
+  { to: "/platform/ai", label: "platformAi.title", icon: Bot, adminOnly: true },
 ];
 function routeTitle(path: string) {
   path = path.replace(/\/+$/, "");
@@ -31,7 +32,7 @@ export function PlatformLayout() {
   const [keyboardFocus, setKeyboardFocus] = useState(false);
   const expanded = hovered || keyboardFocus;
   const title = heading?.path === pathname ? heading.title : t(routeTitle(pathname));
-  const navigation = (mobile = false) => platformNav.map(item => {
+  const navigation = (mobile = false) => platformNav.filter(item => !item.adminOnly || (user?.is_platform_admin ?? user?.role === "platform_admin")).map(item => {
     const Icon = item.icon;
     return <NavLink key={item.to} to={item.to} end={item.end} aria-label={t(item.label)} title={t(item.label)}
       className={({ isActive }) => cn("platforma-focus-ring flex min-h-11 items-center gap-3 rounded-control px-3 py-2 text-sm font-medium text-platforma-subtle transition hover:bg-surface-hover hover:text-platforma-text",

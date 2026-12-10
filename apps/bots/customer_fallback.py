@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 from apps.ai_core.ai_client import AIClientResult
 from apps.ai_core.conversation_memory import inbox_memory
-from apps.bots.customer_facts import BOOKING_COPY, catalog_price_reply, priced_service, render_booking_reply
+from apps.bots.customer_facts import BOOKING_COPY, catalog_price_reply, priced_service, render_booking_reply, with_price_next_step
 from apps.bots.customer_intent import (
     DIRECT_PRICE_QUESTION, NEGATED_REQUEST, NEW_BOOKING_REQUEST, REFERENTIAL_PRICE, preceding_customer_text,
 )
@@ -48,6 +48,7 @@ def grounded_fallback(conversation, config, qualification=None):
             source = priced_service(latest, context, previous_text=previous)
             reply = catalog_price_reply(latest, context, language, previous_text=previous)
             if source and len(reply) <= config.max_auto_reply_chars:
+                reply = with_price_next_step(reply, conversation=conversation, config=config, messages=messages, language=language)
                 return reply, [], {"id": source["id"], "label": source["name"]}, ""
         code = "missing_public_fact"
         return safety_text(conversation, code, language=language), [], None, code

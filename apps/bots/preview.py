@@ -58,6 +58,9 @@ def preview_agent_dialogue(*, bot, user, messages, booking_offer_token="", sessi
     conversation._reserve_preview_call = state.reserve_call
     config = resolve_auto_pipeline_config(conversation=conversation, channel=channel)
     result = _evaluate(conversation, user, config, state, booking_offer_token)
+    from apps.ai_core.communication_policy import apply_formal_address
+    if result.get("reply"):
+        result["reply"] = apply_formal_address(result["reply"])
     state.handoff = state.handoff or result.get("handoff_required", False)
     offer = result.pop("_handoff_offer", None)
     state.handoff_offer = [offer, timezone.now().isoformat()] if offer else None

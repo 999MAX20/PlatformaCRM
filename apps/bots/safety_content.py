@@ -215,6 +215,7 @@ COPY = {
 
 
 def safety_text(conversation, code, *, language=None):
+    from apps.ai_core.communication_policy import apply_formal_address
     from apps.bots.customer_language import customer_reply_language
     language = language or customer_reply_language(conversation)
     if code == "greeting":
@@ -222,5 +223,6 @@ def safety_text(conversation, code, *, language=None):
         greetings = settings.get("greeting_messages")
         text = greetings.get(language) if isinstance(greetings, dict) else None
         if isinstance(text, str) and 0 < len(text.strip()) <= MAX_GREETING_LENGTH and "\x00" not in text and not contains_secret(text):
-            return text.strip()
-    return COPY[language][code]
+            return apply_formal_address(text.strip()) if language == "ru" else text.strip()
+    text = COPY[language][code]
+    return apply_formal_address(text) if language == "ru" else text

@@ -3,7 +3,7 @@ import { Navigate } from "react-router";
 import { RouteErrorBoundary } from "../components/ui/RouteErrorBoundary";
 
 import { PlatformRoute, LayoutLoader, PageLoader } from "./routeGuards";
-import { PlatformLayout, AccountPage, PlatformOverviewPage, PlatformOperationsPage, PlatformMerchantsPage, PlatformMerchantDetailPage, SupportListPage, SupportDetailPage, SupportIncidentPage } from "./routeLoaders";
+import { PlatformLayout, AccountPage, PlatformOverviewPage, PlatformOperationsPage, PlatformAiPage, PlatformMerchantsPage, PlatformMerchantDetailPage, SupportListPage, SupportDetailPage, SupportIncidentPage } from "./routeLoaders";
 export const platformRoutes = [
 {
     path: "/platform",
@@ -16,6 +16,7 @@ export const platformRoutes = [
       </PlatformRoute>
     ),
     children: [
+      { path: "ai", element: <PageLoader><PlatformAiPage /></PageLoader> },
       {
         index: true,
         element: (

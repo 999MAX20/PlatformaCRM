@@ -522,7 +522,7 @@ class AgentPreviewTests(TestCase):
                    return_value=self.qualification("appointment_request")) as generate:
             offered = self.post("Запишите меня на консультацию 10 декабря в 18:30.")
             self.assertEqual(offered.data["reason"], "booking_staff_offer")
-            self.assertEqual(offered.data["reply"], "Запись может оформить администратор. Передать ему ваш запрос?")
+            self.assertEqual(offered.data["reply"], "Запись может оформить администратор. Передать ему Ваш запрос?")
             self.assertIsNone(offered.data.get("booking_offer"))
             self.assertFalse(offered.data["handoff_required"])
             consent = self.post("Да", session_token=offered.data["session_token"])
