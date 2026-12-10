@@ -1,8 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { Link } from "react-router";
 import { branchesApi, type Branch } from "../../api/branches";
 import type { ManagementCatalog, ManagementKind } from "../../api/management";
 import { ErrorState, LoadingState } from "../../components/ui/StateViews";
+import { Button } from "../../components/ui/Button";
 import { hasPermission } from "../../lib/permissions";
 import { useAuth } from "../auth/AuthProvider";
 import { useDentalWorkspace } from "../medical/PatientWorkspaceScope";
@@ -11,6 +13,7 @@ import { todayInTimeZone } from "../../lib/format";
 import type { Id } from "../../types";
 import { scheduleCell, weekDates, weekdayKeys } from "../business/schedule";
 import { EntityActions } from "./EntityActions";
+import { AbsenceDialog } from "./AbsenceDialog";
 
 export function BranchDetail({ branch, data, business, edit, openEntity }: { branch: Branch; data: ManagementCatalog; business: Id; edit: () => void; openEntity: (kind: ManagementKind, id: Id) => void }) {
   const { t } = useI18n();
@@ -18,6 +21,9 @@ export function BranchDetail({ branch, data, business, edit, openEntity }: { bra
   const dental = useDentalWorkspace();
   const canOpenSchedule = !dental || hasPermission(user, business, "clinic_schedule", "update");
   const config = useQuery({ queryKey: ["branch-configuration", branch.id], queryFn: () => branchesApi.configuration(branch.id) });
+  const [maintenanceId, setMaintenanceId] = useState<Id | null>(null);
+  const equipment = config.data?.physical_resources.filter(item => item.resource_type === "equipment" && item.branch === branch.id) ?? [];
+  const maintenanceItem = equipment.find(item => item.id === maintenanceId);
   const days = weekDates(todayInTimeZone(data.timezone));
   const services = data.services.filter(service => data.offers.some(offer => offer.branch === branch.id && offer.service === service.id && offer.is_active));
   const staff = data.resources.filter(resource => data.assignments.some(link => link.branch === branch.id && link.resource === resource.id && link.is_active));
@@ -39,5 +45,18 @@ export function BranchDetail({ branch, data, business, edit, openEntity }: { bra
         {group.rows.length ? <div className="flex flex-wrap gap-x-4 gap-y-1">{group.rows.map(row => <button key={row.id} disabled={!row.can_manage} type="button" className="platforma-focus-ring min-h-11 break-words text-left text-sm text-brand-700 underline" onClick={() => openEntity(group.kind, row.id)}>{row.name}</button>)}</div> : <p className="text-sm text-platforma-subtle">{t("management.notAssigned")}</p>}
       </section>)}</div>
     </div>
+    {dental && equipment.length > 0 && <section className="min-w-0 space-y-2" aria-label={t("resources.typeEquipment")}>
+      <h4 className="text-sm font-semibold">{t("resources.typeEquipment")}</h4>
+      <ul className="divide-y divide-platforma-border">
+        {equipment.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+          <span className="min-w-0 break-words text-sm">{item.name}</span>
+          {branch.can_manage && branch.is_active && <Button variant="secondary" onClick={() => setMaintenanceId(item.id)}>
+            {t("management.equipmentDowntime")}
+          </Button>}
+        </li>)}
+      </ul>
+    </section>}
+    {dental && maintenanceItem && branch.can_manage && branch.is_active &&
+      <AbsenceDialog key={maintenanceItem.id} item={maintenanceItem} onClose={() => setMaintenanceId(null)} />}
   </article>;
 }

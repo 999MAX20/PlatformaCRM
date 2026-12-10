@@ -3,6 +3,8 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from apps.businesses.access import Actions, Resources, assert_can, scope_queryset
+from apps.scheduling.models import Resource
+from .access import assert_branch_access
 from .models import Branch, SpecialistAbsence
 from .staff_lifecycle import add_absence, remove_absence, retire_specialist, pending_work, future_appointments
 
@@ -18,7 +20,7 @@ class AbsenceInput(serializers.Serializer):
     starts_on = serializers.DateField()
     ends_on = serializers.DateField()
     branch = serializers.PrimaryKeyRelatedField(queryset=Branch.objects.all(), allow_null=True, required=False)
-    reason = serializers.ChoiceField(choices=["unavailable", "vacation", "sick"], default="unavailable")
+    reason = serializers.ChoiceField(choices=SpecialistAbsence.Reasons.choices, default=SpecialistAbsence.Reasons.UNAVAILABLE)
 
 
 class ResourceLifecycleMixin:
@@ -33,7 +35,11 @@ class ResourceLifecycleMixin:
             absence = add_absence(resource=resource, actor=request.user, absence_id=absence_id, **values)
             return Response(AbsenceSerializer(absence).data, status=201)
         assert_can(request.user, resource.business, Resources.SETTINGS, Actions.VIEW)
-        return Response(AbsenceSerializer(resource.absences.all(), many=True).data)
+        rows = resource.absences.all()
+        if resource.resource_type == Resource.ResourceTypes.EQUIPMENT:
+            assert_branch_access(request.user, resource.business, resource.branch)
+            rows = rows.filter(branch_id=resource.branch_id)
+        return Response(AbsenceSerializer(rows, many=True).data)
 
     @action(detail=True, methods=["post"], url_path="remove-absence")
     def remove_absence(self, request, pk=None):

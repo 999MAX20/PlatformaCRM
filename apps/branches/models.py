@@ -106,12 +106,19 @@ class BranchTravelTime(TimeStampedModel):
 
 
 class SpecialistAbsence(TimeStampedModel):
+    class Reasons(models.TextChoices):
+        UNAVAILABLE = "unavailable", "Unavailable"
+        VACATION = "vacation", "Vacation"
+        SICK = "sick", "Sick"
+        MAINTENANCE = "maintenance", "Maintenance"
+        REPAIR = "repair", "Repair"
+
     business = models.ForeignKey("businesses.Business", on_delete=models.CASCADE)
     resource = models.ForeignKey("scheduling.Resource", on_delete=models.PROTECT, related_name="absences")
     branch = models.ForeignKey(Branch, on_delete=models.PROTECT, null=True, blank=True, related_name="absences")
     starts_on = models.DateField()
     ends_on = models.DateField()
-    reason = models.CharField(max_length=24, choices=[("unavailable", "Unavailable"), ("vacation", "Vacation"), ("sick", "Sick")], default="unavailable")
+    reason = models.CharField(max_length=24, choices=Reasons.choices, default=Reasons.UNAVAILABLE)
 
     class Meta:
         ordering = ["-starts_on", "id"]

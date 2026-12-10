@@ -1,15 +1,20 @@
+from datetime import datetime, time, timedelta
 from unittest.mock import patch
 
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
 from apps.businesses.models import Business, BusinessMember
+from apps.clients.models import Client
 from apps.core.models import AuditLog
-from apps.scheduling.models import Resource
+from apps.scheduling.availability import business_zone
+from apps.scheduling.models import Appointment, AppointmentResource, Resource, WorkingHours
+from apps.scheduling.resource_booking import ResourceCalendar
 from apps.scheduling.resource_services import create_resource
 from apps.services.models import Service
-from .models import BranchAccess, ServiceResourceRequirement
+from .models import BranchAccess, ServiceResourceRequirement, SpecialistAbsence
 from .physical_resources import save_resource_requirements
 from .services import create_branch
 from .tests_legacy_fixtures import ensure_legacy_initial_location as ensure_initial_location
@@ -87,6 +92,77 @@ class PhysicalResourceConfigurationTests(TestCase):
         self.assertEqual(self.requirements([]).status_code, 200)
         response = self.api.patch(f"/api/resources/{self.room.pk}/", {"branch": second.pk}, format="json")
         self.assertEqual(response.status_code, 200, response.data)
+
+    def test_equipment_maintenance_blocks_only_its_resource_and_keeps_existing_bookings(self):
+        zone = business_zone(self.business)
+        day = timezone.localdate(timezone=zone) + timedelta(days=3)
+        params = {"branch": self.branch.pk, "starts_on": day.isoformat(), "ends_on": day.isoformat(), "reason": "maintenance"}
+        url = f"/api/resources/{self.equipment.pk}/absences/"
+        staff = create_resource(business=self.business, name="Staff")
+        start = timezone.make_aware(datetime.combine(day, time(11)), zone)
+        patient = Client.objects.create(business=self.business, full_name="Synthetic patient")
+        visit = Appointment.objects.create(business=self.business, branch=self.branch, client=patient, resource=staff,
+            service=self.service, start_at=start, end_at=start + timedelta(minutes=30), status="confirmed")
+        AppointmentResource.objects.create(appointment=visit, resource=self.equipment, resource_name=self.equipment.name)
+        self.assertEqual(self.api.post(url, params, format="json").status_code, 409)
+        self.assertFalse(SpecialistAbsence.objects.exists())
+        visit.refresh_from_db()
+        self.assertEqual(visit.status, "confirmed")
+        self.assertTrue(visit.reserved_resources.filter(resource=self.equipment).exists())
+        visit.status = "cancelled"
+        visit.save(update_fields=["status"])
+        backup = create_resource(business=self.business, name="Backup", resource_type="equipment")
+        WorkingHours.objects.create(business=self.business, resource=None, weekday=day.weekday(), start_time=time(9), end_time=time(17))
+
+        def periods():
+            calendar = ResourceCalendar(self.business, self.branch, [self.equipment, backup], date=day)
+            return calendar.intervals(self.equipment, day.weekday(), day), calendar.intervals(backup, day.weekday(), day)
+
+        self.assertTrue(all(periods()))
+        self.assertEqual(self.api.post(f"/api/resources/{self.room.pk}/absences/", params, format="json").status_code, 400)
+        saved = self.api.post(url, params, format="json")
+        self.assertEqual(saved.status_code, 201, saved.data)
+        self.assertEqual(self.api.post(url, params, format="json").data, saved.data)
+        self.assertEqual(SpecialistAbsence.objects.count(), 1)
+        blocked, available = periods()
+        self.assertEqual(blocked, [])
+        self.assertTrue(available)
+        repaired = self.api.post(url, params | {"id": saved.data["id"], "reason": "repair"}, format="json")
+        self.assertEqual(repaired.status_code, 201, repaired.data)
+        self.assertEqual(self.api.get(url).data, [repaired.data])
+        audit = AuditLog.objects.filter(business=self.business, entity_id=str(self.equipment.pk),
+            metadata__kind="specialist_absence").order_by("pk")
+        self.assertEqual([row.metadata["reason"] for row in audit], ["maintenance", "repair"])
+        removed = self.api.post(f"/api/resources/{self.equipment.pk}/remove-absence/", {"absence": saved.data["id"]}, format="json")
+        self.assertEqual(removed.status_code, 200, removed.data)
+        self.assertTrue(all(periods()))
+        self.assertTrue(visit.reserved_resources.filter(resource=self.equipment).exists())
+
+    def test_equipment_period_requires_its_active_branch_and_update_access(self):
+        second = create_branch(business=self.business, actor=self.owner, name="Second")
+        today = timezone.localdate(timezone=business_zone(self.business)).isoformat()
+        values = {"branch": self.branch.pk, "starts_on": today, "ends_on": today, "reason": "repair"}
+        url = f"/api/resources/{self.equipment.pk}/absences/"
+        self.assertEqual(self.api.post(url, values | {"branch": second.pk}, format="json").status_code, 400)
+        self.assertEqual(self.api.post(url, values | {"ends_on": "9999-12-31"}, format="json").status_code, 400)
+        saved = self.api.post(url, values, format="json")
+        self.assertEqual(saved.status_code, 201, saved.data)
+        user = User.objects.create_user(username="equipment-limited", email="equipment-limited@example.test")
+        member = BusinessMember.objects.create(business=self.business, user=user, role="admin",
+            crm_access={"settings": {"view": "business", "update": "business"}})
+        grant = BranchAccess.objects.create(member=member)
+        grant.branches.add(second)
+        self.api.force_authenticate(user)
+        self.assertEqual(self.api.get(url).status_code, 403)
+        self.assertEqual(self.api.post(url, values, format="json").status_code, 403)
+        self.assertEqual(self.api.post(f"/api/resources/{self.equipment.pk}/remove-absence/", {"absence": saved.data["id"]}, format="json").status_code, 403)
+        grant.branches.add(self.branch)
+        member.role = "specialist"
+        member.crm_access = {"settings": {"view": "business"}}
+        member.save(update_fields=["role", "crm_access"])
+        self.assertEqual(self.api.get(url).status_code, 200)
+        self.assertEqual(self.api.post(url, values, format="json").status_code, 403)
+        self.assertEqual(SpecialistAbsence.objects.count(), 1)
 
     def test_role_and_branch_denial(self):
         user = User.objects.create_user(username="limited-resources", email="limited-resources@example.test")

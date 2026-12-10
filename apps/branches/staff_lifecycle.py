@@ -1,4 +1,4 @@
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 
 from django.db import transaction
 from django.db.models import Q
@@ -65,21 +65,26 @@ def pending_work(resource):
 def add_absence(*, resource, actor, starts_on, ends_on, branch=None, reason="unavailable", absence_id=None):
     Business.objects.select_for_update().get(pk=resource.business_id)
     resource = Resource.objects.select_for_update().get(pk=resource.pk)
-    physical = resource.resource_type in {"room", "hall", "box"}
+    equipment = resource.resource_type == Resource.ResourceTypes.EQUIPMENT
+    physical = equipment or resource.resource_type in {"room", "hall", "box"}
     if physical:
         if branch is not None and branch.pk != resource.branch_id:
-            raise ValidationError({"branch": "Select the room's branch."})
+            raise ValidationError({"branch": "Select the resource's branch."})
         branch = resource.branch
+    if equipment and branch is None:
+        raise ValidationError({"branch": "Select equipment assigned to a branch."})
     if branch:
-        assert_can(actor, resource.business, Resources.SETTINGS, Actions.UPDATE)
-        assert_branch_access(actor, resource.business, branch)
+        assert_can(actor, resource.business, Resources.SETTINGS, Actions.UPDATE, obj=resource if equipment else None)
+        assert_branch_access(actor, resource.business, branch, active=equipment)
         if not physical and not branch.uses_business_defaults and not resource.branch_assignments.filter(branch=branch, is_active=True).exists():
             raise ValidationError({"branch": "The specialist is not assigned to this branch."})
     else:
         assert_staff_scope(actor, resource)
-    if resource.retired_at or resource.archived_at or resource.resource_type not in {"staff", "room", "hall", "box"}:
-        raise ValidationError({"resource": "Select a current specialist or room."})
-    if starts_on > ends_on or reason not in {"unavailable", "vacation", "sick"}:
+    if resource.retired_at or resource.archived_at or not (physical or resource.resource_type == "staff"):
+        raise ValidationError({"resource": "Select a current specialist, room or equipment."})
+    reasons = SpecialistAbsence.Reasons
+    valid_reasons = {reasons.MAINTENANCE, reasons.REPAIR} if equipment else {reasons.UNAVAILABLE, reasons.VACATION, reasons.SICK}
+    if starts_on > ends_on or ends_on == date.max or reason not in valid_reasons:
         raise ValidationError({"ends_on": "Use an ordered absence period and valid reason."})
     from .management_lifecycle import related_visits
     zone = business_zone(resource.business)
@@ -92,19 +97,24 @@ def add_absence(*, resource, actor, starts_on, ends_on, branch=None, reason="una
         raise FutureAppointmentsConflict("Reschedule or cancel appointments in this absence period first.")
     if absence_id is not None:
         absence = SpecialistAbsence.objects.filter(business=resource.business, resource=resource, pk=absence_id).first()
-        if absence is None:
+        if absence is None or equipment and absence.branch_id != branch.pk:
             raise ValidationError({"id": "Absence is not available."})
         if absence.branch_id:
             assert_branch_access(actor, resource.business, absence.branch)
         else:
             assert_staff_scope(actor, resource)
+        if equipment and (absence.branch_id, absence.starts_on, absence.ends_on, absence.reason) == (branch.pk, starts_on, ends_on, reason):
+            return absence
         absence.branch, absence.starts_on, absence.ends_on, absence.reason = branch, starts_on, ends_on, reason
         absence.save(update_fields=["branch", "starts_on", "ends_on", "reason", "updated_at"])
     else:
-        absence, _ = SpecialistAbsence.objects.get_or_create(business=resource.business, resource=resource, branch=branch,
+        absence, created = SpecialistAbsence.objects.get_or_create(business=resource.business, resource=resource, branch=branch,
             starts_on=starts_on, ends_on=ends_on, reason=reason)
+        if equipment and not created:
+            return absence
     write_actor_audit_log(actor=actor, business=resource.business, action=AuditLog.Actions.UPDATE, instance=resource,
-        metadata={"kind": "specialist_absence", "absence_id": absence.pk, "starts_on": str(starts_on), "ends_on": str(ends_on), "branch_id": branch.pk if branch else None})
+        metadata={"kind": "specialist_absence", "absence_id": absence.pk, "starts_on": str(starts_on), "ends_on": str(ends_on),
+                  "branch_id": branch.pk if branch else None, "reason": reason})
     return absence
 
 
@@ -114,6 +124,12 @@ def remove_absence(*, resource, actor, absence_id):
     absence = SpecialistAbsence.objects.filter(resource=resource, business=resource.business, pk=absence_id).first()
     if absence is None:
         raise ValidationError({"absence": "Absence is not available."})
+    if resource.resource_type == Resource.ResourceTypes.EQUIPMENT:
+        resource = Resource.objects.get(pk=resource.pk)
+        assert_can(actor, resource.business, Resources.SETTINGS, Actions.UPDATE, obj=resource)
+        assert_branch_access(actor, resource.business, resource.branch)
+        if absence.branch_id != resource.branch_id:
+            raise ValidationError({"absence": "Absence is not available."})
     if absence.branch_id:
         assert_can(actor, resource.business, Resources.SETTINGS, Actions.UPDATE)
         assert_branch_access(actor, resource.business, absence.branch)

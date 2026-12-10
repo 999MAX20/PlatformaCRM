@@ -447,6 +447,7 @@ export const management = {
   "management.noRooms": "Нет активных помещений в этом филиале", "management.noServices": "Нет услуг в этом филиале",
   "management.emptyRooms": "Помещения пока не добавлены",
   "management.roomPassport": "Паспорт кабинета",
+  "management.equipmentDowntime": "ТО и ремонт",
   "management.chooseBranch": "Выберите филиал", "management.scheduleMode": "График помещения",
   "management.inheritHours": "По графику филиала", "management.individualHours": "Индивидуальный график",
   "management.city": "Город", "management.address": "Адрес", "management.phone": "Телефон",

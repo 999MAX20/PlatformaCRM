@@ -104,6 +104,8 @@ export const business: Record<string, string> = {
   "branches.unavailable": "Недоступен",
   "branches.vacation": "Отпуск",
   "branches.sick": "Больничный",
+  "branches.maintenance": "Техническое обслуживание",
+  "branches.repair": "Ремонт",
   "branches.addAbsence": "Закрыть запись на период",
   "branches.removeAbsence": "Снять отсутствие",
   "branches.noAbsences": "Отсутствия не запланированы.",
