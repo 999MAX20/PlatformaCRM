@@ -57,6 +57,7 @@ export type StockPreparedDemand = StockPage<{
   material: Id; name: string; sku: string; unit: StockUnit; known_quantity: string | null;
   known_records: number; missing_records: number;
   usable_today: string; known_shortfall_today: string | null;
+  visible_inbound_quantity: string | null;
 }> & { from: string; through: string; prepared: number; unprepared: number; review: number };
 export type StockCountScope = { business: Id; branch: Id; material: Id };
 export type StockCountSummary = {

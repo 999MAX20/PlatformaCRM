@@ -139,10 +139,10 @@ class BookingPreparationTests(TestCase):
         self.assertEqual(report.data["items"], [
             {"material": self.material.pk, "name": self.material.name, "sku": "", "unit": "piece",
              "known_quantity": "2.000", "known_records": 1, "missing_records": 1,
-             "usable_today": "1.000", "known_shortfall_today": "1.000"},
+             "usable_today": "1.000", "known_shortfall_today": "1.000", "visible_inbound_quantity": "0.000"},
             {"material": watched.pk, "name": watched.name, "sku": "GEL", "unit": "gram",
              "known_quantity": None, "known_records": 0, "missing_records": 1,
-             "usable_today": "2.250", "known_shortfall_today": None},
+             "usable_today": "2.250", "known_shortfall_today": None, "visible_inbound_quantity": "0.000"},
         ])
         self.assertEqual(self.api.get(url, scope | {"after": self.material.pk}).data["items"], report.data["items"][1:])
         self.assertEqual(Decimal(self.api.get(url, scope | {"days": 8}).data["items"][0]["known_quantity"]), 10)
@@ -173,6 +173,71 @@ class BookingPreparationTests(TestCase):
         self.assertIsNone(after["items"][0]["known_shortfall_today"])
         self.assertEqual(after["items"][0]["usable_today"], "1.000")
         self.assertEqual({model: model.objects.count() for model in models}, before)
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_stock_prepared_demand_keeps_visible_inbound_separate_from_received_stock(self):
+        north, south = self.north["branch"], self.south["branch"]
+        booked = self.book({"materials": {"branch": north.pk, "lines": [{"material": self.material.pk, "quantity": "5"}]}},
+                           key="prepared-inbound-booking")
+        self.assertEqual(booked.status_code, 201, booked.data)
+        self.assertEqual(self.api.post(f"/api/appointments/{booked.data['id']}/confirm/").status_code, 200)
+
+        today = timezone.localdate(timezone.now(), ZONE)
+        StockMaterialLotRequirement.objects.create(material=self.material)
+        receipt = StockMovement.objects.create(material=self.material, branch=south, actor=self.owner,
+            kind=StockMovement.Kinds.RECEIPT, previous=0, quantity=8, lot_tracking=True)
+        StockReceiptDetails.objects.create(movement=receipt, lot_code="TRAINING-OUT", expires_on=today)
+        business = {"business": self.business.pk}
+        scope = business | {"branch": north.pk}
+
+        def dispatch(quantity, revision):
+            response = self.api.post("/api/stock-transfers/", business | {"branch": south.pk, "destination": north.pk,
+                "receipt": receipt.pk, "revision": revision, "quantity": quantity, "reason": "Training dispatch"},
+                format="json", HTTP_IDEMPOTENCY_KEY=uuid4().hex)
+            self.assertEqual(response.status_code, 201, response.data)
+            return response.data
+
+        def receive(transfer, quantity, expected):
+            response = self.api.post(f"/api/stock-transfers/{transfer['id']}/receive/", scope | {
+                "quantity": quantity, "expected_received": expected, "physically_confirmed": True,
+            }, format="json", HTTP_IDEMPOTENCY_KEY=uuid4().hex)
+            self.assertEqual(response.status_code, 201, response.data)
+
+        def quantities():
+            models = (StockMovement, FinancialEvent, Payment, PurchaseRequest, AuditLog)
+            before = {model: model.objects.count() for model in models}
+            response = self.api.get("/api/stock/prepared-demand/", scope)
+            self.assertEqual(response.status_code, 200, response.data)
+            line, = response.data["items"]
+            self.assertEqual({model: model.objects.count() for model in models}, before)
+            return tuple(line[key] for key in ("usable_today", "visible_inbound_quantity", "known_shortfall_today"))
+
+        self.assertEqual(quantities(), ("0.000", "0.000", "5.000"))
+        first = dispatch("3", receipt.pk)
+        second = dispatch("1", first["dispatched_movement"])
+        self.assertEqual(quantities(), ("0.000", "4.000", "5.000"))
+        with patch("apps.procurement.stock_transfers.available", return_value=False):
+            self.assertEqual(quantities(), ("0.000", None, "5.000"))
+        tomorrow = datetime.combine(today + timedelta(days=1), time(9), tzinfo=ZONE)
+        with patch("apps.procurement.stock_prepared_demand.timezone.now", return_value=tomorrow):
+            self.assertEqual(quantities(), ("0.000", "0.000", "5.000"))
+
+        self.api.force_authenticate(self.recipient)
+        self.assertEqual(quantities(), ("0.000", "0.000", "5.000"))
+        member = BusinessMember.objects.get(business=self.business, user=self.recipient)
+        branch_access = BranchAccess.objects.get(member=member)
+        branch_access.branches.add(south)
+        self.assertEqual(quantities(), ("0.000", "4.000", "5.000"))
+        branch_access.branches.remove(south)
+        self.assertEqual(quantities(), ("0.000", "0.000", "5.000"))
+
+        self.api.force_authenticate(self.owner)
+        receive(first, "1", "0")
+        self.assertEqual(quantities(), ("1.000", "3.000", "4.000"))
+        receive(first, "2", "1")
+        self.assertEqual(quantities(), ("3.000", "1.000", "2.000"))
+        receive(second, "1", "0")
+        self.assertEqual(quantities(), ("4.000", "0.000", "1.000"))
 
     @override_settings(MEDICAL_DATA_KEYS={"test": key(7)}, MEDICAL_DATA_ACTIVE_KEY_ID="test", MEDICAL_IDENTITY_INDEX_KEY=key(8))
     def test_owner_can_select_approved_template_without_a_clinical_role(self):

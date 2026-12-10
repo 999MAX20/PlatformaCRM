@@ -2,7 +2,8 @@
 from zoneinfo import ZoneInfo
 
 from django.db import connection, transaction
-from django.db.models import F, OuterRef, Q, Subquery, Sum
+from django.db.models import Case, DecimalField, F, OuterRef, Q, Subquery, Sum, Value, When
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -100,15 +101,38 @@ def _day(business):
     return timezone.localdate(timezone=ZoneInfo(business.timezone))
 
 
+def _inbound_rows(actor, business, branch, day):
+    return transfers_for(actor, business, branch).filter(destination=branch, received__isnull=True).filter(
+        Q(source_lot__expires_on__isnull=True) | Q(source_lot__expires_on__gte=day))
+
+
 def _visible_inbound(actor, business, branch, material, day, needs_number):
-    arrivals = transfers_for(actor, business, branch).filter(destination=branch, received__isnull=True,
-        dispatched__material=material)
-    expires = Q(source_lot__expires_on__isnull=True) | Q(source_lot__expires_on__gte=day)
-    arrivals = arrivals.filter(numbered_usable_lot(day, "source_lot__") if needs_number else expires)
+    arrivals = _inbound_rows(actor, business, branch, day).filter(dispatched__material=material)
+    if needs_number:
+        arrivals = arrivals.filter(numbered_usable_lot(day, "source_lot__"))
     if partial_receipts_available():
         arrivals = with_received_parts(arrivals)
     return sum((row.dispatched.previous - row.dispatched.quantity - (getattr(row, "partial_quantity", None) or stock.ZERO)
                 for row in arrivals), stock.ZERO)
+
+
+def with_visible_inbound_quantity(materials, actor, business, branch, day):
+    if not available():
+        return materials.annotate(visible_inbound_quantity=Value(None, output_field=DecimalField()))
+    arrivals = _inbound_rows(actor, business, branch, day).filter(dispatched__material_id=OuterRef("pk")).order_by()
+    remaining = F("dispatched__previous") - F("dispatched__quantity")
+    if partial_receipts_available():
+        arrivals = with_received_parts(arrivals)
+        remaining -= Coalesce(F("partial_quantity"), Value(stock.ZERO))
+
+    def total(rows):
+        amounts = rows.values("dispatched__material_id").annotate(remaining=Sum(remaining)).values("remaining")
+        return Coalesce(Subquery(amounts), Value(stock.ZERO))
+
+    return materials.annotate(visible_inbound_quantity=Case(
+        When(requires_receipt_lot=True, then=total(arrivals.filter(numbered_usable_lot(day, "source_lot__")))),
+        default=total(arrivals),
+    ))
 
 
 def transfer_suggestions(actor, business, destination, material):

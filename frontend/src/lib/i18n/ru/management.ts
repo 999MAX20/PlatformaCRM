@@ -105,6 +105,8 @@ export const management = {
   "stock.preparedDemand.quantityUnknown": "Количество неизвестно",
   "stock.preparedDemand.knownPlan": "Известное количество по плану",
   "stock.preparedDemand.usableToday": "Пригодный остаток сегодня",
+  "stock.preparedDemand.visibleInbound": "В пути из доступных филиалов",
+  "stock.preparedDemand.inboundUnavailable": "Нет данных",
   "stock.preparedDemand.shortfallToday": "Не покрыто из известного плана",
   "stock.preparedDemand.missing": "Записей без количества: {count}",
   "stock.preparedDemand.empty": "Для этого периода нет расходников с подходящей подготовкой.",

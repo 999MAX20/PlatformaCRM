@@ -105,6 +105,8 @@ export const management = {
   "stock.preparedDemand.quantityUnknown": "Саны белгісіз",
   "stock.preparedDemand.knownPlan": "Жоспар бойынша белгілі саны",
   "stock.preparedDemand.usableToday": "Бүгінгі жарамды қалдық",
+  "stock.preparedDemand.visibleInbound": "Қолжетімді филиалдардан жолда",
+  "stock.preparedDemand.inboundUnavailable": "Дерек жоқ",
   "stock.preparedDemand.shortfallToday": "Жоспардың белгілі бөлігіне жетіспейтіні",
   "stock.preparedDemand.missing": "Саны көрсетілмеген жазбалар: {count}",
   "stock.preparedDemand.empty": "Бұл кезеңде сәйкес дайындығы бар материалдар жоқ.",

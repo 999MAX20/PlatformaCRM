@@ -14,7 +14,7 @@ from apps.businesses.access import Actions
 from apps.scheduling.booking_preparation import prepared_materials_match
 from apps.scheduling.models import Appointment, AppointmentBookingPreparation
 
-from . import stock
+from . import stock, stock_transfers
 
 
 @dataclass
@@ -34,10 +34,12 @@ class PreparedQuantity:
         available = material.numbered_quantity if material.requires_receipt_lot else getattr(material, "usable", material.balance)
         usable_today = max(available or stock.ZERO, stock.ZERO)
         shortfall = max(self.known - usable_today, stock.ZERO) if self.known_records else None
+        inbound = material.visible_inbound_quantity
         return {"material": material.pk, "name": material.name, "sku": material.sku, "unit": material.unit,
                 "known_quantity": format(self.known, "f") if self.known_records else None,
                 "known_records": self.known_records, "missing_records": self.missing_records,
                 "usable_today": format(usable_today, ".3f"),
+                "visible_inbound_quantity": format(inbound, ".3f") if inbound is not None else None,
                 "known_shortfall_today": format(shortfall, ".3f") if shortfall is not None else None}
 
 
@@ -77,6 +79,7 @@ def prepared_demand(actor, business, branch, *, days, after):
     if stock.lot_tracking_enabled(business):
         catalog = stock.with_usable_quantity(catalog, business, branch, day=start)
     catalog = stock.with_numbered_quantity(catalog, business, branch, day=start)
+    catalog = stock_transfers.with_visible_inbound_quantity(catalog, actor, business, branch, start)
     result = stock.page(catalog, lambda material: totals[material.pk].item(material))
     return result | {"from": start.isoformat(), "through": (until - timedelta(days=1)).isoformat(),
                      "prepared": prepared, "unprepared": unprepared, "review": review}
