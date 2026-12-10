@@ -18,7 +18,9 @@ from apps.payments.models import FinancialEvent, Payment
 from apps.scheduling.models import Appointment
 
 from . import stock, stock_transfers
-from .stock_models import StockExternalAuthority, StockLotAllocation, StockMovement, StockReceiptDetails, StockTransfer
+from .stock_models import (
+    StockExternalAuthority, StockLotAllocation, StockMaterialLotRequirement, StockMovement, StockReceiptDetails, StockTransfer,
+)
 from .tests_stock_count_drafts import StockCountFixtures
 from .visit_cost_report import material_visit_costs
 
@@ -196,6 +198,75 @@ class StockTransferTests(StockTransferFixtures, TestCase):
         self.assertEqual(self.history(self.other_branch).data["items"], [])
         self.assertEqual(self.receive(sent.data["id"], key="retry-receipt").status_code, 404)
         self.assertEqual(AuditLog.objects.filter(business=self.business, metadata__kind__startswith="stock_transfer").count(), 2)
+
+    def test_history_links_transfer_parts_and_legacy_receipts_with_current_branch_access(self):
+        StockMaterialLotRequirement.objects.create(material=self.material)
+        sent = self.dispatch().data
+        transfer = sent["id"]
+        self.assertEqual(self.receive(transfer, quantity="1", expected_received="0").status_code, 201)
+        self.assertEqual(self.receive(transfer, quantity="2", expected_received="1").status_code, 201)
+        record = StockTransfer.objects.get(pk=transfer)
+        first, second = record.receipt_parts.get().movement_id, record.received_id
+        third_branch = Branch.objects.create(business=self.business, name="Third")
+        forwarded = self.dispatch(branch=self.other_branch.pk, destination=third_branch.pk,
+                                  receipt=second, revision=second, quantity="1").data
+        # The original complete-receipt contract uses the legacy received_movement link.
+        forwarded_result = self.receive(forwarded["id"], branch=third_branch.pk)
+        self.assertEqual(forwarded_result.status_code, 201, forwarded_result.data)
+        forwarded_receipt = forwarded_result.data["received_movement"]
+        self.assertFalse(StockTransfer.objects.get(pk=forwarded["id"]).receipt_parts.exists())
+        visit = Appointment.objects.create(business=self.business, branch=self.other_branch,
+            client=self.visit.client, service=self.visit.service, resource=self.visit.resource,
+            start_at=self.visit.start_at, end_at=self.visit.end_at, status="completed")
+        issued = stock.post_movements(actor=self.owner, business=self.business, branch=self.other_branch,
+            kind=StockMovement.Kinds.CONSUMPTION, appointment_id=visit.pk,
+            lines=[{"material": self.material.pk, "quantity": Decimal(1),
+                    "revision": forwarded["dispatched_movement"], "confirmed_receipt": first}]).resource
+        other_source = stock.post_movements(actor=self.owner, business=self.business, branch=self.branch,
+            kind=StockMovement.Kinds.RECEIPT, lines=[{"material": self.material.pk, "quantity": Decimal(1),
+                "revision": sent["dispatched_movement"], "receipt_details": {"lot_code": "=COUNT-LOT"}}]).resource
+        path = f"/api/stock/{self.material.pk}/history/"
+        history_scope = {"business": self.business.pk, "branch": self.branch.pk}
+
+        def movements(branch, **params):
+            response = self.api.get(path, history_scope | {"branch": branch.pk} | params)
+            self.assertEqual(response.status_code, 200, response.data)
+            self.assertEqual(response["Cache-Control"], "private, no-store")
+            return response.data["items"]
+
+        before = {model: model.objects.count() for model in (StockMovement, AuditLog, Payment, FinancialEvent)}
+        expected = {"branch": self.branch.pk, "receipt": self.receipt.pk}
+        used, arrival = movements(self.other_branch, receipt=first)
+        self.assertEqual((used["id"], arrival["id"]), (issued.pk, first))
+        self.assertEqual(used["lot_allocations"][0]["receipt_id"], first)
+        self.assertNotIn("appointment", used)
+        self.assertEqual(arrival["transfer_origin"], expected)
+        self.assertEqual(movements(self.other_branch, movement=second)[0]["transfer_origin"], expected)
+        self.assertEqual(movements(third_branch, movement=forwarded_receipt)[0]["transfer_origin"],
+                         {"branch": self.other_branch.pk, "receipt": second})
+        origin, = movements(self.branch, receipt=self.receipt.pk, movement=self.receipt.pk)
+        self.assertEqual(origin["id"], self.receipt.pk)
+        self.assertNotEqual(origin["id"], other_source.pk)
+        self.assertNotIn("transfer_origin", origin)
+        with patch("apps.procurement.stock_transfers.partial_receipts_available", return_value=False):
+            self.assertNotIn("transfer_origin", movements(self.other_branch, movement=first)[0])
+            self.assertIn("transfer_origin", movements(third_branch, movement=forwarded_receipt)[0])
+
+        self.api.force_authenticate(self.foreign)
+        self.assertEqual(self.api.get(path, history_scope | {"branch": self.other_branch.pk}).status_code, 404)
+        reader = BusinessMember.objects.create(business=self.business, user=self.foreign, role="specialist",
+            crm_access={"clinic_services": {"view": "business"}})
+        grant = BranchAccess.objects.create(member=reader)
+        grant.branches.add(self.branch, self.other_branch)
+        self.assertEqual(movements(self.other_branch, movement=first)[0]["transfer_origin"], expected)
+        self.assertNotIn("unit_cost", movements(self.branch, movement=self.receipt.pk)[0]["receipt_details"])
+        grant.branches.remove(self.branch)
+        self.assertNotIn("transfer_origin", movements(self.other_branch, movement=first)[0])
+        self.assertEqual(self.api.get(path, history_scope | {"movement": self.receipt.pk}).status_code, 404)
+        grant.branches.add(self.branch)
+        Branch.objects.filter(pk=self.branch.pk).update(is_active=False)
+        self.assertNotIn("transfer_origin", movements(self.other_branch, movement=first)[0])
+        self.assertEqual({model: model.objects.count() for model in before}, before)
 
 
 @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL row locking")

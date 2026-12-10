@@ -282,7 +282,7 @@ function StockHistory({ business, branch, timezone, materialId, materialName, ta
       </Button>
     </div>}
     {query.isPending ? <LoadingState /> : query.error ? <ErrorState error={query.error} onReadRetry={() => query.refetch()} /> : <>
-      <MovementList items={query.data?.items || []} timezone={timezone}
+      <MovementList items={query.data?.items || []} timezone={timezone} materialId={materialId}
         receiptActions={item => canViewFiles || item.can_clarify_expiry || item.can_clarify_lot_code ||
           item.can_clarify_supplier || item.can_record_receipt_opening ? <div className="w-full min-w-0 space-y-1">
           {item.can_clarify_expiry && <Button type="button" variant="secondary"

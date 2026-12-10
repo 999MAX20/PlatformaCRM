@@ -20,6 +20,7 @@ export type StockMovement = { id: Id; name: string; kind: StockKind | "opening" 
   can_clarify_lot_code?: boolean; lot_code_clarified?: boolean;
   can_clarify_supplier?: boolean; supplier_clarified?: boolean;
   receipt_opening?: StockReceiptOpening; can_record_receipt_opening?: boolean;
+  transfer_origin?: { branch: Id; receipt: Id };
   receipt_packaging?: { package_count: number; units_per_package: string };
   receipt_details?: { lot_code: string | null; expires_on: string | null; unit_cost?: string | null;
     currency?: string | null; supplier_name?: string | null };

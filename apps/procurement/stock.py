@@ -356,6 +356,8 @@ def lot_allocations_for_history(row, can_see_cost=False):
 
 
 def material_history(actor, business, branch, material_id, before, *, receipt_id=None, movement_id=None):
+    from .stock_transfers import receipt_origins
+
     material = get_object_or_404(StockMaterial, business=business, pk=material_id)
     rows = StockMovement.objects.filter(branch=branch, material=material).select_related("material", "actor")
     allocations = None
@@ -433,7 +435,13 @@ def material_history(actor, business, branch, material_id, before, *, receipt_id
                 item["lot_delta"] = str(-amount if row.quantity < row.previous else amount)
         return item
 
-    return page(lot_history_rows(rows.select_related("receipt_details"), allocations), render, with_return_origins=True)
+    result = page(lot_history_rows(rows.select_related("receipt_details"), allocations), render, with_return_origins=True)
+    arrivals = [row["id"] for row in result["items"] if row["kind"] == StockMovement.Kinds.TRANSFER_IN]
+    origins = receipt_origins(actor, business, branch, material, arrivals)
+    for row in result["items"]:
+        if row["id"] in origins:
+            row["transfer_origin"] = origins[row["id"]]
+    return result
 
 
 def count_lots(business, branch, material_id, after):

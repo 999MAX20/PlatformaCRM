@@ -1,9 +1,10 @@
 import { useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
+import { Link } from "react-router";
 import { normalizeAppError } from "../../api/appError";
 import { readSessionIdentity } from "../../api/sessionIdentity";
-import { stockApi, stockUnits, type StockLine, type StockMaterial, type StockMovement, type StockReceiptInput, type StockUnit } from "../../api/stock";
+import { stockApi, stockMovementHref, stockUnits, type StockLine, type StockMaterial, type StockMovement, type StockReceiptInput, type StockUnit } from "../../api/stock";
 import { Button } from "../../components/ui/Button";
 import { useActionConfirm } from "../../components/actions/ActionConfirmProvider";
 import { useNotification } from "../../components/notifications/NotificationProvider";
@@ -456,8 +457,8 @@ function CountLotFields({ business, branch, material, counts, setCount }: {
   </fieldset>;
 }
 
-export function MovementList({ items, timezone, visit = false, onReturn, onLotHistory, receiptActions }: {
-  items: StockMovement[]; timezone?: string; visit?: boolean; onReturn?: (item: StockMovement) => void;
+export function MovementList({ items, timezone, materialId, visit = false, onReturn, onLotHistory, receiptActions }: {
+  items: StockMovement[]; timezone?: string; materialId?: Id; visit?: boolean; onReturn?: (item: StockMovement) => void;
   onLotHistory?: (id: Id, code: string | null) => void;
   receiptActions?: (item: StockMovement) => ReactNode;
 }) {
@@ -477,6 +478,11 @@ export function MovementList({ items, timezone, visit = false, onReturn, onLotHi
           {item.source_movement && t("stock.returnFrom", { id: item.source_movement })}
         </p>}
         {item.reason && <p className="text-platforma-subtle">{item.reason}</p>}
+        {item.transfer_origin && materialId !== undefined && <Link
+          className="platforma-focus-ring inline-flex min-h-11 items-center text-platforma-text underline underline-offset-4"
+          to={stockMovementHref(item.transfer_origin.branch, materialId, item.transfer_origin.receipt, item.transfer_origin.receipt)}>
+          {t("stock.transferOriginReceipt", { id: item.transfer_origin.receipt })}
+        </Link>}
         {item.receipt_packaging && <p className="text-platforma-subtle">{t("stock.packagingRecorded", {
           count: stockAmount(String(item.receipt_packaging.package_count), language),
           factor: stockAmount(item.receipt_packaging.units_per_package, language), unit: t(`stock.unit.${item.unit}`),

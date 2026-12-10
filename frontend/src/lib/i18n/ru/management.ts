@@ -381,6 +381,7 @@ export const management = {
   "stock.error.stock_count_requires_lot": "Для уменьшения остатка укажите партию, в которой обнаружена недостача.",
   "stock.receiptReference": "Приход №{id}",
   "stock.lotMovementHistory": "Движения по приходу №{id}",
+  "stock.transferOriginReceipt": "Исходный приход №{id}",
   "stock.allLotMovements": "Вся история материала",
   "stock.untrackedLot": "Партия не определена",
   "stock.consumptionCost.known": "Фактическая себестоимость",

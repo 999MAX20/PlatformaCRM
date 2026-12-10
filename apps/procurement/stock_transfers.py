@@ -57,6 +57,28 @@ def with_received_parts(rows):
     ))
 
 
+def receipt_origins(actor, business, branch, material, movement_ids):
+    if not movement_ids or not available():
+        return {}
+    transfers = transfers_for(actor, business, branch).filter(
+        destination=branch, dispatched__material=material,
+        dispatched__branch__is_active=True, dispatched__branch__archived_at__isnull=True,
+    ).order_by()
+    legacy = transfers.filter(received_id__in=movement_ids).values_list(
+        "received_id", "dispatched__branch_id", "source_lot__movement_id",
+    )
+    origins = {movement: {"branch": origin, "receipt": receipt} for movement, origin, receipt in legacy}
+    if partial_receipts_available():
+        parts = StockTransferReceiptPart.objects.filter(movement_id__in=movement_ids, transfer__in=transfers)
+        origins.update({
+            movement: {"branch": origin, "receipt": receipt}
+            for movement, origin, receipt in parts.values_list(
+                "movement_id", "transfer__dispatched__branch_id", "transfer__source_lot__movement_id",
+            )
+        })
+    return origins
+
+
 def transfer_item(row):
     sent = row.dispatched
     quantity = sent.previous - sent.quantity
