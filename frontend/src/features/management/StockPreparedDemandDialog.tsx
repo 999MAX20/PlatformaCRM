@@ -44,6 +44,9 @@ export function StockPreparedDemandDialog({ business, branch, branchName, onClos
           <p className="text-sm text-platforma-subtle">{t("stock.preparedDemand.period", {
             from: formatDate(result.from, "UTC", language), through: formatDate(result.through, "UTC", language),
           })}</p>
+          <p className="text-sm text-platforma-subtle">{t("stock.preparedDemand.historyPeriod", {
+            from: formatDate(result.history_from, "UTC", language), through: formatDate(result.history_through, "UTC", language),
+          })}</p>
           <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 text-sm">
             <dt>{t("stock.preparedDemand.prepared")}</dt><dd>{result.prepared}</dd>
             <dt>{t("stock.preparedDemand.unprepared")}</dt><dd>{result.unprepared}</dd>
@@ -70,6 +73,12 @@ export function StockPreparedDemandDialog({ business, branch, branchName, onClos
                   <dt>{t("stock.preparedDemand.shortfallToday")}</dt>
                   <dd>{quantityWithUnit(item.known_shortfall_today, item.unit)}</dd>
                 </>}
+                <dt>{t("stock.preparedDemand.historyIssued")}</dt>
+                <dd>{item.history_issued_quantity === null ? t("stock.preparedDemand.historyNoRecord") :
+                  quantityWithUnit(item.history_issued_quantity, item.unit)}</dd>
+                <dt>{t("stock.preparedDemand.historyReturned")}</dt>
+                <dd>{item.history_returned_quantity === null ? t("stock.preparedDemand.historyNoRecord") :
+                  quantityWithUnit(item.history_returned_quantity, item.unit)}</dd>
               </dl>
             </li>)}
           </ul> : <p className="text-sm text-platforma-subtle">{t("stock.preparedDemand.empty")}</p>}

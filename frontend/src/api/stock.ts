@@ -58,7 +58,9 @@ export type StockPreparedDemand = StockPage<{
   known_records: number; missing_records: number;
   usable_today: string; known_shortfall_today: string | null;
   visible_inbound_quantity: string | null;
-}> & { from: string; through: string; prepared: number; unprepared: number; review: number };
+  history_issued_quantity: string | null; history_returned_quantity: string | null;
+}> & { from: string; through: string; history_from: string; history_through: string;
+  prepared: number; unprepared: number; review: number };
 export type StockCountScope = { business: Id; branch: Id; material: Id };
 export type StockCountSummary = {
   id: Id; state: "draft"; receipt: Id; lot_code: string | null; snapshot_movement: Id;

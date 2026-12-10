@@ -18,7 +18,7 @@ from apps.medical.tests_patient_services import key
 from apps.payments.models import FinancialEvent, Payment
 from apps.procurement.models import PurchaseRequest
 from apps.procurement.stock_models import (
-    StockMaterial, StockMaterialLotRequirement, StockMovement, StockReceiptDetails, StockServiceKitVersion,
+    StockLotAllocation, StockMaterial, StockMaterialLotRequirement, StockMovement, StockReceiptDetails, StockServiceKitVersion,
 )
 
 from .booking_preparation import store_booking_preparation
@@ -133,16 +133,19 @@ class BookingPreparationTests(TestCase):
         report = self.api.get(url, scope)
         self.assertEqual(report.status_code, 200, report.data)
         self.assertEqual(report["Cache-Control"], "private, no-store")
-        self.assertEqual({"from", "through", "prepared", "unprepared", "review", "items", "next"}, set(report.data))
+        self.assertEqual({"from", "through", "history_from", "history_through", "prepared", "unprepared", "review", "items", "next"},
+                         set(report.data))
         self.assertEqual((report.data["from"], report.data["through"]), (today.isoformat(), (today + timedelta(days=6)).isoformat()))
         self.assertEqual((report.data["prepared"], report.data["unprepared"], report.data["review"]), (3, 1, 1))
         self.assertEqual(report.data["items"], [
             {"material": self.material.pk, "name": self.material.name, "sku": "", "unit": "piece",
              "known_quantity": "2.000", "known_records": 1, "missing_records": 1,
-             "usable_today": "1.000", "known_shortfall_today": "1.000", "visible_inbound_quantity": "0.000"},
+             "usable_today": "1.000", "known_shortfall_today": "1.000", "visible_inbound_quantity": "0.000",
+             "history_issued_quantity": None, "history_returned_quantity": None},
             {"material": watched.pk, "name": watched.name, "sku": "GEL", "unit": "gram",
              "known_quantity": None, "known_records": 0, "missing_records": 1,
-             "usable_today": "2.250", "known_shortfall_today": None, "visible_inbound_quantity": "0.000"},
+             "usable_today": "2.250", "known_shortfall_today": None, "visible_inbound_quantity": "0.000",
+             "history_issued_quantity": None, "history_returned_quantity": None},
         ])
         self.assertEqual(self.api.get(url, scope | {"after": self.material.pk}).data["items"], report.data["items"][1:])
         self.assertEqual(Decimal(self.api.get(url, scope | {"days": 8}).data["items"][0]["known_quantity"]), 10)
@@ -238,6 +241,63 @@ class BookingPreparationTests(TestCase):
         self.assertEqual(quantities(), ("3.000", "1.000", "2.000"))
         receive(second, "1", "0")
         self.assertEqual(quantities(), ("4.000", "0.000", "1.000"))
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_prepared_demand_compares_completed_local_days_of_stock_usage(self):
+        north, south = self.north["branch"], self.south["branch"]
+        planned = self.book({"materials": {"branch": north.pk, "lines": [{"material": self.material.pk, "quantity": "5"}]}},
+                            key="historical-usage-booking")
+        self.assertEqual(planned.status_code, 201, planned.data)
+        self.assertEqual(self.api.post(f"/api/appointments/{planned.data['id']}/confirm/").status_code, 200)
+        visit = self.north["slot"]
+        Appointment.objects.filter(pk=visit.pk).update(status=Appointment.Statuses.COMPLETED)
+        today = timezone.localdate(timezone.now(), ZONE)
+        start = datetime.combine(today - timedelta(days=7), time.min, tzinfo=ZONE)
+        end = datetime.combine(today, time.min, tzinfo=ZONE)
+        business = {"business": self.business.pk}
+
+        def record(branch, kind, previous, quantity, at, appointment=None):
+            movement = StockMovement.objects.create(material=self.material, branch=branch, actor=self.owner,
+                kind=kind, previous=previous, quantity=quantity, appointment=appointment)
+            StockMovement.objects.filter(pk=movement.pk).update(created_at=at)
+            return movement
+
+        kinds = StockMovement.Kinds
+        record(north, kinds.CONSUMPTION, 10, 8, start - timedelta(seconds=1), visit)
+        receipt = record(north, kinds.RECEIPT, 8, 25, start + timedelta(hours=1))
+        StockMovement.objects.filter(pk=receipt.pk).update(lot_tracking=True)
+        StockReceiptDetails.objects.create(movement=receipt, lot_code="TRAINING-HISTORY")
+        route = f"/api/stock/visit/{visit.pk}/"
+        issue = self.api.post(route, business | {"lines": [{"material": self.material.pk, "quantity": "4",
+            "revision": receipt.pk}]}, format="json", HTTP_IDEMPOTENCY_KEY="history-issue")
+        self.assertEqual(issue.status_code, 201, issue.data)
+        source = StockLotAllocation.objects.get(movement__appointment=visit, receipt__movement=receipt)
+        StockMovement.objects.filter(pk=source.movement_id).update(created_at=start)
+        returned = self.api.post(route + "return/", business | {"source": source.pk, "quantity": "1",
+            "reason": "Training unused supply", "physically_confirmed": True}, format="json", HTTP_IDEMPOTENCY_KEY="history-return")
+        self.assertEqual(returned.status_code, 201, returned.data)
+        StockMovement.objects.filter(appointment=visit, kind=kinds.RETURN).update(created_at=end - timedelta(seconds=1))
+        record(north, kinds.COUNT, 22, 20, end - timedelta(hours=2))
+        record(north, kinds.CONSUMPTION, 20, 12, end, visit)
+        record(south, kinds.CONSUMPTION, 10, 1, start + timedelta(hours=1), self.south["slot"])
+
+        url = "/api/stock/prepared-demand/"
+        scope = business | {"branch": north.pk}
+        models = (StockMovement, FinancialEvent, Payment, PurchaseRequest, AuditLog)
+        before = {model: model.objects.count() for model in models}
+        report = self.api.get(url, scope)
+        self.assertEqual(report.status_code, 200, report.data)
+        self.assertEqual((report.data["history_from"], report.data["history_through"]),
+                         (start.date().isoformat(), (today - timedelta(days=1)).isoformat()))
+        line, = report.data["items"]
+        self.assertEqual((line["known_quantity"], line["history_issued_quantity"], line["history_returned_quantity"]),
+                         ("5.000", "4.000", "1.000"))
+        wider, = self.api.get(url, scope | {"days": 14}).data["items"]
+        self.assertEqual((wider["history_issued_quantity"], wider["history_returned_quantity"]), ("6.000", "1.000"))
+        self.api.force_authenticate(self.recipient)
+        self.assertEqual(self.api.get(url, business | {"branch": south.pk}).status_code, 404)
+        self.assertEqual(self.api.get(url, scope).data, report.data)
+        self.assertEqual({model: model.objects.count() for model in models}, before)
 
     @override_settings(MEDICAL_DATA_KEYS={"test": key(7)}, MEDICAL_DATA_ACTIVE_KEY_ID="test", MEDICAL_IDENTITY_INDEX_KEY=key(8))
     def test_owner_can_select_approved_template_without_a_clinical_role(self):
