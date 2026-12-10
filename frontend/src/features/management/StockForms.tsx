@@ -145,6 +145,27 @@ export function MaterialEditor({ business, branch, categories, canRequireReceipt
 type ReceiptMode = "quick" | "standard" | "advanced";
 export type ReceiptDocumentDraft = { receipt: Id; file: File };
 
+export function MaterialManufacturerEditor({ business, branch, material, onClose }: {
+  business: Id; branch: Id; material: StockMaterial; onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const details = material.manufacturer_details;
+  const [name, setName] = useState(details?.name ?? "");
+  const [article, setArticle] = useState(details?.article ?? "");
+  const changed = name.trim() !== (details?.name ?? "") || article.trim() !== (details?.article ?? "");
+  const key = useStockKey();
+  const error = useStockError();
+  return <FormShell title={t("stock.manufacturer.title")} onClose={onClose} canSubmit={changed} dirty={changed}
+    queryKeys={["stock"]} errorMessage={error} save={() => {
+      const values = { name: name.trim(), article: article.trim(), expected_revision: details?.revision ?? 0 };
+      return stockApi.saveManufacturer({ business, branch, material: material.id }, values, key(values));
+    }}>
+    <p className="break-words font-semibold">{material.name}</p>
+    <Input label={t("stock.manufacturer.name")} maxLength={120} value={name} onChange={event => setName(event.target.value)} />
+    <Input label={t("stock.manufacturer.article")} maxLength={80} value={article} onChange={event => setArticle(event.target.value)} />
+  </FormShell>;
+}
+
 export function PurchasePackagingEditor({ business, branch, material, onClose }: {
   business: Id; branch: Id; material: StockMaterial; onClose: () => void;
 }) {

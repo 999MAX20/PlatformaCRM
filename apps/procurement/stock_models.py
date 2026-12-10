@@ -26,6 +26,13 @@ class StockMaterial(models.Model):
         indexes = [models.Index(fields=["business", "name", "id"], name="stock_material_catalog")]
 
 
+class StockMaterialManufacturer(models.Model):
+    material = models.OneToOneField(StockMaterial, on_delete=models.PROTECT, related_name="manufacturer_details")
+    name = models.CharField(max_length=120, blank=True)
+    article = models.CharField(max_length=80, blank=True)
+    revision = models.PositiveIntegerField(default=1)
+
+
 class StockMaterialLabel(models.Model):
     material = models.OneToOneField(StockMaterial, on_delete=models.PROTECT, related_name="internal_label")
     code = models.UUIDField(default=uuid4, unique=True, editable=False)

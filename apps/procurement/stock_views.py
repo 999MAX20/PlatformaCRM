@@ -179,6 +179,18 @@ class BranchLimitsInput(BranchScope):
     maximum = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=Decimal(0), allow_null=True)
 
 
+class ManufacturerDetailsInput(BranchScope):
+    expected_revision = serializers.IntegerField(min_value=0, max_value=2147483647)
+    name = serializers.CharField(max_length=120, allow_blank=True)
+    article = serializers.CharField(max_length=80, allow_blank=True)
+
+    def validate(self, data):
+        for field in ("name", "article"):
+            if data[field] and not data[field].isprintable():
+                raise ValidationError({field: "Use single-line text."})
+        return data
+
+
 class LotRemovalInput(StrictSerializer):
     receipt_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
     quantity = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=Decimal("0.001"))
@@ -307,8 +319,10 @@ class StockViewSet(viewsets.GenericViewSet):
         if not receipt_matching and stock.external_authority_enabled(business):
             return Response({"items": [], "next": None, "state": "erp_authoritative"},
                             headers={"Cache-Control": "private, no-store"})
+        include_manufacturer = not receipt_matching and stock.manufacturer_details_available()
         rows = stock.material_rows(business, branch, search=data["search"], category=data["category"],
-                                  after=data["after"], label=data.get("label"), barcode=data.get("barcode"))
+                                  after=data["after"], label=data.get("label"), barcode=data.get("barcode"),
+                                  include_manufacturer=include_manufacturer)
         if receipt_matching:
             return Response(stock.page(rows, stock.material_identity), headers={"Cache-Control": "private, no-store"})
         if stock.lot_tracking_enabled(business):
@@ -317,8 +331,11 @@ class StockViewSet(viewsets.GenericViewSet):
         include_packaging = stock.purchase_packaging_available()
         if include_packaging:
             rows = rows.select_related("purchase_packaging")
+        if include_manufacturer:
+            rows = rows.select_related("manufacturer_details")
         rows = stock.with_branch_limits(rows, branch)
-        return Response(stock.page(rows, lambda row: stock.catalog_material_item(row, include_purchase_packaging=include_packaging)),
+        return Response(stock.page(rows, lambda row: stock.catalog_material_item(row,
+                            include_purchase_packaging=include_packaging, include_manufacturer=include_manufacturer)),
                         headers={"Cache-Control": "private, no-store"} if barcode_lookup or "label" in data else None)
 
     @action(detail=True, methods=["get", "post"], url_path="label")
@@ -363,6 +380,16 @@ class StockViewSet(viewsets.GenericViewSet):
                                          receipt_id=data.get("receipt"), movement_id=data.get("movement"),
                                          purchase_prices=data["purchase_prices"])
         return Response(history, headers={"Cache-Control": "private, no-store"})
+
+    @action(detail=True, methods=["post"], url_path="manufacturer")
+    def manufacturer(self, request, pk=None):
+        material_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807).run_validation(pk)
+        data = validated(ManufacturerDetailsInput, request.data)
+        actor, business, branch = self.scoped(data)
+        stock.assert_manufacturer_details_access(actor, business, branch)
+        return self.command(business, "save_manufacturer_details", data | {"material": material_id},
+            lambda: stock.save_manufacturer_details(actor=actor, business=business, branch=branch, material_id=material_id,
+                expected_revision=data["expected_revision"], name=data["name"], article=data["article"]))
 
     @action(detail=True, methods=["post"], url_path="purchase-simulation")
     def purchase_simulation(self, request, pk=None):

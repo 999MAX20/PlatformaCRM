@@ -24,7 +24,8 @@ from apps.scheduling.models import Appointment
 from .stock_consumption_outbox import record_consumption_delivery
 from .stock_models import (
     LOT_STOCK_IN, StockExternalAuthority, StockLotAllocation, StockMaterial, StockMaterialBranchLimits, StockMaterialLabel,
-    StockMaterialLotRequirement, StockMaterialPurchasePackaging, StockMovement, StockReceiptDetails, StockReceiptSupplier,
+    StockMaterialLotRequirement, StockMaterialManufacturer, StockMaterialPurchasePackaging, StockMovement,
+    StockReceiptDetails, StockReceiptSupplier,
 )
 from .stock_lots import (
     FEFO_ORDER, branch_lots, net_allocated_quantity, numbered_usable_lot, plan_lot_allocations, remaining_lots,
@@ -106,6 +107,10 @@ def purchase_packaging_available():
     return StockMaterialPurchasePackaging._meta.db_table in connection.introspection.table_names()
 
 
+def manufacturer_details_available():
+    return StockMaterialManufacturer._meta.db_table in connection.introspection.table_names()
+
+
 def material_labels_available():
     return StockMaterialLabel._meta.db_table in connection.introspection.table_names()
 
@@ -159,11 +164,13 @@ def inventory_context(actor, business):
     can_manage = can_prepare and not external_authority
     can_add_details = can_manage and receipt_details_enabled(business)
     can_view_receipt_cost = receipt_cost_visible(actor, business)
+    can_manage_shared_catalog = can_manage and has_all_branch_access(actor, business)
     return {"branches": list(accessible_branches(actor, business, active_only=True).order_by("name", "id").values("id", "name")),
             "can_manage": can_manage, "can_add_receipt_details": can_add_details,
             "external_authority": external_authority, "can_prepare_receipt": can_prepare,
             "can_require_receipt_lot": can_add_details and lot_requirements_available(),
-            "can_manage_purchase_packaging": can_manage and purchase_packaging_available() and has_all_branch_access(actor, business),
+            "can_manage_purchase_packaging": can_manage_shared_catalog and purchase_packaging_available(),
+            "can_manage_manufacturer_details": can_manage_shared_catalog and manufacturer_details_available(),
             "can_use_material_labels": not external_authority and material_labels_available(),
             "can_manage_branch_limits": can_manage and branch_limits_available(),
             "can_add_receipt_supplier": can_add_details and receipt_suppliers_available(),
@@ -174,7 +181,7 @@ def inventory_context(actor, business):
                                .order_by("category").values_list("category", flat=True).distinct())}
 
 
-def material_rows(business, branch, *, search="", category="", after=0, label=None, barcode=None):
+def material_rows(business, branch, *, search="", category="", after=0, label=None, barcode=None, include_manufacturer=False):
     latest = StockMovement.objects.filter(branch=branch, material_id=OuterRef("pk")).order_by("-pk")
     materials = StockMaterial.objects.filter(business=business, pk__gt=after).annotate(
         balance=Subquery(latest.values("quantity")[:1]), revision=Subquery(latest.values("pk")[:1]))
@@ -187,7 +194,10 @@ def material_rows(business, branch, *, search="", category="", after=0, label=No
     if barcode is not None:
         materials = materials.filter(barcode=barcode)
     if search:
-        materials = materials.filter(Q(name__icontains=search) | Q(sku_key__contains=search.casefold()) | Q(barcode__icontains=search))
+        matches = Q(name__icontains=search) | Q(sku_key__contains=search.casefold()) | Q(barcode__icontains=search)
+        if include_manufacturer:
+            matches |= Q(manufacturer_details__name__icontains=search) | Q(manufacturer_details__article__icontains=search)
+        materials = materials.filter(matches)
     if category:
         materials = materials.filter(category=category)
     return materials.order_by("pk")
@@ -248,7 +258,13 @@ def with_branch_limits(materials, branch):
         queryset=StockMaterialBranchLimits.objects.filter(branch=branch)))
 
 
-def catalog_material_item(material, *, include_purchase_packaging=False):
+def manufacturer_data(details):
+    return {"name": details.name, "article": details.article, "revision": details.revision} if details else {
+        "name": "", "article": "", "revision": 0,
+    }
+
+
+def catalog_material_item(material, *, include_purchase_packaging=False, include_manufacturer=False):
     item = material_item(material)
     if hasattr(material, "usable"):
         item["quantity_without_expired_lots"] = str(max(material.usable or ZERO, ZERO))
@@ -257,6 +273,8 @@ def catalog_material_item(material, *, include_purchase_packaging=False):
         item["numbered_quantity"] = str(material.numbered_quantity or ZERO)
     if include_purchase_packaging:
         item["purchase_packaging"] = purchase_packaging_data(getattr(material, "purchase_packaging", None))
+    if include_manufacturer:
+        item["manufacturer_details"] = manufacturer_data(getattr(material, "manufacturer_details", None))
     selected_limits = getattr(material, "selected_branch_limits", ())
     if selected_limits:
         item["branch_limits"] = branch_limits_data(selected_limits[0])
@@ -574,6 +592,38 @@ def save_purchase_packaging(*, actor, business, branch, material_id, expected_re
     after = purchase_packaging_data(current)
     write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=material, business=business,
         metadata={"kind": "stock_purchase_packaging_changed", "branch_id": branch.pk, "before": before, "after": after})
+    return CRMCommandResult(data=after, status_code=200, resource=material)
+
+
+def assert_manufacturer_details_access(actor, business, branch):
+    assert_catalog(actor, business, Actions.UPDATE)
+    assert_branch_access(actor, business, branch, active=True)
+    assert_all_branch_access(actor, business)
+    assert_internal_authority(business)
+    if not manufacturer_details_available():
+        raise InvalidTransition("Install the manufacturer details schema to edit the material.")
+
+
+@transaction.atomic
+def save_manufacturer_details(*, actor, business, branch, material_id, expected_revision, name, article):
+    assert_manufacturer_details_access(actor, business, branch)
+    material = get_object_or_404(StockMaterial.objects.select_for_update(), business=business, pk=material_id)
+    current = StockMaterialManufacturer.objects.filter(material=material).first()
+    before = manufacturer_data(current)
+    if expected_revision != before["revision"]:
+        raise StaleStock()
+    if (name, article) == (before["name"], before["article"]):
+        return CRMCommandResult(data=before, status_code=200, resource=material)
+    if current is None:
+        current = StockMaterialManufacturer.objects.create(material=material, name=name, article=article)
+    else:
+        current.name = name
+        current.article = article
+        current.revision += 1
+        current.save(update_fields=["name", "article", "revision"])
+    after = manufacturer_data(current)
+    write_actor_audit_log(actor=actor, action=AuditLog.Actions.UPDATE, instance=material, business=business,
+        metadata={"kind": "stock_material_manufacturer_changed", "branch_id": branch.pk, "before": before, "after": after})
     return CRMCommandResult(data=after, status_code=200, resource=material)
 
 

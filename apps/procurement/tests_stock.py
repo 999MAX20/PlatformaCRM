@@ -36,7 +36,8 @@ from . import stock, stock_receipt_expiry
 from .models import PurchaseRequest
 from .stock_consumption_outbox import EVENT_TYPE, replay_consumption_audit
 from .stock_models import (
-    StockExternalAuthority, StockLotAllocation, StockMaterialBranchLimits, StockMaterialLabel, StockMovement, StockReceiptDetails,
+    StockExternalAuthority, StockLotAllocation, StockMaterialBranchLimits, StockMaterialLabel, StockMaterialManufacturer,
+    StockMovement, StockReceiptDetails,
     StockReceiptSupplier, StockReturnSource,
 )
 
@@ -85,6 +86,66 @@ class InternalStockTests(TestCase):
 
     def line(self, material, quantity):
         return {"material": material, "quantity": quantity, "revision": self.row(material)["revision"]}
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_catalog_manufacturer_metadata_preserves_stock_identity_supplier_and_current_permissions(self):
+        first = self.post("", self.scope | {"name": "Similar", "unit": "piece", "sku": "FIRST", "barcode": "00074"})["id"]
+        second = self.post("", self.scope | {"name": "Similar", "unit": "piece", "sku": "SECOND"})["id"]
+        self.post("movements/", self.scope | {"kind": "receipt", "lines": [
+            self.line(first, "2") | {"receipt_details": {"supplier_name": "Warehouse seller", "lot_code": "LOT-1"}},
+        ]})
+
+        def save(material, name, article, version, **kwargs):
+            return self.post(f"{material}/manufacturer/", self.scope | {
+                "name": name, "article": article, "expected_revision": version,
+            }, **kwargs)
+
+        def items(value):
+            return self.api.get("/api/stock/", self.scope | {"search": value}).data["items"]
+
+        before = {model: model.objects.count() for model in (StockMovement, StockReceiptDetails, Payment, FinancialEvent)}
+        self.assertEqual(self.row(first)["manufacturer_details"], {"name": "", "article": "", "revision": 0})
+        saved = save(first, " Maker Alpha ", "000-X", 0, key="manufacturer-save", expect=200)
+        self.assertEqual(saved, {"name": "Maker Alpha", "article": "000-X", "revision": 1})
+        self.assertEqual(save(first, " Maker Alpha ", "000-X", 0, key="manufacturer-save", expect=200), saved)
+        self.assertEqual(save(first, "Maker Alpha", "000-X", 1, expect=200), saved)
+        save(second, "Maker Beta", "000-X", 0, expect=200)
+        save(first, "Outdated", "000-X", 0, expect=409)
+        save(first, "Line\nBreak", "000-X", 1, expect=400)
+        self.assertEqual([row["id"] for row in items("000-X")], [first, second])
+        self.assertEqual([row["id"] for row in items("Maker Alpha")], [first])
+        self.assertEqual(items("Warehouse seller"), [])
+        self.assertEqual(StockReceiptSupplier.objects.get().name, "Warehouse seller")
+        self.assertEqual((self.row(first)["sku"], self.row(first)["barcode"]), ("FIRST", "00074"))
+        self.assertEqual(self.row(first, branch=self.other_branch.pk)["manufacturer_details"], saved)
+
+        member = BusinessMember.objects.get(business=self.business, user=self.doctor)
+        member.crm_access = {"clinic_services": {"view": "business", "update": "business"}}
+        member.save(update_fields=["crm_access"])
+        grant = BranchAccess.objects.get(member=member)
+        self.api.force_authenticate(self.doctor)
+        self.assertEqual(self.row(first)["manufacturer_details"], saved)
+        self.assertFalse(self.api.get("/api/stock/context/", {"business": self.business.pk}).data["can_manage_manufacturer_details"])
+        save(first, "Restricted", "000-X", 1, expect=403)
+        grant.branches.add(self.other_branch)
+        changed = save(first, "Maker Gamma", "000-X", 1, key="change-with-network", expect=200)
+        self.assertEqual(changed["revision"], 2)
+        grant.branches.remove(self.other_branch)
+        save(first, "Maker Gamma", "000-X", 1, key="change-with-network", expect=403)
+        self.api.force_authenticate(self.foreign)
+        save(first, "Foreign", "000-X", 2, expect=404)
+
+        self.api.force_authenticate(self.owner)
+        with patch("apps.procurement.stock.manufacturer_details_available", return_value=False):
+            self.assertNotIn("manufacturer_details", self.row(first))
+            save(first, "", "", 2, expect=409)
+        self.assertEqual(save(first, "", "", 2, expect=200)["revision"], 3)
+        self.assertEqual([row["id"] for row in items("000-X")], [second])
+        self.assertEqual(StockMaterialManufacturer.objects.count(), 2)
+        audit = AuditLog.objects.filter(metadata__kind="stock_material_manufacturer_changed", entity_id=str(first)).order_by("pk")
+        self.assertEqual([(event.metadata["before"]["name"], event.metadata["after"]["name"]) for event in audit],
+                         [("", "Maker Alpha"), ("Maker Alpha", "Maker Gamma"), ("Maker Gamma", "")])
+        self.assertEqual({model: model.objects.count() for model in before}, before)
 
     def test_purchase_simulation_uses_current_branch_stock_and_creates_no_records(self):
         material = self.post("", self.scope | {"name": "Compound", "sku": "SIM", "unit": "gram", "initial": "2.5"})["id"]
