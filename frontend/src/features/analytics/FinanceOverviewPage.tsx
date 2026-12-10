@@ -33,6 +33,7 @@ const cardLabels: Record<FinanceOverviewMetricKey, string> = {
 export default function FinanceOverviewPage() {
   const { user } = useAuth();
   const { business, error, isLoading } = useActiveBusiness();
+  const [params] = useSearchParams();
   if (isLoading) return <LoadingState scope="page" />;
   if (error) return <ErrorState error={error} />;
   if (!business || !user) return null;
@@ -41,7 +42,7 @@ export default function FinanceOverviewPage() {
     getPermissionScope(user, business.id, "integrations") === "business";
   return <FinanceOverviewWorkspace business={business} userId={user.id} canCheckHistory={canCheckHistory}
     canOpenSources={canOpenSources}
-    key={`${business.id}:${user.id}`} />;
+    key={`${business.id}:${user.id}:${params}`} />;
 }
 
 function FinanceOverviewWorkspace({ business, userId, canCheckHistory, canOpenSources }: {
@@ -49,17 +50,19 @@ function FinanceOverviewWorkspace({ business, userId, canCheckHistory, canOpenSo
 }) {
   const { t } = useI18n();
   const { setPageHeader } = usePageHeader();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const today = dateInTimeZone(new Date(), business.timezone);
-  const [filters, setFilters] = useState<FinanceOverviewFilters>(() => {
+  const [filters] = useState<FinanceOverviewFilters>(() => {
     const start = params.get("start") || "";
     const end = params.get("end") || "";
+    const requestedBranch = params.get("branch") ?? "";
+    const branch = /^[1-9]\d{0,18}$/.test(requestedBranch) ? requestedBranch : undefined;
     if (isCalendarDate(start) && isCalendarDate(end) && start >= "0002-01-01" && start <= end && end <= today) {
-      return { start, end };
+      return { start, end, branch };
     }
     const from = new Date(`${today}T12:00:00Z`);
     from.setUTCDate(from.getUTCDate() - 29);
-    return { start: from.toISOString().slice(0, 10), end: today };
+    return { start: from.toISOString().slice(0, 10), end: today, branch };
   });
   const [draft, setDraft] = useState(filters);
   const report = useQuery({
@@ -80,19 +83,20 @@ function FinanceOverviewWorkspace({ business, userId, canCheckHistory, canOpenSo
   const valid = isCalendarDate(draft.start) && isCalendarDate(draft.end) &&
     draft.start >= "0002-01-01" && draft.start <= draft.end && draft.end <= today;
   const data = report.isPlaceholderData || report.error ? undefined : report.data;
+  const branchParams: Record<string, string> = filters.branch ? { branch: filters.branch } : {};
   return <section className="min-w-0 space-y-4" data-testid="finance-overview">
     <h1 className="text-xl font-semibold lg:sr-only">{t("financeOverview.title")}</h1>
     <div className="flex flex-wrap items-center gap-4">
       <Link className={linkStyle} to="/app/analytics?tab=finance">{t("analyticsWorkspace.finance")}</Link>
       {data && <Link className={linkStyle} to="/app/finance/reports">{t("financeReportCenter.title")}</Link>}
       {data && <Link className={linkStyle} to={`/app/finance/cashflow?${new URLSearchParams({
-        period: "today", ...(draft.branch ? { branch: draft.branch } : {}),
+        period: "today", ...branchParams,
       })}`}>{t("financeCashflow.todayPayments")}</Link>}
       <Link className={linkStyle} to="/app/finance/accounts">{t("financeAccounts.title")}</Link>
       <Link className={linkStyle} to="/app/finance/budgets">{t("budget.title")}</Link>
       <Link className={linkStyle} to="/app/finance/payables">{t("payablesPreview.title")}</Link>
       <Link className={linkStyle} to={`/app/finance/profit-loss?${new URLSearchParams({
-        start: filters.start, end: filters.end, ...(filters.branch ? { branch: filters.branch } : {}),
+        start: filters.start, end: filters.end, ...branchParams,
       })}`}>{t("profitLoss.title")}</Link>
       {canCheckHistory && <Link className={linkStyle} to="/app/finance/migration">{t("financeMigration.title")}</Link>}
     </div>
@@ -104,7 +108,14 @@ function FinanceOverviewWorkspace({ business, userId, canCheckHistory, canOpenSo
           if (!valid) return;
           download.reset();
           if (draft.start === filters.start && draft.end === filters.end && draft.branch === filters.branch) void report.refetch();
-          else setFilters(draft);
+          else {
+            const next = new URLSearchParams(params);
+            next.set("start", draft.start);
+            next.set("end", draft.end);
+            if (draft.branch) next.set("branch", draft.branch);
+            else next.delete("branch");
+            setParams(next);
+          }
         }}>
         <DateRangePicker label={t("analyticsWorkspace.period")} today={today} max={today} allowClear={false}
           value={{ from: draft.start, to: draft.end }} onChange={({ from, to }) => setDraft({ ...draft, start: from, end: to })} />
