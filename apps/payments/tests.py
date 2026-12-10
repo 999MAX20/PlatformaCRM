@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from io import StringIO
+from io import BytesIO, StringIO
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,11 +12,12 @@ from django.db import IntegrityError, transaction
 from django.core.management import CommandError, call_command
 from django.test import TestCase, override_settings
 from django.utils import timezone
+from pypdf import PdfReader
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
 from apps.activities.models import ActivityEvent
-from apps.branches.models import Branch
+from apps.branches.models import Branch, BranchAccess
 from apps.businesses.models import Business, BusinessMember, Team, TeamMember
 from apps.clients.models import Client
 from apps.clients.services import merge_clients, merge_clients_dry_run
@@ -88,6 +89,92 @@ class PaymentFlowTests(TestCase):
         self.receipt(amount="30.25")
         self.receipt(amount="90.25")
         self.assertEqual(list(Payment.objects.values_list("amount", flat=True)), [Decimal("90.25"), Decimal("30.25")])
+
+    def test_payment_statement_uses_stored_payment_and_refund_without_fiscal_claims(self):
+        self.business.name = "Учебная клиника <Север>"
+        self.business.timezone = "Asia/Qyzylorda"
+        self.business.save(update_fields=["name", "timezone"])
+        self.client.full_name = "Учебный пациент"
+        self.client.save(update_fields=["full_name"])
+        original = self.receipt(occurred_at="2025-12-31T19:00:00Z", note="Private operation note",
+                                fiscal_status="issued", fiscal_number="invented-provider-id")
+        refund = self.post(self.refund(original, amount="20.25", reason="Private return reason"))
+        self.assertEqual(refund.status_code, 201, refund.data)
+        counts = (Payment.objects.count(), FinancialEvent.objects.count(), ActivityEvent.objects.count(), BusinessEvent.objects.count())
+        originals = []
+        for payment_id, language in ((original.pk, "ru"), (refund.data["id"], "ru"), (original.pk, "kk"), (original.pk, "en")):
+            response = self.api.get(f"{self.url}{payment_id}/document/", {"business": self.business.pk, "language": language})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response["Content-Type"], "application/pdf")
+            self.assertEqual(response["Content-Disposition"], f'attachment; filename="payment-{payment_id}.pdf"')
+            self.assertEqual(response["Cache-Control"], "private, no-store")
+            reader = PdfReader(BytesIO(response.content))
+            self.assertEqual(len(reader.pages), 1)
+            originals.append(reader.pages[0].extract_text())
+        receipt_text, refund_text, kazakh, english = originals
+        for field in ("Учебная клиника <Север>", "Учебный пациент", "2026-01-01 00:00:00+05:00", "120.50 KZT",
+                      f"Поступление #{original.pk}", "Фискальный статус не подтверждён"):
+            self.assertIn(field, receipt_text)
+        self.assertIn("20.25 KZT", refund_text)
+        self.assertIn(f"Исходная оплата CRM: #{original.pk}", refund_text)
+        self.assertIn("Фискалдық күй расталмаған", kazakh)
+        self.assertIn("Fiscal status is unconfirmed", english)
+        for text in originals:
+            for value in ("invented-provider-id", "Private operation note", "Private return reason"):
+                self.assertNotIn(value, text)
+        self.assertEqual((Payment.objects.count(), FinancialEvent.objects.count(), ActivityEvent.objects.count(),
+                          BusinessEvent.objects.count()), counts)
+        self.assertEqual(AuditLog.objects.filter(business=self.business, actor=self.owner, action=AuditLog.Actions.DOWNLOAD,
+                         metadata__document_type="payment_statement").count(), 4)
+
+    def test_payment_statement_rechecks_access_and_rejects_untrusted_sources(self):
+        original = self.receipt()
+        path = f"{self.url}{original.pk}/document/"
+        scope = {"business": self.business.pk}
+        self.assertEqual(self.api.get(path, scope | {"language": "zz"}).status_code, 400)
+        self.api.force_authenticate(self.other)
+        self.assertEqual(self.api.get(path, scope).status_code, 403)
+        self.assertEqual(self.api.get(path, {"business": self.foreign.pk}).status_code, 404)
+        self.api.force_authenticate(self.manager)
+        self.assertEqual(self.api.get(path, scope).status_code, 403)
+        self.member.crm_access = self.receipt_access | {"billing": {"view": "business"}}
+        self.member.save(update_fields=["crm_access"])
+        self.assertEqual(self.api.get(path, scope).status_code, 200)
+        Payment.objects.filter(pk=original.pk).update(source="one_c")
+        self.assertEqual(self.api.get(path, scope).status_code, 404)
+        self.member.is_active = False
+        self.member.save(update_fields=["is_active"])
+        self.assertEqual(self.api.get(path, scope).status_code, 403)
+        self.assertEqual(AuditLog.objects.filter(action=AuditLog.Actions.DOWNLOAD, entity_id=str(original.pk)).count(), 1)
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_payment_statement_uses_recorded_branch_and_rechecks_refund_source(self):
+        self.business.business_type = "dentistry"
+        self.business.save(update_fields=["business_type"])
+        north = Branch.objects.create(business=self.business, name="North")
+        south = Branch.objects.create(business=self.business, name="South")
+        visit = Appointment.objects.create(business=self.business, branch=north, client=self.client,
+                                           start_at=self.received_at, end_at=self.received_at + timedelta(minutes=30))
+        original = self.receipt(appointment=visit.pk)
+        refund = self.post(self.refund(original))
+        self.assertEqual(refund.status_code, 201, refund.data)
+        Appointment.objects.filter(pk=visit.pk).update(branch=south)
+        grant = BranchAccess.objects.create(member=self.member)
+        grant.branches.add(north)
+        self.member.crm_access = self.receipt_access | {"billing": {"view": "business"}}
+        self.member.save(update_fields=["crm_access"])
+        self.api.force_authenticate(self.manager)
+        scope = {"business": self.business.pk}
+        path = f'{self.url}{refund.data["id"]}/document/'
+        response = self.api.get(path, scope)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("North", PdfReader(BytesIO(response.content)).pages[0].extract_text())
+        FinancialEvent.objects.filter(payment=original).update(branch=south)
+        self.assertEqual(self.api.get(path, scope).status_code, 404)
+        FinancialEvent.objects.filter(payment=original).update(branch=north)
+        grant.branches.set([south])
+        self.assertEqual(self.api.get(path, scope).status_code, 404)
+        self.assertEqual(self.api.get(f"{self.url}{original.pk}/document/", scope).status_code, 404)
 
     def test_journal_filters_method_exact_payment_and_business_dates(self):
         self.business.timezone = "Asia/Qyzylorda"

@@ -146,6 +146,7 @@ export const crm: Record<string, string> = {
   "crmCard.fileName": "File name",
   "crmCard.saveFileName": "Save",
   "crmCard.downloadFile": "Download",
+  "payments.downloadDocument": "Download statement (PDF)",
   "crmCard.shareFile": "Share",
   "crmCard.shareUnsupported": "This browser cannot share this file.",
   "crmCard.zoomIn": "Zoom in",

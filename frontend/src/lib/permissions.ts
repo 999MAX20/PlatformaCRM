@@ -98,10 +98,14 @@ export function canOpenSettings(user: CurrentUser | null, businessId: Id | undef
     || hasPermission(user, businessId, "integrations") || canOpenFinanceSettings(user, businessId);
 }
 
-export function canOpenFinanceSettings(user: CurrentUser | null, businessId: Id | undefined) {
-  const canSeeAmounts = getActiveMembership(user, businessId)?.role === "owner" ||
+export function canViewFinanceAmounts(user: CurrentUser | null, businessId: Id | undefined) {
+  return getActiveMembership(user, businessId)?.role === "owner" ||
     getPermissionScope(user, businessId, "sensitive_fields", "view_all") === "business" || hasPermission(user, businessId, "billing");
-  return canSeeAmounts && ["payments", "clients", "analytics"].every(resource => getPermissionScope(user, businessId, resource) === "business");
+}
+
+export function canOpenFinanceSettings(user: CurrentUser | null, businessId: Id | undefined) {
+  return canViewFinanceAmounts(user, businessId) &&
+    ["payments", "clients", "analytics"].every(resource => getPermissionScope(user, businessId, resource) === "business");
 }
 
 export function canOpenAIAgents(user: CurrentUser | null, businessId: Id | undefined, dental: boolean) {

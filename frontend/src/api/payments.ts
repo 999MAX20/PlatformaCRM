@@ -41,6 +41,10 @@ export type VisitCalculation =
 
 const path = "/api/client-payments/";
 export const paymentsApi = {
+  document: async (business: number, payment: number, language: string) =>
+    (await apiClient.get<Blob>(`${path}${payment}/document/`, {
+      params: { business, language }, responseType: "blob",
+    })).data,
   visitCalculation: async (params: VisitCalculationScope, signal?: AbortSignal) =>
     (await apiClient.get<VisitCalculation>(`${path}visit-calculation/`, { params, signal })).data,
   confirmVisitCalculation: async (data: VisitCalculationScope & { source_version: number; consent: boolean; reason?: string;

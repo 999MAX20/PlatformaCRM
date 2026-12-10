@@ -15,10 +15,11 @@ import { Select } from "../../components/ui/Select";
 import { EmptyState, ErrorState, ForbiddenState, LoadingState } from "../../components/ui/StateViews";
 import { useActiveBusiness } from "../../hooks/useBusiness";
 import { useAuth } from "../auth/AuthProvider";
-import { hasPermission } from "../../lib/permissions";
+import { canViewFinanceAmounts, hasPermission } from "../../lib/permissions";
 import { useI18n } from "../../lib/i18n";
 import { dateInTimeZone, formatDateTime } from "../../lib/format";
 import { PaymentEntityPicker } from "./PaymentEntityPicker";
+import { PaymentDocumentButton } from "./PaymentDocumentButton";
 import { PaymentForm } from "./PaymentForm";
 
 export function PaymentsPage() {
@@ -61,6 +62,7 @@ function PaymentsWorkspace({ client, payment }: { client?: PaymentOption; paymen
   const [saved, setSaved] = useState(false);
   const canView = hasPermission(user, business?.id, "payments") && hasPermission(user, business?.id, "clients");
   const canCreate = canView && hasPermission(user, business?.id, "payments", "create");
+  const canDownloadDocument = canViewFinanceAmounts(user, business?.id);
   const paymentClient = client?.id ?? (pickedClient ? Number(pickedClient) : undefined);
   const canFilterAppointment = Boolean(paymentClient && hasPermission(user, business?.id, "appointments"));
   const appointment = canFilterAppointment ? pickedAppointment?.id : undefined;
@@ -147,7 +149,10 @@ function PaymentsWorkspace({ client, payment }: { client?: PaymentOption; paymen
                 {Number(payment.refunded_amount) > 0 && <div><dt className="text-platforma-muted">{t("payments.refunded")}</dt><dd>{payment.refunded_amount} {payment.currency}</dd></div>}
               </dl>
               {(payment.note || payment.reason) && <p className="whitespace-pre-wrap break-words text-sm">{payment.reason || payment.note}</p>}
-              {payment.can_refund && <Button type="button" variant="secondary" onClick={() => { setForm(payment); setSaved(false); }}>{t("payments.refund")}</Button>}
+              <div className="flex flex-wrap items-start gap-2">
+                {canDownloadDocument && payment.source === "manual" && <PaymentDocumentButton payment={payment} />}
+                {payment.can_refund && <Button type="button" variant="secondary" onClick={() => { setForm(payment); setSaved(false); }}>{t("payments.refund")}</Button>}
+              </div>
             </li>)}
           </ul>}
           <div ref={sentinel} aria-hidden="true" className="h-px" />

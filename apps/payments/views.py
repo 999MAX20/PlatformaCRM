@@ -1,11 +1,16 @@
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.viewsets import GenericViewSet
 
+from apps.core.audit import write_audit_log
+from apps.core.models import AuditLog
 from apps.core.permissions import IsTenantMember
 from .mixed_receipts import record_mixed_receipt
+from .payment_documents import read_payment_document
 from .selectors import appointment_payments, filter_payments, payment_business, payment_options, payment_queryset, payment_totals
 from .serializers import MixedReceiptSerializer, PaymentOptionQuerySerializer, PaymentQuerySerializer, PaymentSerializer, PaymentWriteSerializer
 from .serializers import VisitCalculationConfirmSerializer, VisitCalculationQuerySerializer
@@ -45,6 +50,22 @@ class PaymentViewSet(GenericViewSet):
 
     def retrieve(self, request, pk=None):
         return Response(self.get_serializer(get_object_or_404(self.get_queryset(), pk=pk)).data)
+
+    @action(detail=True, methods=["get"], url_path="document")
+    def document(self, request, pk=None):
+        from .payment_document_pdf import LABELS, render_payment_document
+
+        business = payment_business(request.user, request.query_params.get("business"))
+        language = request.query_params.get("language", "ru")
+        if language not in LABELS:
+            raise ValidationError({"language": "Unsupported document language."})
+        payment, details = read_payment_document(request.user, business, pk)
+        content = render_payment_document(payment, details, language)
+        write_audit_log(request, AuditLog.Actions.DOWNLOAD, payment, business,
+                        {"kind": "file_download", "document_type": "payment_statement"})
+        return HttpResponse(content, content_type="application/pdf", headers={
+            "Cache-Control": "private, no-store", "Content-Disposition": f'attachment; filename="payment-{payment.pk}.pdf"',
+        })
 
     def create(self, request):
         serializer = PaymentWriteSerializer(data=request.data)
