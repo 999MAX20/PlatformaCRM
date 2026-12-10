@@ -20,6 +20,7 @@ import { ManagementLayout, managementSections, type ManagementSection } from "./
 import { ServiceEditor } from "./ServiceEditor";
 import { ServicePriceScenario } from "./ServicePriceScenario";
 import { StockServiceKitDialog, kitBranches } from "./StockServiceKitDialog";
+import { RoomPassport } from "./RoomPassport";
 import { ResourceEditor } from "./ResourceEditor";
 import { BranchEditor } from "./BranchEditor";
 import { BranchDetail } from "./BranchDetail";
@@ -50,6 +51,7 @@ function ManagementCatalogPage({ section }: { section: Exclude<ManagementSection
   const [editor, setEditor] = useState<{ kind: ManagementKind; id?: Id } | null>(null);
   const [priceScenario, setPriceScenario] = useState<Id | null>(null);
   const [stockKit, setStockKit] = useState<Id | null>(null);
+  const [passportId, setPassportId] = useState<Id | null>(null);
   const [absence, setAbsence] = useState<ManagementResource | null>(null);
   const catalogSection = section === "services" ? "services" : undefined;
   const query = useQuery({ queryKey: ["management", business?.id, catalogSection], queryFn: () => managementApi.catalog(business!.id, catalogSection), enabled: !!business });
@@ -121,6 +123,8 @@ function ManagementCatalogPage({ section }: { section: Exclude<ManagementSection
   </td>;
   const scenarioService = data.services.find(row => row.id === priceScenario && row.can_manage && row.is_active && !row.is_archived);
   const kitService = data.services.find(row => row.id === stockKit && row.can_manage && row.is_active && !row.is_archived);
+  const passportRoom = data.resources.find(row => row.id === passportId && row.resource_type === "room" && !row.retired_at && !row.archived_at);
+  const passportBranch = passportRoom && currentBranches.find(branch => branch.id === passportRoom.branch);
   const actions = (row: ManagementService | ManagementResource) => <EntityActions business={business.id} kind={kind} id={row.id} name={row.name} active={row.is_active} archived={"is_archived" in row ? row.is_archived : !!row.archived_at}
     canManage={row.can_manage} canDelete={data.can_delete} edit={() => open(kind, row.id)} branch={branchId}
     priceScenario={"is_archived" in row && row.can_manage && row.is_active && !row.is_archived
@@ -130,6 +134,9 @@ function ManagementCatalogPage({ section }: { section: Exclude<ManagementSection
     materialKit={"is_archived" in row && row.can_manage && row.is_active && !row.is_archived
       && business.business_type === "dentistry" && kitBranches(data, row.id).length > 0
       ? () => setStockKit(row.id) : undefined}
+    roomPassport={kind === "rooms" && business.business_type === "dentistry" && "resource_type" in row
+      && row.resource_type === "room" && !row.archived_at && currentBranches.some(branch => branch.id === row.branch)
+      ? () => setPassportId(row.id) : undefined}
     absence={kind !== "services" && row.can_manage && !("is_archived" in row) && !row.archived_at ? () => setAbsence(row) : undefined} />;
   const status = (row: ManagementService | ManagementResource) => <span className="text-xs text-platforma-subtle">{t(("is_archived" in row ? row.is_archived : row.archived_at) ? "management.archived" : row.is_active ? "management.active" : "management.inactive")}</span>;
   const selectedBranch = data.branches.find(row => row.id === branchId) || currentBranches[0] || data.branches[0];
@@ -170,6 +177,9 @@ function ManagementCatalogPage({ section }: { section: Exclude<ManagementSection
       data={data} initialBranch={branchId} currency={business.currency} onClose={() => setPriceScenario(null)} />}
     {kitService && <StockServiceKitDialog key={`${business.id}:${kitService.id}`} service={kitService} business={business.id}
       data={data} initialBranch={branchId} onClose={() => setStockKit(null)} />}
+    {passportRoom && passportBranch && user && <RoomPassport key={`${business.id}:${passportRoom.id}`} room={passportRoom}
+      branch={passportBranch} catalog={data} business={business.id} user={user.id}
+      canOpenAppointments={hasPermission(user, business.id, "appointments")} onClose={() => setPassportId(null)} />}
     {editor && (editor.kind === "staff" || editor.kind === "rooms") && <ResourceEditor kind={editor.kind} data={data} business={business.id} item={data.resources.find(row => row.id === editor.id)} selectedBranch={branchId} onClose={closeEditor} />}
     {editor?.kind === "branches" && <BranchEditor data={data} business={business.id} item={data.branches.find(row => row.id === editor.id)} onClose={closeEditor} />}
     {absence && <AbsenceDialog item={absence} onClose={closeEditor} />}

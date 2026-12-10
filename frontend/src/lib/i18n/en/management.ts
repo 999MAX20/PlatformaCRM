@@ -446,6 +446,7 @@ export const management = {
   "management.noBranches": "No branches yet", "management.noSpecialists": "No specialists yet",
   "management.noRooms": "No active rooms at this branch", "management.noServices": "No services at this branch",
   "management.emptyRooms": "No rooms yet",
+  "management.roomPassport": "Room profile",
   "management.chooseBranch": "Select a branch", "management.scheduleMode": "Room schedule",
   "management.inheritHours": "Branch hours", "management.individualHours": "Individual schedule",
   "management.city": "City", "management.address": "Address", "management.phone": "Phone",

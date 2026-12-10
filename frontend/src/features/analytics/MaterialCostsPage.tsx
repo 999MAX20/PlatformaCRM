@@ -45,9 +45,11 @@ function MaterialCostsWorkspace({ business, userId }: { business: Business; user
     const end = params.get("end") || "";
     const visit = params.get("visit") || "";
     const branch = params.get("branch") || "";
+    const room = params.get("room") || "";
     const scope = {
       visit: /^[1-9]\d{0,18}$/.test(visit) ? visit : undefined,
       branch: /^[1-9]\d{0,18}$/.test(branch) ? branch : undefined,
+      room: /^[1-9]\d{0,18}$/.test(room) ? room : undefined,
     };
     if (isCalendarDate(start) && isCalendarDate(end) && start >= "0002-01-01" && start <= end && end <= today) {
       return { start, end, ...scope };
@@ -108,7 +110,7 @@ function MaterialCostsWorkspace({ business, userId }: { business: Business; user
             value, label: t(`financeMaterialCosts.${value}`),
           }))]} onChange={event => setDraft({ ...draft, status: (event.target.value || undefined) as MaterialCostStatus | undefined })} />
         <Button type="submit" isLoading={report.isFetching} disabled={!valid || download.isPending}>{t("financeCashflow.show")}</Button>
-        <details className="min-w-0 border-t border-platforma-border pt-2 md:col-span-2 xl:col-span-4">
+        <details open={filters.room ? true : undefined} className="min-w-0 border-t border-platforma-border pt-2 md:col-span-2 xl:col-span-4">
           <summary className="platforma-focus-ring min-h-11 cursor-pointer py-3 text-sm">{t("financeMaterialCosts.visitFilters")}</summary>
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
             <ClientPicker label={t("common.client")} businessId={business.id} value={draft.client || ""}

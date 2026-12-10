@@ -446,6 +446,7 @@ export const management = {
   "management.noBranches": "Әзірге филиал жоқ", "management.noSpecialists": "Әзірге маман жоқ",
   "management.noRooms": "Бұл филиалда белсенді бөлме жоқ", "management.noServices": "Бұл филиалда қызмет жоқ",
   "management.emptyRooms": "Бөлмелер әлі қосылмаған",
+  "management.roomPassport": "Кабинет паспорты",
   "management.chooseBranch": "Филиалды таңдаңыз", "management.scheduleMode": "Бөлме кестесі",
   "management.inheritHours": "Филиал кестесі бойынша", "management.individualHours": "Жеке кесте",
   "management.city": "Қала", "management.address": "Мекенжай", "management.phone": "Телефон",
