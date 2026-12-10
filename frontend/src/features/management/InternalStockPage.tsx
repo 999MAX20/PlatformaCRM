@@ -16,6 +16,7 @@ import type { Id } from "../../types";
 import { StockBarcodeReceiptDialog } from "./StockBarcodeReceiptDialog";
 import { StockBranchLimitsEditor } from "./StockBranchLimitsEditor";
 import { StockExpiryReport } from "./StockExpiryReport";
+import { StockExcessDialog } from "./StockExcessDialog";
 import { StockMaterialLabelDialog } from "./StockMaterialLabelDialog";
 import { StockMaterialReceiptDocuments } from "./StockMaterialReceiptDocuments";
 import { StockPurchaseSimulationDialog } from "./StockPurchaseSimulationDialog";
@@ -32,7 +33,7 @@ type Editor = { kind: "add" | "count" | "count-review" | "receipt-preview" | "ba
   { kind: "transfer"; material: StockMaterial; suggestion?: StockTransferSuggestion } |
   { kind: "count-drafts"; material: Pick<StockMaterial, "id" | "name" | "unit">; draft?: Id } |
   { kind: "history" | "purchase-prices" | "purchase-simulation" | "receipt" | "transfer-suggestions" | "purchase-packaging" | "manufacturer" |
-    "label" | "branch-limits" | "material-documents" | "gtin" | "storage-instruction"; material: StockMaterial };
+    "label" | "branch-limits" | "material-documents" | "gtin" | "storage-instruction" | "excess-stock"; material: StockMaterial };
 
 function stockId(value: string | null) {
   const id = Number(value);
@@ -232,6 +233,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
               onSelect: () => setEditor({ kind: "material-documents", material: row }) }] : []),
             ...(canViewPurchasePrices ? [{ key: "purchase-prices", label: t("stock.purchasePrices.title"), icon: Tags,
               onSelect: () => setEditor({ kind: "purchase-prices", material: row }) }] : []),
+            ...(canViewPurchasePrices ? [{ key: "excess-stock", label: t("stock.excess.title"), icon: Calculator,
+              onSelect: () => setEditor({ kind: "excess-stock", material: row }) }] : []),
             ...(canUseLabels ? [{ key: "label", label: t("stock.label.title"), icon: QrCode,
               onSelect: () => setEditor({ kind: "label", material: row }) }] : []),
             { key: "count-drafts", label: t("stockCount.title"), icon: ClipboardList,
@@ -269,6 +272,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
       branchName={branches.find(item => item.id === branch)?.name} material={editor.material} timezone={timezone} onClose={close} />}
     {canManage && editor?.kind === "purchase-simulation" && <StockPurchaseSimulationDialog business={business} branch={branch}
       branchName={branches.find(item => item.id === branch)?.name} material={editor.material} timezone={timezone} onClose={close} />}
+    {canViewPurchasePrices && editor?.kind === "excess-stock" && <StockExcessDialog business={business} branch={branch}
+      branchName={branches.find(item => item.id === branch)?.name} material={editor.material} onClose={close} />}
     {editor?.kind === "add" && <MaterialEditor business={business} branch={branch} categories={categories}
       canRequireReceiptLot={canRequireReceiptLot} onClose={close}
       onExisting={material => setEditor({ kind: "receipt", material })} />}

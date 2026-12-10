@@ -8,7 +8,7 @@ import { ErrorState } from "../../components/ui/StateViews";
 import { dateInTimeZone, formatDate } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import type { Id } from "../../types";
-import { quantityStep, stockAmount } from "./StockForms";
+import { quantityStep, stockAmount, stockCost } from "./StockForms";
 
 export function StockPurchaseSimulationDialog({ business, branch, branchName, material, timezone, onClose }: {
   business: Id; branch: Id; branchName?: string; material: StockMaterial; timezone?: string; onClose: () => void;
@@ -57,10 +57,6 @@ export function StockPurchaseSimulationDialog({ business, branch, branchName, ma
 function PurchaseSimulationResult({ result, unit }: { result: StockPurchaseSimulation; unit: StockMaterial["unit"] }) {
   const { t, language } = useI18n();
   const quantity = (value: string) => `${stockAmount(value, language)} ${t(`stock.unit.${unit}`)}`;
-  const [whole, fraction] = result.total.split(".");
-  const significantFraction = fraction?.replace(/0+$/, "");
-  const decimalSeparator = new Intl.NumberFormat(language).formatToParts(1.1).find(part => part.type === "decimal")?.value ?? ".";
-  const total = `${BigInt(whole).toLocaleString(language)}${significantFraction ? decimalSeparator + significantFraction : ""}`;
   const days = result.days_to_expiry;
   let expiry = t("stock.purchaseSimulation.expiryUnknown");
   if (days === 0) expiry = t("stock.purchaseSimulation.expiryOnArrival");
@@ -75,7 +71,7 @@ function PurchaseSimulationResult({ result, unit }: { result: StockPurchaseSimul
       <dd>{result.over_maximum === null ? t("stock.purchaseSimulation.maximumUnknown") : quantity(result.over_maximum)}</dd>
       <dt>{t("stock.purchaseSimulation.expiryAtArrival")}</dt><dd>{expiry}</dd>
       <dt>{t("stock.purchaseSimulation.outflow", { date: formatDate(result.payment_on, "UTC", language) })}</dt>
-      <dd>{total} {result.currency}</dd>
+      <dd>{stockCost(result.total, language)} {result.currency}</dd>
     </dl>
     <p className="text-sm text-platforma-subtle">{t("stock.purchaseSimulation.assumption")}</p>
   </section>;

@@ -15,7 +15,7 @@ from apps.core.audit import write_audit_log
 from apps.core.csv_safety import safe_csv_cell
 from apps.core.models import AuditLog
 
-from . import stock, stock_receipt_expiry, stock_receipt_metadata_batch, stock_returns
+from . import stock, stock_excess, stock_receipt_expiry, stock_receipt_metadata_batch, stock_returns
 from .stock_expiry import EXPIRY_STATES, EXPIRY_WINDOWS, PRICE_STATES, expiry_report
 from .stock_models import StockMaterial, StockMovement
 from .views import StrictSerializer
@@ -52,6 +52,16 @@ class HistoryScope(BranchScope):
 
 class LotsScope(BranchScope):
     after = serializers.IntegerField(min_value=0, default=0)
+
+
+class ExcessStockScope(LotsScope):
+    receipt = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
+    quantity = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=Decimal("0.001"), required=False)
+
+    def validate(self, data):
+        if ("receipt" in data) != ("quantity" in data):
+            raise ValidationError({"quantity": "stock_excess_select_lot_and_quantity"})
+        return data
 
 
 class ExpiryScope(LotsScope):
@@ -447,6 +457,15 @@ class StockViewSet(viewsets.GenericViewSet):
         return self.command(business, "save_storage_instruction", data | {"material": material_id},
             lambda: stock.save_storage_instruction(actor=actor, business=business, branch=branch, material_id=material_id,
                 expected_revision=data["expected_revision"], instructions=data["instructions"], source=data["source"]))
+
+    @action(detail=True, methods=["get"], url_path="excess-stock")
+    def excess_stock(self, request, pk=None):
+        material_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807).run_validation(pk)
+        data = validated(ExcessStockScope, request.query_params)
+        actor, business, branch = self.scoped(data)
+        result = stock_excess.excess_stock(actor, business, branch, material_id, after=data["after"],
+                                          receipt=data.get("receipt"), quantity=data.get("quantity"))
+        return Response(result, headers={"Cache-Control": "private, no-store"})
 
     @action(detail=True, methods=["post"], url_path="purchase-simulation")
     def purchase_simulation(self, request, pk=None):

@@ -62,6 +62,16 @@ def reconciled_lots(material, branch, balance):
     return lots, untracked
 
 
+def usable_stock(material, branch, day, needs_number):
+    latest = StockMovement.objects.filter(material=material, branch=branch).order_by("-pk").values_list("quantity", "pk").first()
+    balance, revision = latest if latest is not None else (ZERO, 0)
+    lots, untracked = reconciled_lots(material, branch, balance)
+    eligible = [lot for lot in lots if (lot.expires_on is None or lot.expires_on >= day)
+                and (not needs_number or lot.lot_code)]
+    usable = sum((lot.remaining for lot in eligible), ZERO if needs_number else untracked)
+    return usable, eligible, revision
+
+
 def plan_lot_allocations(movement, day, selected=(), *, requires_lot=False, confirmed_receipt=None):
     lots, untracked = reconciled_lots(movement.material, movement.branch, movement.previous)
     required = movement.previous - movement.quantity

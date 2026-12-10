@@ -55,6 +55,13 @@ export function stockAmount(value: string, locale: string) {
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(Number(value));
 }
 
+export function stockCost(value: string, locale: string) {
+  const [whole, fraction] = value.split(".");
+  const significantFraction = fraction?.replace(/0+$/, "");
+  const decimalSeparator = new Intl.NumberFormat(locale).formatToParts(1.1).find(part => part.type === "decimal")?.value ?? ".";
+  return `${BigInt(whole).toLocaleString(locale)}${significantFraction ? decimalSeparator + significantFraction : ""}`;
+}
+
 function packagedQuantity(count: string, factor: string, unit: StockUnit) {
   if (!/^\d{1,9}$/.test(count) || !/^(?:\d{1,9}(?:\.\d{1,3})?|\.\d{1,3})$/.test(factor)) return null;
   if (quantityStep(unit) === "1" && !Number.isInteger(Number(factor))) return null;
