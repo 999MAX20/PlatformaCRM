@@ -20,6 +20,7 @@ import { useI18n } from "../../lib/i18n";
 import type { Business, Id } from "../../types";
 import type { CashflowExportFormat, CashflowFilters, CashflowGroup, CashflowMethod, CashflowReport, CashflowTotals } from "../../types/analyticsWorkspace";
 import { useAuth } from "../auth/AuthProvider";
+import { CashflowShiftDialog } from "./CashflowShiftDialog";
 import { ExportHistory } from "./ExportHistory";
 
 const methods: CashflowMethod[] = ["cash", "card", "transfer", "other"];
@@ -227,6 +228,10 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
         {totals(data.totals, ["opening", "receipts", "refunds", "net", "closing"])}
         <p className="text-sm text-platforma-subtle">{t("payments.count", { count: data.rows.length })}</p>
         <p className="text-sm text-platforma-subtle">{t("financeCashflow.unknown")}</p>
+        {filters.branch !== "unassigned" && (!filters.method || filters.method === "cash") &&
+          !filters.doctor_id && !filters.registrar_id && <CashflowShiftDialog
+            key={`${filters.start}:${filters.end}:${filters.branch ?? ""}`} business={business} userId={userId}
+            filters={{ start: filters.start, end: filters.end, branch: filters.branch }} />}
       </Surface>
       <Surface as="section" padding="md" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">

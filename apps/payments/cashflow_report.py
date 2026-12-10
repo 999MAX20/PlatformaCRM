@@ -59,8 +59,7 @@ def confirmed_cashflow(business, *, start, end, branch, method, group_by,
     }
 
 
-def confirmed_cashflow_facts(business, *, start, end, branch, method, doctor_id, registrar_id,
-                             show_registrar, include_details, include_people=False):
+def posted_cash_movements(business, *, start, end, branch, method):
     scope = posted_facts_until(business, end).filter(
         kind__in=(FinancialEvent.Kinds.RECEIPT, FinancialEvent.Kinds.REFUND),
         payment__business=business, payment__client__business=business, payment__source="manual",
@@ -72,6 +71,12 @@ def confirmed_cashflow_facts(business, *, start, end, branch, method, doctor_id,
         scope = scope.filter(branch_id=branch)
     if method is not None:
         scope = scope.filter(payment__method=method)
+    return scope
+
+
+def confirmed_cashflow_facts(business, *, start, end, branch, method, doctor_id, registrar_id,
+                             show_registrar, include_details, include_people=False):
+    scope = posted_cash_movements(business, start=start, end=end, branch=branch, method=method)
     if include_details:
         appointment = Q(payment__appointment__business=business, payment__appointment__client_id=F("payment__client_id"),
                         payment__appointment__resource__business=business,

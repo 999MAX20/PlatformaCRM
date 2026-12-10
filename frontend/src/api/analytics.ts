@@ -1,6 +1,7 @@
 import { createCrudApi } from "./crud";
 import { apiClient } from "./client";
 import type { AnalyticsEvent, AnalyticsReportSummary, Id, OwnerDashboardMetrics, ReportWidget, ScheduledReport, TeamPerformanceMetrics } from "../types";
+import type { CashflowShift, CashflowShiftCheck, CashflowShiftScope } from "../types/analyticsWorkspace";
 import type { AccrualRegister, AnalyticsPeriod, AnalyticsWorkspace, BalanceFilters, BalanceRegister, BalanceReport, CashflowFilters, CashflowReport, FinancialReconciliation, FinanceOverviewFilters, FinanceOverviewReport, MaterialCostFilters, MaterialCostReport, ReconciliationFilters, ReconciliationInputDraft, ReconciliationStatementResult, WorkspaceRecord, WorkspaceRecordFilter } from "../types/analyticsWorkspace";
 
 export const analyticsApi = {
@@ -14,6 +15,18 @@ export const analyticsApi = {
     const { data } = await apiClient.get<CashflowReport>("/api/analytics/reports/cashflow/", {
       params: { business, ...filters }, signal,
     });
+    return data;
+  },
+  cashflowShifts: async (business: Id, filters: CashflowShiftScope, signal?: AbortSignal) => {
+    const { data } = await apiClient.get<{ shifts: CashflowShift[]; more: boolean }>(
+      "/api/analytics/reports/cashflow/cash-shift-check/", { params: { business, ...filters }, signal },
+    );
+    return data;
+  },
+  cashflowShiftCheck: async (business: Id, filters: CashflowShiftScope, shift: number, signal?: AbortSignal) => {
+    const { data } = await apiClient.get<CashflowShiftCheck>(
+      "/api/analytics/reports/cashflow/cash-shift-check/", { params: { business, ...filters, shift }, signal },
+    );
     return data;
   },
   materialCosts: async (business: Id, filters: MaterialCostFilters, signal?: AbortSignal) => {

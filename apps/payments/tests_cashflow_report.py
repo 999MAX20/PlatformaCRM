@@ -20,6 +20,8 @@ from apps.businesses.models import BusinessMember
 from apps.core.export_jobs import process_export_job
 from apps.core.models import AuditLog, ExportJob
 from apps.scheduling.models import Appointment, Resource, VisitPlan
+from .cash_models import CashRegister, CashShiftPayment
+from .cash_shifts import confirm_discrepancy, count_shift, link_payment, open_shift
 from .financial_events import record_manual_payment_event, record_plan_allocation_event
 from .models import FinancialEvent, Payment, PlanAllocation, PlanTerms
 
@@ -231,6 +233,98 @@ class CashflowReportTests(SelectedFinancialSourceFixtures, TestCase):
         self.assertEqual(self.report(branch=foreign.pk).status_code, 400)
         self.api.force_authenticate(self.other_owner)
         self.assertEqual(self.report().status_code, 403)
+
+    def shift_check(self, **params):
+        return self.api.get(self.url + "cash-shift-check/", {"business": self.business.pk,
+            "start": "2025-12-31", "end": "2026-01-01", **params})
+
+    def close_test_shift(self, *, opening, counted, movements=True):
+        register = CashRegister.objects.create(branch=self.first, name="Pilot drawer")
+        actor_scope = {"actor": self.owner, "business": self.business}
+        with patch("django.utils.timezone.now", return_value=self.previous):
+            shift = open_shift(**actor_scope, register_id=register.pk, opening_amount=Decimal(opening)).resource
+        shift_scope = {**actor_scope, "shift_id": shift.pk}
+        revision = shift.revision
+        receipt = None
+        if movements:
+            with patch("django.utils.timezone.now", return_value=self.previous + timedelta(minutes=10)):
+                receipt = self.add_movement("60.00", at=timezone.now(), branch=self.first)
+                revision = link_payment(**shift_scope, payment_id=receipt.pk, revision=revision).resource.revision
+            with patch("django.utils.timezone.now", return_value=self.next_month):
+                refund = self.add_movement("10.00", at=timezone.now(), branch=self.first, kind="refund", original=receipt)
+                revision = link_payment(**shift_scope, payment_id=refund.pk, revision=revision).resource.revision
+        with patch("django.utils.timezone.now", return_value=self.next_month + timedelta(minutes=10)):
+            count = count_shift(**shift_scope, revision=revision, counted_amount=Decimal(counted),
+                                reason="Physical cash count differs").resource
+            if count.state == count.States.REVIEW:
+                confirm_discrepancy(**shift_scope, revision=count.revision)
+        return shift.pk, receipt
+
+    def test_closed_cash_shift_checks_posted_movements_and_keeps_period_balances_unknown(self):
+        shift_id, _ = self.close_test_shift(opening="20.00", counted="70.00")
+        self.add_movement("80.00", at=self.next_month, branch=self.second)
+        self.add_movement("500.00", at=self.next_month, branch=self.first, method="card")
+        counts = (Payment.objects.count(), FinancialEvent.objects.count(), CashShiftPayment.objects.count(), AuditLog.objects.count())
+        self.assertEqual([row["id"] for row in self.shift_check().data["shifts"]], [shift_id])
+        response = self.shift_check(shift=shift_id, branch=self.first.pk)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        self.assertEqual({key: response.data[key] for key in ("state", "opening", "receipts", "refunds", "net",
+                                                               "closing", "counted", "difference")}, {
+            "state": "balanced", "opening": "20.00", "receipts": "60.00", "refunds": "10.00", "net": "50.00",
+            "closing": "70.00", "counted": "70.00", "difference": "0.00",
+        })
+        totals = self.report(branch=self.first.pk, method="cash", group_by="month").data["totals"]
+        self.assertEqual((totals["net"], totals["opening"], totals["closing"]), ("50.00", None, None))
+        self.assertEqual(self.shift_check(start="2026-01-01").data, {"shifts": [], "more": False})
+        self.assertEqual(self.shift_check(end="2025-12-31", shift=shift_id).status_code, 404)
+        self.assertEqual(self.shift_check(branch=self.second.pk, shift=shift_id).status_code, 404)
+        foreign = Branch.objects.create(business=self.other_business, name="Foreign")
+        self.assertEqual(self.shift_check(branch=foreign.pk).status_code, 400)
+        self.api.force_authenticate(self.other_owner)
+        self.assertEqual(self.shift_check(shift=shift_id).status_code, 403)
+        self.assertEqual((Payment.objects.count(), FinancialEvent.objects.count(), CashShiftPayment.objects.count(),
+                          AuditLog.objects.count()), counts)
+
+    def test_closed_cash_shift_detects_discrepancy_and_requires_each_posted_fact(self):
+        shift_id, receipt = self.close_test_shift(opening="20.00", counted="69.50")
+        verified = self.shift_check(shift=shift_id).data
+        self.assertEqual((verified["state"], verified["closing"], verified["difference"]),
+                         ("difference", "70.00", "-0.50"))
+        fact = FinancialEvent.objects.filter(payment=receipt)
+        with self.subTest("journal amount differs from the linked payment"):
+            fact.update(amount=Decimal("61.00"))
+            self.assert_incomplete_shift(shift_id)
+        with self.subTest("journal fact was recorded after the physical count"):
+            fact.update(amount=Decimal("60.00"), recorded_at=self.next_month + timedelta(minutes=11))
+            self.assert_incomplete_shift(shift_id)
+        with self.subTest("journal fact belongs to another branch"):
+            fact.update(branch=self.second, recorded_at=receipt.occurred_at)
+            self.assert_incomplete_shift(shift_id)
+
+    def assert_incomplete_shift(self, shift_id):
+        result = self.shift_check(shift=shift_id).data
+        self.assertEqual((result["state"], result["opening"], result["counted"]), ("incomplete", "20.00", "69.50"))
+        self.assertTrue(all(result[key] is None for key in ("net", "receipts", "refunds", "closing", "difference")))
+
+    def test_closed_cash_shift_accepts_confirmed_zero_and_rechecks_branch_grants(self):
+        shift_id, _ = self.close_test_shift(opening="0.00", counted="0.00", movements=False)
+        ensure_default_roles(self.business)
+        actor = User.objects.create_user(username="shift-cashflow", email="shift-cashflow@example.test")
+        member = BusinessMember.objects.create(business=self.business, user=actor, role=BusinessMember.Roles.ADMIN,
+            business_role=self.business.roles.get(preset_key=BusinessMember.Roles.ADMIN),
+            crm_access={resource: {"view": "business"} for resource in
+                        ("analytics", "appointments", "billing", "clients", "payments")})
+        grant = BranchAccess.objects.create(member=member, all_branches=True)
+        grant.branches.add(self.first)
+        self.api.force_authenticate(actor)
+        result = self.shift_check(shift=shift_id).data
+        self.assertEqual((result["state"], result["net"], result["closing"]), ("balanced", "0.00", "0.00"))
+        grant.all_branches = False
+        grant.save(update_fields=["all_branches"])
+        denied = self.shift_check(shift=shift_id)
+        self.assertEqual(denied.status_code, 403, denied.data)
+        self.assertNotIn("counted", denied.data)
 
     def test_today_branch_totals_require_actual_network_finance_access(self):
         now = timezone.now()

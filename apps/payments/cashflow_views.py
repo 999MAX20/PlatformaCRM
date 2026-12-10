@@ -17,6 +17,7 @@ from apps.core.idempotency import canonical_request_hash
 from apps.core.models import AuditLog
 from .cashflow_exports import can_view_cashflow_registrar, cashflow_export
 from .cashflow_report import confirmed_cashflow
+from .cashflow_shift_check import check_closed_cash_shifts
 from .financial_periods import scoped_period_business
 from .models import Payment
 from .period_views import PeriodScope
@@ -45,6 +46,31 @@ class CashflowScope(PeriodScope):
 class CashflowChanged(APIException):
     status_code = 409
     default_detail = "Refresh the cash flow report before downloading."
+
+
+class CashflowShiftScope(PeriodScope):
+    start = serializers.DateField()
+    end = serializers.DateField()
+    branch = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
+    shift = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def cashflow_shift_check(request):
+    form = CashflowShiftScope(data=request.query_params)
+    form.is_valid(raise_exception=True)
+    data = form.validated_data
+    business = scoped_period_business(request.user, data["business"])
+    start, end = workspace_period(business, data)
+    if end > timezone.localdate(timezone=ZoneInfo(business.timezone)):
+        raise ValidationError({"end": "Select an end date through today in the business timezone."})
+    branch = data.get("branch")
+    if branch is not None and not accessible_branches(request.user, business).filter(pk=branch).exists():
+        raise ValidationError({"branch": "Select an available branch."})
+    payload = check_closed_cash_shifts(actor=request.user, business=business, start=start, end=end,
+                                       branch=branch, shift_id=data.get("shift"))
+    return Response(payload, headers={"Cache-Control": "private, no-store"})
 
 
 def _group_exports(payload, scope):

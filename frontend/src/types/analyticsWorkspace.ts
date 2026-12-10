@@ -38,6 +38,16 @@ export type CashflowExportFormat = "csv" | "xlsx" | "pdf";
 export type CashflowFilters = AnalyticsPeriod & { branch?: string; method?: CashflowMethod; group_by: CashflowGroup;
   doctor_id?: string; registrar_id?: string };
 export type CashflowTotals = { opening: null; closing: null; receipts: string; refunds: string; net: string };
+export type CashflowShiftScope = AnalyticsPeriod & { branch?: string };
+export type CashflowShift = {
+  id: number; currency: string; opened_at: string; counted_at: string; closed_at: string;
+  register: { id: number; name: string; branch: number; branch_name: string };
+};
+export type CashflowShiftCheck = CashflowShift & {
+  state: "balanced" | "difference" | "incomplete"; opening: string; counted: string;
+  receipts: string | null; refunds: string | null; net: string | null;
+  closing: string | null; difference: string | null;
+};
 export type CashflowMovement = {
   id: number; payment: number; client: number; branch: number | null; method: CashflowMethod;
   kind: "receipt" | "refund"; amount: string; source_date: string; posting_date: string; group: string;

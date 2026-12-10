@@ -80,7 +80,7 @@ from apps.analytics.views import (
 )
 from apps.payments.cash_views import CashShiftViewSet
 from apps.payments.balance_views import balance_register
-from apps.payments.cashflow_views import cashflow_report
+from apps.payments.cashflow_views import cashflow_report, cashflow_shift_check
 from apps.analytics.tax_preview_views import tax_example_view
 from apps.procurement.visit_cost_views import visit_cost_report
 from apps.analytics.finance_overview_views import finance_overview
@@ -399,6 +399,7 @@ urlpatterns = [
     path("api/analytics/reports/reconciliation/", report_financial_reconciliation, name="financial_reconciliation"),
     path("api/analytics/reports/balances/<str:register>/", balance_register, name="financial_balance_register"),
     path("api/analytics/reports/cashflow/", cashflow_report, name="financial_cashflow_report"),
+    path("api/analytics/reports/cashflow/cash-shift-check/", cashflow_shift_check, name="cashflow_shift_check"),
     path("api/payments/payables-preview/", payables_preview, name="supplier_payables_preview"),
     path("api/payments/payables-preview/csv/", payables_preview_csv, name="supplier_payables_preview_csv"),
     path("api/payroll/fixed-terms/", payroll_fixed_terms_view, name="payroll_fixed_terms"),
