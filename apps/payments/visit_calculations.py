@@ -102,6 +102,19 @@ def _confirmed_payload(actor, business, visit, calculation):
             **_money_payload(actor, business, visit, calculation.currency, calculation.total)}
 
 
+def visit_debt(actor, business_id, appointment_id):
+    business, visit, candidate = _scope(actor, business_id, appointment_id)
+    assert_can(actor, business, Resources.PAYMENTS, Actions.CREATE, obj=candidate)
+    if business.financial_source_mode != "manual" or business.currency != "KZT" or not _eligible_visit(visit):
+        return None
+    calculation = VisitCalculation.objects.filter(appointment=visit).first() or _booked_charge(visit)
+    if calculation is None or calculation.currency != business.currency:
+        return None
+    total = calculation.total if isinstance(calculation, VisitCalculation) else calculation.amount
+    balance = _money_payload(actor, business, visit, calculation.currency, total)
+    return balance["remaining"]
+
+
 @transaction.atomic
 def read_visit_calculation(*, actor, business_id, appointment_id):
     business, visit, candidate = _scope(actor, business_id, appointment_id)

@@ -66,7 +66,7 @@ def payment_totals(queryset):
     ).order_by("currency"))
 
 
-def payment_options(actor, business, *, kind, client_id=None, query=""):
+def payment_options(actor, business, *, kind, client_id=None, query="", completed_only=False):
     model, resource = {
         "client": (Client, Resources.CLIENTS),
         "deal": (Deal, Resources.DEALS),
@@ -79,6 +79,8 @@ def payment_options(actor, business, *, kind, client_id=None, query=""):
     queryset = queryset.filter(client=client)
     if kind == "deal":
         return queryset.filter(title__icontains=query).order_by("-id")
+    if completed_only:
+        queryset = queryset.filter(status=Appointment.Statuses.COMPLETED, visit_plan_step__isnull=True)
     if query:
         matches = Q(service__name__icontains=query)
         visit_number = query.removeprefix("№").strip()

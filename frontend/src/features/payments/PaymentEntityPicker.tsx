@@ -8,9 +8,9 @@ import { ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { useI18n } from "../../lib/i18n";
 import { formatDateTime } from "../../lib/format";
 
-export function PaymentEntityPicker({ businessId, kind, clientId, value, onChange, error, showSelectedId }: {
+export function PaymentEntityPicker({ businessId, kind, clientId, value, onChange, error, showSelectedId, completedOnly }: {
   businessId: number; kind: PaymentOptionKind; clientId?: number;
-  value: PaymentOption | null; onChange: (value: PaymentOption) => void; error?: string; showSelectedId?: boolean;
+  value: PaymentOption | null; onChange: (value: PaymentOption) => void; error?: string; showSelectedId?: boolean; completedOnly?: boolean;
 }) {
   const { t } = useI18n();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -23,8 +23,8 @@ export function PaymentEntityPicker({ businessId, kind, clientId, value, onChang
     return () => window.clearTimeout(timer);
   }, [search]);
   const options = useQuery({
-    queryKey: ["payment-options", businessId, kind, clientId, query, page],
-    queryFn: () => paymentsApi.options({ business: businessId, kind, client: clientId, q: query, page }),
+    queryKey: ["payment-options", businessId, kind, clientId, query, page, completedOnly],
+    queryFn: () => paymentsApi.options({ business: businessId, kind, client: clientId, q: query, page, completed_only: completedOnly }),
     enabled: open,
   });
   const label = t(`payments.${kind}`);

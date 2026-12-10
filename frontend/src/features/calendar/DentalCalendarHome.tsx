@@ -12,9 +12,10 @@ import { DateRangePicker, type DateRangeValue } from "../../components/ui/DateRa
 import { Select } from "../../components/ui/Select";
 import { ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { useActiveBusiness } from "../../hooks/useBusiness";
+import { isManualDentalFinance } from "../../lib/financePilot";
 import { todayInTimeZone } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
-import { getPermissionScope, hasPermission } from "../../lib/permissions";
+import { canPracticePayment, canViewFinanceAmounts, getPermissionScope, hasPermission } from "../../lib/permissions";
 import type { Business } from "../../types";
 import { useAuth } from "../auth/AuthProvider";
 import { formatFormyDate } from "../voice/formyDates";
@@ -24,6 +25,7 @@ import { getQueryDate, shiftDateValue } from "./calendarUtils";
 import { CalendarDayGrid, type ClinicBranchSchedule } from "./components/CalendarDayGrid";
 import { CalendarAppointmentDialog, type CalendarVisit } from "./components/CalendarAppointmentDialog";
 import { useDentalBookingResources } from "./components/CalendarBookingForm";
+import { CalendarDebtAction } from "./components/CalendarDebtAction";
 import type { CalendarRoomPosition } from "./components/useCalendarRoomNavigation";
 
 const calendarLoadBands = [
@@ -171,6 +173,8 @@ function DentalSchedule({ business }: { business: Business }) {
           className="platforma-focus-ring inline-flex min-h-10 items-center gap-2 rounded-control border border-platforma-control bg-surface-card px-3 text-sm font-medium shadow-xs hover:bg-surface-hover">
           <List size={16} aria-hidden="true" />{t("dental.waitlist.title")}
         </Link>}
+        {user && canView && isManualDentalFinance(business) && canPracticePayment(user, business.id) &&
+          canViewFinanceAmounts(user, business.id) && <CalendarDebtAction business={business} userId={user.id} />}
       </div>
       <div className="min-h-0 min-w-0 flex-1">
         {!canView ? <p role="status" className="p-3 text-sm text-platforma-subtle">{t("routeError.forbidden")}</p>

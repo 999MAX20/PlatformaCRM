@@ -15,6 +15,7 @@ export type PaymentDraft = {
   occurred_at: string; method: PaymentMethod; note: string; reason?: string;
   plan?: number; expected_revision?: number;
   preparation_token?: string;
+  expected_visit_debt?: string;
 };
 export type MixedReceiptDraft = {
   business: number; client: number; appointment?: number; plan?: number; expected_revision?: number; submission_id: string; currency: string;
@@ -41,6 +42,8 @@ export type VisitCalculation =
 
 const path = "/api/client-payments/";
 export const paymentsApi = {
+  visitDebt: async (params: VisitCalculationScope, signal?: AbortSignal) =>
+    (await apiClient.get<{ remaining: string | null }>(`${path}visit-debt/`, { params, signal })).data,
   document: async (business: number, payment: number, language: string) =>
     (await apiClient.get<Blob>(`${path}${payment}/document/`, {
       params: { business, language }, responseType: "blob",
@@ -69,7 +72,7 @@ export const paymentsApi = {
   },
   mixedReceipt: async (payload: MixedReceiptDraft) =>
     (await apiClient.post<{ payment_ids: number[] }>(`${path}mixed-receipt/`, payload)).data,
-  options: async (params: { business: number; kind: PaymentOptionKind; client?: number; q: string; page: number }) => {
+  options: async (params: { business: number; kind: PaymentOptionKind; client?: number; q: string; page: number; completed_only?: boolean }) => {
     const { data } = await apiClient.get<PaginatedResponse<PaymentOption>>(`${path}link-options/`, { params: { ...params, page_size: 5 } });
     return data;
   },

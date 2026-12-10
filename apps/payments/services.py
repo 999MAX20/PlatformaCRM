@@ -125,6 +125,15 @@ def record_payment(*, actor, data, touch_plan=True):
             if linked_step.removed_at or linked_step.plan.terminated_at or linked_step.plan.payment_terms.exists():
                 raise ValidationError({"plan": "Record this visit payment through its active plan service."})
 
+        if "expected_visit_debt" in data:
+            from .visit_calculations import visit_debt
+
+            remaining = visit_debt(actor, business.pk, appointment.pk)
+            if remaining is None or Decimal(remaining) != data["expected_visit_debt"]:
+                raise InvalidTransition("The visit debt changed. Review the current balance.")
+            if amount > Decimal(remaining):
+                raise ValidationError({"amount": "Payment exceeds the visit debt."})
+
     payment = Payment(
         business=business, client=client, deal=deal, appointment=appointment, plan=plan,
         original=original, kind=Payment.Kinds.REFUND if original else Payment.Kinds.RECEIPT,

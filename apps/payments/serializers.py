@@ -26,6 +26,7 @@ class PaymentWriteSerializer(serializers.Serializer):
     note = serializers.CharField(max_length=1000, required=False, allow_blank=True)
     reason = serializers.CharField(max_length=500, required=False, allow_blank=True)
     preparation_token = serializers.UUIDField(required=False)
+    expected_visit_debt = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"), required=False)
 
     def validate(self, attrs):
         if attrs.get("original"):
@@ -41,6 +42,10 @@ class PaymentWriteSerializer(serializers.Serializer):
             raise serializers.ValidationError({"expected_revision": "Review current plan terms."})
         if attrs.get("preparation_token") and (not attrs.get("appointment") or attrs.get("original") or attrs.get("plan")):
             raise serializers.ValidationError({"preparation_token": "Use this preparation for a visit receipt."})
+        if "expected_visit_debt" in attrs and (not attrs.get("appointment") or any(
+            attrs.get(field) for field in ("original", "plan", "deal", "preparation_token")
+        )):
+            raise serializers.ValidationError({"appointment": "Select a standalone visit for debt repayment."})
         return attrs
 
 
@@ -110,6 +115,7 @@ class PaymentOptionQuerySerializer(serializers.Serializer):
     kind = serializers.ChoiceField(choices=["client", "deal", "appointment"])
     client = serializers.IntegerField(min_value=1, required=False)
     q = serializers.CharField(max_length=200, required=False, allow_blank=True)
+    completed_only = serializers.BooleanField(required=False, default=False)
 
     def validate(self, attrs):
         if attrs["kind"] != "client" and not attrs.get("client"):

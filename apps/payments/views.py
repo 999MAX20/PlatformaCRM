@@ -15,7 +15,7 @@ from .selectors import appointment_payments, filter_payments, payment_business, 
 from .serializers import MixedReceiptSerializer, PaymentOptionQuerySerializer, PaymentQuerySerializer, PaymentSerializer, PaymentWriteSerializer
 from .serializers import VisitCalculationConfirmSerializer, VisitCalculationQuerySerializer
 from .services import record_payment
-from .visit_calculations import confirm_visit_calculation, read_visit_calculation
+from .visit_calculations import confirm_visit_calculation, read_visit_calculation, visit_debt
 
 
 class PaymentPagination(PageNumberPagination):
@@ -100,7 +100,8 @@ class PaymentViewSet(GenericViewSet):
         serializer.is_valid(raise_exception=True)
         params = serializer.validated_data
         queryset = payment_options(request.user, business, kind=params["kind"],
-                                   client_id=params.get("client"), query=params.get("q", ""))
+                                   client_id=params.get("client"), query=params.get("q", ""),
+                                   completed_only=params["completed_only"])
         page = self.paginate_queryset(queryset)
         items = []
         for obj in page:
@@ -113,3 +114,10 @@ class PaymentViewSet(GenericViewSet):
             items.append({"id": obj.pk, "label": label,
                           "occurred_at": obj.start_at.isoformat() if params["kind"] == "appointment" else None})
         return self.get_paginated_response(items)
+
+    @action(detail=False, methods=["get"], url_path="visit-debt")
+    def visit_debt(self, request):
+        serializer = VisitCalculationQuerySerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        remaining = visit_debt(request.user, **serializer.validated_data)
+        return Response({"remaining": remaining}, headers={"Cache-Control": "no-store, private"})

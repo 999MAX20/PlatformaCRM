@@ -31,12 +31,13 @@ const paymentMethods = ["cash", "card", "transfer", "other"] as const;
 
 export type PaymentPreparation = { amount: string; method: PaymentMethod; note: string; token?: string };
 
-export function PaymentForm({ businessId, currency, initialClient, initialAmount, preparation, fixedAppointment, original, plan, canLinkDeal, canLinkAppointment, allowMixedReceipt = false, inline = false, onClose, onSaved }: {
+export function PaymentForm({ businessId, currency, initialClient, initialAmount, preparation, fixedAppointment, original, plan, canLinkDeal, canLinkAppointment, allowMixedReceipt = false, inline = false, debtRepayment, onClose, onSaved }: {
   businessId: number; currency: string; initialClient?: PaymentOption; original?: Payment;
   initialAmount?: string;
   preparation?: PaymentPreparation;
   fixedAppointment?: PaymentOption;
   plan?: { id: number; revision: number; total: string; remaining: string; appointments: PaymentOption[] };
+  debtRepayment?: { remaining: string; onRefresh: () => void };
   canLinkDeal: boolean; canLinkAppointment: boolean; allowMixedReceipt?: boolean; inline?: boolean; onClose: () => void; onSaved: () => void;
 }) {
   const { t, language } = useI18n();
@@ -74,7 +75,7 @@ export function PaymentForm({ businessId, currency, initialClient, initialAmount
       const status = (error as { response?: { status?: number } }).response?.status;
       // Transport/server failures may have committed: freeze this exact command
       // and retry with its existing identity. Validation errors are editable.
-      const outdated = !!plan && normalizeAppError(error).code === "invalid_transition";
+      const outdated = Boolean(plan || debtRepayment) && normalizeAppError(error).code === "invalid_transition";
       const preparationChanged = normalizeAppError(error).code === "booking_preparation_changed";
       setStale(outdated);
       setUncertain(!status || status >= 500 || status === 409 && !outdated && !preparationChanged);
@@ -87,13 +88,16 @@ export function PaymentForm({ businessId, currency, initialClient, initialAmount
     },
   });
   const paymentOptions = paymentMethods.map(value => ({
-    value, label: t(inline && value === "transfer" ? "financePilot.transfer" : `payments.method.${value}`),
+    value, label: t((inline || debtRepayment) && value === "transfer" ? "financePilot.transfer" : `payments.method.${value}`),
   }));
   const mixed = allowMixedReceipt && currency === "KZT" && (fixedAppointment || plan) && !original && !preparation;
   const rows = [{ amount, method }, ...extraPayments];
   const mixedTotal = mixed && extraPayments.length && rows.every(row => validAmount(row.amount))
     ? rows.reduce((total, row) => total + Math.round(Number(row.amount.replace(",", ".")) * 100), 0) / 100 : null;
   const obsoletePreparation = normalizeAppError(mutation.error).code === "booking_preparation_changed";
+  const debtBefore = debtRepayment ? Math.round(Number(debtRepayment.remaining) * 100) : null;
+  const enteredCents = validAmount(amount) ? Math.round(Number(amount.replace(",", ".")) * 100) : null;
+  const debtAfter = debtBefore !== null && enteredCents !== null && enteredCents <= debtBefore ? debtBefore - enteredCents : null;
   async function close() {
     if (mutation.isPending) return;
     if (dirty || uncertain) {
@@ -111,6 +115,7 @@ export function PaymentForm({ businessId, currency, initialClient, initialAmount
     if (!original && !client) errors.client = t("payments.required");
     if (linkKind && !link) errors.link = t("payments.required");
     if (!validAmount(amount)) errors.amount = t("payments.amountInvalid");
+    if (debtBefore !== null && enteredCents !== null && enteredCents > debtBefore) errors.amount = t("financePilot.debtLimit");
     if (mixed) for (const row of extraPayments) {
       if (!validAmount(row.amount)) errors[row.key] = t("payments.amountInvalid");
     }
@@ -124,6 +129,7 @@ export function PaymentForm({ businessId, currency, initialClient, initialAmount
       business: businessId, submission_id: paymentSubmissionId(), amount: amount.replace(",", "."),
       occurred_at: new Date(date).toISOString(), method, note,
       ...(preparation?.token ? { preparation_token: preparation.token } : {}),
+      ...(debtRepayment ? { expected_visit_debt: debtRepayment.remaining } : {}),
       ...(original ? { original: original.id, reason } : { client: client!.id, currency,
         ...(plan ? { plan: plan.id, expected_revision: revision } : {}),
         ...(linkKind === "deal" && link ? { deal: link.id } : {}),
@@ -139,18 +145,22 @@ export function PaymentForm({ businessId, currency, initialClient, initialAmount
     submitting.current = true;
     mutation.mutate(draft);
   }
-  const title = t(original ? "payments.refund" : "payments.add");
+  const title = t(debtRepayment ? "financePilot.payDebt" : original ? "payments.refund" : "payments.add");
   const methodSelect = <Select label={t("payments.method")} value={method}
     onChange={event => { setMethod(event.target.value as PaymentMethod); setDirty(true); }} options={paymentOptions} />;
-  const showReference = inline && rows.some(row => row.method === "transfer");
+  const showReference = (inline || debtRepayment) && rows.some(row => row.method === "transfer");
   const form = <form onSubmit={submit} className="space-y-4" onChange={() => setDirty(true)} onKeyDown={(event) => {
       if (event.key === "Escape" && event.target instanceof Element && event.target.closest('[role="listbox"], [role="combobox"][aria-expanded="true"]')) event.stopPropagation();
     }}>
-      {mutation.error && <ErrorState error={mutation.error} message={obsoletePreparation ? t("medical.booking.saved.preparationChanged") : getApiErrorMessage(mutation.error)} />}
+      {mutation.error && !(debtRepayment && stale) && <ErrorState error={mutation.error} message={obsoletePreparation ? t("medical.booking.saved.preparationChanged") : getApiErrorMessage(mutation.error)} />}
       {fieldErrors.form && <p role="alert" className="text-platforma-danger">{fieldErrors.form}</p>}
       {uncertain && <p role="alert">{t("payments.uncertain")}</p>}
       {plan && <p className="text-sm tabular-nums">{t("planMoney.total")}: {plan.total} {currency} · {t("planMoney.remaining")}: {plan.remaining} {currency}</p>}
-      {stale && <><p role="alert">{t("planMoney.stale")}</p><Button type="button" variant="secondary" onClick={async () => {
+      {debtRepayment && stale && <>
+        <p role="alert">{t("financePilot.debtChanged")}</p>
+        <Button type="button" variant="secondary" onClick={debtRepayment.onRefresh}>{t("financePilot.debtRefresh")}</Button>
+      </>}
+      {plan && stale && <><p role="alert">{t("planMoney.stale")}</p><Button type="button" variant="secondary" onClick={async () => {
         try {
           const current = await visitPlansApi.get(businessId, plan!.id);
           await cache.invalidateQueries({ queryKey: ["visit-plans"] });
@@ -175,11 +185,15 @@ export function PaymentForm({ businessId, currency, initialClient, initialAmount
         <div className="grid gap-4 sm:grid-cols-2">
           <Input label={`${t("payments.amount")} (${original?.currency || currency})`} value={amount} inputMode="decimal" maxLength={16} error={fieldErrors.amount} onChange={(e) => setAmount(e.target.value)} required />
           <Input label={`${t("payments.date")} (${Intl.DateTimeFormat().resolvedOptions().timeZone})`} type="datetime-local" value={date} max={localNow()} error={fieldErrors.date} onChange={(e) => setDate(e.target.value)} required />
-          {inline && methodSelect}
+          {(inline || debtRepayment) && methodSelect}
           {showReference && <Input label={t("financePilot.reference")} value={note} maxLength={1000}
             onChange={event => setNote(event.target.value)} error={fieldErrors.note} />}
         </div>
-        {!inline && methodSelect}
+        {!inline && !debtRepayment && methodSelect}
+        {debtBefore !== null && !stale && <dl className="grid grid-cols-2 gap-3 rounded-control bg-surface-muted p-3 text-sm" aria-live="polite">
+          <div className="min-w-0"><dt>{t("financePilot.debtBefore")}</dt><dd className="break-words font-semibold tabular-nums">{formatMoney(debtBefore / 100, currency, language)}</dd></div>
+          <div className="min-w-0"><dt>{t("financePilot.debtAfter")}</dt><dd className="break-words font-semibold tabular-nums">{debtAfter === null ? "—" : formatMoney(debtAfter / 100, currency, language)}</dd></div>
+        </dl>}
         {mixed && <>
           {extraPayments.map((row, index) => <div key={row.key} className="space-y-2 rounded-control border border-platforma-border p-3">
             <div className="grid gap-3 sm:grid-cols-2">

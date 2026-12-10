@@ -158,6 +158,52 @@ class VisitCalculationTests(TestCase):
         changed = self.payload | {"amounts": [self.payload["amounts"][0] | {"amount": "80.00"}, self.payload["amounts"][1]]}
         self.assertEqual(self.client.post(self.url, changed, format="json").status_code, 409)
 
+    def test_quick_debt_payment_uses_exact_visit_and_rechecks_the_balance(self):
+        self.business.financial_source_mode = "manual"
+        self.business.currency = "KZT"
+        self.business.save(update_fields=["financial_source_mode", "currency"])
+        debt_url = "/api/client-payments/visit-debt/"
+        receipt_url = "/api/client-payments/"
+        self.assertEqual(self.client.get(debt_url, self.params).data, {"remaining": None})
+        self.assertEqual(self.client.post(self.url, self.payload, format="json").status_code, 200)
+        self.assertEqual(self.client.get(debt_url, self.params).data, {"remaining": "150.03"})
+        options = self.client.get("/api/client-payments/link-options/", {
+            "business": self.business.pk, "kind": "appointment", "client": self.patient_client.pk, "completed_only": True,
+        })
+        self.assertEqual([row["id"] for row in options.data["results"]], [self.appointment.pk])
+        receipt = {**self.params, "client": self.patient_client.pk, "currency": "KZT",
+                   "method": "transfer", "occurred_at": timezone.now().isoformat(), "submission_id": str(uuid4()),
+                   "expected_visit_debt": "150.03", "amount": "40.01"}
+        cashier = User.objects.create_user(username="visit-debt-other-branch")
+        member = BusinessMember.objects.create(business=self.business, user=cashier, role="accountant", crm_access={
+            "payments": {"view": "business", "create": "business"}, "appointments": {"view": "business"},
+            "clients": {"view": "business"}, "billing": {"view": "business"},
+        })
+        BranchAccess.objects.create(member=member).branches.add(self.second)
+        other_branch = APIClient()
+        other_branch.force_authenticate(cashier)
+        self.assertIn(other_branch.get(debt_url, self.params).status_code, (403, 404))
+        self.assertIn(other_branch.post(receipt_url, receipt, format="json").status_code, (403, 404))
+        self.assertEqual(self.client.post(receipt_url, receipt | {"amount": "150.04"}, format="json").status_code, 400)
+        self.assertEqual(self.client.post(receipt_url, receipt | {"appointment": None}, format="json").status_code, 400)
+        self.assertFalse(Payment.objects.exists())
+        posted = self.client.post(receipt_url, receipt, format="json")
+        self.assertEqual(posted.status_code, 201, posted.data)
+        self.assertEqual(Payment.objects.get().appointment_id, self.appointment.pk)
+        replay = self.client.post(receipt_url, receipt, format="json")
+        self.assertEqual((replay.status_code, replay.data["id"]), (200, posted.data["id"]))
+        self.assertEqual(self.client.post(receipt_url, receipt | {"submission_id": str(uuid4())}, format="json").status_code, 409)
+        self.assertEqual(self.client.get(debt_url, self.params).data, {"remaining": "110.02"})
+        self.assertEqual(self.client.post(receipt_url, receipt | {"submission_id": str(uuid4()),
+            "expected_visit_debt": "110.02", "amount": "110.02"}, format="json").status_code, 201)
+        self.assertEqual(self.client.get(debt_url, self.params).data, {"remaining": "0.00"})
+        self.assertEqual(Payment.objects.count(), 2)
+        self.assertEqual(FinancialEvent.objects.filter(kind=FinancialEvent.Kinds.CHARGE).count(), 1)
+        self.assertEqual(FinancialEvent.objects.filter(kind=FinancialEvent.Kinds.RECEIPT).count(), 2)
+        self.client.force_authenticate(self.doctor)
+        self.assertEqual(self.client.get(debt_url, self.params).status_code, 403)
+        self.assertEqual(self.client.post(receipt_url, receipt, format="json").status_code, 403)
+
     def test_mixed_confirmed_receipt_preserves_one_charge_and_correct_visit_debt(self):
         self.business.financial_source_mode = "manual"
         self.business.save(update_fields=["financial_source_mode"])
@@ -517,8 +563,14 @@ class VisitCalculationTests(TestCase):
                                   service_ended_at=self.source.encounter.ended_at, actor=self.doctor)
         data = self.payload | {"amounts": [{"procedure_id": self.procedures[0], "amount": "100.00"}],
                                "reason": "Unexpected new price"}
+        self.business.financial_source_mode = "manual"
+        self.business.currency = "KZT"
+        self.business.save(update_fields=["financial_source_mode", "currency"])
+        debt_url = "/api/client-payments/visit-debt/"
+        self.assertEqual(self.client.get(debt_url, self.params).data, {"remaining": "200.00"})
         self.business.currency = "USD"
         self.business.save(update_fields=["currency"])
+        self.assertEqual(self.client.get(debt_url, self.params).data, {"remaining": None})
         with patch("apps.payments.visit_calculations._lines", return_value=([line], 0)):
             result = self.client.get(self.url, self.params).data
             self.assertEqual((result["state"], result["total"], result["currency"]), ("booked", "200.00", "KZT"))

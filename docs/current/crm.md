@@ -1528,6 +1528,13 @@ preview_hash, consent=true и reason. Пустая причина разреше
 source_plan/source_revision; источник только того же клиента/Business/валюты.
 `credit-options` и `terms-history` — пагинируемые GET с текущими правами.
 
+В ручном стоматологическом пилоте `GET /api/client-payments/visit-debt/`
+читает подтверждённый остаток отдельного завершённого визита по `business`
+и `appointment`. Ответ `remaining: null` означает, что остаток недоступен.
+При погашении `POST /api/client-payments/` передаёт `expected_visit_debt`.
+Сервер сверяет остаток под блокировкой записи платежей и возвращает 409,
+если он изменился. Повтор исходного `submission_id` возвращает прежнюю оплату.
+
 Все денежные команды требуют PAYMENTS VIEW и финансового field access, затем
 CREATE или MANAGE для возврата/сохранения; plan UPDATE не выдаёт финансовые права.
 Проекция money=null при отсутствии полного доступа к шагам/источникам.
