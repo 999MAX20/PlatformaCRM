@@ -22,7 +22,7 @@ import { StockExcessDialog } from "./StockExcessDialog";
 import { StockMaterialLabelDialog } from "./StockMaterialLabelDialog";
 import { StockMaterialReceiptDocuments } from "./StockMaterialReceiptDocuments";
 import { StockPurchaseSimulationDialog } from "./StockPurchaseSimulationDialog";
-import { StockPreparedDemandDialog, type StockUsageHistory } from "./StockPreparedDemandDialog";
+import { StockPreparedDemandDialog, type PlannedPurchaseAssumption, type StockUsageHistory } from "./StockPreparedDemandDialog";
 import { StockCountDraftsDialog, StockCountReviewDialog } from "./StockCountDraftsDialog";
 import { StockReceiptPreviewDialog } from "./StockReceiptPreviewDialog";
 import { StockReceiptDraftQueueDialog } from "./StockReceiptDraftQueueDialog";
@@ -329,8 +329,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
     {editor?.kind === "count-review" && <StockCountReviewDialog business={business} branch={branch} timezone={timezone}
       branchName={branches.find(item => item.id === branch)?.name}
       onOpen={row => setEditor({ kind: "count-drafts", material: row.material, draft: row.id })} onClose={close} />}
-    {canViewPreparedDemand && editor?.kind === "prepared-demand" && <PreparedDemandWithHistory business={business} branch={branch}
-      branchName={branches.find(item => item.id === branch)?.name} timezone={timezone} onClose={close} />}
+    {canViewPreparedDemand && editor?.kind === "prepared-demand" && <PreparedDemandWorkspace business={business} branch={branch}
+      branchName={branches.find(item => item.id === branch)?.name} timezone={timezone} canSimulate={canManage} onClose={close} />}
     {canManage && editor?.kind === "barcode-receipt" && <StockBarcodeReceiptDialog business={business} branch={branch}
       onClose={close} onChoose={material => setEditor({ kind: "receipt", material })} />}
     {editor?.kind === "receipt-preview" && <StockReceiptPreviewDialog business={business} branch={branch}
@@ -345,16 +345,22 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
   </section>;
 }
 
-function PreparedDemandWithHistory({ business, branch, branchName, timezone, onClose }: {
-  business: Id; branch: Id; branchName?: string; timezone?: string; onClose: () => void;
+function PreparedDemandWorkspace({ business, branch, branchName, timezone, canSimulate, onClose }: {
+  business: Id; branch: Id; branchName?: string; timezone?: string; canSimulate: boolean; onClose: () => void;
 }) {
-  const [history, setHistory] = useState<StockUsageHistory>();
+  const [panel, setPanel] = useState<{ kind: "history"; history: StockUsageHistory } |
+    { kind: "simulation"; assumption: PlannedPurchaseAssumption }>();
+  const back = () => setPanel(undefined);
+  const history = panel?.kind === "history" ? panel.history : undefined;
+  const simulation = canSimulate && panel?.kind === "simulation" ? panel.assumption : undefined;
   return <>
-    <StockPreparedDemandDialog business={business} branch={branch} branchName={branchName} open={!history}
-      onOpenHistory={setHistory} onClose={onClose} />
+    <StockPreparedDemandDialog business={business} branch={branch} branchName={branchName} open={!history && !simulation}
+      onOpenHistory={value => setPanel({ kind: "history", history: value })}
+      onSimulatePurchase={canSimulate ? value => setPanel({ kind: "simulation", assumption: value }) : undefined} onClose={onClose} />
     {history && <StockHistory business={business} branch={branch} branchName={branchName} timezone={timezone}
-      materialId={history.material} materialName={history.name} usagePeriod={history} canAddFiles={false}
-      onClose={() => setHistory(undefined)} />}
+      materialId={history.material} materialName={history.name} usagePeriod={history} canAddFiles={false} onClose={back} />}
+    {simulation && <StockPurchaseSimulationDialog business={business} branch={branch} branchName={branchName} timezone={timezone}
+      material={simulation} plannedQuantity={simulation.quantity} onClose={back} />}
   </>;
 }
 

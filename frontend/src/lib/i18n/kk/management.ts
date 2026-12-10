@@ -233,6 +233,7 @@ export const management = {
   "stock.receiptInPackages": "Қаптамамен қабылдау",
   "stock.purchasePackaging": "Сатып алу қаптамасы",
   "stock.purchaseSimulation.title": "Сатып алуды модельдеу",
+  "stock.purchaseSimulation.plannedQuantity": "Бастапқы санға жоспардың бүгінгі жарамды қалдық жаппайтын белгілі бөлігі енгізілді. Оны өзгертуге болады.",
   "management.servicePriceScenario.title": "Баға сценарийі",
   "management.servicePriceScenario.selectBranch": "Филиалды таңдаңыз",
   "management.servicePriceScenario.catalogPrice": "Каталогтағы бастапқы баға",

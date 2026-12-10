@@ -13,10 +13,12 @@ import { CursorButtons, stockCost } from "./StockForms";
 const horizons = [7, 14, 30];
 
 export type StockUsageHistory = { material: Id; name: string; from: string; through: string };
+export type PlannedPurchaseAssumption = { id: Id; name: string; unit: StockUnit; quantity: string };
 
-export function StockPreparedDemandDialog({ business, branch, branchName, open, onOpenHistory, onClose }: {
+export function StockPreparedDemandDialog({ business, branch, branchName, open, onOpenHistory, onSimulatePurchase, onClose }: {
   business: Id; branch: Id; branchName?: string; open: boolean;
-  onOpenHistory: (history: StockUsageHistory) => void; onClose: () => void;
+  onOpenHistory: (history: StockUsageHistory) => void;
+  onSimulatePurchase?: (assumption: PlannedPurchaseAssumption) => void; onClose: () => void;
 }) {
   const { t, language } = useI18n();
   const [days, setDays] = useState(7);
@@ -58,43 +60,51 @@ export function StockPreparedDemandDialog({ business, branch, branchName, open, 
             {result.review > 0 && <><dt>{t("stock.preparedDemand.review")}</dt><dd>{result.review}</dd></>}
           </dl>
           {result.items.length > 0 ? <ul className="divide-y divide-platforma-border border-t border-platforma-border">
-            {result.items.map(item => <li key={item.material} className="grid gap-2 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-              <div className="min-w-0">
-                <p className="break-words font-semibold">{item.name}</p>
-                {item.sku && <p className="break-all text-xs text-platforma-subtle">{item.sku}</p>}
-                {item.missing_records > 0 && <p className="text-xs text-platforma-subtle">
-                  {t("stock.preparedDemand.missing", { count: item.missing_records })}
-                </p>}
-                {(item.history_issued_quantity !== null || item.history_returned_quantity !== null) && <Button type="button"
-                  variant="secondary" className="mt-2" onClick={() => onOpenHistory({ material: item.material, name: item.name,
-                    from: result.history_from, through: result.history_through })}>
-                  {t("stock.preparedDemand.historyOpen")}
-                </Button>}
-              </div>
-              <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1">
-                <dt>{t("stock.preparedDemand.knownPlan")}</dt>
-                <dd>{item.known_quantity === null ? t("stock.preparedDemand.quantityUnknown") : quantityWithUnit(item.known_quantity, item.unit)}</dd>
-                <dt>{t("stock.preparedDemand.usableToday")}</dt>
-                <dd>{quantityWithUnit(item.usable_today, item.unit)}</dd>
-                {Number(item.expiring_quantity) > 0 && <>
-                  <dt>{t("stock.preparedDemand.expiringInPeriod")}</dt>
-                  <dd>{quantityWithUnit(item.expiring_quantity, item.unit)}</dd>
-                </>}
-                <dt>{t("stock.preparedDemand.visibleInbound")}</dt>
-                <dd>{item.visible_inbound_quantity === null ? t("stock.preparedDemand.inboundUnavailable") :
-                  quantityWithUnit(item.visible_inbound_quantity, item.unit)}</dd>
-                {item.known_shortfall_today !== null && <>
-                  <dt>{t("stock.preparedDemand.shortfallToday")}</dt>
-                  <dd>{quantityWithUnit(item.known_shortfall_today, item.unit)}</dd>
-                </>}
-                <dt>{t("stock.preparedDemand.historyIssued")}</dt>
-                <dd>{item.history_issued_quantity === null ? t("stock.preparedDemand.historyNoRecord") :
-                  quantityWithUnit(item.history_issued_quantity, item.unit)}</dd>
-                <dt>{t("stock.preparedDemand.historyReturned")}</dt>
-                <dd>{item.history_returned_quantity === null ? t("stock.preparedDemand.historyNoRecord") :
-                  quantityWithUnit(item.history_returned_quantity, item.unit)}</dd>
-              </dl>
-            </li>)}
+            {result.items.map(item => {
+              const shortfall = item.known_shortfall_today;
+              return <li key={item.material} className="grid gap-2 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                <div className="min-w-0">
+                  <p className="break-words font-semibold">{item.name}</p>
+                  {item.sku && <p className="break-all text-xs text-platforma-subtle">{item.sku}</p>}
+                  {item.missing_records > 0 && <p className="text-xs text-platforma-subtle">
+                    {t("stock.preparedDemand.missing", { count: item.missing_records })}
+                  </p>}
+                  {(item.history_issued_quantity !== null || item.history_returned_quantity !== null) && <Button type="button"
+                    variant="secondary" className="mt-2" onClick={() => onOpenHistory({ material: item.material, name: item.name,
+                      from: result.history_from, through: result.history_through })}>
+                    {t("stock.preparedDemand.historyOpen")}
+                  </Button>}
+                </div>
+                <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1">
+                  <dt>{t("stock.preparedDemand.knownPlan")}</dt>
+                  <dd>{item.known_quantity === null ? t("stock.preparedDemand.quantityUnknown") : quantityWithUnit(item.known_quantity, item.unit)}</dd>
+                  <dt>{t("stock.preparedDemand.usableToday")}</dt>
+                  <dd>{quantityWithUnit(item.usable_today, item.unit)}</dd>
+                  {Number(item.expiring_quantity) > 0 && <>
+                    <dt>{t("stock.preparedDemand.expiringInPeriod")}</dt>
+                    <dd>{quantityWithUnit(item.expiring_quantity, item.unit)}</dd>
+                  </>}
+                  <dt>{t("stock.preparedDemand.visibleInbound")}</dt>
+                  <dd>{item.visible_inbound_quantity === null ? t("stock.preparedDemand.inboundUnavailable") :
+                    quantityWithUnit(item.visible_inbound_quantity, item.unit)}</dd>
+                  {shortfall !== null && <>
+                    <dt>{t("stock.preparedDemand.shortfallToday")}</dt>
+                    <dd>{quantityWithUnit(shortfall, item.unit)}</dd>
+                  </>}
+                  <dt>{t("stock.preparedDemand.historyIssued")}</dt>
+                  <dd>{item.history_issued_quantity === null ? t("stock.preparedDemand.historyNoRecord") :
+                    quantityWithUnit(item.history_issued_quantity, item.unit)}</dd>
+                  <dt>{t("stock.preparedDemand.historyReturned")}</dt>
+                  <dd>{item.history_returned_quantity === null ? t("stock.preparedDemand.historyNoRecord") :
+                    quantityWithUnit(item.history_returned_quantity, item.unit)}</dd>
+                </dl>
+                {onSimulatePurchase && shortfall !== null && Number(shortfall) > 0 &&
+                  <Button type="button" variant="secondary" className="justify-self-start sm:col-start-2"
+                    onClick={() => onSimulatePurchase({ id: item.material, name: item.name, unit: item.unit, quantity: shortfall })}>
+                    {t("stock.purchaseSimulation.title")}
+                  </Button>}
+              </li>;
+            })}
           </ul> : <p className="text-sm text-platforma-subtle">{t("stock.preparedDemand.empty")}</p>}
           <CursorButtons cursors={cursors} next={result.next}
             previousPage={() => setCursors(current => current.slice(0, -1))}

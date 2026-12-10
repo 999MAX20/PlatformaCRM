@@ -233,6 +233,7 @@ export const management = {
   "stock.receiptInPackages": "Поступление упаковками",
   "stock.purchasePackaging": "Закупочная упаковка",
   "stock.purchaseSimulation.title": "Симуляция закупки",
+  "stock.purchaseSimulation.plannedQuantity": "В форму подставлено количество из известного плана, которое не покрывает сегодняшний пригодный остаток. Его можно изменить.",
   "management.servicePriceScenario.title": "Сценарий цены",
   "management.servicePriceScenario.selectBranch": "Выберите филиал",
   "management.servicePriceScenario.catalogPrice": "Цена в каталоге, от",

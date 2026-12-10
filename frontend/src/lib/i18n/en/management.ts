@@ -233,6 +233,7 @@ export const management = {
   "stock.receiptInPackages": "Receive in packages",
   "stock.purchasePackaging": "Purchase packaging",
   "stock.purchaseSimulation.title": "Purchase simulation",
+  "stock.purchaseSimulation.plannedQuantity": "The starting quantity is the known planned amount that today’s usable stock does not cover. You can change it.",
   "management.servicePriceScenario.title": "Price scenario",
   "management.servicePriceScenario.selectBranch": "Select a branch",
   "management.servicePriceScenario.catalogPrice": "Catalog price from",

@@ -10,13 +10,14 @@ import { useI18n } from "../../lib/i18n";
 import type { Id } from "../../types";
 import { quantityStep, stockAmount, stockCost } from "./StockForms";
 
-export function StockPurchaseSimulationDialog({ business, branch, branchName, material, timezone, onClose }: {
-  business: Id; branch: Id; branchName?: string; material: StockMaterial; timezone?: string; onClose: () => void;
+export function StockPurchaseSimulationDialog({ business, branch, branchName, material, timezone, plannedQuantity, onClose }: {
+  business: Id; branch: Id; branchName?: string; material: Pick<StockMaterial, "id" | "name" | "unit">; timezone?: string;
+  plannedQuantity?: string; onClose: () => void;
 }) {
   const { t } = useI18n();
   const today = dateInTimeZone(new Date(), timezone);
   const [fields, setFields] = useState<StockPurchaseAssumptions>({
-    quantity: "", unit_price: "", delivery_cost: "", arrival_on: today, payment_on: today,
+    quantity: plannedQuantity ?? "", unit_price: "", delivery_cost: "", arrival_on: today, payment_on: today,
   });
   const calculation = useMutation({
     mutationFn: ({ expires_on, ...values }: StockPurchaseAssumptions) => stockApi.simulatePurchase(
@@ -30,6 +31,7 @@ export function StockPurchaseSimulationDialog({ business, branch, branchName, ma
 
   return <Modal open title={t("stock.purchaseSimulation.title")} onClose={onClose} fitVisualViewport>
     <p className="mb-3 break-words font-medium">{[material.name, branchName].filter(Boolean).join(" · ")}</p>
+    {plannedQuantity && <p className="mb-3 text-sm text-platforma-subtle">{t("stock.purchaseSimulation.plannedQuantity")}</p>}
     <form className="space-y-4" onSubmit={event => { event.preventDefault(); calculation.mutate(fields); }}>
       <p className="text-sm text-platforma-subtle">{t("stock.purchaseSimulation.inputCurrency")}</p>
       <fieldset disabled={calculation.isPending} className="grid gap-3 sm:grid-cols-2">
