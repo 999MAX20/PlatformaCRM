@@ -111,6 +111,7 @@ export const management = {
   "stock.preparedDemand.historyIssued": "Журнал бойынша есептен шығарылғаны",
   "stock.preparedDemand.historyReturned": "Журнал бойынша қайтарылғаны",
   "stock.preparedDemand.historyNoRecord": "Жазба жоқ",
+  "stock.preparedDemand.historyOpen": "Қозғалыстарды көрсету",
   "stock.preparedDemand.shortfallToday": "Жоспардың белгілі бөлігіне жетіспейтіні",
   "stock.preparedDemand.missing": "Саны көрсетілмеген жазбалар: {count}",
   "stock.preparedDemand.empty": "Бұл кезеңде сәйкес дайындығы бар материалдар жоқ.",

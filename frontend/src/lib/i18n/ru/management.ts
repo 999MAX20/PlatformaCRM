@@ -111,6 +111,7 @@ export const management = {
   "stock.preparedDemand.historyIssued": "Списано по журналу",
   "stock.preparedDemand.historyReturned": "Возвращено по журналу",
   "stock.preparedDemand.historyNoRecord": "Нет записей",
+  "stock.preparedDemand.historyOpen": "Показать движения",
   "stock.preparedDemand.shortfallToday": "Не покрыто из известного плана",
   "stock.preparedDemand.missing": "Записей без количества: {count}",
   "stock.preparedDemand.empty": "Для этого периода нет расходников с подходящей подготовкой.",

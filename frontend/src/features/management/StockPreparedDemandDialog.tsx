@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { stockApi, type StockUnit } from "../../api/stock";
+import { Button } from "../../components/ui/Button";
 import { Modal } from "../../components/ui/Modal";
 import { Select } from "../../components/ui/Select";
 import { ErrorState, LoadingState } from "../../components/ui/StateViews";
@@ -11,8 +12,11 @@ import { CursorButtons, stockCost } from "./StockForms";
 
 const horizons = [7, 14, 30];
 
-export function StockPreparedDemandDialog({ business, branch, branchName, onClose }: {
-  business: Id; branch: Id; branchName?: string; onClose: () => void;
+export type StockUsageHistory = { material: Id; name: string; from: string; through: string };
+
+export function StockPreparedDemandDialog({ business, branch, branchName, open, onOpenHistory, onClose }: {
+  business: Id; branch: Id; branchName?: string; open: boolean;
+  onOpenHistory: (history: StockUsageHistory) => void; onClose: () => void;
 }) {
   const { t, language } = useI18n();
   const [days, setDays] = useState(7);
@@ -21,13 +25,14 @@ export function StockPreparedDemandDialog({ business, branch, branchName, onClos
   const demand = useQuery({
     queryKey: ["stock", "prepared-demand", business, branch, days, after],
     queryFn: ({ signal }) => stockApi.preparedDemand(business, branch, days, after, signal),
+    enabled: open,
     staleTime: 0,
     retry: false,
   });
   const result = demand.data;
   const quantityWithUnit = (quantity: string, unit: StockUnit) => `${stockCost(quantity, language)} ${t(`stock.unit.${unit}`)}`;
 
-  return <Modal open title={t("stock.preparedDemand.title")} onClose={onClose} fitVisualViewport>
+  return <Modal open={open} title={t("stock.preparedDemand.title")} onClose={onClose} fitVisualViewport>
     <div className="space-y-3">
       {branchName && <p className="break-words text-sm font-semibold">{branchName}</p>}
       <p className="text-sm text-platforma-subtle">{t("stock.preparedDemand.source")}</p>
@@ -60,6 +65,11 @@ export function StockPreparedDemandDialog({ business, branch, branchName, onClos
                 {item.missing_records > 0 && <p className="text-xs text-platforma-subtle">
                   {t("stock.preparedDemand.missing", { count: item.missing_records })}
                 </p>}
+                {(item.history_issued_quantity !== null || item.history_returned_quantity !== null) && <Button type="button"
+                  variant="secondary" className="mt-2" onClick={() => onOpenHistory({ material: item.material, name: item.name,
+                    from: result.history_from, through: result.history_through })}>
+                  {t("stock.preparedDemand.historyOpen")}
+                </Button>}
               </div>
               <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1">
                 <dt>{t("stock.preparedDemand.knownPlan")}</dt>

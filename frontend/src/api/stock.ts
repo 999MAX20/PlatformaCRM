@@ -255,7 +255,8 @@ export const stockApi = {
   saveStorageInstruction: async (scope: StockCountScope, values: Omit<StockStorageInstruction, "revision"> & { expected_revision: number }, key: string) =>
     (await apiClient.post<StockStorageInstruction>(`${root}${scope.material}/storage-instruction/`,
       { business: scope.business, branch: scope.branch, ...values }, keyHeaders(key))).data,
-  history: async (business: Id, branch: Id, material: Id, filters: { before?: number; receipt?: Id; movement?: Id; purchase_prices?: boolean }, signal?: AbortSignal) =>
+  history: async (business: Id, branch: Id, material: Id, filters: { before?: number; receipt?: Id; movement?: Id;
+    purchase_prices?: boolean; usage_from?: string; usage_through?: string }, signal?: AbortSignal) =>
     (await apiClient.get<StockPage<StockMovement>>(`${root}${material}/history/`, { params: { business, branch, ...filters }, signal })).data,
   countLots: async (business: Id, branch: Id, material: Id, after: number, signal?: AbortSignal) =>
     (await apiClient.get<StockPage<StockLot & { receipt_id: Id }>>(`${root}${material}/lots/`, { params: { business, branch, after }, signal })).data,

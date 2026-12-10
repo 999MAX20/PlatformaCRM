@@ -11,6 +11,7 @@ import { Select } from "../../components/ui/Select";
 import { ErrorState, ForbiddenState, LoadingState } from "../../components/ui/StateViews";
 import { StatusNotice } from "../../components/ui/StatusNotice";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
+import { formatDate } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import { receiptDraftMaterialIds } from "../../lib/stockReceiptDraft";
 import type { Id } from "../../types";
@@ -21,7 +22,7 @@ import { StockExcessDialog } from "./StockExcessDialog";
 import { StockMaterialLabelDialog } from "./StockMaterialLabelDialog";
 import { StockMaterialReceiptDocuments } from "./StockMaterialReceiptDocuments";
 import { StockPurchaseSimulationDialog } from "./StockPurchaseSimulationDialog";
-import { StockPreparedDemandDialog } from "./StockPreparedDemandDialog";
+import { StockPreparedDemandDialog, type StockUsageHistory } from "./StockPreparedDemandDialog";
 import { StockCountDraftsDialog, StockCountReviewDialog } from "./StockCountDraftsDialog";
 import { StockReceiptPreviewDialog } from "./StockReceiptPreviewDialog";
 import { StockReceiptDraftQueueDialog } from "./StockReceiptDraftQueueDialog";
@@ -328,8 +329,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
     {editor?.kind === "count-review" && <StockCountReviewDialog business={business} branch={branch} timezone={timezone}
       branchName={branches.find(item => item.id === branch)?.name}
       onOpen={row => setEditor({ kind: "count-drafts", material: row.material, draft: row.id })} onClose={close} />}
-    {canViewPreparedDemand && editor?.kind === "prepared-demand" && <StockPreparedDemandDialog business={business} branch={branch}
-      branchName={branches.find(item => item.id === branch)?.name} onClose={close} />}
+    {canViewPreparedDemand && editor?.kind === "prepared-demand" && <PreparedDemandWithHistory business={business} branch={branch}
+      branchName={branches.find(item => item.id === branch)?.name} timezone={timezone} onClose={close} />}
     {canManage && editor?.kind === "barcode-receipt" && <StockBarcodeReceiptDialog business={business} branch={branch}
       onClose={close} onChoose={material => setEditor({ kind: "receipt", material })} />}
     {editor?.kind === "receipt-preview" && <StockReceiptPreviewDialog business={business} branch={branch}
@@ -344,26 +345,47 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
   </section>;
 }
 
-function StockHistory({ business, branch, branchName, timezone, materialId, materialName, target, purchasePrices, canViewFiles, canAddFiles, historical, onClose }: {
+function PreparedDemandWithHistory({ business, branch, branchName, timezone, onClose }: {
+  business: Id; branch: Id; branchName?: string; timezone?: string; onClose: () => void;
+}) {
+  const [history, setHistory] = useState<StockUsageHistory>();
+  return <>
+    <StockPreparedDemandDialog business={business} branch={branch} branchName={branchName} open={!history}
+      onOpenHistory={setHistory} onClose={onClose} />
+    {history && <StockHistory business={business} branch={branch} branchName={branchName} timezone={timezone}
+      materialId={history.material} materialName={history.name} usagePeriod={history} canAddFiles={false}
+      onClose={() => setHistory(undefined)} />}
+  </>;
+}
+
+function StockHistory({ business, branch, branchName, timezone, materialId, materialName, target, purchasePrices, canViewFiles, canAddFiles,
+  historical, usagePeriod, onClose }: {
   business: Id; branch: Id; timezone?: string; materialId: Id; materialName?: string;
   branchName?: string; purchasePrices?: boolean;
-  target?: { movement: Id; receipt?: Id }; canViewFiles?: boolean; canAddFiles: boolean; historical?: boolean; onClose: () => void;
+  target?: { movement: Id; receipt?: Id }; canViewFiles?: boolean; canAddFiles: boolean; historical?: boolean;
+  usagePeriod?: { from: string; through: string }; onClose: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const [cursors, setCursors] = useState([0]);
   const [lot, setLot] = useState<{ id: Id; code: string | null }>();
   const [receiptEditor, setReceiptEditor] = useState<{ kind: "expiry" | "lotCode" | "supplier" | "opening"; id: Id }>();
   const receipt = target?.receipt ?? lot?.id;
   const query = useQuery({
-    queryKey: ["stock", "history", business, branch, materialId, receipt, target?.movement, cursors.at(-1), purchasePrices],
+    queryKey: ["stock", "history", business, branch, materialId, receipt, target?.movement, cursors.at(-1), purchasePrices,
+      usagePeriod?.from, usagePeriod?.through],
     queryFn: ({ signal }) => stockApi.history(business, branch, materialId,
-      { before: cursors.at(-1) || undefined, receipt, movement: target?.movement, purchase_prices: purchasePrices || undefined }, signal),
+      { before: cursors.at(-1) || undefined, receipt, movement: target?.movement, purchase_prices: purchasePrices || undefined,
+        usage_from: usagePeriod?.from, usage_through: usagePeriod?.through }, signal),
+    staleTime: usagePeriod ? 0 : undefined,
     gcTime: purchasePrices ? 0 : undefined,
   });
   const name = materialName ?? query.data?.items[0]?.name;
   const title = t(purchasePrices ? "stock.purchasePrices.title" : "stock.history");
-  return <><Modal open title={name ? `${title} · ${name}` : title} onClose={onClose}>
-    {purchasePrices && branchName && <p className="mb-3 text-sm text-platforma-subtle">{branchName}</p>}
+  return <><Modal open title={name ? `${title} · ${name}` : title} onClose={onClose} fitVisualViewport={Boolean(usagePeriod)}>
+    {(purchasePrices || usagePeriod) && branchName && <p className="mb-3 text-sm text-platforma-subtle">{branchName}</p>}
+    {usagePeriod && <p className="mb-3 text-sm text-platforma-subtle">{t("stock.preparedDemand.historyPeriod", {
+      from: formatDate(usagePeriod.from, "UTC", language), through: formatDate(usagePeriod.through, "UTC", language),
+    })}</p>}
     {historical && <p className="mb-3 text-sm text-platforma-subtle">{t("stock.erpHistorical")}</p>}
     {target && receipt && <p className="mb-3 text-sm">{t("stock.receiptReference", { id: receipt })}</p>}
     {lot && <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -374,7 +396,9 @@ function StockHistory({ business, branch, branchName, timezone, materialId, mate
         {t("stock.allLotMovements")}
       </Button>
     </div>}
-    {query.isPending ? <LoadingState /> : query.error ? <ErrorState error={query.error} onReadRetry={() => query.refetch()} /> : <>
+    {usagePeriod && query.fetchStatus === "paused" ? <ErrorState inFlow message={t("actions.errorNetwork")} /> :
+      query.isPending || (usagePeriod && query.isFetching) ? <LoadingState /> :
+      query.error ? <ErrorState error={query.error} onReadRetry={() => query.refetch()} /> : <>
       {purchasePrices && !query.data?.items.length ? <p className="text-sm text-platforma-subtle">{t("stock.purchasePrices.empty")}</p> :
         <MovementList items={query.data?.items || []} timezone={timezone} materialId={materialId}
         receiptActions={item => purchasePrices ? <Link className="platforma-focus-ring inline-flex min-h-11 items-center underline underline-offset-4"
@@ -392,7 +416,7 @@ function StockHistory({ business, branch, branchName, timezone, materialId, mate
             onClick={() => setReceiptEditor({ kind: "opening", id: item.id })}>{t("stock.receiptOpening.action")}</Button>}
           {canViewFiles && <StockReceiptFiles business={business} receipt={item.id} canAdd={canAddFiles} />}
         </div> : null}
-        onLotHistory={target || lot || purchasePrices ? undefined : (id, code) => { setLot({ id, code }); setCursors([0]); }} />}
+        onLotHistory={target || lot || purchasePrices || usagePeriod ? undefined : (id, code) => { setLot({ id, code }); setCursors([0]); }} />}
       <CursorButtons cursors={cursors} next={query.data?.next ?? null} previousPage={() => setCursors(current => current.slice(0, -1))} nextPage={cursor => setCursors(current => [...current, cursor])} />
     </>}
   </Modal>

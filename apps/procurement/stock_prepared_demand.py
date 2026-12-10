@@ -5,7 +5,7 @@ from datetime import datetime, time, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from django.db.models import F, OuterRef, Q, Subquery, Sum
+from django.db.models import F, OuterRef, Subquery, Sum
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
@@ -47,15 +47,13 @@ class PreparedQuantity:
                 "known_shortfall_today": format(shortfall, ".3f") if shortfall is not None else None}
 
 
-def _with_usage_history(catalog, business, branch, since, until):
-    movements = StockMovement.objects.filter(branch=branch, material_id=OuterRef("pk"),
-        created_at__gte=since, created_at__lt=until).filter(
-            Q(appointment__isnull=True) | Q(appointment__business=business),
-        ).order_by().values("material_id")
-    issued = movements.filter(kind=StockMovement.Kinds.CONSUMPTION, previous__gt=F("quantity")).annotate(
+def _with_usage_history(catalog, business, branch, start, through):
+    movements = stock.usage_history_rows(StockMovement.objects.filter(branch=branch, material_id=OuterRef("pk")),
+                                         business, start, through).order_by().values("material_id")
+    issued = movements.filter(kind=StockMovement.Kinds.CONSUMPTION).annotate(
         total=Sum(F("previous") - F("quantity")),
     ).values("total")
-    returned = movements.filter(kind=StockMovement.Kinds.RETURN, quantity__gt=F("previous")).annotate(
+    returned = movements.filter(kind=StockMovement.Kinds.RETURN).annotate(
         total=Sum(F("quantity") - F("previous")),
     ).values("total")
     return catalog.annotate(history_issued=Subquery(issued), history_returned=Subquery(returned))
@@ -99,9 +97,9 @@ def prepared_demand(actor, business, branch, *, days, after):
     catalog = stock.with_numbered_quantity(catalog, business, branch, day=start)
     catalog = stock_transfers.with_visible_inbound_quantity(catalog, actor, business, branch, start)
     history_start = start - timedelta(days=days)
-    catalog = _with_usage_history(catalog, business, branch, datetime.combine(history_start, time.min, tzinfo=zone),
-                                  datetime.combine(start, time.min, tzinfo=zone))
+    history_through = start - timedelta(days=1)
+    catalog = _with_usage_history(catalog, business, branch, history_start, history_through)
     result = stock.page(catalog, lambda material: totals[material.pk].item(material))
     return result | {"from": start.isoformat(), "through": (until - timedelta(days=1)).isoformat(),
-                     "history_from": history_start.isoformat(), "history_through": (start - timedelta(days=1)).isoformat(),
+                     "history_from": history_start.isoformat(), "history_through": history_through.isoformat(),
                      "prepared": prepared, "unprepared": unprepared, "review": review}

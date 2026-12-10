@@ -1,4 +1,5 @@
 import csv
+from datetime import date
 from decimal import Decimal
 from io import StringIO
 
@@ -77,6 +78,18 @@ class HistoryScope(BranchScope):
     receipt = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
     movement = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
     purchase_prices = serializers.BooleanField(default=False)
+    usage_from = serializers.DateField(required=False)
+    usage_through = serializers.DateField(required=False)
+
+    def validate(self, data):
+        start, end = data.get("usage_from"), data.get("usage_through")
+        if start is None and end is None:
+            return data
+        if start in (None, date.min) or end in (None, date.max) or not 0 <= (end - start).days < 30:
+            raise serializers.ValidationError({"usage_through": "Send both usage dates in a range of up to 30 days."})
+        if "receipt" in data or "movement" in data or data["purchase_prices"]:
+            raise serializers.ValidationError({"usage_through": "Usage history cannot be combined with these filters."})
+        return data
 
 
 class LotsScope(BranchScope):
@@ -490,9 +503,10 @@ class StockViewSet(viewsets.GenericViewSet):
         data = validated(HistoryScope, request.query_params)
         actor, business, branch = self.scoped(data)
         stock.assert_catalog(actor, business, Actions.VIEW)
+        usage_period = (data["usage_from"], data["usage_through"]) if "usage_from" in data else None
         history = stock.material_history(actor, business, branch, pk, data.get("before"),
                                          receipt_id=data.get("receipt"), movement_id=data.get("movement"),
-                                         purchase_prices=data["purchase_prices"])
+                                         purchase_prices=data["purchase_prices"], usage_period=usage_period)
         return Response(history, headers={"Cache-Control": "private, no-store"})
 
     @action(detail=True, methods=["post"], url_path="manufacturer")

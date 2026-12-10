@@ -1,4 +1,5 @@
 """Internal inventory. All quantity changes append to a branch-scoped ledger."""
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -427,13 +428,31 @@ def lot_allocations_for_history(row, can_see_cost=False):
     ]
 
 
-def material_history(actor, business, branch, material_id, before, *, receipt_id=None, movement_id=None, purchase_prices=False):
+def usage_history_rows(rows, business, start, through):
+    zone = ZoneInfo(business.timezone)
+    return rows.filter(
+        created_at__gte=datetime.combine(start, time.min, tzinfo=zone),
+        created_at__lt=datetime.combine(through + timedelta(days=1), time.min, tzinfo=zone),
+    ).filter(Q(appointment__isnull=True) | Q(appointment__business=business)).filter(
+        Q(kind=StockMovement.Kinds.CONSUMPTION, previous__gt=F("quantity")) |
+        Q(kind=StockMovement.Kinds.RETURN, quantity__gt=F("previous")),
+    )
+
+
+def material_history(actor, business, branch, material_id, before, *, receipt_id=None, movement_id=None,
+                     purchase_prices=False, usage_period=None):
     from .stock_transfers import receipt_origins
 
     if purchase_prices and not receipt_cost_visible(actor, business):
         raise PermissionDenied("Financial access is required for purchase prices.")
+    if usage_period is not None:
+        assert_internal_authority(business)
+        if not prepared_demand_allowed(actor, business):
+            raise PermissionDenied()
     material = get_object_or_404(StockMaterial, business=business, pk=material_id)
     rows = StockMovement.objects.filter(branch=branch, material=material).select_related("material", "actor")
+    if usage_period is not None:
+        rows = usage_history_rows(rows, business, *usage_period)
     if purchase_prices:
         rows = rows.filter(kind=StockMovement.Kinds.RECEIPT)
     allocations = None

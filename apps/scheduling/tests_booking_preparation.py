@@ -294,9 +294,31 @@ class BookingPreparationTests(TestCase):
                          ("5.000", "4.000", "1.000"))
         wider, = self.api.get(url, scope | {"days": 14}).data["items"]
         self.assertEqual((wider["history_issued_quantity"], wider["history_returned_quantity"]), ("6.000", "1.000"))
+
+        history_url = f"/api/stock/{self.material.pk}/history/"
+        history_filters = scope | {"usage_from": report.data["history_from"], "usage_through": report.data["history_through"]}
+        history = self.api.get(history_url, history_filters)
+        self.assertEqual(history.status_code, 200, history.data)
+        self.assertEqual(history["Cache-Control"], "private, no-store")
+        returned_row, issued_row = history.data["items"]
+        self.assertEqual((returned_row["kind"], Decimal(returned_row["delta"])),
+                         (kinds.RETURN, Decimal(line["history_returned_quantity"])))
+        self.assertEqual((issued_row["id"], issued_row["kind"], Decimal(issued_row["delta"])),
+                         (source.movement_id, kinds.CONSUMPTION, -Decimal(line["history_issued_quantity"])))
+        self.assertEqual(self.api.get(history_url, history_filters | {"before": returned_row["id"]}).data["items"], [issued_row])
+        self.assertEqual(self.api.get(history_url, scope | {"usage_from": report.data["history_from"]}).status_code, 400)
+        self.assertEqual(self.api.get(history_url, history_filters | {"receipt": receipt.pk}).status_code, 400)
+
         self.api.force_authenticate(self.recipient)
         self.assertEqual(self.api.get(url, business | {"branch": south.pk}).status_code, 404)
+        self.assertEqual(self.api.get(history_url, history_filters | {"branch": south.pk}).status_code, 404)
         self.assertEqual(self.api.get(url, scope).data, report.data)
+        self.assertEqual(self.api.get(history_url, history_filters).status_code, 200)
+        member = BusinessMember.objects.get(business=self.business, user=self.recipient)
+        member.crm_access["appointments"]["view"] = "own"
+        member.save(update_fields=["crm_access"])
+        self.assertEqual(self.api.get(history_url, history_filters).status_code, 403)
+        self.assertEqual(self.api.get(history_url, scope).status_code, 200)
         self.assertEqual({model: model.objects.count() for model in models}, before)
 
     @override_settings(MEDICAL_DATA_KEYS={"test": key(7)}, MEDICAL_DATA_ACTIVE_KEY_ID="test", MEDICAL_IDENTITY_INDEX_KEY=key(8))

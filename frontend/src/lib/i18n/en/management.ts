@@ -111,6 +111,7 @@ export const management = {
   "stock.preparedDemand.historyIssued": "Issued in the stock ledger",
   "stock.preparedDemand.historyReturned": "Returned in the stock ledger",
   "stock.preparedDemand.historyNoRecord": "No records",
+  "stock.preparedDemand.historyOpen": "Show movements",
   "stock.preparedDemand.shortfallToday": "Known plan not covered",
   "stock.preparedDemand.missing": "Appointments without a quantity: {count}",
   "stock.preparedDemand.empty": "There are no supplies with applicable preparation for this period.",
