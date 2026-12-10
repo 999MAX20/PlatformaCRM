@@ -33,6 +33,7 @@ export const settings: Record<string, string> = {
   "settings.employeeMatrix.action.payments.view": "Просматривать оплаты",
   "settings.employeeMatrix.action.payments.create": "Принимать оплату",
   "settings.employeeMatrix.action.payments.manage": "Управлять оплатами",
+  "settings.employeeMatrix.action.payments.post_expense": "Регистрировать расходы из кассы",
   "settings.dentalAccess.details": "Точечные права",
   "settings.dentalAccess.detailsHelp": "Действия доступны в пределах основных прав и области записей.",
   "settings.dentalAccess.detail.reschedule": "Переносить приёмы",

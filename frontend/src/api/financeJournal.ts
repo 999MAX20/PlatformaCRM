@@ -3,13 +3,13 @@ import type { Id } from "../types";
 import type { AnalyticsPeriod } from "../types/analyticsWorkspace";
 
 const rowKinds = [
-  "receipt", "refund", "charge", "booked_charge", "plan_charge", "plan_charge_reversal", "allocation", "allocation_reversal",
+  "receipt", "refund", "expense", "charge", "booked_charge", "plan_charge", "plan_charge_reversal", "allocation", "allocation_reversal",
 ] as const;
 export const journalKinds = [...rowKinds, "charges", "accruals"] as const;
 export type JournalFilters = AnalyticsPeriod & { branch?: string; kind?: typeof journalKinds[number]; fact?: string; author_id?: string };
 export type JournalRow = {
   id: Id; kind: typeof rowKinds[number]; amount: string; branch: Id | null; visit: Id | null; client: Id | null;
-  source: "payment" | "calculation" | "booking_basis" | "plan_step" | "correction" | "allocation";
+  source: "payment" | "expense" | "calculation" | "booking_basis" | "plan_step" | "correction" | "allocation";
   source_id: Id; source_date: string; posting_date: string;
   author_id?: Id | null; author_name?: string | null;
 };

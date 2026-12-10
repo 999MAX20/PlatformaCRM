@@ -127,6 +127,8 @@ function PeriodReportPanel({ business, user, period, periods, canManage, busy, e
         <dt className="text-sm text-platforma-subtle">{t(`financePeriods.${metric}`)}</dt>
         <dd className="font-semibold tabular-nums">{period.report.count ? formatMoney(period.report[metric], "KZT", language) : "—"}</dd>
       </div>)}
+      {period.report.expenses && <div><dt>{t("financeCashflow.expenses")}</dt>
+        <dd className="font-semibold tabular-nums">{formatMoney(period.report.expenses, "KZT", language)}</dd></div>}
     </dl>
     {period.report.count > 0 && <PeriodFacts business={business} user={user} period={period} />}
     {error != null && !unreconciled && <ErrorState error={error} action={<Button variant="secondary" onClick={onRefresh}>{t("analyticsWorkspace.refresh")}</Button>} />}
@@ -167,7 +169,7 @@ function PeriodReportPanel({ business, user, period, periods, canManage, busy, e
 }
 
 const factKinds: Record<string, string> = {
-  receipt: "payments.receipt", refund: "payments.refundKind",
+  receipt: "payments.receipt", refund: "payments.refundKind", expense: "financeCashflow.expense",
   charge: "finance.accrualRegister.charge", booked_charge: "finance.accrualRegister.booked_charge",
   plan_charge: "finance.accrualRegister.plan_charge", plan_charge_reversal: "finance.accrualRegister.plan_charge_reversal",
   allocation: "financePeriods.allocations", allocation_reversal: "finance.accrualRegister.reversedAllocation",

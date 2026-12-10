@@ -49,6 +49,7 @@ class Actions:
     CANCEL = "cancel"
     RESCHEDULE = "reschedule"
     REFUND = "refund"
+    POST_EXPENSE = "post_expense"
     VIEW_NOTES = "view_notes"
     EDIT_NOTES = "edit_notes"
 
@@ -83,7 +84,7 @@ OWNERSHIP_FIELDS = (
 CLINIC_SETTINGS_RESOURCES = {Resources.CLINIC_SCHEDULE, Resources.CLINIC_SERVICES, Resources.CLINIC_MESSAGES}
 
 PERMISSION_CATALOG = {
-    Resources.PAYMENTS: [Actions.VIEW, Actions.CREATE, Actions.MANAGE],
+    Resources.PAYMENTS: [Actions.VIEW, Actions.CREATE, Actions.MANAGE, Actions.POST_EXPENSE],
     Resources.CLIENTS: [Actions.VIEW, Actions.CREATE, Actions.UPDATE, Actions.DELETE],
     Resources.LEADS: [Actions.VIEW, Actions.CREATE, Actions.UPDATE, Actions.DELETE, "assign", "auto_assign"],
     Resources.DEALS: [Actions.VIEW, Actions.CREATE, Actions.UPDATE, Actions.DELETE, "assign"],

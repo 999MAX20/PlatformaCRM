@@ -166,7 +166,8 @@ function JournalWorkspace({ business, user, canViewPayments }: { business: Busin
         <ul className="divide-y divide-platforma-border border-t border-platforma-border">
           {rows.map(row => {
             const branch = data.branches.find(branch => branch.id === row.branch)?.name;
-            const to = row.client ? canViewPayments && `/app/payments?client=${row.client}&payment=${row.source_id}` : row.visit && `/app/appointments/${row.visit}`;
+            const to = row.source === "expense" ? `/app/finance/expenses/drafts?expense=${row.source_id}`
+              : row.client ? canViewPayments && `/app/payments?client=${row.client}&payment=${row.source_id}` : row.visit && `/app/appointments/${row.visit}`;
             return <li key={row.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 py-2.5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,.8fr)_minmax(0,1.1fr)_minmax(9rem,auto)]">
               <h3 className="min-w-0 break-words font-semibold">{t(`financeJournal.${row.kind}`)} №{row.id}</h3>
               <p className="col-start-2 row-start-1 text-right font-semibold tabular-nums lg:col-start-4">{formatMoney(row.amount, data.currency, language)}</p>
@@ -179,7 +180,7 @@ function JournalWorkspace({ business, user, canViewPayments }: { business: Busin
                 <div className="lg:flex lg:flex-wrap lg:items-baseline lg:gap-x-3">
                   <p className="text-sm">{t(`financeJournal.source.${row.source}`, { id: row.source_id })}</p>
                   {to && <Link className={`${linkStyle} lg:min-h-8`} to={to}>
-                    {t(row.client ? "financeCashflow.paymentJournal" : "financeMaterialCosts.openVisit")}
+                    {t(row.source === "expense" ? "financeExpenses.open" : row.client ? "financeCashflow.paymentJournal" : "financeMaterialCosts.openVisit")}
                   </Link>}
                 </div>
                 {row.author_id !== undefined && <p className="text-sm text-platforma-subtle">

@@ -14,7 +14,7 @@ from apps.branches.access import accessible_branches
 from apps.businesses.access import Actions, Resources, can
 from apps.businesses.models import RolePermission
 from apps.core.csv_safety import safe_csv_cell
-from .cashflow_report import CONFIRMED_COVERAGE, cashflow_row, cashflow_totals, confirmed_cashflow_facts
+from .cashflow_report import CONFIRMED_COVERAGE, EXPENSE, cashflow_row, cashflow_totals, confirmed_cashflow_facts
 from .models import Payment
 
 
@@ -71,7 +71,7 @@ def export_cashflow_job(business, actor, parameters):
     selection, _ = confirmed_cashflow_facts(business, start=start, end=end, branch=branch,
         method=parameters.get("method"), doctor_id=parameters.get("doctor_id"),
         registrar_id=parameters.get("registrar_id"), show_registrar=show_registrar, include_details=True)
-    amounts = {Payment.Kinds.RECEIPT: Decimal(0), Payment.Kinds.REFUND: Decimal(0)}
+    amounts = {Payment.Kinds.RECEIPT: Decimal(0), Payment.Kinds.REFUND: Decimal(0), EXPENSE: Decimal(0)}
 
     def rows():
         for index, fact in enumerate(selection[:limit + 1].iterator(chunk_size=2000), start=1):
@@ -87,7 +87,7 @@ def export_cashflow_job(business, actor, parameters):
     fields = FIELDS + (REGISTRAR_FIELDS if show_registrar else ())
     response = _csv(payload, fields, bom=True)
     return response, {
-        **cashflow_totals(amounts[Payment.Kinds.RECEIPT], amounts[Payment.Kinds.REFUND]),
+        **cashflow_totals(amounts[Payment.Kinds.RECEIPT], amounts[Payment.Kinds.REFUND], amounts[EXPENSE]),
         "currency": business.currency,
         "sha256": hashlib.sha256(response.content).hexdigest(),
     }
@@ -121,6 +121,8 @@ def _xlsx(payload, fields, group, totals):
     summary.append(("movements", len(payload["rows"])))
     for key in ("opening", "receipts", "refunds", "net", "closing"):
         summary.append((key, xlsx_amount_cell(summary, totals[key])))
+    if "expenses" in totals:
+        summary.append(("expenses", xlsx_amount_cell(summary, totals["expenses"])))
 
     movements = workbook.create_sheet("Movements")
     movements.freeze_panes = "A2"

@@ -73,6 +73,7 @@ function ShiftAmounts({ value, countedAt }: { value: CashflowShiftCheck; counted
       title={t(`financeCashflow.shiftState.${value.state}`)} />
     <p className="text-sm text-platforma-subtle">{t("financeCashflow.shiftCountedAt", { date: countedAt })}</p>
     <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      {value.expenses && <div><dt>{t("financeCashflow.expenses")}</dt><dd className="font-semibold tabular-nums">{formatMoney(value.expenses, value.currency, language)}</dd></div>}
       {amounts.map(([key, label]) => <div key={key} className="min-w-0">
         <dt className="text-sm text-platforma-subtle">{t(label)}</dt>
         <dd className="break-words font-semibold tabular-nums">

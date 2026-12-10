@@ -11,6 +11,7 @@ KINDS = FinancialEvent.Kinds
 SOURCES = {
     KINDS.RECEIPT: ("payment", "payment_id"),
     KINDS.REFUND: ("payment", "payment_id"),
+    KINDS.EXPENSE: ("expense", "expense_id"),
     KINDS.CHARGE: ("calculation", "calculation_id"),
     KINDS.BOOKED_CHARGE: ("booking_basis", "booking_basis_id"),
     KINDS.PLAN_CHARGE: ("plan_step", "plan_step_id"),
@@ -24,6 +25,7 @@ JOURNAL_GROUPS = {"charges": ACCRUAL_KINDS, "accruals": (*ACCRUAL_KINDS, ACCRUAL
 def posted_journal_facts(business, *, start, end, branch):
     own_sources = (
         Q(kind__in=(KINDS.RECEIPT, KINDS.REFUND), payment__business=business, payment__client__business=business)
+        | Q(kind=KINDS.EXPENSE, expense__business=business, expense__branch_id=F("branch_id"), expense__posted_shift__isnull=False)
         | Q(kind=KINDS.CHARGE, calculation__appointment__business=business)
         | Q(kind=KINDS.BOOKED_CHARGE, booking_basis__appointment__business=business)
         | Q(kind=KINDS.PLAN_CHARGE, plan_step__plan__business=business, plan_step__appointment__business=business)

@@ -86,7 +86,7 @@ def _report(period, rows):
         "charges": format(sum(totals[kind] for kind in ACCRUAL_KINDS) - totals[ACCRUAL_REVERSAL], ".2f"),
         "allocations": format(totals[FinancialEvent.Kinds.ALLOCATION] - totals[FinancialEvent.Kinds.ALLOCATION_REVERSED], ".2f"),
         "revision": canonical_request_hash([period.business_id, period.pk, period.start, period.end, rows]),
-    }
+    } | ({"expenses": format(totals[FinancialEvent.Kinds.EXPENSE], ".2f")} if totals[FinancialEvent.Kinds.EXPENSE] else {})
 
 
 def preview_report(period):

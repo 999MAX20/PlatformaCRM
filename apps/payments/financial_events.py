@@ -104,6 +104,14 @@ def record_recognized_visit_event(calculation):
     ))
 
 
+def record_cash_expense_event(expense, *, actor, occurred_at):
+    return FinancialEvent.objects.create(expense=expense, **_snapshot(
+        expense.business, branch=expense.branch, currency=expense.currency, occurred_at=occurred_at,
+        kind=FinancialEvent.Kinds.EXPENSE, amount=expense.amount, actor=actor,
+        correlation_id=f"cash-expense:{expense.pk}",
+    ))
+
+
 def record_plan_allocation_event(allocation):
     receipt, terms, visit = allocation.receipt, allocation.terms, allocation.appointment
     business = terms.plan.business

@@ -21,7 +21,7 @@ LABELS = {
         "title": "Поступления и возвраты", "period": "Период", "group": "Группа",
         "columns": ("Дата", "Источник", "Филиал", "Способ", "Участники", "Сумма", "Статус чека"),
         "summary": ("Поступления", "Возвраты", "Чистое движение", "Операций"),
-        "kinds": {"receipt": "Поступление", "refund": "Возврат"},
+        "kinds": {"receipt": "Поступление", "refund": "Возврат", "expense": "Расход"},
         "methods": {"cash": "Наличные", "card": "Карта", "transfer": "Перевод", "other": "Другой"},
         "doctor": "Специалист", "registrar": "Зарегистрировал", "fact": "Факт",
         "source_date": "Исходная дата", "unknown": "Неизвестен",
@@ -30,7 +30,7 @@ LABELS = {
         "title": "Түсімдер мен қайтарымдар", "period": "Кезең", "group": "Топ",
         "columns": ("Күні", "Дереккөз", "Филиал", "Тәсіл", "Қатысушылар", "Сома", "Чек күйі"),
         "summary": ("Түсімдер", "Қайтарымдар", "Таза қозғалыс", "Операциялар"),
-        "kinds": {"receipt": "Түсім", "refund": "Қайтарым"},
+        "kinds": {"receipt": "Түсім", "refund": "Қайтарым", "expense": "Шығыс"},
         "methods": {"cash": "Қолма-қол", "card": "Карта", "transfer": "Аударым", "other": "Басқа"},
         "doctor": "Маман", "registrar": "Тіркеген", "fact": "Факт",
         "source_date": "Бастапқы күн", "unknown": "Белгісіз",
@@ -39,7 +39,7 @@ LABELS = {
         "title": "Receipts and refunds", "period": "Period", "group": "Group",
         "columns": ("Date", "Source", "Branch", "Method", "People", "Amount", "Fiscal receipt"),
         "summary": ("Receipts", "Refunds", "Net movement", "Movements"),
-        "kinds": {"receipt": "Receipt", "refund": "Refund"},
+        "kinds": {"receipt": "Receipt", "refund": "Refund", "expense": "Expense"},
         "methods": {"cash": "Cash", "card": "Card", "transfer": "Transfer", "other": "Other"},
         "doctor": "Specialist", "registrar": "Recorded by", "fact": "Fact",
         "source_date": "Source date", "unknown": "Unknown",
@@ -92,6 +92,8 @@ def render_cashflow_pdf(payload, *, totals, group, language):
         labels["summary"], (*(_money(totals[key]) for key in ("receipts", "refunds", "net")), len(payload["rows"])),
         strict=True,
     ))
+    if "expenses" in totals:
+        summary += f' · {labels["kinds"]["expense"]} {_money(totals["expenses"])}'
     story = [Paragraph(labels["title"], title), Spacer(1, 2 * mm), Paragraph(meta, regular),
              Spacer(1, 3 * mm), Paragraph(summary, bold), Spacer(1, 4 * mm)]
 
@@ -101,7 +103,7 @@ def render_cashflow_pdf(payload, *, totals, group, language):
         date = _line(row["posting_date"])
         if row["source_date"] != row["posting_date"]:
             date += f'<br/>{labels["source_date"]} {_line(row["source_date"])}'
-        operation = f'{labels["kinds"][row["kind"]]} #{row["payment"]}<br/>{labels["fact"]} #{row["id"]}'
+        operation = f'{labels["kinds"][row["kind"]]} #{row.get("expense") or row["payment"]}<br/>{labels["fact"]} #{row["id"]}'
         people = []
         if row["doctor_id"] is not None:
             doctor = row["doctor_name"] or f'#{row["doctor_id"]}'

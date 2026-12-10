@@ -26,6 +26,7 @@ class ExpenseOptions(PeriodScope):
 class DraftScope(PeriodScope):
     branch = serializers.IntegerField(min_value=1, max_value=MAX_ID, required=False)
     before = serializers.IntegerField(min_value=1, max_value=MAX_ID, required=False)
+    expense = serializers.IntegerField(min_value=1, max_value=MAX_ID, required=False)
 
 
 class CategoryInput(PeriodScope):
@@ -44,6 +45,25 @@ class ExpenseDraftInput(ExpenseOptions):
     def validate(self, data):
         if (data.get("cash") is None) == (data.get("account") is None):
             raise ValidationError({"account": "Select one account or one cash register."})
+        return data
+
+
+class CashExpenseScope(PeriodScope):
+    shift = serializers.IntegerField(min_value=1, max_value=MAX_ID)
+
+
+class CashExpenseInput(CashExpenseScope):
+    revision = serializers.IntegerField(min_value=1, max_value=MAX_ID)
+    draft = serializers.IntegerField(min_value=1, max_value=MAX_ID, required=False)
+    title = serializers.CharField(max_length=160, required=False)
+    category = serializers.IntegerField(min_value=1, max_value=MAX_ID, required=False)
+    amount = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"), required=False)
+    evidence = serializers.CharField(max_length=300, required=False)
+
+    def validate(self, data):
+        fields = {"title", "category", "amount", "evidence"} & data.keys()
+        if ("draft" in data and fields) or ("draft" not in data and len(fields) != 4):
+            raise ValidationError("Select an existing draft or fill in all expense fields.")
         return data
 
 
@@ -86,3 +106,14 @@ class FinanceExpenseDraftViewSet(viewsets.GenericViewSet):
     def create(self, request):
         actor, business, data = self.scope(ExpenseDraftInput)
         return self.command(actor, business, data, "create", finance_expenses.create_draft)
+
+    @action(detail=False, methods=["get", "post"], url_path="cash")
+    def cash(self, request):
+        reading = request.method == "GET"
+        form = CashExpenseScope(data=request.query_params) if reading else CashExpenseInput(data=request.data)
+        form.is_valid(raise_exception=True)
+        data = dict(form.validated_data)
+        business, shift = finance_expenses.expense_shift(request.user, data.pop("business"), data["shift"])
+        if reading:
+            return Response(finance_expenses.cash_options(business, shift), headers=NO_STORE)
+        return self.command(request.user, business, data, "post_cash", finance_expenses.post_cash_expense)

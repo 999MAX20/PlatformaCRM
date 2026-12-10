@@ -1,8 +1,9 @@
 from datetime import timedelta
+from decimal import Decimal
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from apps.analytics.tests_manual_finance import SelectedFinancialSourceFixtures
@@ -10,7 +11,7 @@ from apps.branches.models import Branch, BranchAccess
 from apps.businesses.models import BusinessMember
 from apps.core.models import AuditLog
 
-from .cash_models import CashRegister
+from .cash_models import CashRegister, CashShift
 from .finance_account_models import FinanceAccount
 from .finance_expense_models import ExpenseCategory, FinanceExpenseDraft
 from .models import FinancialEvent, Payment
@@ -67,6 +68,20 @@ class FinanceExpenseDraftTests(SelectedFinancialSourceFixtures, TestCase):
         self.assertFalse(Payment.objects.exists())
         self.assertFalse(FinancialEvent.objects.exists())
 
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_records_already_paid_cash_expense_without_an_approval_threshold(self):
+        self.business.business_type = "dentistry"
+        self.business.save(update_fields=["business_type"])
+        shift = CashShift.objects.create(register=self.cash, opened_by=self.owner, opening_amount=Decimal("1000.00"))
+        body = self.scope | {"shift": shift.pk, "revision": 1, "title": "Оборудование", "category": self.request["category"],
+                             "amount": "5000000.00", "evidence": "Учебная квитанция"}
+        response = self.api.post(self.url + "cash/", body, format="json", HTTP_IDEMPOTENCY_KEY=uuid4().hex)
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["state"], "posted")
+        self.assertEqual(FinancialEvent.objects.get().amount, Decimal("5000000.00"))
+        detail = self.api.get(f"/api/cash-shifts/{shift.pk}/", self.scope).data
+        self.assertEqual(Decimal(detail["expected_amount"]), Decimal("-4999000.00"))
+
     def test_invalid_accounts_foreign_categories_and_dates_are_rejected(self):
         foreign_category = ExpenseCategory.objects.create(business=self.other_business, name="Foreign", name_key="foreign")
         foreign_branch = Branch.objects.create(business=self.other_business, name="Foreign branch")
@@ -112,3 +127,50 @@ class FinanceExpenseDraftTests(SelectedFinancialSourceFixtures, TestCase):
         self.assertEqual(self.category("доставка").status_code, 400)
         self.assertEqual(ExpenseCategory.objects.filter(business=self.business, name_key="доставка").count(), 1)
         self.assertEqual(AuditLog.objects.filter(business=self.business, metadata__kind="expense_category").count(), 2)
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_posts_cash_expense_once_and_reconciles_the_shift(self):
+        self.business.business_type = "dentistry"
+        self.business.save(update_fields=["business_type"])
+        shift = CashShift.objects.create(register=self.cash, opened_by=self.owner, opening_amount=Decimal("2000.00"))
+        member = BusinessMember.objects.create(business=self.business, user=self.other_owner, role="admin", crm_access={
+            **{resource: {"view": "business"} for resource in ("payments", "clients", "billing")},
+        })
+        grant = BranchAccess.objects.create(member=member)
+        grant.branches.add(self.branch)
+        draft = self.create()
+        self.assertEqual(draft.status_code, 201, draft.data)
+        request = self.scope | {"shift": shift.pk, "revision": 1, "draft": draft.data["id"]}
+        key = uuid4().hex
+        url = self.url + "cash/"
+        self.api.force_authenticate(self.other_owner)
+        self.assertEqual(self.api.post(url, request, format="json", HTTP_IDEMPOTENCY_KEY=key).status_code, 403)
+        member.crm_access["payments"]["post_expense"] = "business"
+        member.save(update_fields=["crm_access"])
+        posted = self.api.post(url, request, format="json", HTTP_IDEMPOTENCY_KEY=key)
+        self.assertEqual(posted.status_code, 201, posted.data)
+        self.assertEqual(posted.data["state"], "posted")
+        grant.branches.set([self.second_branch])
+        self.assertEqual(self.api.post(url, request, format="json", HTTP_IDEMPOTENCY_KEY=key).status_code, 404)
+        grant.branches.set([self.branch])
+        self.assertEqual(self.api.post(url, request, format="json", HTTP_IDEMPOTENCY_KEY=key).data, posted.data)
+        self.api.force_authenticate(self.owner)
+        self.assertEqual(self.api.post(url, request | {"revision": 2}, format="json", HTTP_IDEMPOTENCY_KEY=uuid4().hex).status_code, 409)
+        detail = self.api.get(f"/api/cash-shifts/{shift.pk}/", self.scope).data
+        self.assertEqual((detail["expenses"], detail["expected_amount"], detail["revision"]), ("1500.25", "499.75", 2))
+        self.assertEqual(detail["posted_expenses"][0]["id"], draft.data["id"])
+        close = self.api.post(f"/api/cash-shifts/{shift.pk}/count/", self.scope | {"revision": 2, "counted_amount": "499.75"},
+                              format="json", HTTP_IDEMPOTENCY_KEY=uuid4().hex)
+        self.assertEqual(close.status_code, 200, close.data)
+        scope = self.scope | {"start": self.today, "end": self.today, "branch": self.branch.pk}
+        report_url = "/api/analytics/reports/cashflow/"
+        report = self.api.get(report_url, scope).data
+        self.assertEqual((report["totals"]["expenses"], report["totals"]["net"]), ("1500.25", "-1500.25"))
+        self.assertEqual(report["rows"][0]["id"], posted.data["fact"])
+        check = self.api.get(report_url + "cash-shift-check/", scope | {"shift": shift.pk})
+        self.assertEqual((check.data["state"], check.data["closing"]), ("balanced", "499.75"))
+        journal = self.api.get("/api/analytics/reports/finance-journal/", scope | {"kind": "expense"}).data
+        self.assertEqual(journal["rows"][0]["source_id"], draft.data["id"])
+        self.assertEqual(FinancialEvent.objects.get().actor, self.other_owner)
+        self.assertEqual(FinancialEvent.objects.count(), 1)
+        self.assertFalse(Payment.objects.exists())

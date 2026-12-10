@@ -154,6 +154,7 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
   const money = (amount: string | null) => daily ? exactMoney(amount) : amount === null ? "—" : formatMoney(amount, data?.currency, language);
   const methodsToday = new Map<CashflowMethod, { receipt: bigint; refund: bigint }>();
   if (daily && data?.state === "ready") for (const row of data.rows) {
+    if (row.kind === "expense") continue;
     const subtotal = methodsToday.get(row.method) ?? { receipt: 0n, refund: 0n };
     subtotal[row.kind] += BigInt(row.amount.replace(".", ""));
     methodsToday.set(row.method, subtotal);
@@ -175,9 +176,9 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
     return [{ value: "", label: t("common.all") }, ...options];
   };
   const totals = (values: CashflowTotals, fields: (keyof CashflowTotals)[]) => <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
-    {fields.map(key => <div key={key} className="min-w-0">
+    {fields.filter(key => values[key] !== undefined).map(key => <div key={key} className="min-w-0">
       <dt className="text-sm text-platforma-subtle">{t(`financeCashflow.${key}`)}</dt>
-      <dd className="font-semibold tabular-nums break-words">{money(values[key])}</dd>
+      <dd className="font-semibold tabular-nums break-words">{money(values[key] ?? null)}</dd>
     </div>)}
   </dl>;
   const exportButtons = (revision: string, selected?: string) => <div className="flex flex-wrap gap-2">
@@ -276,7 +277,7 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
     {data?.state === "ready" && <>
       <div className={daily && pilot.cash && filters.branch !== "unassigned" ? "grid min-w-0 gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]" : undefined}>
       <Surface as="section" padding="md" className="space-y-3">
-        {totals(data.totals, daily ? ["receipts", "refunds", "net"] : ["opening", "receipts", "refunds", "net", "closing"])}
+        {totals(data.totals, daily ? ["receipts", "refunds", "expenses", "net"] : ["opening", "receipts", "refunds", "expenses", "net", "closing"])}
         {daily && methodsToday.size > 0 ? <details>
           <summary className="platforma-focus-ring flex min-h-11 cursor-pointer list-none items-center text-sm font-medium underline">
             {t("financePilot.methods")}
@@ -319,14 +320,14 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
             options={[{ value: "", label: t("common.all") }, ...data.groups.map(item => ({ value: item.date, label: date(item.date) }))]}
             onChange={event => { setGroup(event.target.value); setPage(1); download.reset(); }} />}
           {selectedGroup && <div className="space-y-3">
-            {totals(selectedGroup, ["receipts", "refunds", "net"])}
+            {totals(selectedGroup, ["receipts", "refunds", "expenses", "net"])}
             {exportButtons(selectedGroup.revision, selectedGroup.date)}
           </div>}
           <ul className="divide-y divide-platforma-border border-t border-platforma-border">
             {rows.map(row => <li key={row.id} className="grid gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto]">
               <div className="min-w-0 break-words">
-                {daily && <p className="text-sm">{t("financePilot.patient", { id: row.client })}</p>}
-                <p className="font-semibold">{t(`financeCashflow.${row.kind}`)} #{row.payment}</p>
+                {daily && row.client !== null && <p className="text-sm">{t("financePilot.patient", { id: row.client })}</p>}
+                <p className="font-semibold">{t(`financeCashflow.${row.kind}`)} #{row.expense ?? row.payment}</p>
                 <p className="text-sm text-platforma-subtle">{date(row.posting_date)} · {method(row.method)} · {
                   data.branches.find(item => item.id === row.branch)?.name ?? t("financeReconciliation.noBranch")}</p>
                 {row.source_date !== row.posting_date && <p className="text-sm text-platforma-subtle">
@@ -338,14 +339,16 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
                 {row.registrar_name && <p className="text-sm text-platforma-subtle">
                   {t("financeCashflow.registrar")} · {row.registrar_name}
                 </p>}
-                {!daily && row.fiscal_status === "unknown" &&
+                {!daily && row.kind !== "expense" && row.fiscal_status === "unknown" &&
                   <p className="text-sm text-platforma-subtle">{t("financeCashflow.unknownFiscalStatus")}</p>}
+                {row.expense ? <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+                  to={`/app/finance/expenses/drafts?expense=${row.expense}`}>{t("financeExpenses.open")}</Link> : row.payment &&
                 <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
                   to={`/app/payments?client=${row.client}&payment=${row.payment}`}>
                   {t("financeReconciliation.openPayment", { id: row.payment })}
-                </Link>
+                </Link>}
               </div>
-              <p className="font-semibold tabular-nums">{money(row.kind === "refund" ? `-${row.amount}` : row.amount)}</p>
+              <p className="font-semibold tabular-nums">{money(row.kind === "receipt" ? row.amount : `-${row.amount}`)}</p>
             </li>)}
           </ul>
           {filtered.length > 10 && <CrmPagination compact shown={rows.length} total={filtered.length} page={page}

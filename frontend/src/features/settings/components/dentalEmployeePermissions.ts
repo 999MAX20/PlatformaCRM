@@ -10,7 +10,7 @@ function rows(resource: string, ...actions: string[]): Row[] {
 const groups: Group[] = [
   { id: "appointments", actions: rows("appointments", "view", "create", "update", "reschedule", "cancel", "delete") },
   { id: "clients", actions: rows("clients", "view", "create", "update", "view_notes", "edit_notes", "delete") },
-  { id: "payments", actions: [...rows("payments", "view", "create", "manage", "refund"), ...rows("sensitive_fields", "view_all")] },
+  { id: "payments", actions: [...rows("payments", "view", "create", "manage", "refund", "post_expense"), ...rows("sensitive_fields", "view_all")] },
   { id: "leads", actions: rows("leads", "view", "update", "create", "assign", "auto_assign", "delete") },
   { id: "conversations", actions: rows("conversations", "view", "create", "update", "manage", "assign", "auto_assign") },
   { id: "tasks", actions: rows("tasks", "view", "create", "update", "assign", "auto_assign", "delete") },

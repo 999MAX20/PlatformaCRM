@@ -117,6 +117,7 @@ class FinancialEvent(models.Model):
     class Kinds(models.TextChoices):
         RECEIPT = "receipt", "Manual receipt"
         REFUND = "refund", "Manual refund"
+        EXPENSE = "expense", "Manual cash expense"
         CHARGE = "charge", "Recognized visit charge"
         BOOKED_CHARGE = "booked_charge", "Recognized booked visit price"
         PLAN_CHARGE = "plan_charge", "Recognized plan visit charge"
@@ -127,6 +128,7 @@ class FinancialEvent(models.Model):
     business = models.ForeignKey("businesses.Business", on_delete=models.PROTECT)
     branch = models.ForeignKey("branches.Branch", null=True, on_delete=models.PROTECT)
     payment = models.OneToOneField(Payment, null=True, on_delete=models.PROTECT)
+    expense = models.OneToOneField(FinanceExpenseDraft, null=True, on_delete=models.PROTECT)
     calculation = models.OneToOneField(VisitCalculation, null=True, on_delete=models.PROTECT)
     booking_basis = models.OneToOneField(BookingPriceBasis, null=True, on_delete=models.PROTECT)
     allocation = models.OneToOneField("PlanAllocation", null=True, on_delete=models.PROTECT)
@@ -169,6 +171,12 @@ class FinancialEvent(models.Model):
                 | models.Q(kind="plan_charge_reversal", payment__isnull=True, calculation__isnull=True,
                            allocation__isnull=True, plan_step__isnull=True, completion_correction__isnull=False,
                            service_ended_at__isnull=False, amount__gte=0)
+                | models.Q(kind="expense", expense__isnull=False, branch__isnull=False, payment__isnull=True,
+                           calculation__isnull=True, allocation__isnull=True, plan_step__isnull=True,
+                           completion_correction__isnull=True, service_ended_at__isnull=True, amount__gt=0)
+            )),
+            models.CheckConstraint(name="finance_expense_matches_kind", condition=(
+                models.Q(kind="expense", expense__isnull=False) | (~models.Q(kind="expense") & models.Q(expense__isnull=True))
             )),
             models.CheckConstraint(name="finance_plan_charge_details_match_kind", condition=(
                 models.Q(kind="plan_charge", plan_terms__isnull=False,

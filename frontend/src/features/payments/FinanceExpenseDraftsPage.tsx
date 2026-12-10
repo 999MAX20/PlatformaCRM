@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { financeExpenseDraftsApi, type ExpenseDraftInput } from "../../api/financeExpenseDrafts";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
@@ -31,13 +31,15 @@ function ExpenseWorkspace({ business, user }: { business: Business; user: Id }) 
   const { t, language } = useI18n();
   const { setPageHeader } = usePageHeader();
   const [branch, setBranch] = useState<Id>();
+  const [params] = useSearchParams();
+  const expense = Number(params.get("expense"));
   const [cursors, setCursors] = useState<(Id | undefined)[]>([undefined]);
   const [editing, setEditing] = useState(false);
   const before = cursors.at(-1);
   const queryClient = useQueryClient();
   const report = useQuery({
-    queryKey: ["finance-expense-drafts", business.id, user, branch, before],
-    queryFn: ({ signal }) => financeExpenseDraftsApi.list(business.id, branch, before, signal),
+    queryKey: ["finance-expense-drafts", business.id, user, branch, before, expense],
+    queryFn: ({ signal }) => financeExpenseDraftsApi.list(business.id, branch, before, signal, expense || undefined),
     retry: false, gcTime: 0,
   });
   const data = report.error ? undefined : report.data;
@@ -49,6 +51,7 @@ function ExpenseWorkspace({ business, user }: { business: Business; user: Id }) 
     <h1 className="text-xl font-semibold lg:sr-only">{t("financeExpenses.title")}</h1>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <Link to="/app/finance/accounts" className={linkStyle}>{t("financeAccounts.title")}</Link>
+      {expense > 0 && <Link to="/app/finance/expenses/drafts" className={linkStyle}>{t("common.all")}</Link>}
       {data?.can_manage && !!data.branches.length && <Button onClick={() => setEditing(true)}>{t("financeExpenses.create")}</Button>}
     </div>
     <p className="text-sm text-platforma-subtle">{t("financeExpenses.scope")}</p>
@@ -66,6 +69,7 @@ function ExpenseWorkspace({ business, user }: { business: Business; user: Id }) 
               <p className="text-sm text-platforma-subtle">{formatDate(draft.source_date, "UTC", language)} · {draft.branch} · {draft.category}</p>
               <p className="text-sm">{t(`financeAccounts.${draft.account_kind}`)} · {draft.account}</p>
               <p className="text-sm text-platforma-subtle">{draft.evidence}</p>
+              <p className="text-sm">{t(`financeExpenses.state.${draft.state}`)}</p>
             </div>
             <p className="font-semibold tabular-nums">{formatMoney(draft.amount, draft.currency, language)}</p>
           </Surface>

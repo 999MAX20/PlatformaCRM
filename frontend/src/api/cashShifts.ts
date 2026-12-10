@@ -7,9 +7,12 @@ export type CashRegister = { id: Id; name: string; branch: Id; branch_name: stri
 export type CashShift = {
   id: Id; register: CashRegister; state: "open" | "review" | "closed"; revision: number;
   opened_at: string; closed_at: string | null; opening_amount: string; receipts: string; refunds: string;
+  expenses?: string;
   expected_amount: string; counted_amount: string | null; difference: string | null; reason: string; currency: string;
 };
 type CashCandidate = { id: Id; kind: "receipt" | "refund"; amount: string; occurred_at: string };
+export type CashShiftDetails = CashShift & { candidate_payments: CashCandidate[]; can_post_expense: boolean;
+  posted_expenses: { id: Id; title: string; amount: string }[] };
 type CashBranch = { id: Id; name: string };
 export const shiftReportAmountFields = ["opening_amount", "expected_amount", "counted_amount", "difference"] as const;
 type CashShiftReport = {
@@ -57,7 +60,7 @@ export const cashShiftsApi = {
     saveReportFile(data, `cash-shifts.${format}`);
   },
   detail: async (business: Id, id: Id, signal?: AbortSignal) =>
-    (await apiClient.get<CashShift & { candidate_payments: CashCandidate[] }>(`${root}${id}/`, { params: { business }, signal })).data,
+    (await apiClient.get<CashShiftDetails>(`${root}${id}/`, { params: { business }, signal })).data,
   command: async (business: Id, command: CashShiftCommand, key: string) => {
     const { action, ...fields } = command;
     const options = { headers: { "Idempotency-Key": key } };

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { normalizeAppError } from "../../api/appError";
-import { cashShiftsApi, shiftReportAmountFields, type CashShift, type CashShiftCommand, type CashShiftFilters } from "../../api/cashShifts";
+import { cashShiftsApi, shiftReportAmountFields, type CashShift, type CashShiftCommand, type CashShiftDetails, type CashShiftFilters } from "../../api/cashShifts";
 import { CrmListAppliedFilters, CrmListFilterDialog, CrmListToolbar, CrmListWorkspace } from "../../components/crm/CrmListWorkspace";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
@@ -24,6 +24,7 @@ import type { CashflowExportFormat } from "../../types/analyticsWorkspace";
 import { exactFinanceAmounts } from "../analytics/financeAmounts";
 import { FinancePilotTabs } from "../analytics/FinancePilotTabs";
 import { useAuth } from "../auth/AuthProvider";
+import { CashExpenseDialog } from "./CashExpenseDialog";
 
 const reportFormats = ["csv", "xlsx", "pdf"] as const;
 
@@ -173,7 +174,7 @@ function CashShiftsWorkspace({ business, userId, canViewPayments }: { business: 
       {detail.isPending ? <LoadingState /> : detail.error ? <ErrorState error={detail.error} onReadRetry={() => detail.refetch()} /> :
         detail.data && <CashShiftDetail key={detail.data.id} shift={detail.data} business={business} canOperate={data.can_operate}
           canManage={data.can_manage} busy={submit.isPending} error={setup ? null : submit.error} money={money}
-          onRefresh={() => { submit.reset(); void detail.refetch(); }} submit={command => submit.mutate(command)} />}
+          onRefresh={() => { submit.reset(); void detail.refetch(); void cache.invalidateQueries({ queryKey }); }} submit={command => submit.mutate(command)} />}
     </div>;
   return <CrmListWorkspace title={t("cashShifts.title")} testId="cash-shifts"
     backLink={canViewPayments && <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4" to="/app/payments">{t("payments.title")}</Link>}
@@ -285,7 +286,7 @@ function CashShiftsWorkspace({ business, userId, canViewPayments }: { business: 
 }
 
 function CashShiftDetail({ shift, business, canOperate, canManage, busy, error, money, onRefresh, submit }: {
-  shift: CashShift & { candidate_payments: { id: Id; kind: "receipt" | "refund"; amount: string; occurred_at: string }[] };
+  shift: CashShiftDetails;
   business: Business; canOperate: boolean; canManage: boolean; busy: boolean; error: unknown;
   money: (amount: string | null) => string; onRefresh: () => void; submit: (command: CashShiftCommand) => void;
 }) {
@@ -293,6 +294,7 @@ function CashShiftDetail({ shift, business, canOperate, canManage, busy, error, 
   const [counted, setCounted] = useState("");
   const [reason, setReason] = useState("");
   const [payment, setPayment] = useState("");
+  const [expenseOpen, setExpenseOpen] = useState(false);
   const scope = { shiftId: shift.id, revision: shift.revision };
   const hasCandidates = shift.candidate_payments.length > 0;
   const differs = counted !== "" && Number(counted) !== Number(shift.expected_amount);
@@ -311,7 +313,17 @@ function CashShiftDetail({ shift, business, canOperate, canManage, busy, error, 
         <div key={metric}><dt className="text-sm text-platforma-subtle">{t(`cashShifts.${metric}`)}</dt>
           <dd className="break-words font-semibold tabular-nums">{money(shift[metric])}</dd></div>
       ))}
+      {shift.expenses && <div><dt>{t("financeCashflow.expenses")}</dt><dd className="font-semibold tabular-nums">{money(shift.expenses)}</dd></div>}
     </dl>
+    {!!shift.posted_expenses?.length && <ul className="space-y-1" aria-label={t("financeCashflow.expenses")}>
+      {shift.posted_expenses.map(row => <li key={row.id} className="flex flex-wrap justify-between gap-2">
+        <span className="min-w-0 break-words">#{row.id} · {row.title}</span><span className="tabular-nums">{money(row.amount)}</span>
+      </li>)}
+    </ul>}
+    {shift.state === "open" && shift.can_post_expense && <Button variant="secondary" disabled={busy}
+      onClick={() => setExpenseOpen(true)}>{t("financeExpenses.postCash")}</Button>}
+    {expenseOpen && <CashExpenseDialog business={business.id} shift={shift}
+      onClose={() => { setExpenseOpen(false); onRefresh(); }} onSaved={() => { setExpenseOpen(false); onRefresh(); }} />}
     {shift.reason && <p className="break-words text-sm text-platforma-subtle">{shift.reason}</p>}
     {error != null && <ErrorState error={error} action={<Button variant="secondary" onClick={onRefresh}>{t("analyticsWorkspace.refresh")}</Button>} />}
     {shift.state === "open" && canOperate && (

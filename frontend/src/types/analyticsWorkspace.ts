@@ -37,7 +37,7 @@ export type CashflowGroup = "day" | "week" | "month";
 export type CashflowExportFormat = "csv" | "xlsx" | "pdf";
 export type CashflowFilters = AnalyticsPeriod & { branch?: string; method?: CashflowMethod; group_by: CashflowGroup;
   doctor_id?: string; registrar_id?: string };
-export type CashflowTotals = { opening: null; closing: null; receipts: string; refunds: string; net: string };
+export type CashflowTotals = { opening: null; closing: null; receipts: string; refunds: string; expenses?: string; net: string };
 export type CashflowShiftScope = AnalyticsPeriod & { branch?: string };
 export type CashflowShift = {
   id: number; currency: string; opened_at: string; counted_at: string; closed_at: string;
@@ -46,11 +46,12 @@ export type CashflowShift = {
 export type CashflowShiftCheck = CashflowShift & {
   state: "balanced" | "difference" | "incomplete"; opening: string; counted: string;
   receipts: string | null; refunds: string | null; net: string | null;
+  expenses?: string;
   closing: string | null; difference: string | null;
 };
 export type CashflowMovement = {
-  id: number; payment: number; client: number; branch: number | null; method: CashflowMethod;
-  kind: "receipt" | "refund"; amount: string; source_date: string; posting_date: string; group: string;
+  id: number; payment: number | null; client: number | null; branch: number | null; method: CashflowMethod;
+  kind: "receipt" | "refund" | "expense"; expense?: number; amount: string; source_date: string; posting_date: string; group: string;
   doctor_id: number | null; doctor_name: string | null; fiscal_status: "unknown";
   registrar_id?: number | null; registrar_name?: string | null;
 };

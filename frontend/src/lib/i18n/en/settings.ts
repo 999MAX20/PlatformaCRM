@@ -33,6 +33,7 @@ export const settings: Record<string, string> = {
   "settings.employeeMatrix.action.payments.view": "View payments",
   "settings.employeeMatrix.action.payments.create": "Accept payments",
   "settings.employeeMatrix.action.payments.manage": "Manage payments",
+  "settings.employeeMatrix.action.payments.post_expense": "Record cash expenses",
   "settings.dentalAccess.details": "Specific permissions",
   "settings.dentalAccess.detailsHelp": "These actions follow the base permissions and record scope.",
   "settings.dentalAccess.detail.reschedule": "Reschedule appointments",

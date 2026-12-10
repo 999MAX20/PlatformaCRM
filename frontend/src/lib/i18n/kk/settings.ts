@@ -33,6 +33,7 @@ export const settings: Record<string, string> = {
   "settings.employeeMatrix.action.payments.view": "Төлемдерді қарау",
   "settings.employeeMatrix.action.payments.create": "Төлем қабылдау",
   "settings.employeeMatrix.action.payments.manage": "Төлемдерді басқару",
+  "settings.employeeMatrix.action.payments.post_expense": "Касса шығыстарын тіркеу",
   "settings.dentalAccess.details": "Жеке рұқсаттар",
   "settings.dentalAccess.detailsHelp": "Бұл әрекеттер негізгі құқықтар мен жазбалар аясында қолданылады.",
   "settings.dentalAccess.detail.reschedule": "Қабылдауды басқа уақытқа ауыстыру",

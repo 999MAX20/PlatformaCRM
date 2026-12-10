@@ -177,6 +177,11 @@ class CashShiftViewSet(viewsets.GenericViewSet):
         return Response(cash_shifts.shift_data(shift) | {
             "candidate_payments": [{**row, "amount": str(row["amount"])} for row in candidates[:50]]
             if shift.state == CashShift.States.OPEN else [],
+            "posted_expenses": [{**row, "amount": str(row["amount"])} for row in shift.posted_expenses.filter(
+                business=business, branch=shift.register.branch, cash_register=shift.register,
+            ).order_by("-pk").values("id", "title", "amount")[:50]],
+            "can_post_expense": business.financial_source_mode == "manual" and
+            can(actor, business, Resources.PAYMENTS, Actions.POST_EXPENSE).scope == "business",
         }, headers={"Cache-Control": "private, no-store"})
 
     @action(detail=False, methods=["post"])

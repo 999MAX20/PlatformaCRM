@@ -5,7 +5,8 @@ from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Exists, F, OuterRef, Q, Sum
+from django.db.models import Exists, F, OuterRef, Q, Subquery, Sum
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
@@ -19,6 +20,7 @@ from apps.core.idempotency import CRMCommandResult, canonical_request_hash
 from apps.core.models import AuditLog
 
 from .cash_models import CashRegister, CashShift, CashShiftPayment
+from .finance_expense_models import FinanceExpenseDraft
 from .models import Payment
 from .selectors import payment_at_branch, payment_business, payment_queryset
 
@@ -81,7 +83,8 @@ def shift_data(shift):
         receipts, refunds = shift.receipts, shift.refunds
     else:
         receipts, refunds = _movement_amounts(shift)
-    expected = shift.expected_amount if shift.expected_amount is not None else shift.opening_amount + receipts - refunds
+    expenses = shift.expenses if hasattr(shift, "expenses") else _expense_amount(shift)
+    expected = shift.expected_amount if shift.expected_amount is not None else shift.opening_amount + receipts - refunds - expenses
     return {
         "id": shift.pk, "state": shift.state, "revision": shift.revision, "register": register_data(shift.register),
         "opened_at": shift.opened_at, "closed_at": shift.closed_at,
@@ -89,7 +92,11 @@ def shift_data(shift):
         "expected_amount": str(expected), "counted_amount": None if shift.counted_amount is None else str(shift.counted_amount),
         "difference": None if shift.counted_amount is None else str(shift.counted_amount - expected),
         "reason": shift.discrepancy_reason, "currency": "KZT",
-    }
+    } | ({"expenses": str(expenses)} if expenses else {})
+
+
+def _expense_amount(shift):
+    return shift.posted_expenses.aggregate(total=Sum("amount", default=ZERO))["total"]
 
 
 class ShiftHistoryChanged(APIException):
@@ -113,11 +120,14 @@ def history_queryset(actor, business, *, branch_id=None, register_id=None, state
         filters["opened_at__gte"] = datetime.combine(opened_from, time.min, tzinfo=zone)
     if opened_to is not None:
         filters["opened_at__lt"] = datetime.combine(opened_to + timedelta(days=1), time.min, tzinfo=zone)
+    expenses = FinanceExpenseDraft.objects.filter(posted_shift=OuterRef("pk"), business=business).order_by().values(
+        "posted_shift").annotate(amount=Sum("amount")).values("amount")
     return shifts_for(actor, business).filter(**filters).annotate(
         receipts=Sum("payment_links__payment__amount", default=ZERO,
                      filter=Q(payment_links__payment__kind=Payment.Kinds.RECEIPT)),
         refunds=Sum("payment_links__payment__amount", default=ZERO,
                     filter=Q(payment_links__payment__kind=Payment.Kinds.REFUND)),
+        expenses=Coalesce(Subquery(expenses), ZERO),
     ).order_by(F("closed_at").desc(nulls_first=True), "-opened_at", "-pk")
 
 
@@ -203,7 +213,7 @@ def count_shift(*, actor, business, shift_id, revision, counted_amount, reason):
     Business.objects.select_for_update().get(pk=business.pk)
     shift = _locked_shift(actor, business, shift_id, revision, CashShift.States.OPEN)
     receipts, refunds = _movement_amounts(shift)
-    expected = shift.opening_amount + receipts - refunds
+    expected = shift.opening_amount + receipts - refunds - _expense_amount(shift)
     if candidate_payments(actor, business, shift).exists():
         raise InvalidTransition("Assign pending branch cash payments before closing the shift.")
     if expected != counted_amount and not reason:

@@ -3,6 +3,7 @@ import type { Id } from "../types";
 
 type PeriodReport = {
   count: number; receipts: string; refunds: string; charges: string; allocations: string; revision: string;
+  expenses?: string;
   unreconciled_payments?: number;
   unreconciled_payment_date?: string | null;
 };

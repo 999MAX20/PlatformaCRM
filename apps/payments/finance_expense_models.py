@@ -23,6 +23,8 @@ class FinanceExpenseDraft(models.Model):
     amount = models.DecimalField(max_digits=14, decimal_places=2)
     currency = models.CharField(max_length=8)
     evidence = models.CharField(max_length=300)
+    posted_shift = models.ForeignKey("payments.CashShift", on_delete=models.PROTECT, null=True, blank=True,
+                                     related_name="posted_expenses")
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -32,4 +34,6 @@ class FinanceExpenseDraft(models.Model):
             models.CheckConstraint(condition=(models.Q(cash_register__isnull=False, account__isnull=True)
                 | models.Q(cash_register__isnull=True, account__isnull=False)), name="expense_draft_has_one_account"),
             models.CheckConstraint(condition=models.Q(amount__gt=0, currency="KZT"), name="expense_draft_positive_kzt"),
+            models.CheckConstraint(condition=models.Q(posted_shift__isnull=True) | models.Q(cash_register__isnull=False),
+                                   name="posted_expense_requires_cash"),
         ]

@@ -38,6 +38,7 @@ def _selection(actor, business, shift_id):
 def _drafts(business, shift, bank, day):
     cash = shift.register_id
     expenses = FinanceExpenseDraft.objects.filter(business=business, branch_id=shift.register.branch_id,
+                                                   posted_shift__isnull=True,
                                                    source_date=day, currency="KZT", category__business=business).filter(
         Q(cash_register_id=cash) | Q(account=bank),
     )
