@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRightLeft, CalendarClock, ClipboardList, FileText, FileUp, History, Package, PackagePlus, Plus, QrCode, SlidersHorizontal } from "lucide-react";
+import { ArrowRightLeft, Barcode, CalendarClock, ClipboardList, FileText, FileUp, History, Package, PackagePlus, Plus, QrCode, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { stockApi, stockExpiryPath, type StockMaterial } from "../../api/stock";
@@ -13,6 +13,7 @@ import { StatusNotice } from "../../components/ui/StatusNotice";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 import { useI18n } from "../../lib/i18n";
 import type { Id } from "../../types";
+import { StockBarcodeReceiptDialog } from "./StockBarcodeReceiptDialog";
 import { StockBranchLimitsEditor } from "./StockBranchLimitsEditor";
 import { StockExpiryReport } from "./StockExpiryReport";
 import { StockMaterialLabelDialog } from "./StockMaterialLabelDialog";
@@ -24,7 +25,7 @@ import { StockReceiptExpiryEditor, StockReceiptMetadataEditor, StockReceiptOpeni
 import { StockTransferDispatchDialog, StockTransfersDialog } from "./StockTransfersDialog";
 import { CursorButtons, MaterialEditor, MovementList, PurchasePackagingEditor, StockCountEditor, stockAmount, type ReceiptDocumentDraft } from "./StockForms";
 
-type Editor = { kind: "add" | "count" | "receipt-preview" | "transfers" } |
+type Editor = { kind: "add" | "count" | "receipt-preview" | "barcode-receipt" | "transfers" } |
   ({ kind: "receipt-document" } & ReceiptDocumentDraft) |
   { kind: "history" | "receipt" | "count-drafts" | "transfer" | "purchase-packaging" | "label" | "branch-limits" | "material-documents"; material: StockMaterial };
 
@@ -145,6 +146,9 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
           <ArrowRightLeft size={17} aria-hidden />{t("stockTransfer.title")}
         </Button>}
         {canManage && <>
+          <Button variant="secondary" onClick={() => setEditor({ kind: "barcode-receipt" })}>
+            <Barcode size={17} aria-hidden />{t("stock.barcodeReceipt.title")}
+          </Button>
           <Button variant="secondary" onClick={() => setEditor({ kind: "receipt-preview" })}>
             <FileUp size={17} aria-hidden />{t("stockReceiptPreview.title")}
           </Button>
@@ -249,6 +253,8 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
       materialId={editor.material.id} materialName={editor.material.name} onClose={close} />}
     {editor?.kind === "count-drafts" && <StockCountDraftsDialog business={business} branch={branch}
       material={editor.material} timezone={timezone} onClose={close} />}
+    {canManage && editor?.kind === "barcode-receipt" && <StockBarcodeReceiptDialog business={business} branch={branch}
+      onClose={close} onChoose={material => setEditor({ kind: "receipt", material })} />}
     {editor?.kind === "receipt-preview" && <StockReceiptPreviewDialog business={business} branch={branch}
       timezone={timezone} onClose={close} />}
     {editor?.kind === "transfers" && <StockTransfersDialog business={business} branch={branch} timezone={timezone} onClose={close} />}

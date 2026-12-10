@@ -86,6 +86,51 @@ class InternalStockTests(TestCase):
     def line(self, material, quantity):
         return {"material": material, "quantity": quantity, "revision": self.row(material)["revision"]}
 
+    def test_receipt_barcode_lookup_is_exact_and_the_receipt_remains_an_explicit_command(self):
+        path = "/api/stock/"
+        code = "000712"
+        payload = {"unit": "piece", "barcode": code}
+        first = self.post("", self.scope | payload | {"name": "Same name", "sku": "A"})["id"]
+        second = self.post("", self.scope | payload | {"name": "Same name", "sku": "B"})["id"]
+        similar = self.post("", self.scope | payload | {"name": code, "sku": code, "barcode": "0007120"})["id"]
+        foreign_branch = Branch.objects.create(business=self.other_business, name="Foreign storage")
+        foreign_scope = {"business": self.other_business.pk, "branch": foreign_branch.pk}
+        self.api.force_authenticate(self.foreign)
+        separate = self.post("", foreign_scope | payload | {"name": "Other business", "sku": "A"})["id"]
+        self.assertEqual(self.api.get(path, self.scope | {"barcode": code}).status_code, 404)
+        self.assertEqual([row["id"] for row in self.api.get(path, foreign_scope | {"barcode": code}).data["items"]], [separate])
+        self.api.force_authenticate(self.owner)
+
+        lookup = self.scope | {"barcode": code}
+        response = self.api.get(path, lookup)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        self.assertEqual([row["id"] for row in response.data["items"]], [first, second])
+        self.assertEqual([row["id"] for row in self.api.get(path, lookup | {"after": first}).data["items"]], [second])
+        self.assertEqual(self.api.get(path, self.scope | {"barcode": "712"}).data["items"], [])
+        self.assertEqual(self.api.get(path, self.scope | {"barcode": ""}).status_code, 400)
+        self.assertIn(similar, [row["id"] for row in self.api.get(path, self.scope | {"search": code}).data["items"]])
+        self.assertFalse(StockMovement.objects.exists())
+
+        reader = BusinessMember.objects.get(business=self.business, user=self.doctor)
+        reader.crm_access = {"clinic_services": {"view": "business"}}
+        reader.save(update_fields=["crm_access"])
+        self.api.force_authenticate(self.doctor)
+        self.assertEqual(self.api.get(path, self.scope).status_code, 200)
+        self.assertEqual(self.api.get(path, lookup).status_code, 403)
+        self.assertEqual(self.api.get(path, lookup | {"branch": self.other_branch.pk}).status_code, 404)
+        self.api.force_authenticate(self.owner)
+
+        stock_receipt = self.scope | {"kind": "receipt", "lines": [self.line(second, "2")]}
+        posted = self.post("movements/", stock_receipt, key="barcode-selected-receipt")
+        self.assertEqual(self.post("movements/", stock_receipt, key="barcode-selected-receipt"), posted)
+        movement = StockMovement.objects.get()
+        self.assertEqual((movement.material_id, movement.branch_id, movement.quantity), (second, self.branch.pk, 2))
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
+        StockExternalAuthority.objects.create(business=self.business)
+        self.assertEqual(self.api.get(path, lookup).data["state"], "erp_authoritative")
+
     def test_internal_label_resolves_only_the_exact_material_with_current_catalog_and_branch_access(self):
         material = self.add(name="Same material", sku="FIRST")["id"]
         other = self.add(name="Same material", sku="SECOND")["id"]

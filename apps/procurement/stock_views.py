@@ -35,6 +35,12 @@ class CatalogScope(BranchScope):
     after = serializers.IntegerField(min_value=0, default=0)
     purpose = serializers.ChoiceField(choices=("receipt_match",), required=False)
     label = serializers.UUIDField(required=False)
+    barcode = serializers.CharField(max_length=80, allow_blank=True, required=False)
+
+    def validate_barcode(self, value):
+        if not value:
+            raise serializers.ValidationError("Enter a barcode.")
+        return value
 
 
 class HistoryScope(BranchScope):
@@ -285,13 +291,14 @@ class StockViewSet(viewsets.GenericViewSet):
         actor, business, branch = self.scoped(data)
         stock.assert_catalog(actor, business, Actions.VIEW)
         receipt_matching = data.get("purpose") == "receipt_match"
-        if receipt_matching:
+        barcode_lookup = "barcode" in data
+        if receipt_matching or barcode_lookup:
             stock.assert_catalog(actor, business, Actions.UPDATE)
-        elif stock.external_authority_enabled(business):
+        if not receipt_matching and stock.external_authority_enabled(business):
             return Response({"items": [], "next": None, "state": "erp_authoritative"},
                             headers={"Cache-Control": "private, no-store"})
         rows = stock.material_rows(business, branch, search=data["search"], category=data["category"],
-                                  after=data["after"], label=data.get("label"))
+                                  after=data["after"], label=data.get("label"), barcode=data.get("barcode"))
         if receipt_matching:
             return Response(stock.page(rows, stock.material_identity), headers={"Cache-Control": "private, no-store"})
         if stock.lot_tracking_enabled(business):
@@ -302,7 +309,7 @@ class StockViewSet(viewsets.GenericViewSet):
             rows = rows.select_related("purchase_packaging")
         rows = stock.with_branch_limits(rows, branch)
         return Response(stock.page(rows, lambda row: stock.catalog_material_item(row, include_purchase_packaging=include_packaging)),
-                        headers={"Cache-Control": "private, no-store"} if "label" in data else None)
+                        headers={"Cache-Control": "private, no-store"} if barcode_lookup or "label" in data else None)
 
     @action(detail=True, methods=["get", "post"], url_path="label")
     def material_label(self, request, pk=None):

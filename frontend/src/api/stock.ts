@@ -152,6 +152,8 @@ export const stockApi = {
   context: async (business: Id, signal?: AbortSignal) => (await apiClient.get<Context>(root + "context/", { params: { business }, signal })).data,
   list: async (business: Id, branch: Id, search: string, category: string, after: number, signal?: AbortSignal, label?: string) =>
     (await apiClient.get<StockPage<StockMaterial>>(root, { params: { business, branch, search, category, after, label }, signal })).data,
+  receiptByBarcode: async (business: Id, branch: Id, barcode: string, after: number, signal?: AbortSignal) =>
+    (await apiClient.get<StockPage<StockMaterial>>(root, { params: { business, branch, barcode, after }, signal })).data,
   materialLabel: async (scope: StockCountScope, signal?: AbortSignal) =>
     (await apiClient.get<{ code: string | null }>(`${root}${scope.material}/label/`, {
       params: { business: scope.business, branch: scope.branch }, signal,

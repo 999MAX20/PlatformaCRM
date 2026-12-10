@@ -173,7 +173,7 @@ def inventory_context(actor, business):
                                .order_by("category").values_list("category", flat=True).distinct())}
 
 
-def material_rows(business, branch, *, search="", category="", after=0, label=None):
+def material_rows(business, branch, *, search="", category="", after=0, label=None, barcode=None):
     latest = StockMovement.objects.filter(branch=branch, material_id=OuterRef("pk")).order_by("-pk")
     materials = StockMaterial.objects.filter(business=business, pk__gt=after).annotate(
         balance=Subquery(latest.values("quantity")[:1]), revision=Subquery(latest.values("pk")[:1]))
@@ -183,6 +183,8 @@ def material_rows(business, branch, *, search="", category="", after=0, label=No
     if label is not None:
         assert_material_labels_available()
         materials = materials.filter(internal_label__code=label)
+    if barcode is not None:
+        materials = materials.filter(barcode=barcode)
     if search:
         materials = materials.filter(Q(name__icontains=search) | Q(sku_key__contains=search.casefold()) | Q(barcode__icontains=search))
     if category:
