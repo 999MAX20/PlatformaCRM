@@ -12,8 +12,26 @@ export type StockReceiptDraft = {
   needsRefresh?: boolean;
 };
 
+function draftBranchPrefix(session: string, business: number, branch: number) {
+  return `${receiptDraftPrefix}${session}:${business}:${branch}:`;
+}
+
 export function receiptDraftSlot(session: string, business: number, branch: number, material: number) {
-  return `${receiptDraftPrefix}${session}:${business}:${branch}:${material}`;
+  return draftBranchPrefix(session, business, branch) + material;
+}
+
+export function receiptDraftMaterialIds(session: string, business: number, branch: number) {
+  const prefix = draftBranchPrefix(session, business, branch);
+  try {
+    const keys = Array.from({ length: sessionStorage.length }, (_, index) => sessionStorage.key(index));
+    return keys.filter((key): key is string => key !== null && key.startsWith(prefix))
+      .map(key => key.slice(prefix.length))
+      .filter(id => /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id)))
+      .map(Number)
+      .sort((first, second) => first - second);
+  } catch {
+    return [];
+  }
 }
 
 function sessionFor(slot: string) {

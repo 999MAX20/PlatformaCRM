@@ -114,7 +114,7 @@ type ExpiryReport = StockPage<ExpiryLot> & { today: string; cutoff: string; curr
   quality: LotFieldCoverage & { fields: Partial<Record<"lot_code" | "expiry" | "price" | "supplier", LotFieldCoverage>> };
   supplier_available?: boolean;
   cost_coverage?: Record<LotPriceState, number> };
-type Context = { branches: { id: Id; name: string }[]; categories: string[]; can_manage: boolean;
+export type StockContext = { branches: { id: Id; name: string }[]; categories: string[]; can_manage: boolean;
   can_add_receipt_details?: boolean; can_add_receipt_cost?: boolean; can_add_receipt_supplier?: boolean;
   can_count_lots?: boolean; can_view_receipt_files?: boolean; can_view_receipt_cost?: boolean; can_require_receipt_lot?: boolean;
   can_manage_manufacturer_details?: boolean;
@@ -183,11 +183,16 @@ export const stockCountApi = {
 };
 
 export const stockApi = {
-  context: async (business: Id, signal?: AbortSignal) => (await apiClient.get<Context>(root + "context/", { params: { business }, signal })).data,
+  context: async (business: Id, signal?: AbortSignal) => (await apiClient.get<StockContext>(root + "context/", { params: { business }, signal })).data,
   list: async (business: Id, branch: Id, search: string, category: string, after: number, signal?: AbortSignal, label?: string) =>
     (await apiClient.get<StockPage<StockMaterial>>(root, { params: { business, branch, search, category, after, label }, signal })).data,
   receiptByBarcode: async (business: Id, branch: Id, barcode: string, after: number, signal?: AbortSignal) =>
     (await apiClient.get<StockPage<StockMaterial>>(root, { params: { business, branch, barcode, after }, signal })).data,
+  receiptDraftCatalog: async (business: Id, branch: Id, ids: Id[], signal?: AbortSignal) => {
+    const params = new URLSearchParams({ business: String(business), branch: String(branch) });
+    ids.forEach(id => params.append("material_ids", String(id)));
+    return (await apiClient.get<StockPage<StockMaterial> & { state?: "erp_authoritative" }>(root, { params, signal })).data;
+  },
   materialLabel: async (scope: StockCountScope, signal?: AbortSignal) =>
     (await apiClient.get<{ code: string | null }>(`${root}${scope.material}/label/`, {
       params: { business: scope.business, branch: scope.branch }, signal,

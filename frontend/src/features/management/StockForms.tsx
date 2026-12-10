@@ -12,6 +12,7 @@ import { Input } from "../../components/ui/Input";
 import { Modal } from "../../components/ui/Modal";
 import { Select } from "../../components/ui/Select";
 import { ErrorState, LoadingState } from "../../components/ui/StateViews";
+import { StatusNotice } from "../../components/ui/StatusNotice";
 import { Textarea } from "../../components/ui/Textarea";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 import { formatDate, formatDateTime } from "../../lib/format";
@@ -76,6 +77,16 @@ function subscribeToConnection(refresh: () => void) {
     window.removeEventListener("online", refresh);
     window.removeEventListener("offline", refresh);
   };
+}
+
+export function useStockOnline() {
+  return useSyncExternalStore(subscribeToConnection, () => navigator.onLine);
+}
+
+export function useStockReceiptSession() {
+  const { user } = useAuth();
+  const identity = user ? readSessionIdentity(tokenStorage.getAccess()) : null;
+  return identity?.sessionId && identity.userId === String(user?.id) ? identity.sessionId : null;
 }
 
 export function MaterialEditor({ business, branch, categories, canRequireReceiptLot, onClose, onExisting }: {
@@ -267,22 +278,26 @@ type StockCountEditorProps = {
   business: Id; branch: Id; rows: StockMaterial[]; kind: "count" | "receipt";
   canAddReceiptDetails?: boolean; canAddReceiptCost?: boolean; canAddReceiptSupplier?: boolean; canCountLots?: boolean; onClose: () => void;
   onReceiptDocument?: (draft: ReceiptDocumentDraft) => void;
+  requireDraft?: boolean;
 };
 
 export function StockCountEditor(props: StockCountEditorProps) {
-  const { user } = useAuth();
+  const session = useStockReceiptSession();
   const { t } = useI18n();
   const { business, branch, rows, kind, onClose, canAddReceiptDetails, canAddReceiptCost, canAddReceiptSupplier } = props;
   const material = kind === "receipt" && rows.length === 1 ? rows[0] : undefined;
-  const session = user ? readSessionIdentity(tokenStorage.getAccess()) : null;
-  const slot = material && session?.sessionId && session.userId === String(user?.id)
-    ? receiptDraftSlot(session.sessionId, business, branch, material.id) : null;
+  const slot = material && session ? receiptDraftSlot(session, business, branch, material.id) : null;
   const saved = useQuery({
     queryKey: ["receipt-draft", slot, canAddReceiptDetails, canAddReceiptCost, canAddReceiptSupplier],
     queryFn: () => readReceiptDraft(slot!, material!.id, Boolean(canAddReceiptDetails), Boolean(canAddReceiptCost), canAddReceiptSupplier),
     enabled: !!slot, networkMode: "always", gcTime: 0, staleTime: Infinity, retry: false,
   });
   if (slot && saved.isPending) return <Modal open title={t("stock.receipt")} onClose={onClose}><LoadingState /></Modal>;
+  if (props.requireDraft && !saved.data && !saved.isError) {
+    return <Modal open title={t("stock.receipt")} onClose={onClose}>
+      <StatusNotice tone="warning" title={t("stock.receiptQueueRestricted")} />
+    </Modal>;
+  }
   return <StockMovementForm key={slot ?? kind} {...props} draftSlot={slot}
     restored={saved.data ?? null} locked={saved.isError} />;
 }
@@ -296,7 +311,7 @@ function StockMovementForm({ business, branch, rows, kind, canAddReceiptDetails 
   const confirm = useActionConfirm();
   const showNotification = useNotification();
   const cache = useQueryClient();
-  const online = useSyncExternalStore(subscribeToConnection, () => navigator.onLine);
+  const online = useStockOnline();
   const showDetails = kind === "receipt" && canAddReceiptDetails;
   const material = kind === "receipt" && rows.length === 1 ? rows[0] : undefined;
   const canPrepareFile = Boolean(material && showDetails && onReceiptDocument);

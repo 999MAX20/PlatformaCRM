@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowRightLeft, Barcode, Calculator, CalendarClock, ClipboardList, Factory, FileText, FileUp, History, Package, PackagePlus, Plus, QrCode, SlidersHorizontal, Tags } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { stockApi, stockExpiryPath, stockMovementHref, type StockMaterial, type StockTransferSuggestion } from "../../api/stock";
+import { stockApi, stockExpiryPath, stockMovementHref, type StockContext, type StockMaterial, type StockTransferSuggestion } from "../../api/stock";
 import { ActionMenu } from "../../components/ui/ActionMenu";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
@@ -12,6 +12,7 @@ import { ErrorState, ForbiddenState, LoadingState } from "../../components/ui/St
 import { StatusNotice } from "../../components/ui/StatusNotice";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 import { useI18n } from "../../lib/i18n";
+import { receiptDraftMaterialIds } from "../../lib/stockReceiptDraft";
 import type { Id } from "../../types";
 import { StockBarcodeReceiptDialog } from "./StockBarcodeReceiptDialog";
 import { StockBranchLimitsEditor } from "./StockBranchLimitsEditor";
@@ -22,17 +23,19 @@ import { StockMaterialReceiptDocuments } from "./StockMaterialReceiptDocuments";
 import { StockPurchaseSimulationDialog } from "./StockPurchaseSimulationDialog";
 import { StockCountDraftsDialog, StockCountReviewDialog } from "./StockCountDraftsDialog";
 import { StockReceiptPreviewDialog } from "./StockReceiptPreviewDialog";
+import { StockReceiptDraftQueueDialog } from "./StockReceiptDraftQueueDialog";
 import { StockReceiptFiles } from "./StockReceiptFiles";
 import { StockReceiptExpiryEditor, StockReceiptMetadataEditor, StockReceiptOpeningEditor } from "./StockReceiptExpiryEditor";
 import { StockTransferDispatchDialog, StockTransferSuggestionsDialog, StockTransfersDialog } from "./StockTransfersDialog";
 import { CursorButtons, MaterialEditor, MaterialGTINEditor, MaterialManufacturerEditor, MaterialStorageInstruction,
-  MovementList, PurchasePackagingEditor, StockCountEditor, stockAmount, type ReceiptDocumentDraft } from "./StockForms";
+  MovementList, PurchasePackagingEditor, StockCountEditor, stockAmount, useStockReceiptSession, type ReceiptDocumentDraft } from "./StockForms";
 
-type Editor = { kind: "add" | "count" | "count-review" | "receipt-preview" | "barcode-receipt" | "transfers" } |
+type Editor = { kind: "add" | "count" | "count-review" | "receipt-preview" | "barcode-receipt" | "transfers" | "receipt-drafts" } |
   ({ kind: "receipt-document" } & ReceiptDocumentDraft) |
+  { kind: "receipt"; material: StockMaterial; fromDrafts?: boolean; verifiedContext?: StockContext } |
   { kind: "transfer"; material: StockMaterial; suggestion?: StockTransferSuggestion } |
   { kind: "count-drafts"; material: Pick<StockMaterial, "id" | "name" | "unit">; draft?: Id } |
-  { kind: "history" | "purchase-prices" | "purchase-simulation" | "receipt" | "transfer-suggestions" | "purchase-packaging" | "manufacturer" |
+  { kind: "history" | "purchase-prices" | "purchase-simulation" | "transfer-suggestions" | "purchase-packaging" | "manufacturer" |
     "label" | "branch-limits" | "material-documents" | "gtin" | "storage-instruction" | "excess-stock"; material: StockMaterial };
 
 function stockId(value: string | null) {
@@ -142,11 +145,17 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
   const [cursors, setCursors] = useState([0]);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [dispatched, setDispatched] = useState<Id>();
+  const receiptSession = useStockReceiptSession();
+  const receiptDrafts = canManage && receiptSession ? receiptDraftMaterialIds(receiptSession, business, branch) : [];
   const term = useDebouncedValue(search.trim(), 300);
   const query = useQuery({ queryKey: ["stock", "catalog", business, branch, term, category, cursors.at(-1), label],
     queryFn: ({ signal }) => stockApi.list(business, branch, term, category, cursors.at(-1) ?? 0, signal, label) });
   const rows = query.data?.items || [];
   const close = () => setEditor(null);
+  const verifiedContext = editor?.kind === "receipt" ? editor.verifiedContext : undefined;
+  const receiptDetails = canAddReceiptDetails && (!verifiedContext || verifiedContext.can_add_receipt_details === true);
+  const receiptCost = canAddReceiptCost && (!verifiedContext || verifiedContext.can_add_receipt_cost === true);
+  const receiptSupplier = canAddReceiptSupplier && (!verifiedContext || verifiedContext.can_add_receipt_supplier === true);
   const headers = ["management.name", "stock.category", "stock.unit", "management.stock.quantity", "management.actions"];
   return <section className="min-w-0 space-y-5">
     <header className="flex flex-wrap items-center justify-between gap-3">
@@ -162,6 +171,9 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
           <ClipboardList size={17} aria-hidden />{t("stockCount.review.title")}
         </Button>
         {canManage && <>
+          {receiptDrafts.length > 0 && <Button variant="secondary" onClick={() => setEditor({ kind: "receipt-drafts" })}>
+            <FileText size={17} aria-hidden />{t("stock.receiptQueueTitle")}
+          </Button>}
           <Button variant="secondary" onClick={() => setEditor({ kind: "barcode-receipt" })}>
             <Barcode size={17} aria-hidden />{t("stock.barcodeReceipt.title")}
           </Button>
@@ -287,11 +299,16 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
       branch={branch} material={editor.material} onClose={close} />}
     {editor?.kind === "storage-instruction" && <MaterialStorageInstruction business={business}
       branch={branch} material={editor.material} canEdit={canManageStorageInstruction} onClose={close} />}
-    {canManage && editor?.kind === "receipt" && <StockCountEditor key={`${canAddReceiptDetails}:${canAddReceiptCost}:${canAddReceiptSupplier}`}
+    {canManage && receiptSession && editor?.kind === "receipt-drafts" && <StockReceiptDraftQueueDialog
+      business={business} branch={branch} session={receiptSession} materialIds={receiptDrafts} onClose={close}
+      onResume={(material, verifiedContext) => setEditor({ kind: "receipt", material, fromDrafts: true, verifiedContext })} />}
+    {canManage && editor?.kind === "receipt" && <StockCountEditor key={`${receiptDetails}:${receiptCost}:${receiptSupplier}`}
       business={business} branch={branch} rows={[editor.material]} kind="receipt"
-      canAddReceiptDetails={canAddReceiptDetails} canAddReceiptCost={canAddReceiptCost}
-      canAddReceiptSupplier={canAddReceiptSupplier} onClose={close}
-      onReceiptDocument={canViewFiles ? draft => setEditor({ kind: "receipt-document", ...draft }) : undefined} />}
+      requireDraft={editor.fromDrafts}
+      canAddReceiptDetails={receiptDetails} canAddReceiptCost={receiptCost} canAddReceiptSupplier={receiptSupplier}
+      onClose={editor.fromDrafts ? () => setEditor({ kind: "receipt-drafts" }) : close}
+      onReceiptDocument={canViewFiles && (!verifiedContext || verifiedContext.can_view_receipt_files === true) ?
+        draft => setEditor({ kind: "receipt-document", ...draft }) : undefined} />}
     {canManage && canViewFiles && editor?.kind === "receipt-document" && <Modal open
       title={t("stock.receiptFiles.title", { id: editor.receipt })} onClose={close}>
       <p role="status" className="mb-3 text-sm">{t("stock.receiptFiles.posted")}</p>

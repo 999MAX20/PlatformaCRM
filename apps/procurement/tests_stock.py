@@ -36,7 +36,7 @@ from . import stock, stock_receipt_expiry
 from .models import PurchaseRequest
 from .stock_consumption_outbox import EVENT_TYPE, replay_consumption_audit
 from .stock_models import (
-    StockExternalAuthority, StockLotAllocation, StockMaterialBranchLimits, StockMaterialGTIN, StockMaterialLabel,
+    StockExternalAuthority, StockLotAllocation, StockMaterial, StockMaterialBranchLimits, StockMaterialGTIN, StockMaterialLabel,
     StockMaterialManufacturer, StockMaterialStorageInstruction,
     StockMovement, StockReceiptDetails,
     StockReceiptSupplier, StockReturnSource,
@@ -87,6 +87,42 @@ class InternalStockTests(TestCase):
 
     def line(self, material, quantity):
         return {"material": material, "quantity": quantity, "revision": self.row(material)["revision"]}
+
+    def test_exact_receipt_draft_materials_require_update_in_the_selected_branch(self):
+        first = self.add(name="First receipt draft", sku="FIRST-DRAFT", initial="3")["id"]
+        second = self.add(name="Second receipt draft", sku="SECOND-DRAFT", initial="5")["id"]
+        self.add(name="Unselected", sku="OTHER")
+        foreign = StockMaterial.objects.create(business=self.other_business, name="Foreign", unit="piece")
+        movement_count = StockMovement.objects.count()
+        selected = self.scope | {"material_ids": [second, foreign.pk, first]}
+        url = "/api/stock/"
+        result = self.api.get(url, selected)
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(result["Cache-Control"], "private, no-store")
+        self.assertEqual([(row["id"], Decimal(row["quantity"])) for row in result.data["items"]],
+                         [(first, Decimal(3)), (second, Decimal(5))])
+        self.assertIsNone(result.data["next"])
+        other_branch = self.api.get(url, selected | {"branch": self.other_branch.pk})
+        self.assertEqual([Decimal(row["quantity"]) for row in other_branch.data["items"]], [Decimal(0), Decimal(0)])
+        self.assertEqual(self.api.get(url, selected | {"material_ids": [0]}).status_code, 400)
+        self.assertEqual(self.api.get(url, selected | {"material_ids": list(range(1, 52))}).status_code, 400)
+
+        member = BusinessMember.objects.create(business=self.business, user=self.foreign, role="manager",
+            crm_access={"clinic_services": {"view": "business", "update": "business"}})
+        BranchAccess.objects.create(member=member).branches.add(self.branch)
+        self.api.force_authenticate(self.foreign)
+        self.assertEqual(self.api.get(url, selected).status_code, 200)
+        self.assertEqual(self.api.get(url, selected | {"branch": self.other_branch.pk}).status_code, 404)
+        member.crm_access = {"clinic_services": {"view": "business"}}
+        member.save(update_fields=["crm_access"])
+        self.assertEqual(self.api.get(url, selected).status_code, 403)
+        self.assertEqual(self.api.get(url, self.scope).status_code, 200)
+        self.api.force_authenticate(self.owner)
+        StockExternalAuthority.objects.create(business=self.business)
+        self.assertEqual(self.api.get(url, selected).data, {"items": [], "next": None, "state": "erp_authoritative"})
+        self.assertEqual(StockMovement.objects.count(), movement_count)
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_catalog_manufacturer_metadata_preserves_stock_identity_supplier_and_current_permissions(self):
