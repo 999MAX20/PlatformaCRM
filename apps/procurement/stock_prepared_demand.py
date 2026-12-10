@@ -15,6 +15,7 @@ from apps.scheduling.booking_preparation import prepared_materials_match
 from apps.scheduling.models import Appointment, AppointmentBookingPreparation
 
 from . import stock, stock_transfers
+from .dental_access import can_author_request
 from .stock_models import StockMovement
 
 
@@ -106,4 +107,5 @@ def prepared_demand(actor, business, branch, *, days, after):
     result = stock.page(catalog, lambda material: totals[material.pk].item(material))
     return result | {"from": start.isoformat(), "through": through.isoformat(),
                      "history_from": history_start.isoformat(), "history_through": history_through.isoformat(),
+                     "can_request_purchase": can_author_request(actor, business, branch),
                      "prepared": prepared, "unprepared": unprepared, "review": review}

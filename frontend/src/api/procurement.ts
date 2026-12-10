@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
 export type PurchaseScope = { business_id: number; branch_id: number };
 export type PurchaseFields = { material: string; specification: string; quantity: string; unit: string; urgent: boolean; needed_by: string | null; comment: string };
+export type PurchasePreparation = Pick<PurchaseFields, "material" | "specification" | "quantity" | "unit">;
 export type PurchaseRequest = PurchaseFields & { id: number; branch_id: number; author_name: string; created_at: string; state: string; revision: number; received: string };
 export type PurchaseHistory = { id: number; actor_name: string; created_at: string; action: string; reason: string; snapshot: PurchaseRequest };
 export type PurchaseContext = { branches: { id: number; name: string }[] };

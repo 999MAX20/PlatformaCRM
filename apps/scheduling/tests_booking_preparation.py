@@ -16,7 +16,7 @@ from apps.medical.models import MedicalDocument, MedicalRoleAssignment
 from apps.medical.template_reviews import decide_template_review
 from apps.medical.tests_patient_services import key
 from apps.payments.models import FinancialEvent, Payment
-from apps.procurement.models import PurchaseRequest
+from apps.procurement.models import PurchaseRequest, PurchaseRequestHistory
 from apps.procurement.stock_models import (
     StockLotAllocation, StockMaterial, StockMaterialLotRequirement, StockMovement, StockReceiptDetails, StockServiceKitVersion,
 )
@@ -133,8 +133,8 @@ class BookingPreparationTests(TestCase):
         report = self.api.get(url, scope)
         self.assertEqual(report.status_code, 200, report.data)
         self.assertEqual(report["Cache-Control"], "private, no-store")
-        self.assertEqual({"from", "through", "history_from", "history_through", "prepared", "unprepared", "review", "items", "next"},
-                         set(report.data))
+        self.assertEqual({"from", "through", "history_from", "history_through", "can_request_purchase", "prepared", "unprepared",
+                          "review", "items", "next"}, set(report.data))
         self.assertEqual((report.data["from"], report.data["through"]), (today.isoformat(), (today + timedelta(days=6)).isoformat()))
         self.assertEqual((report.data["prepared"], report.data["unprepared"], report.data["review"]), (3, 1, 1))
         self.assertEqual(report.data["items"], [
@@ -183,6 +183,51 @@ class BookingPreparationTests(TestCase):
         self.assertIsNone(after["items"][0]["known_shortfall_today"])
         self.assertEqual(after["items"][0]["usable_today"], "1.000")
         self.assertEqual({model: model.objects.count() for model in models}, before)
+
+    def test_prepared_demand_exposes_only_the_current_right_to_submit_an_internal_request(self):
+        branch = self.north["branch"]
+        plan = self.book({"materials": {"branch": branch.pk, "lines": [{"material": self.material.pk, "quantity": "12"}]}},
+                         key="planned-purchase-request")
+        self.assertEqual(plan.status_code, 201, plan.data)
+        self.assertEqual(self.api.post(f"/api/appointments/{plan.data['id']}/confirm/").status_code, 200)
+        report_url = "/api/stock/prepared-demand/"
+        report_scope = {"business": self.business.pk, "branch": branch.pk}
+        self.assertFalse(self.api.get(report_url, report_scope).data["can_request_purchase"])
+
+        member = BusinessMember.objects.get(business=self.business, user=self.recipient)
+        assignment = MedicalRoleAssignment.objects.create(member=member, business_role=member.business_role,
+            kind=MedicalRoleAssignment.Kinds.DOCTOR, granted_by=self.owner)
+        assignment.branches.add(branch)
+        RolePermission.objects.create(business_role=member.business_role, resource="medical_records", action="create",
+                                      is_allowed=True, scope="own")
+        models = (StockMovement, FinancialEvent, Payment)
+        before = {model: model.objects.count() for model in models}
+        self.api.force_authenticate(self.recipient)
+        report = self.api.get(report_url, report_scope)
+        self.assertEqual(report.status_code, 200, report.data)
+        self.assertTrue(report.data["can_request_purchase"])
+        self.assertFalse(PurchaseRequest.objects.exists())
+        line, = report.data["items"]
+        self.assertEqual(line["known_shortfall_today"], "2.000")
+        payload = {"business_id": self.business.pk, "branch_id": branch.pk, "fields": {
+            "material": line["name"], "specification": "", "quantity": line["known_shortfall_today"],
+            "unit": "piece", "urgent": False, "needed_by": None, "comment": "Training internal request",
+        }}
+        command = "/api/procurement/requests/"
+        response = self.api.post(command, payload, format="json", HTTP_IDEMPOTENCY_KEY="from-prepared-plan")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["state"], "new")
+        self.assertEqual(self.api.post(command, payload, format="json", HTTP_IDEMPOTENCY_KEY="from-prepared-plan").data["id"],
+                         response.data["id"])
+        self.assertEqual(PurchaseRequest.objects.count(), 1)
+        self.assertEqual(PurchaseRequestHistory.objects.count(), 1)
+        self.assertEqual({model: model.objects.count() for model in models}, before)
+
+        assignment.kind = MedicalRoleAssignment.Kinds.ASSISTANT
+        assignment.save(update_fields=["kind"])
+        self.assertFalse(self.api.get(report_url, report_scope).data["can_request_purchase"])
+        self.assertEqual(self.api.post(command, payload, format="json", HTTP_IDEMPOTENCY_KEY="after-role-change").status_code, 403)
+        self.assertEqual(PurchaseRequest.objects.count(), 1)
 
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
     def test_stock_prepared_demand_keeps_visible_inbound_separate_from_received_stock(self):

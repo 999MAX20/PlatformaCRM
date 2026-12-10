@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { procurementApi as api, type PurchaseContext, type PurchaseFields, type PurchaseRequest, type PurchaseScope, type PurchaseHistory } from "../../api/procurement";
+import { procurementApi as api, type PurchaseContext, type PurchaseFields, type PurchasePreparation, type PurchaseRequest, type PurchaseScope, type PurchaseHistory } from "../../api/procurement";
 import { getApiErrorMessage } from "../../api/client";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
@@ -49,15 +49,19 @@ export function PurchaseEntry({ businessId }: { businessId: number }) {
   </div>;
 }
 
-export function PurchaseForm({businessId,context,control,item,onResult}: {businessId:number;context:PurchaseContext;control:RoleFormControl;item?:PurchaseRequest;onResult?:()=>void}) {
+export function PurchaseForm({businessId,context,control,item,initial,onResult}: {businessId:number;context:PurchaseContext;
+  control:RoleFormControl;item?:PurchaseRequest;initial?:PurchasePreparation;onResult?:()=>void}) {
   const confirm = useCrmConfirm();
-  const {t}=useI18n();const [fields,setFields]=useState<PurchaseFields>(item?{material:item.material,specification:item.specification,quantity:item.quantity,unit:item.unit,urgent:item.urgent,needed_by:item.needed_by,comment:item.comment}:blank);
+  const {t}=useI18n();
+  const original: PurchaseFields = item ? { material: item.material, specification: item.specification, quantity: item.quantity,
+    unit: item.unit, urgent: item.urgent, needed_by: item.needed_by, comment: item.comment } : { ...blank, ...initial };
+  const [fields,setFields]=useState<PurchaseFields>(original);
   const [branch,setBranch]=useState(String(item?.branch_id??(context.branches.length===1?context.branches[0].id:"")));
   const [reason,setReason]=useState("");
   const change=<K extends keyof PurchaseFields>(key:K,value:PurchaseFields[K])=>setFields(old=>({...old,[key]:value}));
   const valid=Boolean(branch&&fields.material.trim()&&Number(fields.quantity)>0&&(!fields.urgent||fields.needed_by)&&(!item||reason.trim()));
   const payload=valid?{fields,branch,reason}:null;
-  return <MedicalRoleCommand payload={payload} dirty={Boolean(item?JSON.stringify(fields)!==JSON.stringify({material:item.material,specification:item.specification,quantity:item.quantity,unit:item.unit,urgent:item.urgent,needed_by:item.needed_by,comment:item.comment})||reason:JSON.stringify(fields)!==JSON.stringify(blank))}
+  return <MedicalRoleCommand payload={payload} dirty={JSON.stringify(fields) !== JSON.stringify(original) || Boolean(item && reason)}
     label={t(item?"common.save":"procurement.submit")} control={control} submit={async(value,key)=>{
       const scope={business_id:businessId,branch_id:Number(value.branch)};
       if(item)await api.change(scope,item,"edit",value.reason,value.fields,key);else await api.create(scope,value.fields,key);

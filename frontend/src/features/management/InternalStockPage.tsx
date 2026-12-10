@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRightLeft, Barcode, Calculator, CalendarClock, CalendarDays, ClipboardList, Factory, FileText, FileUp, History, Package, PackagePlus, Plus, QrCode, SlidersHorizontal, Tags } from "lucide-react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Link, useSearchParams } from "react-router";
+import type { PurchasePreparation } from "../../api/procurement";
 import { stockApi, stockExpiryPath, stockMovementHref, type StockContext, type StockMaterial, type StockTransferSuggestion } from "../../api/stock";
 import { ActionMenu } from "../../components/ui/ActionMenu";
 import { Button } from "../../components/ui/Button";
@@ -39,6 +40,8 @@ type Editor = { kind: "add" | "count" | "count-review" | "receipt-preview" | "ba
   { kind: "count-drafts"; material: Pick<StockMaterial, "id" | "name" | "unit">; draft?: Id } |
   { kind: "history" | "purchase-prices" | "purchase-simulation" | "transfer-suggestions" | "purchase-packaging" | "manufacturer" |
     "label" | "branch-limits" | "material-documents" | "gtin" | "storage-instruction" | "excess-stock"; material: StockMaterial };
+
+const PreparedDemandPurchaseRequest = lazy(() => import("../procurement/PreparedDemandPurchaseRequest"));
 
 function stockId(value: string | null) {
   const id = Number(value);
@@ -349,18 +352,23 @@ function PreparedDemandWorkspace({ business, branch, branchName, timezone, canSi
   business: Id; branch: Id; branchName?: string; timezone?: string; canSimulate: boolean; onClose: () => void;
 }) {
   const [panel, setPanel] = useState<{ kind: "history"; history: StockUsageHistory } |
-    { kind: "simulation"; assumption: PlannedPurchaseAssumption }>();
+    { kind: "simulation"; assumption: PlannedPurchaseAssumption } | { kind: "request"; initial: PurchasePreparation }>();
+  const [requestCreated, setRequestCreated] = useState(false);
   const back = () => setPanel(undefined);
   const history = panel?.kind === "history" ? panel.history : undefined;
   const simulation = canSimulate && panel?.kind === "simulation" ? panel.assumption : undefined;
+  const request = panel?.kind === "request" ? panel.initial : undefined;
   return <>
-    <StockPreparedDemandDialog business={business} branch={branch} branchName={branchName} open={!history && !simulation}
+    <StockPreparedDemandDialog business={business} branch={branch} branchName={branchName} open={!history && !simulation && !request}
       onOpenHistory={value => setPanel({ kind: "history", history: value })}
+      requestCreated={requestCreated} onPrepareRequest={initial => { setRequestCreated(false); setPanel({ kind: "request", initial }); }}
       onSimulatePurchase={canSimulate ? value => setPanel({ kind: "simulation", assumption: value }) : undefined} onClose={onClose} />
     {history && <StockHistory business={business} branch={branch} branchName={branchName} timezone={timezone}
       materialId={history.material} materialName={history.name} usagePeriod={history} canAddFiles={false} onClose={back} />}
     {simulation && <StockPurchaseSimulationDialog business={business} branch={branch} branchName={branchName} timezone={timezone}
       material={simulation} plannedQuantity={simulation.quantity} onClose={back} />}
+    {request && <Suspense fallback={<LoadingState />}><PreparedDemandPurchaseRequest business={business} branch={branch}
+      name={branchName ?? String(branch)} initial={request} onCreated={() => setRequestCreated(true)} onClose={back} /></Suspense>}
   </>;
 }
 
