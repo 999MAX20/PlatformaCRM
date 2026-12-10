@@ -76,6 +76,10 @@ export function StockPreparedDemandDialog({ business, branch, branchName, open, 
                 <dd>{item.known_quantity === null ? t("stock.preparedDemand.quantityUnknown") : quantityWithUnit(item.known_quantity, item.unit)}</dd>
                 <dt>{t("stock.preparedDemand.usableToday")}</dt>
                 <dd>{quantityWithUnit(item.usable_today, item.unit)}</dd>
+                {Number(item.expiring_quantity) > 0 && <>
+                  <dt>{t("stock.preparedDemand.expiringInPeriod")}</dt>
+                  <dd>{quantityWithUnit(item.expiring_quantity, item.unit)}</dd>
+                </>}
                 <dt>{t("stock.preparedDemand.visibleInbound")}</dt>
                 <dd>{item.visible_inbound_quantity === null ? t("stock.preparedDemand.inboundUnavailable") :
                   quantityWithUnit(item.visible_inbound_quantity, item.unit)}</dd>

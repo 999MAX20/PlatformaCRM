@@ -354,20 +354,24 @@ def available_material_rows(business, branch, *, search="", after=0):
     )
 
 
-def with_numbered_quantity(materials, business, branch, *, day=None):
-    day = day if day is not None else timezone.localdate(timezone=ZoneInfo(business.timezone))
+def _lot_quantity(branch, receipt_filter, allocation_filter):
     received = StockMovement.objects.filter(
         material_id=OuterRef("pk"), branch=branch, lot_tracking=True, kind__in=LOT_STOCK_IN,
-    ).filter(numbered_usable_lot(day, "receipt_details__")).order_by().values("material_id").annotate(
+    ).filter(receipt_filter).order_by().values("material_id").annotate(
         total=Sum(F("quantity") - F("previous"))
     ).values("total")
     allocated = StockLotAllocation.objects.filter(
         receipt__movement__material_id=OuterRef("pk"), receipt__movement__branch=branch,
         receipt__movement__lot_tracking=True,
-    ).filter(numbered_usable_lot(day, "receipt__")).order_by().values("receipt__movement__material_id").annotate(
+    ).filter(allocation_filter).order_by().values("receipt__movement__material_id").annotate(
         total=net_allocated_quantity()
     ).values("total")
-    quantity = Coalesce(Subquery(received), Value(ZERO)) - Coalesce(Subquery(allocated), Value(ZERO))
+    return Coalesce(Subquery(received), Value(ZERO)) - Coalesce(Subquery(allocated), Value(ZERO))
+
+
+def with_numbered_quantity(materials, business, branch, *, day=None):
+    day = day if day is not None else timezone.localdate(timezone=ZoneInfo(business.timezone))
+    quantity = _lot_quantity(branch, numbered_usable_lot(day, "receipt_details__"), numbered_usable_lot(day, "receipt__"))
     return materials.annotate(numbered_quantity=Case(
         When(requires_receipt_lot=True, then=Greatest(Value(ZERO), Least(F("balance"), quantity))),
         default=Value(ZERO),
@@ -376,14 +380,18 @@ def with_numbered_quantity(materials, business, branch, *, day=None):
 
 def with_usable_quantity(materials, business, branch, *, day=None):
     day = day if day is not None else timezone.localdate(timezone=ZoneInfo(business.timezone))
-    expired = StockMovement.objects.filter(material=OuterRef("pk"), branch=branch, lot_tracking=True,
-        kind__in=LOT_STOCK_IN, receipt_details__expires_on__lt=day)
-    expired_qty = expired.order_by().values("material").annotate(total=Sum(F("quantity") - F("previous"))).values("total")
-    issued = StockLotAllocation.objects.filter(receipt__movement__material=OuterRef("pk"), receipt__movement__branch=branch,
-        receipt__movement__lot_tracking=True, receipt__expires_on__lt=day)
-    issued_qty = issued.order_by().values("receipt__movement__material").annotate(total=net_allocated_quantity()).values("total")
-    return materials.annotate(usable=F("balance") - Coalesce(Subquery(expired_qty), Value(ZERO))
-                              + Coalesce(Subquery(issued_qty), Value(ZERO)))
+    expired = _lot_quantity(branch, Q(receipt_details__expires_on__lt=day), Q(receipt__expires_on__lt=day))
+    return materials.annotate(usable=F("balance") - expired)
+
+
+def with_expiring_quantity(materials, branch, start, through):
+    received = Q(receipt_details__expires_on__range=(start, through))
+    allocated = Q(receipt__expires_on__range=(start, through))
+    numbered = _lot_quantity(branch, received & numbered_usable_lot(start, "receipt_details__"),
+                              allocated & numbered_usable_lot(start, "receipt__"))
+    return materials.annotate(expiring_quantity=Case(
+        When(requires_receipt_lot=True, then=numbered), default=_lot_quantity(branch, received, allocated),
+    ))
 
 
 def page(rows, render, *, with_return_origins=False):

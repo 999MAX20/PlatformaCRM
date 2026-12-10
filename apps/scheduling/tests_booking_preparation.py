@@ -140,11 +140,13 @@ class BookingPreparationTests(TestCase):
         self.assertEqual(report.data["items"], [
             {"material": self.material.pk, "name": self.material.name, "sku": "", "unit": "piece",
              "known_quantity": "2.000", "known_records": 1, "missing_records": 1,
-             "usable_today": "1.000", "known_shortfall_today": "1.000", "visible_inbound_quantity": "0.000",
+             "usable_today": "1.000", "expiring_quantity": "1.000", "known_shortfall_today": "1.000",
+             "visible_inbound_quantity": "0.000",
              "history_issued_quantity": None, "history_returned_quantity": None},
             {"material": watched.pk, "name": watched.name, "sku": "GEL", "unit": "gram",
              "known_quantity": None, "known_records": 0, "missing_records": 1,
-             "usable_today": "2.250", "known_shortfall_today": None, "visible_inbound_quantity": "0.000",
+             "usable_today": "2.250", "expiring_quantity": "0.000", "known_shortfall_today": None,
+             "visible_inbound_quantity": "0.000",
              "history_issued_quantity": None, "history_returned_quantity": None},
         ])
         self.assertEqual(self.api.get(url, scope | {"after": self.material.pk}).data["items"], report.data["items"][1:])
@@ -153,6 +155,11 @@ class BookingPreparationTests(TestCase):
         self.assertEqual(Decimal(south_report.data["items"][0]["known_quantity"]), 9)
         self.assertEqual(south_report.data["items"][0]["usable_today"], "11.000")
         self.assertEqual(south_report.data["items"][0]["known_shortfall_today"], "0.000")
+        self.assertEqual(south_report.data["items"][0]["expiring_quantity"], "0.000")
+        south_last_day = self.api.get(url, scope | {"branch": south.pk, "days": 11})
+        self.assertEqual(south_last_day.data["items"][0]["expiring_quantity"], "11.000")
+        north_wider = self.api.get(url, scope | {"days": 14})
+        self.assertEqual(north_wider.data["items"][0]["expiring_quantity"], "1.000")
         self.assertEqual(self.api.get(url, scope | {"days": 31}).status_code, 400)
 
         self.api.force_authenticate(self.recipient)
@@ -266,23 +273,25 @@ class BookingPreparationTests(TestCase):
         record(north, kinds.CONSUMPTION, 10, 8, start - timedelta(seconds=1), visit)
         receipt = record(north, kinds.RECEIPT, 8, 25, start + timedelta(hours=1))
         StockMovement.objects.filter(pk=receipt.pk).update(lot_tracking=True)
-        StockReceiptDetails.objects.create(movement=receipt, lot_code="TRAINING-HISTORY")
+        StockReceiptDetails.objects.create(movement=receipt, lot_code="TRAINING-HISTORY", expires_on=today + timedelta(days=6))
         route = f"/api/stock/visit/{visit.pk}/"
         issue = self.api.post(route, business | {"lines": [{"material": self.material.pk, "quantity": "4",
             "revision": receipt.pk}]}, format="json", HTTP_IDEMPOTENCY_KEY="history-issue")
         self.assertEqual(issue.status_code, 201, issue.data)
         source = StockLotAllocation.objects.get(movement__appointment=visit, receipt__movement=receipt)
         StockMovement.objects.filter(pk=source.movement_id).update(created_at=start)
+        url = "/api/stock/prepared-demand/"
+        scope = business | {"branch": north.pk}
+        self.assertEqual(self.api.get(url, scope).data["items"][0]["expiring_quantity"], "13.000")
         returned = self.api.post(route + "return/", business | {"source": source.pk, "quantity": "1",
             "reason": "Training unused supply", "physically_confirmed": True}, format="json", HTTP_IDEMPOTENCY_KEY="history-return")
         self.assertEqual(returned.status_code, 201, returned.data)
+        self.assertEqual(self.api.get(url, scope).data["items"][0]["expiring_quantity"], "14.000")
         StockMovement.objects.filter(appointment=visit, kind=kinds.RETURN).update(created_at=end - timedelta(seconds=1))
         record(north, kinds.COUNT, 22, 20, end - timedelta(hours=2))
         record(north, kinds.CONSUMPTION, 20, 12, end, visit)
         record(south, kinds.CONSUMPTION, 10, 1, start + timedelta(hours=1), self.south["slot"])
 
-        url = "/api/stock/prepared-demand/"
-        scope = business | {"branch": north.pk}
         models = (StockMovement, FinancialEvent, Payment, PurchaseRequest, AuditLog)
         before = {model: model.objects.count() for model in models}
         report = self.api.get(url, scope)

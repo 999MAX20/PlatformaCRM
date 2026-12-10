@@ -105,6 +105,7 @@ export const management = {
   "stock.preparedDemand.quantityUnknown": "Quantity is unknown",
   "stock.preparedDemand.knownPlan": "Known planned quantity",
   "stock.preparedDemand.usableToday": "Usable stock today",
+  "stock.preparedDemand.expiringInPeriod": "Stock expiring during the planning period",
   "stock.preparedDemand.visibleInbound": "In transit from branches you can access",
   "stock.preparedDemand.inboundUnavailable": "Data unavailable",
   "stock.preparedDemand.historyPeriod": "Stock movement history · {from} to {through}",
