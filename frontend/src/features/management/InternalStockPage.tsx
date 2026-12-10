@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowRightLeft, Barcode, Calculator, CalendarClock, ClipboardList, FileText, FileUp, History, Package, PackagePlus, Plus, QrCode, SlidersHorizontal, Tags } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { stockApi, stockExpiryPath, stockMovementHref, type StockMaterial } from "../../api/stock";
+import { stockApi, stockExpiryPath, stockMovementHref, type StockMaterial, type StockTransferSuggestion } from "../../api/stock";
 import { ActionMenu } from "../../components/ui/ActionMenu";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
@@ -23,12 +23,13 @@ import { StockCountDraftsDialog } from "./StockCountDraftsDialog";
 import { StockReceiptPreviewDialog } from "./StockReceiptPreviewDialog";
 import { StockReceiptFiles } from "./StockReceiptFiles";
 import { StockReceiptExpiryEditor, StockReceiptMetadataEditor, StockReceiptOpeningEditor } from "./StockReceiptExpiryEditor";
-import { StockTransferDispatchDialog, StockTransfersDialog } from "./StockTransfersDialog";
+import { StockTransferDispatchDialog, StockTransferSuggestionsDialog, StockTransfersDialog } from "./StockTransfersDialog";
 import { CursorButtons, MaterialEditor, MovementList, PurchasePackagingEditor, StockCountEditor, stockAmount, type ReceiptDocumentDraft } from "./StockForms";
 
 type Editor = { kind: "add" | "count" | "receipt-preview" | "barcode-receipt" | "transfers" } |
   ({ kind: "receipt-document" } & ReceiptDocumentDraft) |
-  { kind: "history" | "purchase-prices" | "purchase-simulation" | "receipt" | "count-drafts" | "transfer" | "purchase-packaging" | "label" | "branch-limits" | "material-documents"; material: StockMaterial };
+  { kind: "transfer"; material: StockMaterial; suggestion?: StockTransferSuggestion } |
+  { kind: "history" | "purchase-prices" | "purchase-simulation" | "receipt" | "count-drafts" | "transfer-suggestions" | "purchase-packaging" | "label" | "branch-limits" | "material-documents"; material: StockMaterial };
 
 function stockId(value: string | null) {
   const id = Number(value);
@@ -226,6 +227,10 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
             ...(canAddReceiptDetails && branches.length > 1 && Number(row.quantity) > 0 ? [{
               key: "transfer", label: t("stockTransfer.dispatch"), icon: ArrowRightLeft, onSelect: () => setEditor({ kind: "transfer", material: row }),
             }] : []),
+            ...(canAddReceiptDetails && branches.length > 1 ? [{
+              key: "transfer-suggestions", label: t("stockTransfer.suggestions.title"), icon: ArrowRightLeft,
+              onSelect: () => setEditor({ kind: "transfer-suggestions", material: row }),
+            }] : []),
           ]} /></td>
         </tr>)}</tbody>
       </table>
@@ -267,7 +272,11 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
     {editor?.kind === "receipt-preview" && <StockReceiptPreviewDialog business={business} branch={branch}
       timezone={timezone} onClose={close} />}
     {editor?.kind === "transfers" && <StockTransfersDialog business={business} branch={branch} timezone={timezone} onClose={close} />}
-    {editor?.kind === "transfer" && <StockTransferDispatchDialog business={business} branch={branch} branches={branches}
+    {editor?.kind === "transfer-suggestions" && <StockTransferSuggestionsDialog business={business} branch={branch}
+      material={editor.material} branchName={branches.find(item => item.id === branch)?.name} onClose={close}
+      onChoose={suggestion => setEditor({ kind: "transfer", material: editor.material, suggestion })} />}
+    {editor?.kind === "transfer" && <StockTransferDispatchDialog business={business} branch={editor.suggestion?.origin ?? branch} branches={branches}
+      initialDestination={editor.suggestion ? branch : undefined} suggestion={editor.suggestion}
       material={editor.material} onClose={close} onDispatched={setDispatched} />}
   </section>;
 }

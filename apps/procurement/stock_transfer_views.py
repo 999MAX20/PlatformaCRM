@@ -23,8 +23,11 @@ class TransferHistory(BranchScope):
     state = serializers.ChoiceField(("in_transit", "received"), required=False)
 
 
-class TransferLots(BranchScope):
+class TransferMaterial(BranchScope):
     material = serializers.IntegerField(min_value=1, max_value=MAX_ID)
+
+
+class TransferLots(TransferMaterial):
     after = serializers.IntegerField(min_value=0, max_value=MAX_ID, default=0)
 
 
@@ -97,6 +100,12 @@ class StockTransferViewSet(viewsets.GenericViewSet):
         stock.assert_internal_authority(business)
         material = get_object_or_404(StockMaterial, pk=data["material"], business=business)
         return Response(stock_transfers.lots_for_dispatch(business, branch, material, data["after"]), headers=NO_STORE)
+
+    @action(detail=False, methods=["get"])
+    def suggestions(self, request):
+        actor, business, branch, data = self.scope(TransferMaterial)
+        material = get_object_or_404(StockMaterial, pk=data["material"], business=business)
+        return Response(stock_transfers.transfer_suggestions(actor, business, branch, material), headers=NO_STORE)
 
     def create(self, request):
         actor, business, branch, data = self.scope(DispatchInput)

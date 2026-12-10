@@ -15,9 +15,9 @@ from apps.core.idempotency import CRMCommandResult
 from apps.core.models import AuditLog
 
 from . import stock
-from .stock_lots import reconciled_lots, remaining_lots
+from .stock_lots import numbered_usable_lot, reconciled_lots, remaining_lots
 from .stock_models import (
-    LOT_STOCK_IN, StockLotAllocation, StockMaterial, StockMovement, StockReceiptDetails,
+    LOT_STOCK_IN, StockLotAllocation, StockMaterial, StockMaterialBranchLimits, StockMovement, StockReceiptDetails,
     StockTransfer, StockTransferReceiptPart,
 )
 
@@ -98,6 +98,67 @@ def transfer_item(row):
 
 def _day(business):
     return timezone.localdate(timezone=ZoneInfo(business.timezone))
+
+
+def _usable_stock(material, branch, day, needs_number):
+    latest = StockMovement.objects.filter(material=material, branch=branch).order_by("-pk").values_list("quantity", "pk").first()
+    balance, revision = latest if latest is not None else (stock.ZERO, 0)
+    lots, untracked = reconciled_lots(material, branch, balance)
+    eligible = [lot for lot in lots if (lot.expires_on is None or lot.expires_on >= day)
+                and (not needs_number or lot.lot_code)]
+    usable = sum((lot.remaining for lot in eligible), stock.ZERO if needs_number else untracked)
+    return usable, eligible, revision
+
+
+def _visible_inbound(actor, business, branch, material, day, needs_number):
+    arrivals = transfers_for(actor, business, branch).filter(destination=branch, received__isnull=True,
+        dispatched__material=material)
+    expires = Q(source_lot__expires_on__isnull=True) | Q(source_lot__expires_on__gte=day)
+    arrivals = arrivals.filter(numbered_usable_lot(day, "source_lot__") if needs_number else expires)
+    if partial_receipts_available():
+        arrivals = with_received_parts(arrivals)
+    return sum((row.dispatched.previous - row.dispatched.quantity - (getattr(row, "partial_quantity", None) or stock.ZERO)
+                for row in arrivals), stock.ZERO)
+
+
+def transfer_suggestions(actor, business, destination, material):
+    assert_can_move(actor, business)
+    assert_branch_access(actor, business, destination, active=True)
+    stock.assert_internal_authority(business)
+    result = {"items": [], "shortage": None, "in_transit": None, "needs_review": False}
+    if not stock.branch_limits_available():
+        return result
+    limits = StockMaterialBranchLimits.objects.filter(material=material)
+    minimum = limits.filter(branch=destination).values_list("minimum", flat=True).first()
+    if minimum is None:
+        return result
+
+    day = _day(business)
+    needs_number = stock.lot_requirements_available() and hasattr(material, "lot_requirement")
+    current, _, _ = _usable_stock(material, destination, day, needs_number)
+    inbound = _visible_inbound(actor, business, destination, material, day, needs_number)
+    shortage = max(minimum - current - inbound, stock.ZERO)
+    result.update(shortage=str(shortage), in_transit=str(inbound))
+    if shortage == stock.ZERO:
+        return result
+
+    sources = limits.filter(branch__in=accessible_branches(actor, business, active_only=True), maximum__isnull=False)
+    for entry in sources.exclude(branch=destination).select_related("branch").order_by("branch__name", "branch_id"):
+        try:
+            usable, lots, revision = _usable_stock(material, entry.branch, day, needs_number)
+        except ValidationError:
+            result["needs_review"] = True
+            continue
+        surplus = usable - entry.maximum
+        if not lots or surplus <= stock.ZERO:
+            continue
+        lot = lots[0]
+        quantity = min(shortage, surplus, lot.remaining)
+        result["items"].append({
+            "origin": entry.branch_id, "origin_name": entry.branch.name, "lot": lot.movement_id,
+            "lot_code": lot.lot_code, "expires_on": lot.expires_on, "quantity": str(quantity), "revision": revision,
+        })
+    return result
 
 
 def lots_for_dispatch(business, origin, material, after):

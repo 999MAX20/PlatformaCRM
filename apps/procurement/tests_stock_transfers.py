@@ -19,7 +19,8 @@ from apps.scheduling.models import Appointment
 
 from . import stock, stock_transfers
 from .stock_models import (
-    StockExternalAuthority, StockLotAllocation, StockMaterialLotRequirement, StockMovement, StockReceiptDetails, StockTransfer,
+    StockExternalAuthority, StockLotAllocation, StockMaterialBranchLimits, StockMaterialLotRequirement, StockMovement,
+    StockReceiptDetails, StockTransfer,
 )
 from .tests_stock_count_drafts import StockCountFixtures
 from .visit_cost_report import material_visit_costs
@@ -198,6 +199,67 @@ class StockTransferTests(StockTransferFixtures, TestCase):
         self.assertEqual(self.history(self.other_branch).data["items"], [])
         self.assertEqual(self.receive(sent.data["id"], key="retry-receipt").status_code, 404)
         self.assertEqual(AuditLog.objects.filter(business=self.business, metadata__kind__startswith="stock_transfer").count(), 2)
+
+    def test_transfer_suggestions_use_own_limits_eligible_lots_and_visible_inbound(self):
+        StockMaterialLotRequirement.objects.create(material=self.material)
+        day = stock_transfers._day(self.business)
+
+        def receive_stock(branch, quantity, revision, **details):
+            return stock.post_movements(actor=self.owner, business=self.business, branch=branch,
+                kind=StockMovement.Kinds.RECEIPT,
+                lines=[{"material": self.material.pk, "quantity": Decimal(quantity), "revision": revision,
+                        "receipt_details": details}]).resource
+
+        eligible = receive_stock(self.branch, 3, self.receipt.pk, lot_code="EARLIER", expires_on=day + timedelta(days=5))
+        expired = receive_stock(self.branch, 10, eligible.pk, lot_code="EXPIRED", expires_on=day - timedelta(days=1))
+        last = receive_stock(self.branch, 10, expired.pk, expires_on=day + timedelta(days=2))
+        receive_stock(self.other_branch, 1, 0, lot_code="DESTINATION")
+        url = self.root + "suggestions/"
+        scope = self.scope | {"branch": self.other_branch.pk}
+        self.assertIsNone(self.api.get(url, scope).data["shortage"])
+        StockMaterialBranchLimits.objects.create(material=self.material, branch=self.other_branch, minimum=4)
+        StockMaterialBranchLimits.objects.create(material=self.material, branch=self.branch, maximum=6)
+        self.assertEqual(self.api.get(url, scope).status_code, 200)
+        models = (StockMovement, StockTransfer, AuditLog, Payment, FinancialEvent)
+        before = {model: model.objects.count() for model in models}
+        response = self.api.get(url, scope)
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        self.assertEqual(Decimal(response.data["shortage"]), 3)
+        lot, = response.data["items"]
+        self.assertEqual((lot["origin"], lot["lot"], lot["lot_code"], Decimal(lot["quantity"]), lot["revision"]),
+                         (self.branch.pk, eligible.pk, "EARLIER", 2, last.pk))
+        self.assertTrue({"unit_cost", "currency", "supplier"}.isdisjoint(lot))
+        self.assertEqual(self.api.get(url, scope).data, response.data)
+        self.assertEqual({model: model.objects.count() for model in models}, before)
+
+        sent = self.dispatch(receipt=lot["lot"], revision=lot["revision"], quantity=lot["quantity"])
+        self.assertEqual(sent.status_code, 201, sent.data)
+        waiting = self.api.get(url, scope).data
+        self.assertEqual((Decimal(waiting["in_transit"]), Decimal(waiting["shortage"]), waiting["items"]), (2, 1, []))
+        partial = self.receive(sent.data["id"], quantity="1", expected_received="0")
+        self.assertEqual(partial.status_code, 201, partial.data)
+        progress = self.api.get(url, scope).data
+        self.assertEqual((Decimal(progress["in_transit"]), Decimal(progress["shortage"])), (1, 1))
+
+        self.api.force_authenticate(self.foreign)
+        self.assertEqual(self.api.get(url, scope).status_code, 404)
+        reader = BusinessMember.objects.create(business=self.business, user=self.foreign, role="manager",
+            crm_access={"clinic_services": {"view": "business", "update": "business"}})
+        grant = BranchAccess.objects.create(member=reader)
+        grant.branches.add(self.other_branch)
+        limited = self.api.get(url, scope)
+        self.assertEqual(limited.status_code, 200, limited.data)
+        self.assertEqual((Decimal(limited.data["in_transit"]), limited.data["items"]), (0, []))
+        self.assertEqual(self.api.get(url, self.scope).status_code, 404)
+        self.assertEqual(self.api.get(self.root + "lots/", self.scope).status_code, 404)
+        reader.crm_access = {"clinic_services": {"view": "business"}}
+        reader.save(update_fields=["crm_access"])
+        self.assertEqual(self.api.get(url, scope).status_code, 403)
+        self.api.force_authenticate(self.owner)
+        StockExternalAuthority.objects.create(business=self.business)
+        self.assertEqual(self.api.get(url, scope).status_code, 409)
+        self.assertFalse(FinancialEvent.objects.exists())
+        self.assertFalse(Payment.objects.exists())
 
     def test_history_links_transfer_parts_and_legacy_receipts_with_current_branch_access(self):
         StockMaterialLotRequirement.objects.create(material=self.material)

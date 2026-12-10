@@ -116,8 +116,13 @@ export type StockTransfer = {
 const transferRoot = "/api/stock-transfers/";
 type TransferLot = { receipt: Id; lot_code: string | null; expires_on: string | null; quantity: string };
 export type StockTransferReceipt = { quantity: string; expected_received: string };
+export type StockTransferSuggestion = { origin: Id; origin_name: string; lot: Id; lot_code: string | null;
+  expires_on: string | null; quantity: string; revision: number };
 
 export const stockTransferApi = {
+  suggestions: async (business: Id, branch: Id, material: Id, signal?: AbortSignal) =>
+    (await apiClient.get<{ items: StockTransferSuggestion[]; shortage: string | null; in_transit: string | null; needs_review: boolean }>(
+      `${transferRoot}suggestions/`, { params: { business, branch, material }, signal })).data,
   history: async (business: Id, branch: Id, state: StockTransferState | "", before?: number, signal?: AbortSignal) =>
     (await apiClient.get<StockPage<StockTransfer> & {
       state: "ready" | "setup_required"; can_manage: boolean; partial_receipts_available?: boolean;
