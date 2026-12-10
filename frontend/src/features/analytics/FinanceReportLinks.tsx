@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { financePreferencesApi } from "../../api/financePreferences";
 import { Surface } from "../../components/ui/Card";
 import { formatDate } from "../../lib/format";
+import { financePilotAccess, financeToday } from "../../lib/financePilot";
 import { useI18n } from "../../lib/i18n";
 import { canOpenFinanceSettings, getPermissionScope, hasPermission } from "../../lib/permissions";
 import type { Business, CurrentUser, FinancialReport } from "../../types";
@@ -32,11 +33,13 @@ export function FinanceReportLinks({ business, user, report }: {
   const internalReports = hasAccrualAccess
     || (checkReportAccess && capabilities.isSuccess && capabilities.data.capabilities.some(item => item.key === "periods" && item.can_open));
   const period = new URLSearchParams({ start, end });
+  const pilot = financePilotAccess(user, business);
   const range = t("analyticsWorkspace.reportRange", {
     start: formatDate(start, "UTC", language), end: formatDate(end, "UTC", language),
   });
   const primary = internalReports ? [
-    { label: "financeOverview.title", to: `/app/finance?${period}`, context: range },
+    pilot.reports ? { label: "calendar.today", to: `${financeToday}&${period}`, context: t("financeCashflow.todayPayments") }
+      : { label: "financeOverview.title", to: `/app/finance?${period}`, context: range },
     { label: "financeCashflow.title", to: `/app/finance/cashflow?${period}`, context: range },
     { label: "financeBalances.receivables", to: `/app/finance/receivables?${new URLSearchParams({ as_of: end })}`,
       context: t("analyticsWorkspace.reportAsOf", { date: formatDate(end, "UTC", language) }) },
@@ -44,6 +47,9 @@ export function FinanceReportLinks({ business, user, report }: {
   ] : [];
 
   const more = [
+    ...(internalReports && pilot.reports && settingsAllowed ? [
+      { label: "financeOverview.title", to: `/app/finance?${period}` },
+    ] : []),
     ...(internalReports ? [
       { label: "financeJournal.title", to: `/app/finance/operations?${period}` },
       { label: "financeReconciliation.title", to: `/app/finance/reconciliation?${period}` },

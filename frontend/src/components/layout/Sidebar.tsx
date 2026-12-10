@@ -14,6 +14,7 @@ import {
   Megaphone,
   Settings,
   Users,
+  Wallet,
   UserCheck,
 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -24,7 +25,9 @@ import platformaCrmLogo from "../../assets/platforma-crm-logo.png";
 import { useAuth } from "../../features/auth/AuthProvider";
 import { inboxApi } from "../../api/inbox";
 import { useActiveBusiness } from "../../hooks/useBusiness";
+import { useFinancePilotAccess } from "../../hooks/useFinancePilotAccess";
 import { cn } from "../../lib/cn";
+import { financeToday } from "../../lib/financePilot";
 import { useI18n } from "../../lib/i18n";
 import { canOpenAIAgents, canOpenOutreach, canOpenSettings, hasPermission, stockSources } from "../../lib/permissions";
 import { prefetchRouteData } from "../../lib/prefetch";
@@ -37,6 +40,7 @@ import { receptionPath, useReceptionAccess } from "../../features/medical/useRec
 
 type SidebarItem = {
   to?: string;
+  activePrefix?: string;
   label: string;
   icon: typeof Home;
   resource?: string;
@@ -146,6 +150,8 @@ export function Sidebar({
   const location = useLocation();
   const { user } = useAuth();
   const { business } = useActiveBusiness();
+  const financeAccess = useFinancePilotAccess(user, business);
+  const financePath = financeAccess.reports ? financeToday : financeAccess.cash ? "/app/finance/shifts" : undefined;
   const templates = useTemplateAccess();
   const credentials = useCredentialAccess();
   const assistant = useAssistantAccess();
@@ -194,6 +200,8 @@ export function Sidebar({
             .filter(item => (canOpenDocuments || item.to !== routeMetadata.documents.path)
               && (!reception.allowed || dental || item.to !== routeMetadata.dashboard.path)
               && (!dental || item.to !== routeMetadata.calendar.path))
+            .flatMap((item): SidebarItem[] => item.to === routeMetadata.analytics.path && financePath
+              ? [{ to: financePath, activePrefix: "/app/finance", label: "financePilot.title", icon: Wallet }, item] : [item])
             .flatMap((item): SidebarItem[] => index === 0 && dental && reception.allowed && item.to === routeMetadata.dashboard.path
               ? [item, { to: receptionPath, label: "medical.reception.workspace", icon: UserCheck }] : [item])
             .flatMap((item): SidebarItem[] => item.to === "/app/appointments"
@@ -204,7 +212,7 @@ export function Sidebar({
             .map(item => filterSidebarItem(item, user, business?.id, templates.allowed || credentials.allowed, dental)).filter(Boolean) as SidebarItem[],
         }))
         .filter((group) => group.items.length),
-    [business?.id, mobileDrawer, user, templates.allowed, credentials.allowed, assistant.allowed, reception.allowed, patientPath, dental, canOpenDocuments],
+    [business?.id, mobileDrawer, user, templates.allowed, credentials.allowed, assistant.allowed, reception.allowed, patientPath, dental, canOpenDocuments, financePath],
   );
   return (
     <aside
@@ -253,7 +261,7 @@ export function Sidebar({
                 {group.items.map((item) => {
                   const Icon = item.icon;
                   const childActive = item.children?.some((child) => isItemActive(location.pathname, child.to)) || false;
-                  const active = isItemActive(location.pathname, item.to) || childActive;
+                  const active = isItemActive(location.pathname, item.activePrefix || item.to) || childActive;
                   const hasChildren = Boolean(item.children?.length);
                   const childrenOpen = Boolean(openGroups[item.label] || childActive);
 

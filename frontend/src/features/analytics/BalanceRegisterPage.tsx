@@ -19,6 +19,7 @@ import { EmptyState, ErrorState, LoadingState } from "../../components/ui/StateV
 import { StatusNotice } from "../../components/ui/StatusNotice";
 import { useActiveBusiness } from "../../hooks/useBusiness";
 import { dateInTimeZone, formatDate, formatMoney } from "../../lib/format";
+import { isManualDentalFinance } from "../../lib/financePilot";
 import { useI18n } from "../../lib/i18n";
 import { canViewVisitPlans } from "../../lib/permissions";
 import type { Business, Id } from "../../types";
@@ -30,6 +31,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { ReceivableTermsDialog } from "../payments/ReceivableTermsDialog";
 import { AdvancePlanFilterDialog } from "./AdvancePlanFilterDialog";
 import { exactFinanceAmounts } from "./financeAmounts";
+import { FinancePilotTabs } from "./FinancePilotTabs";
 
 const pointFields = ["principal", "applied", "reversed", "balance"] as const;
 const reportFormats = ["csv", "xlsx", "pdf"] as const;
@@ -56,6 +58,7 @@ function BalanceWorkspace({ register, business, userId, canPickPlan }: {
   const { setPageHeader } = usePageHeader();
   const [params] = useSearchParams();
   const isDebt = register === "receivables";
+  const pilot = isManualDentalFinance(business);
   const today = dateInTimeZone(new Date(), business.timezone);
   const [filters, setFilters] = useState<BalanceFilters>(() => {
     const requested = params.get("as_of") || "";
@@ -65,7 +68,7 @@ function BalanceWorkspace({ register, business, userId, canPickPlan }: {
     const start = !isDebt && isCalendarDate(requestedStart) && requestedStart >= "0002-01-01" && requestedStart <= asOf
       ? requestedStart : undefined;
     return { as_of: asOf, start,
-      branch: /^[1-9]\d{0,18}$/.test(branch) ? branch : undefined };
+      branch: branch === "unassigned" || /^[1-9]\d{0,18}$/.test(branch) ? branch : undefined };
   });
   const [draft, setDraft] = useState(filters);
   const [page, setPage] = useState(1);
@@ -104,12 +107,20 @@ function BalanceWorkspace({ register, business, userId, canPickPlan }: {
     </div>)}
   </dl>;
   const canFilterAging = isDebt && result.data?.state === "ready" && result.data.terms_state === "ready";
-  return <CrmListWorkspace title={title} testId={`finance-${register}`} busy={result.isFetching} backLink={
+  const balanceQuery = new URLSearchParams({ as_of: filters.as_of, ...(filters.branch ? { branch: filters.branch } : {}) });
+  return <CrmListWorkspace title={title} testId={`finance-${register}`} busy={result.isFetching} backLink={!pilot &&
     <Link className="platforma-focus-ring inline-flex min-h-11 shrink-0 items-center gap-1 text-sm font-medium text-brand-700 hover:underline lg:min-h-8"
       to="/app/analytics?tab=finance">
       <ChevronLeft size={16} aria-hidden="true" />{t("analyticsWorkspace.finance")}
     </Link>
   }>
+    <FinancePilotTabs business={business} active="balances" branch={filters.branch} start={filters.start} end={filters.as_of} />
+    {pilot && <nav aria-label={t("financePilot.balances")} className="flex flex-wrap items-center gap-2">
+      <Link aria-current={isDebt ? "page" : undefined} className={`platforma-focus-ring rounded-control px-3 py-2 text-sm ${isDebt ? "bg-brand-50 font-semibold text-brand-700" : "underline"}`}
+        to={`/app/finance/receivables?${balanceQuery}`}>{t("financePilot.debts")}</Link>
+      <Link aria-current={!isDebt ? "page" : undefined} className={`platforma-focus-ring rounded-control px-3 py-2 text-sm ${!isDebt ? "bg-brand-50 font-semibold text-brand-700" : "underline"}`}
+        to={`/app/finance/advances?${balanceQuery}`}>{t("financePilot.advances")}</Link>
+    </nav>}
     <CrmListToolbar testId="balance-register-toolbar" onSubmit={event => {
           event.preventDefault();
           if (!valid) return;
@@ -195,6 +206,8 @@ function BalanceWorkspace({ register, business, userId, canPickPlan }: {
             {rows.map(row => <li key={row.id} className="grid min-w-0 gap-3 px-3 py-3 sm:px-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
               <div className="min-w-0 space-y-1 break-words">
                 <p className="font-semibold">{row.client_name}</p>
+                {pilot && <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+                  to={`/app/payments?client=${row.client}`}>{t("calendar.card.paymentHistory")}</Link>}
                 <p className="text-sm text-platforma-subtle">{data.branches.find(branch => branch.id === row.branch)?.name ??
                     t("financeReconciliation.noBranch")} · {formatDate(row.posting_date, "UTC", language)}</p>
                 {row.source_date !== row.posting_date && <p className="text-sm text-platforma-subtle">

@@ -16,11 +16,13 @@ import { EmptyState, ErrorState, LoadingState } from "../../components/ui/StateV
 import { StatusNotice } from "../../components/ui/StatusNotice";
 import { useActiveBusiness } from "../../hooks/useBusiness";
 import { formatDate, formatDateTime, formatMoney } from "../../lib/format";
+import { isManualDentalFinance } from "../../lib/financePilot";
 import { useI18n } from "../../lib/i18n";
 import { hasPermission } from "../../lib/permissions";
 import type { Business, Id } from "../../types";
 import type { CashflowExportFormat } from "../../types/analyticsWorkspace";
 import { exactFinanceAmounts } from "../analytics/financeAmounts";
+import { FinancePilotTabs } from "../analytics/FinancePilotTabs";
 import { useAuth } from "../auth/AuthProvider";
 
 const reportFormats = ["csv", "xlsx", "pdf"] as const;
@@ -40,6 +42,8 @@ function CashShiftsWorkspace({ business, userId, canViewPayments }: { business: 
   const { setPageHeader } = usePageHeader();
   const cache = useQueryClient();
   const [params] = useSearchParams();
+  const pilot = isManualDentalFinance(business);
+  const requestedBranch = params.get("branch_id") ?? "";
   const openedFrom = params.get("opened_from") ?? "";
   const openedTo = params.get("opened_to") ?? "";
   const [selection, setSelection] = useState<Id | null>(null);
@@ -48,9 +52,12 @@ function CashShiftsWorkspace({ business, userId, canViewPayments }: { business: 
   const [branch, setBranch] = useState("");
   const [register, setRegister] = useState("");
   const [opening, setOpening] = useState("");
-  const [filters, setFilters] = useState<CashShiftFilters>(() => isCalendarDate(openedFrom) && isCalendarDate(openedTo)
-    && openedFrom >= "0002-01-01" && openedTo <= "9998-12-31" && openedFrom <= openedTo
-    ? { opened_from: openedFrom, opened_to: openedTo } : {});
+  const [filters, setFilters] = useState<CashShiftFilters>(() => ({
+    ...(isCalendarDate(openedFrom) && isCalendarDate(openedTo)
+      && openedFrom >= "0002-01-01" && openedTo <= "9998-12-31" && openedFrom <= openedTo
+      ? { opened_from: openedFrom, opened_to: openedTo } : {}),
+    ...(/^[1-9]\d{0,14}$/.test(requestedBranch) ? { branch_id: Number(requestedBranch) } : {}),
+  }));
   const [filterDraft, setFilterDraft] = useState<CashShiftFilters>(filters);
   const [advanced, setAdvanced] = useState<Pick<CashShiftFilters, "branch_id" | "register_id" | "state" | "opened_by_id">>({});
   const lastSubmission = useRef<{ payload: string; key: string } | null>(null);
@@ -60,7 +67,8 @@ function CashShiftsWorkspace({ business, userId, canViewPayments }: { business: 
     retry: false, placeholderData: keepPreviousData, gcTime: 0,
   });
   const displayedShifts = list.isPlaceholderData ? undefined : list.data?.shifts;
-  const selected = displayedShifts?.find(shift => shift.id === selection)?.id ?? displayedShifts?.[0]?.id;
+  const selected = displayedShifts?.find(shift => shift.id === selection)?.id
+    ?? (pilot ? displayedShifts?.find(shift => shift.state !== "closed")?.id : undefined) ?? displayedShifts?.[0]?.id;
   const detail = useQuery({
     queryKey: [...queryKey, "detail", selected],
     queryFn: ({ signal }) => cashShiftsApi.detail(business.id, selected!, signal),
@@ -79,12 +87,13 @@ function CashShiftsWorkspace({ business, userId, canViewPayments }: { business: 
     onSuccess: (result, command) => {
       download.reset();
       if (command.action === "open") {
-        setFilters({});
-        setFilterDraft({});
+        const branchOnly = pilot && filters.branch_id ? { branch_id: filters.branch_id } : {};
+        setFilters(branchOnly);
+        setFilterDraft(branchOnly);
       }
       if ("state" in result) setSelection(result.id);
       setSetup(null);
-      return cache.invalidateQueries({ queryKey });
+      return Promise.all([cache.invalidateQueries({ queryKey }), cache.invalidateQueries({ queryKey: ["finance-cash-status", business.id] })]);
     },
   });
   useEffect(() => {
@@ -114,6 +123,7 @@ function CashShiftsWorkspace({ business, userId, canViewPayments }: { business: 
 
   if (list.isPending) return <LoadingState scope="page" />;
   if (list.error) return <div className="space-y-3">
+    <FinancePilotTabs business={business} active="cash" branch={filters.branch_id} />
     <ErrorState error={list.error} onReadRetry={() => list.refetch()} />
     {Object.values(filters).some(Boolean) && <Button variant="secondary" onClick={resetFilters}>{t("common.reset")}</Button>}
   </div>;
@@ -121,13 +131,14 @@ function CashShiftsWorkspace({ business, userId, canViewPayments }: { business: 
   const exportStatus = list.isPlaceholderData ? undefined : data.export;
   const exportChanged = download.error && normalizeAppError(download.error).status === 409;
   const available = new Set(data.available_register_ids);
-  const availableRegisters = data.registers.filter(item => available.has(item.id));
+  const availableRegisters = data.registers.filter(item => available.has(item.id)
+    && (!pilot || !filters.branch_id || item.branch === filters.branch_id));
   const filterRegisters = data.registers.filter(item => !filterDraft.branch_id || item.branch === filterDraft.branch_id);
   const { opened_from: from, opened_to: to } = filterDraft;
   const validDate = (value?: string) => !value || (isCalendarDate(value) && value >= "0002-01-01" && value <= "9998-12-31");
   const validFilters = validDate(from) && validDate(to) && (!from || !to || from <= to);
   const emptyOption = { value: "", label: t("common.all") };
-  const branchValue = branch || String(data.branches[0]?.id ?? "");
+  const branchValue = branch || String((pilot && filters.branch_id) || data.branches[0]?.id || "");
   const registerValue = register && availableRegisters.some(item => String(item.id) === register)
     ? register : String(availableRegisters[0]?.id ?? "");
   const money = (amount: string | null) => amount === null ? "—" : formatMoney(amount, "KZT", language);
@@ -148,6 +159,22 @@ function CashShiftsWorkspace({ business, userId, canViewPayments }: { business: 
   }));
   const filterBusy = list.isFetching || download.isPending;
   const hasFilters = Object.values(filterDraft).some(Boolean) || Object.values(filters).some(Boolean);
+  const shiftWorkspace = !displayedShifts ? <LoadingState /> :
+    displayedShifts.length === 0 ? <EmptyState title={t(applied.length ? "common.noResults" : "cashShifts.empty")} description={t("cashShifts.scope")} /> :
+    <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(220px,1fr)_minmax(0,2fr)]">
+      <Surface padding="md" as="section">
+        <Select label={t("cashShifts.selectShift")} value={String(selected)} onChange={event => {
+          submit.reset();
+          setSelection(Number(event.target.value));
+        }} options={displayedShifts.map(shift => ({ value: String(shift.id),
+          label: `${shift.register.name} · #${shift.id} · ${t(`cashShifts.state.${shift.state}`)}` }))} />
+        <p className="mt-3 text-sm text-platforma-subtle">{t("cashShifts.scope")}</p>
+      </Surface>
+      {detail.isPending ? <LoadingState /> : detail.error ? <ErrorState error={detail.error} onReadRetry={() => detail.refetch()} /> :
+        detail.data && <CashShiftDetail key={detail.data.id} shift={detail.data} business={business} canOperate={data.can_operate}
+          canManage={data.can_manage} busy={submit.isPending} error={setup ? null : submit.error} money={money}
+          onRefresh={() => { submit.reset(); void detail.refetch(); }} submit={command => submit.mutate(command)} />}
+    </div>;
   return <CrmListWorkspace title={t("cashShifts.title")} testId="cash-shifts"
     backLink={canViewPayments && <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4" to="/app/payments">{t("payments.title")}</Link>}
     actions={(data.can_operate || (data.can_manage && data.branches.length > 0)) && <div className="flex flex-wrap gap-2">
@@ -155,6 +182,8 @@ function CashShiftsWorkspace({ business, userId, canViewPayments }: { business: 
         {data.can_operate && <Button className="min-h-11" disabled={!availableRegisters.length || list.isPlaceholderData}
           onClick={() => openSetup("open")}>{t("cashShifts.open")}</Button>}
     </div>}>
+      <FinancePilotTabs business={business} active="cash" branch={filters.branch_id} start={filters.opened_from} end={filters.opened_to} />
+      {pilot && shiftWorkspace}
       <CrmListToolbar compactFilters testId="cash-shifts-toolbar" onSubmit={event => {
         event.preventDefault();
         if (validFilters && !filterBusy) applyFilters(filterDraft);
@@ -228,24 +257,7 @@ function CashShiftsWorkspace({ business, userId, canViewPayments }: { business: 
       action={<Button variant="secondary" isLoading={list.isFetching} onClick={() => {
         void list.refetch().then(result => { if (!result.error) download.reset(); });
       }}>{t("common.retry")}</Button>} /> : <ErrorState error={download.error} />)}
-    {!displayedShifts ? <LoadingState /> :
-      displayedShifts.length === 0 ? <EmptyState title={t(applied.length ? "common.noResults" : "cashShifts.empty")} description={t("cashShifts.scope")} /> :
-      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(220px,1fr)_minmax(0,2fr)]">
-        <Surface padding="md" as="section">
-          <Select label={t("cashShifts.selectShift")} value={String(selected)} onChange={event => {
-            submit.reset();
-            setSelection(Number(event.target.value));
-          }} options={displayedShifts.map(shift => ({ value: String(shift.id),
-            label: `${shift.register.name} · #${shift.id} · ${t(`cashShifts.state.${shift.state}`)}` }))} />
-          <p className="mt-3 text-sm text-platforma-subtle">{t("cashShifts.scope")}</p>
-        </Surface>
-        {detail.isPending ? <LoadingState /> : detail.error ? <ErrorState error={detail.error} onReadRetry={() => detail.refetch()} /> :
-          detail.data && <CashShiftDetail key={detail.data.id} shift={detail.data} business={business} canOperate={data.can_operate}
-            canManage={data.can_manage} busy={submit.isPending}
-            error={setup ? null : submit.error} money={money}
-            onRefresh={() => { submit.reset(); void detail.refetch(); }}
-            submit={command => submit.mutate(command)} />}
-      </div>}
+    {!pilot && shiftWorkspace}
     <Dialog title={t(setup === "register" ? "cashShifts.addRegister" : "cashShifts.open")}
       open={setup !== null} onClose={() => { if (!submit.isPending) { submit.reset(); setSetup(null); } }} size="sm">
       {setup && <form className="space-y-4" onSubmit={event => {

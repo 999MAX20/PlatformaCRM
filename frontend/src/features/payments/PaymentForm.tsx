@@ -31,13 +31,13 @@ const paymentMethods = ["cash", "card", "transfer", "other"] as const;
 
 export type PaymentPreparation = { amount: string; method: PaymentMethod; note: string; token?: string };
 
-export function PaymentForm({ businessId, currency, initialClient, initialAmount, preparation, fixedAppointment, original, plan, canLinkDeal, canLinkAppointment, allowMixedReceipt = false, onClose, onSaved }: {
+export function PaymentForm({ businessId, currency, initialClient, initialAmount, preparation, fixedAppointment, original, plan, canLinkDeal, canLinkAppointment, allowMixedReceipt = false, inline = false, onClose, onSaved }: {
   businessId: number; currency: string; initialClient?: PaymentOption; original?: Payment;
   initialAmount?: string;
   preparation?: PaymentPreparation;
   fixedAppointment?: PaymentOption;
   plan?: { id: number; revision: number; total: string; remaining: string; appointments: PaymentOption[] };
-  canLinkDeal: boolean; canLinkAppointment: boolean; allowMixedReceipt?: boolean; onClose: () => void; onSaved: () => void;
+  canLinkDeal: boolean; canLinkAppointment: boolean; allowMixedReceipt?: boolean; inline?: boolean; onClose: () => void; onSaved: () => void;
 }) {
   const { t, language } = useI18n();
   const confirm = useActionConfirm();
@@ -65,7 +65,9 @@ export function PaymentForm({ businessId, currency, initialClient, initialAmount
     },
     onSettled: () => { submitting.current = false; },
     onSuccess: async () => {
-      await Promise.all([cache.invalidateQueries({ queryKey: ["client-payments"] }), cache.invalidateQueries({ queryKey: ["crm-card"] }), cache.invalidateQueries({ queryKey: ["visit-plans"] })]);
+      await Promise.all([cache.invalidateQueries({ queryKey: ["client-payments"] }), cache.invalidateQueries({ queryKey: ["crm-card"] }), cache.invalidateQueries({ queryKey: ["visit-plans"] }),
+        cache.invalidateQueries({ queryKey: ["cashflow", businessId] }),
+        cache.invalidateQueries({ queryKey: ["finance-cash-status", businessId] })]);
       onSaved();
     },
     onError: (error) => {
@@ -84,7 +86,9 @@ export function PaymentForm({ businessId, currency, initialClient, initialAmount
       }
     },
   });
-  const paymentOptions = paymentMethods.map(value => ({ value, label: t(`payments.method.${value}`) }));
+  const paymentOptions = paymentMethods.map(value => ({
+    value, label: t(inline && value === "transfer" ? "financePilot.transfer" : `payments.method.${value}`),
+  }));
   const mixed = allowMixedReceipt && currency === "KZT" && (fixedAppointment || plan) && !original && !preparation;
   const rows = [{ amount, method }, ...extraPayments];
   const mixedTotal = mixed && extraPayments.length && rows.every(row => validAmount(row.amount))
@@ -135,8 +139,11 @@ export function PaymentForm({ businessId, currency, initialClient, initialAmount
     submitting.current = true;
     mutation.mutate(draft);
   }
-  return <Modal open title={t(original ? "payments.refund" : "payments.add")} onClose={() => void close()} size="md" closeOnBackdrop={false} testId="payment-form">
-    <form onSubmit={submit} className="space-y-4" onChange={() => setDirty(true)} onKeyDown={(event) => {
+  const title = t(original ? "payments.refund" : "payments.add");
+  const methodSelect = <Select label={t("payments.method")} value={method}
+    onChange={event => { setMethod(event.target.value as PaymentMethod); setDirty(true); }} options={paymentOptions} />;
+  const showReference = inline && rows.some(row => row.method === "transfer");
+  const form = <form onSubmit={submit} className="space-y-4" onChange={() => setDirty(true)} onKeyDown={(event) => {
       if (event.key === "Escape" && event.target instanceof Element && event.target.closest('[role="listbox"], [role="combobox"][aria-expanded="true"]')) event.stopPropagation();
     }}>
       {mutation.error && <ErrorState error={mutation.error} message={obsoletePreparation ? t("medical.booking.saved.preparationChanged") : getApiErrorMessage(mutation.error)} />}
@@ -155,7 +162,7 @@ export function PaymentForm({ businessId, currency, initialClient, initialAmount
         {original ? <p>{original.client_name} · #{original.id} · {t("payments.refundLimit", { amount: original.remaining_amount, currency: original.currency })}</p>
           : initialClient ? <Input label={t("payments.client")} readOnly value={initialClient.label} />
           : <PaymentEntityPicker businessId={businessId} kind="client" value={client} error={fieldErrors.client} onChange={(value) => { setClient(value); setLink(null); setDirty(true); }} />}
-        {fixedAppointment && <Input label={t("payments.appointment")} value={fixedAppointment.label} readOnly error={fieldErrors.link} />}
+        {fixedAppointment && !inline && <Input label={t("payments.appointment")} value={fixedAppointment.label} readOnly error={fieldErrors.link} />}
         {!original && !fixedAppointment && <>
           <Select label={t(plan ? "planMoney.paymentTarget" : "payments.link")} value={linkKind} onChange={(e) => { setLinkKind(e.target.value); setLink(null); setDirty(true); }} options={[
             { value: "", label: plan ? `${t("plans.plan")} #${plan.id}` : t("payments.standalone") },
@@ -168,8 +175,11 @@ export function PaymentForm({ businessId, currency, initialClient, initialAmount
         <div className="grid gap-4 sm:grid-cols-2">
           <Input label={`${t("payments.amount")} (${original?.currency || currency})`} value={amount} inputMode="decimal" maxLength={16} error={fieldErrors.amount} onChange={(e) => setAmount(e.target.value)} required />
           <Input label={`${t("payments.date")} (${Intl.DateTimeFormat().resolvedOptions().timeZone})`} type="datetime-local" value={date} max={localNow()} error={fieldErrors.date} onChange={(e) => setDate(e.target.value)} required />
+          {inline && methodSelect}
+          {showReference && <Input label={t("financePilot.reference")} value={note} maxLength={1000}
+            onChange={event => setNote(event.target.value)} error={fieldErrors.note} />}
         </div>
-        <Select label={t("payments.method")} value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)} options={paymentOptions} />
+        {!inline && methodSelect}
         {mixed && <>
           {extraPayments.map((row, index) => <div key={row.key} className="space-y-2 rounded-control border border-platforma-border p-3">
             <div className="grid gap-3 sm:grid-cols-2">
@@ -194,13 +204,21 @@ export function PaymentForm({ businessId, currency, initialClient, initialAmount
           </p>}
         </>}
         {original && <Textarea label={t("payments.reason")} value={reason} maxLength={500} required error={fieldErrors.reason} onChange={(e) => setReason(e.target.value)} />}
-        <Textarea label={t("payments.note")} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
+        {!showReference && <Textarea label={t("payments.note")} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />}
         <p className="text-sm text-platforma-muted">{t("payments.manualNotice")}</p>
       </fieldset>
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="secondary" disabled={mutation.isPending} onClick={() => void close()}>{t("common.cancel")}</Button>
         <Button type="submit" disabled={stale || obsoletePreparation} variant={original ? "warning" : "primary"} isLoading={mutation.isPending}>{t(uncertain ? "common.retry" : original ? "payments.recordRefund" : "payments.record")}</Button>
       </div>
-    </form>
+    </form>;
+  if (inline) {
+    return <section aria-label={title} data-testid="payment-form" className="min-w-0 space-y-4 rounded-card border border-platforma-border bg-surface p-4">
+      <h3 className="font-semibold">{title}</h3>
+      {form}
+    </section>;
+  }
+  return <Modal open title={title} onClose={() => void close()} size="md" closeOnBackdrop={false} testId="payment-form">
+    {form}
   </Modal>;
 }

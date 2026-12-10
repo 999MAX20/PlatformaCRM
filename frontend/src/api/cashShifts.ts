@@ -45,8 +45,8 @@ export type CashShiftCommand =
 const root = "/api/cash-shifts/";
 
 export const cashShiftsApi = {
-  list: async (business: Id, filters: CashShiftFilters, signal?: AbortSignal) =>
-    (await apiClient.get<CashWorkspace>(root, { params: { business, ...filters, include_export: true }, signal })).data,
+  list: async (business: Id, filters: CashShiftFilters, signal?: AbortSignal, includeExport = true) =>
+    (await apiClient.get<CashWorkspace>(root, { params: { business, ...filters, include_export: includeExport }, signal })).data,
   download: async (business: Id, filters: CashShiftFilters, options: {
     revision: string; format: CashflowExportFormat; language: "ru" | "kk" | "en";
   }) => {

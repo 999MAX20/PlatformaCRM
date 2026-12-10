@@ -5,6 +5,8 @@ import { AppointmentPaymentsUnavailable, paymentsApi, type Payment } from "../..
 import { normalizeAppError } from "../../../api/appError";
 import { Button } from "../../../components/ui/Button";
 import { ErrorState, LoadingState } from "../../../components/ui/StateViews";
+import { useActiveBusiness } from "../../../hooks/useBusiness";
+import { isManualDentalFinance } from "../../../lib/financePilot";
 import { formatDateTime, formatMoney } from "../../../lib/format";
 import { useI18n } from "../../../lib/i18n";
 import type { Appointment, Client } from "../../../types";
@@ -18,6 +20,7 @@ export function CalendarAppointmentPayments({ appointment, client, userId, timeZ
   preparation?: PaymentPreparation; discardPreparation?: ReactNode; onPreparationUsed?: () => void;
 }) {
   const { t, language } = useI18n();
+  const { business } = useActiveBusiness();
   const [page, setPage] = useState(1);
   const [calculationEditing, setCalculationEditing] = useState(false);
   const [editor, setEditor] = useState<{ kind: "receipt"; amount?: string; preparation?: PaymentPreparation } | { kind: "refund"; payment: Payment } | null>(null);
@@ -90,6 +93,7 @@ export function CalendarAppointmentPayments({ appointment, client, userId, timeZ
         </>}
     </div>
     {editor && <PaymentForm businessId={appointment.business} currency={editor.kind === "receipt" ? currency : editor.payment.currency}
+      inline={editor.kind === "receipt" && Boolean(business && business.id === appointment.business && isManualDentalFinance(business))}
       preparation={editor.kind === "receipt" ? editor.preparation : undefined}
       original={editor.kind === "refund" ? editor.payment : undefined} initialAmount={editor.kind === "receipt" ? editor.amount : undefined}
       initialClient={{ id: client.id, label: client.full_name }} fixedAppointment={{ id: appointment.id, label: appointment.service_name || t("medical.page.encounter") }}
