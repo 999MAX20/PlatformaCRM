@@ -5,6 +5,7 @@ from django.db.models import Q, Sum
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import ValidationError
 
+from apps.branches.access import accessible_branches
 from apps.businesses.access import Actions, Resources, assert_can, scope_queryset
 from apps.businesses.capabilities import assert_resource_enabled
 from apps.businesses.models import Business
@@ -32,10 +33,17 @@ def visible_entities(model, actor, business, resource):
 
 def payment_queryset(actor, business):
     clients = visible_entities(Client, actor, business, Resources.CLIENTS)
+    branches = accessible_branches(actor, business)
     return scope_queryset(
-        Payment.objects.filter(business=business, client__in=clients),
+        Payment.objects.filter(business=business, client__in=clients).filter(
+            Q(advance_branch__isnull=True) | Q(advance_branch__in=branches)),
         actor, business, Resources.PAYMENTS,
     ).select_related("client", "created_by", "business", "deal", "appointment")
+
+
+def payment_at_branch(business, branch_id, *, prefix=""):
+    return (Q(**{f"{prefix}appointment__business": business, f"{prefix}appointment__branch_id": branch_id}) |
+            Q(**{f"{prefix}advance_branch__business": business, f"{prefix}advance_branch_id": branch_id}))
 
 
 def filter_payments(queryset, params, business):

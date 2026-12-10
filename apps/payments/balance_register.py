@@ -1,4 +1,4 @@
-"""Known balances by visit or original plan receipt, without reconstructing history."""
+"""Known balances by visit or original advance receipt, without reconstructing history."""
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import timedelta
@@ -99,16 +99,15 @@ def _debt_rows(events, business, cutoff, branch):
 def _advance_rows(events, business, cutoff, branch):
     advances = {}
     refunded, allocated = defaultdict(lambda: ZERO), defaultdict(lambda: ZERO)
-    for pk, kind, amount, location, day, receipt, original, _, plan, allocation_receipt, _, _, original_day in events:
-        if kind == Kinds.RECEIPT and plan is not None and _find_scope(branch, location):
+    for pk, kind, amount, location, day, receipt, original, _, _, allocation_receipt, _, _, original_day in events:
+        if kind == Kinds.RECEIPT and _find_scope(branch, location):
             advances[receipt] = Balance(receipt, location, day.isoformat(), pk, original_day.isoformat(), principal=amount)
         elif kind == Kinds.REFUND:
             refunded[original] += amount
         elif kind in (Kinds.ALLOCATION, Kinds.ALLOCATION_REVERSED):
             allocated[allocation_receipt] += amount if kind == Kinds.ALLOCATION else -amount
 
-    receipts = Payment.objects.filter(business=business, client__business=business, plan__business=business,
-                                      pk__in=advances)
+    receipts = _advance_receipts(business).filter(pk__in=advances)
     people = {pk: (client, name) for pk, client, name in receipts.values_list("pk", "client_id", "client__full_name")}
     missing_refunds = set(Payment.objects.filter(business=business, original_id__in=people,
         created_at__lt=cutoff, occurred_at__lt=cutoff).exclude(financialevent__business=business,
@@ -140,18 +139,20 @@ def _balance_facts(business, day):
     return posted_facts_until(business, day).filter(Q(branch__business=business) | Q(branch__isnull=True))
 
 
+def _advance_receipts(business):
+    return Payment.objects.filter(business=business, kind=Payment.Kinds.RECEIPT, client__business=business).filter(
+        Q(plan__business=business) | Q(advance_branch__business=business))
+
+
 def _advance_facts(query, business, client, plan):
-    query = query.filter(kind__in=(Kinds.RECEIPT, Kinds.REFUND, Kinds.ALLOCATION, Kinds.ALLOCATION_REVERSED))
-    if client is None and plan is None:
-        return query
-    receipts = Payment.objects.filter(
-        business=business, kind=Payment.Kinds.RECEIPT, client__business=business, plan__business=business,
-    )
+    receipts = _advance_receipts(business)
     if client is not None:
         receipts = receipts.filter(client_id=client)
     if plan is not None:
         receipts = receipts.filter(plan_id=plan)
-    return query.filter(Q(payment__in=receipts) | Q(payment__original__in=receipts) | Q(allocation__receipt__in=receipts))
+    return query.filter(
+        Q(kind=Kinds.RECEIPT, payment__in=receipts) | Q(kind=Kinds.REFUND, payment__original__in=receipts) |
+        Q(kind__in=(Kinds.ALLOCATION, Kinds.ALLOCATION_REVERSED), allocation__receipt__in=receipts))
 
 
 def confirmed_balances(business, *, day, branch, register, client=None, plan=None, doctor_id=None):

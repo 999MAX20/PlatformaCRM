@@ -8,6 +8,7 @@ export type Payment = {
   occurred_at: string; method: PaymentMethod; source: string; note: string;
   reason: string; created_at: string; actor_name: string; can_refund: boolean;
   link: { kind: "deal" | "appointment" | "plan"; id: number } | null;
+  advance_branch?: number | null;
 };
 export type PaymentDraft = {
   business: number; submission_id: string; client?: number; deal?: number;
@@ -16,6 +17,7 @@ export type PaymentDraft = {
   plan?: number; expected_revision?: number;
   preparation_token?: string;
   expected_visit_debt?: string;
+  advance_branch?: number;
 };
 export type MixedReceiptDraft = {
   business: number; client: number; appointment?: number; plan?: number; expected_revision?: number; submission_id: string; currency: string;

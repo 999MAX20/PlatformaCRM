@@ -33,6 +33,8 @@ class Payment(models.Model):
     deal = models.ForeignKey("crm.Deal", null=True, blank=True, on_delete=models.PROTECT, related_name="payments")
     appointment = models.ForeignKey("scheduling.Appointment", null=True, blank=True, on_delete=models.PROTECT, related_name="payments")
     plan = models.ForeignKey("scheduling.VisitPlan", null=True, blank=True, on_delete=models.PROTECT, related_name="payments")
+    advance_branch = models.ForeignKey("branches.Branch", null=True, blank=True, on_delete=models.PROTECT,
+                                       related_name="patient_advance_payments")
     original = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="refunds")
     kind = models.CharField(max_length=16, choices=Kinds.choices)
     amount = models.DecimalField(max_digits=14, decimal_places=2)
@@ -60,6 +62,9 @@ class Payment(models.Model):
             models.CheckConstraint(condition=models.Q(refunded_amount__gte=0, refunded_amount__lte=models.F("amount")), name="payment_refund_bounded"),
             models.CheckConstraint(condition=(models.Q(kind="receipt", original__isnull=True) | models.Q(kind="refund", original__isnull=False, refunded_amount=0)), name="payment_original_matches_kind"),
             models.CheckConstraint(condition=(models.Q(deal__isnull=True) | models.Q(appointment__isnull=True)), name="payment_single_link"),
+            models.CheckConstraint(condition=(models.Q(advance_branch__isnull=True) |
+                (models.Q(deal__isnull=True, appointment__isnull=True) &
+                 (models.Q(kind="refund") | models.Q(plan__isnull=True)))), name="payment_patient_advance_standalone"),
         ]
 
 

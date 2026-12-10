@@ -7,6 +7,7 @@ from django.db.models import BigIntegerField, Case, CharField, Count, F, Q, Sum,
 
 from apps.payments.charge_reconciliation import RECORDED_CHARGE_KINDS, check_recorded_charges
 from apps.payments.models import FinancialEvent, Payment, PlanAllocation, VisitCalculation
+from apps.payments.selectors import payment_at_branch
 
 
 RECONCILIATION_SOURCES = ("receipts", "refunds", "charges", "allocations", "allocation_reversals", *RECORDED_CHARGE_KINDS)
@@ -23,18 +24,24 @@ def _render_totals(summary):
     }
 
 
-def financial_fact_matches(*, business, kind, amount, occurred_at):
-    return Q(financialevent__business=business, financialevent__currency="KZT",
+def financial_fact_matches(*, business, kind, amount, occurred_at, payment=False):
+    matches = Q(financialevent__business=business, financialevent__currency="KZT",
              financialevent__kind=kind, financialevent__amount=F(amount),
              financialevent__occurred_at=F(occurred_at))
+    if payment:
+        matches &= Q(advance_branch__isnull=True) | Q(financialevent__branch_id=F("advance_branch_id"))
+    return matches
 
 
 def _source_report(queryset, *, amount, occurred_at, kind, business, issue_limit, detailed):
     has_fact = Q(financialevent__isnull=False)
-    matches = financial_fact_matches(business=business, kind=kind, amount=amount, occurred_at=occurred_at)
+    is_payment = queryset.model is Payment
+    matches = financial_fact_matches(business=business, kind=kind, amount=amount, occurred_at=occurred_at, payment=is_payment)
+    locations = [When(appointment__branch__business=business, then=F("appointment__branch_id"))]
+    if is_payment:
+        locations.append(When(advance_branch__business=business, then=F("advance_branch_id")))
     queryset = queryset.annotate(branch=Case(
-        When(appointment__branch__business=business, then=F("appointment__branch_id")),
-        default=Value(None), output_field=BigIntegerField(),
+        *locations, default=Value(None), output_field=BigIntegerField(),
     ))
     groups = list(queryset.values("branch").annotate(
         count=Count("pk"), source_total=Sum(amount),
@@ -72,7 +79,7 @@ def reconcile_dental_history(business, *, start_date, end_date, issue_limit=10,
         appointment__business=business, created_at__gte=start, created_at__lt=end)
     if branch_id is not None:
         location = {"appointment__branch_id": branch_id, "appointment__branch__business": business}
-        payments = payments.filter(**location)
+        payments = payments.filter(payment_at_branch(business, branch_id))
         calculations = calculations.filter(**location)
         allocations = allocations.filter(**location)
     if source in ("receipts", "refunds"):

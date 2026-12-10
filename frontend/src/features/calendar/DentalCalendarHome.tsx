@@ -25,6 +25,7 @@ import { getQueryDate, shiftDateValue } from "./calendarUtils";
 import { CalendarDayGrid, type ClinicBranchSchedule } from "./components/CalendarDayGrid";
 import { CalendarAppointmentDialog, type CalendarVisit } from "./components/CalendarAppointmentDialog";
 import { useDentalBookingResources } from "./components/CalendarBookingForm";
+import { CalendarAdvanceAction } from "./components/CalendarAdvanceAction";
 import { CalendarDebtAction } from "./components/CalendarDebtAction";
 import type { CalendarRoomPosition } from "./components/useCalendarRoomNavigation";
 
@@ -174,7 +175,10 @@ function DentalSchedule({ business }: { business: Business }) {
           <List size={16} aria-hidden="true" />{t("dental.waitlist.title")}
         </Link>}
         {user && canView && isManualDentalFinance(business) && canPracticePayment(user, business.id) &&
-          canViewFinanceAmounts(user, business.id) && <CalendarDebtAction business={business} userId={user.id} />}
+          canViewFinanceAmounts(user, business.id) && <>
+            <CalendarDebtAction business={business} userId={user.id} />
+            {!branches.error && Boolean(branches.data?.length) && <CalendarAdvanceAction business={business} branches={branches.data ?? []} />}
+          </>}
       </div>
       <div className="min-h-0 min-w-0 flex-1">
         {!canView ? <p role="status" className="p-3 text-sm text-platforma-subtle">{t("routeError.forbidden")}</p>

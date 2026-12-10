@@ -10,8 +10,9 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.branches.models import Branch
-from apps.businesses.models import Business, BusinessCapability
+from apps.accounts.models import User
+from apps.branches.models import Branch, BranchAccess
+from apps.businesses.models import Business, BusinessCapability, BusinessMember
 from apps.clients.models import Client
 from apps.core.models import AuditLog
 from apps.medical.models import DentalMedicalRecord, MedicalEncounter, MedicalEncounterRevision, PatientProfile
@@ -19,6 +20,9 @@ from apps.medical.tests_patient_services import key
 from apps.scheduling.models import Appointment, Resource, VisitPlan
 
 from . import tests_visit_calculations as visit_fixture
+from .cash_models import CashRegister, CashShift
+from .cash_shifts import candidate_payments, count_shift, link_payment
+from .cashflow_shift_check import check_closed_cash_shifts
 from .financial_events import record_booked_visit_event, record_manual_payment_event, record_plan_allocation_event
 from .models import BookingPriceBasis, FinancialEvent, Payment, PlanAllocation, PlanTerms
 from .receivable_term_models import ReceivableTermRevision
@@ -346,6 +350,80 @@ class ReceivableTermTests(TestCase):
         BusinessCapability.objects.filter(business=self.business, module_key="visit_plans").update(is_enabled=False)
         self.assertEqual(self.client.get(url, filters | {"export_revision": revision}).status_code, 400)
         self.assertEqual(self.client.get(url, scope).status_code, 200)
+
+    def test_patient_advance_is_branch_scoped_and_reconciles_without_paying_the_visit(self):
+        payments = "/api/client-payments/"
+        advances = "/api/analytics/reports/balances/advances/"
+        report_scope = self.scope | {"as_of": self.today, "branch": self.first.pk, "client": self.patient_client.pk}
+        drawer = CashRegister.objects.create(branch=self.first, name="Advance drawer")
+        shift = CashShift.objects.create(register=drawer, opened_by=self.owner, opening_amount=Decimal("100.00"))
+        payload = self.scope | {"client": self.patient_client.pk, "advance_branch": self.first.pk, "amount": "50.25",
+            "occurred_at": timezone.now().isoformat(), "submission_id": str(uuid4()), "currency": "KZT", "method": "cash"}
+        outsider = User.objects.create_user(username="advance-other-branch")
+        member = BusinessMember.objects.create(business=self.business, user=outsider, role="admin", crm_access={
+            "payments": {"view": "business", "create": "business"}, "clients": {"view": "business"},
+            "appointments": {"view": "business"}, "billing": {"view": "business"},
+        })
+        grant = BranchAccess.objects.create(member=member)
+        grant.branches.add(self.second)
+        staff = APIClient()
+        staff.force_authenticate(outsider)
+        self.assertEqual(staff.post(payments, payload, format="json").status_code, 403)
+        self.assertEqual(self.client.post(payments, payload | {"appointment": self.appointment.pk}, format="json").status_code, 400)
+        external = Business.objects.create(name="Foreign advance", slug="foreign-advance", owner=self.owner)
+        foreign_branch = Branch.objects.create(business=external, name="Foreign advance office")
+        self.assertEqual(self.client.post(payments, payload | {"advance_branch": foreign_branch.pk}, format="json").status_code, 404)
+        foreign_client = Client.objects.create(business=external, full_name=self.patient_client.full_name)
+        self.assertEqual(self.client.post(payments, payload | {"client": foreign_client.pk}, format="json").status_code, 404)
+        self.assertFalse(Payment.objects.exists())
+
+        grant.branches.set([self.first])
+        response = staff.post(payments, payload, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        receipt = Payment.objects.get()
+        self.assertEqual((receipt.advance_branch_id, receipt.appointment_id, receipt.plan_id), (self.first.pk, None, None))
+        self.assertEqual(receipt.financialevent.branch_id, self.first.pk)
+        replay = staff.post(payments, payload, format="json")
+        self.assertEqual((replay.status_code, replay.data["id"]), (200, receipt.pk))
+        document = f"{payments}{receipt.pk}/document/"
+        self.assertEqual(staff.get(document, self.scope)["Content-Type"], "application/pdf")
+        grant.branches.set([self.second])
+        self.assertEqual(staff.get(f"{payments}{receipt.pk}/", self.scope).status_code, 404)
+        self.assertEqual(staff.get(document, self.scope).status_code, 404)
+        self.assertEqual(staff.post(payments, payload, format="json").status_code, 404)
+        self.assertEqual(list(candidate_payments(self.owner, self.business, shift)), [receipt])
+        link_payment(actor=self.owner, business=self.business, shift_id=shift.pk, payment_id=receipt.pk, revision=1)
+
+        generic = dict(payload, submission_id=str(uuid4()), amount="5.00")
+        generic.pop("advance_branch")
+        self.assertEqual(self.client.post(payments, generic, format="json").status_code, 201)
+        self.assertEqual([row["id"] for row in self.client.get(advances, self.scope).data["rows"]], [receipt.pk])
+        initial = self.client.get(advances, report_scope).data
+        self.assertEqual(initial["total"], "50.25")
+        self.assertEqual(self.client.get(advances, report_scope | {"branch": self.second.pk}).data["rows"], [])
+        namesake = Client.objects.create(business=self.business, full_name=self.patient_client.full_name)
+        self.assertEqual(self.client.get(advances, report_scope | {"client": namesake.pk}).data["rows"], [])
+
+        refund = self.client.post(payments, self.scope | {"original": receipt.pk, "amount": "20.00", "method": "cash",
+            "submission_id": str(uuid4()), "occurred_at": timezone.now().isoformat(), "reason": "Synthetic return"}, format="json")
+        self.assertEqual(refund.status_code, 201, refund.data)
+        refunded = Payment.objects.get(pk=refund.data["id"])
+        self.assertEqual((refunded.advance_branch_id, refunded.financialevent.branch_id), (self.first.pk, self.first.pk))
+        link_payment(actor=self.owner, business=self.business, shift_id=shift.pk, payment_id=refunded.pk, revision=2)
+        count_shift(actor=self.owner, business=self.business, shift_id=shift.pk, revision=3,
+                    counted_amount=Decimal("130.25"), reason="")
+        proof = check_closed_cash_shifts(actor=self.owner, business=self.business, start=self.today, end=self.today,
+                                         branch=self.first.pk, shift_id=shift.pk)
+        self.assertEqual((proof["state"], proof["receipts"], proof["refunds"], proof["closing"]),
+                         ("balanced", "50.25", "20.00", "130.25"))
+        current = self.client.get(advances, report_scope | {"start": self.today}).data
+        self.assertEqual(current["period_totals"], {"opening": "0.00", "received": "50.25", "allocated": "0.00",
+                                                    "refunded": "20.00", "closing": "30.25"})
+        exported = self.client.get(advances, report_scope | {"export_revision": self.client.get(advances, report_scope).data["revision"]})
+        self.assertEqual([(row["id"], row["balance"]) for row in csv.DictReader(StringIO(exported.content.decode("utf-8")))],
+                         [(str(receipt.pk), "30.25")])
+        self.assertEqual(self.register(self.today).data["total"], "150.03")
+        self.assertEqual(FinancialEvent.objects.filter(kind=FinancialEvent.Kinds.CHARGE).count(), 1)
 
     def test_advances_period_exposes_opening_posted_movements_and_closing_in_one_export_version(self):
         from openpyxl import load_workbook

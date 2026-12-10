@@ -547,7 +547,7 @@ export const commerce: Record<string, string> = {
   "financeBalances.balanceStates.zero": "Нулевой остаток",
   "financeBalances.balanceStates.unverified": "Требует проверки",
   "financeBalances.debtCoverage": "Остатки по подтверждённым начислениям и оплатам CRM в KZT. Исторические и внешние источники могут быть неполными.",
-  "financeBalances.advanceCoverage": "Прямые оплаты по планам лечения в KZT. Незачтённый остаток показан по фактам журнала. Перенесённые и сохранённые суммы требуют проверки.",
+  "financeBalances.advanceCoverage": "Авансы и оплаты по планам лечения в KZT. Незачтённый остаток рассчитан по журналу. Перенесённые и сохранённые суммы требуют проверки.",
   "financeBalances.total": "Известный остаток",
   "financeBalances.empty": "На выбранную дату подтверждённых строк нет.",
   "financeBalances.unknownCount": "Строк с неизвестным остатком — {count}. Они исключены из итога.",

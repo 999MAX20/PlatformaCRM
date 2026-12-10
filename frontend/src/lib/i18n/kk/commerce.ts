@@ -547,7 +547,7 @@ export const commerce: Record<string, string> = {
   "financeBalances.balanceStates.zero": "Нөлдік қалдық",
   "financeBalances.balanceStates.unverified": "Тексеруді қажет етеді",
   "financeBalances.debtCoverage": "CRM жүйесіндегі KZT валютасымен расталған есептеулер мен төлемдердің қалдығы. Тарихи және сыртқы деректер толық болмауы мүмкін.",
-  "financeBalances.advanceCoverage": "Емдеу жоспарлары бойынша KZT валютасындағы тікелей төлемдер. Есепке алынбаған қалдық журнал деректерінен есептеледі. Ауыстырылған және сақталған сомаларды тексеру керек.",
+  "financeBalances.advanceCoverage": "Аванстар және KZT валютасындағы емдеу жоспары төлемдері. Есепке алынбаған қалдық журнал деректерінен есептеледі. Ауыстырылған және сақталған сомаларды тексеру керек.",
   "financeBalances.total": "Белгілі қалдық",
   "financeBalances.empty": "Таңдалған күнге расталған жазбалар жоқ.",
   "financeBalances.unknownCount": "{count} жазбаның қалдығы белгісіз. Олар қорытындыға кірмейді.",

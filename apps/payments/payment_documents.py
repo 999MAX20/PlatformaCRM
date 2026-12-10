@@ -18,9 +18,10 @@ def _document_location(payment, actor, business):
     if appointment and (appointment.business_id != business.pk or appointment.client_id != payment.client_id):
         raise Http404
     fact = getattr(payment, "financialevent", None)
-    if fact and fact.business_id != business.pk:
+    if fact and (fact.business_id != business.pk or
+                 (payment.advance_branch_id and fact.branch_id != payment.advance_branch_id)):
         raise Http404
-    branch = fact.branch if fact else appointment.branch if appointment else None
+    branch = fact.branch if fact else appointment.branch if appointment else payment.advance_branch
     if branch is None:
         if not has_all_branch_access(actor, business):
             raise Http404
@@ -33,7 +34,7 @@ def read_payment_document(actor, business, payment_id):
     if not can_view_sensitive_field(actor, business, Resources.PAYMENTS, "amount"):
         raise PermissionDenied("Financial field access is required.")
     payments = payment_queryset(actor, business).filter(source="manual").select_related(
-        "appointment__branch", "financialevent__branch",
+        "appointment__branch", "financialevent__branch", "advance_branch",
     )
     payment = get_object_or_404(payments, pk=payment_id)
     branch, timezone_name = _document_location(payment, actor, business)

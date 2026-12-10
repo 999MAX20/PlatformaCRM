@@ -78,7 +78,7 @@ def record_manual_payment_event(payment):
     if visit and (visit.business_id != business.pk or visit.client_id != payment.client_id):
         raise InvalidTransition("The payment and visit must belong to the same client and business.")
     fact, _ = FinancialEvent.objects.get_or_create(payment=payment, defaults=_snapshot(
-        business, branch=visit.branch if visit else None, currency=payment.currency,
+        business, branch=visit.branch if visit else payment.advance_branch, currency=payment.currency,
         occurred_at=payment.occurred_at, kind=payment.kind, amount=payment.amount,
         actor_id=payment.created_by_id, correlation_id=str(payment.submission_id),
     ))

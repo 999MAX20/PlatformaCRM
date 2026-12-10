@@ -8,6 +8,7 @@ from .cash_models import CashShift
 from .cash_shifts import register_data, shifts_for
 from .cashflow_report import MAX_MOVEMENTS, ZERO, posted_cash_movements
 from .models import Payment
+from .selectors import payment_at_branch
 
 
 SHIFT_LIMIT = 50
@@ -52,8 +53,7 @@ def _check_shift(business, shift, start, end):
     posted = list(posted_cash_movements(
         business, start=start, end=end, branch=shift.register.branch_id, method=Payment.Methods.CASH,
     ).filter(
-        payment__cash_shift_link__shift=shift, payment__appointment__business=business,
-        payment__appointment__branch_id=shift.register.branch_id,
+        payment_at_branch(business, shift.register.branch_id, prefix="payment__"), payment__cash_shift_link__shift=shift,
         occurred_at__gte=shift.opened_at.replace(second=0, microsecond=0), occurred_at__lte=shift.counted_at,
         recorded_at__lte=shift.counted_at, posting_day__lte=counted_day,
     ).exclude(late_posting__created_at__gt=shift.counted_at).order_by("payment_id").values_list(

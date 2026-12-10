@@ -137,7 +137,7 @@ function PaymentsWorkspace({ client, payment }: { client?: PaymentOption; paymen
           {payments.data && <ul className="space-y-3" aria-label={t("payments.title")}>
             {payments.data.pages.flatMap(page => page.results).map((payment) => <li key={payment.id} className="space-y-3 rounded-card border border-platforma-border bg-surface-card p-4" data-testid={`payment-row-${payment.id}`}>
               <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0"><p className="break-words font-semibold">{payment.client_name}</p><p className="text-sm text-platforma-muted">#{payment.id} · {t(payment.kind === "refund" ? "payments.refundKind" : "payments.receipt")}{payment.original ? ` · #${payment.original}` : ""}</p></div>
+                <div className="min-w-0"><p className="break-words font-semibold">{payment.client_name}</p><p className="text-sm text-platforma-muted">#{payment.id} · {t(payment.kind === "refund" ? "payments.refundKind" : payment.advance_branch ? "financePilot.advanceReceipt" : "payments.receipt")}{payment.original ? ` · #${payment.original}` : ""}</p></div>
                 <strong className="break-all text-lg tabular-nums">{payment.kind === "refund" ? "−" : "+"}{payment.amount} {payment.currency}</strong>
               </div>
               <dl className="grid gap-2 text-sm sm:grid-cols-2">

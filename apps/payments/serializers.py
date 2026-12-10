@@ -27,6 +27,7 @@ class PaymentWriteSerializer(serializers.Serializer):
     reason = serializers.CharField(max_length=500, required=False, allow_blank=True)
     preparation_token = serializers.UUIDField(required=False)
     expected_visit_debt = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"), required=False)
+    advance_branch = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
 
     def validate(self, attrs):
         if attrs.get("original"):
@@ -46,6 +47,8 @@ class PaymentWriteSerializer(serializers.Serializer):
             attrs.get(field) for field in ("original", "plan", "deal", "preparation_token")
         )):
             raise serializers.ValidationError({"appointment": "Select a standalone visit for debt repayment."})
+        if "advance_branch" in attrs and any(attrs.get(field) for field in ("original", "plan", "deal", "appointment")):
+            raise serializers.ValidationError({"advance_branch": "A patient advance is recorded without a visit, deal or plan."})
         return attrs
 
 
@@ -134,7 +137,7 @@ class PaymentSerializer(serializers.ModelSerializer):
         model = Payment
         fields = ["id", "business", "client", "client_name", "kind", "original", "amount",
                   "currency", "refunded_amount", "remaining_amount", "occurred_at", "method",
-                  "source", "note", "reason", "created_at", "actor_name", "can_refund", "link"]
+                  "source", "note", "reason", "created_at", "actor_name", "can_refund", "link", "advance_branch"]
         read_only_fields = fields
 
     def get_actor_name(self, obj):

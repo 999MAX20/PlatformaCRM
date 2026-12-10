@@ -548,7 +548,7 @@ export const commerce: Record<string, string> = {
   "financeBalances.balanceStates.zero": "Zero balance",
   "financeBalances.balanceStates.unverified": "Needs review",
   "financeBalances.debtCoverage": "Outstanding amounts from confirmed CRM charges and payments in KZT. Historical and external sources may be incomplete.",
-  "financeBalances.advanceCoverage": "Direct payments against treatment plans in KZT. The unallocated balance uses ledger entries. Transferred and retained amounts require review.",
+  "financeBalances.advanceCoverage": "Advances and treatment plan payments in KZT. Unallocated balances come from the ledger. Transferred and retained amounts require review.",
   "financeBalances.total": "Known balance",
   "financeBalances.empty": "There are no confirmed entries for the selected date.",
   "financeBalances.unknownCount": "{count} entries have an unknown balance and are excluded from the total.",

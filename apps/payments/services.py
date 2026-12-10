@@ -1,12 +1,15 @@
 from decimal import Decimal, InvalidOperation
 
+from django.conf import settings
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.activities.services import create_activity_event
-from apps.businesses.access import Actions, Resources, assert_can
+from apps.branches.access import assert_branch_access
+from apps.branches.models import Branch
+from apps.businesses.access import Actions, Resources, assert_can, can_view_sensitive_field
 from apps.businesses.models import Business
 from apps.clients.models import Client
 from apps.core.audit import write_actor_audit_log
@@ -53,6 +56,7 @@ def record_payment(*, actor, data, touch_plan=True):
 
     original = None
     plan = None
+    advance_branch = None
     if original_id:
         original = get_object_or_404(payment_queryset(actor, business), pk=original_id)
         assert_can(actor, business, Resources.PAYMENTS, Actions.REFUND, obj=original)
@@ -66,6 +70,7 @@ def record_payment(*, actor, data, touch_plan=True):
         if data["occurred_at"] < original.occurred_at:
             raise ValidationError({"occurred_at": "Refund cannot precede receipt."})
         client, deal, appointment, currency = original.client, original.deal, original.appointment, original.currency
+        advance_branch = original.advance_branch if original.advance_branch_id else None
         from .plan_balances import receipt_plan
         origin_plan = receipt_plan(original)
         if origin_plan:
@@ -133,9 +138,11 @@ def record_payment(*, actor, data, touch_plan=True):
                 raise InvalidTransition("The visit debt changed. Review the current balance.")
             if amount > Decimal(remaining):
                 raise ValidationError({"amount": "Payment exceeds the visit debt."})
+        if data.get("advance_branch"):
+            advance_branch = _patient_advance_branch(actor, business, data["advance_branch"])
 
     payment = Payment(
-        business=business, client=client, deal=deal, appointment=appointment, plan=plan,
+        business=business, client=client, deal=deal, appointment=appointment, plan=plan, advance_branch=advance_branch,
         original=original, kind=Payment.Kinds.REFUND if original else Payment.Kinds.RECEIPT,
         amount=amount, currency=currency, occurred_at=data["occurred_at"],
         method=data["method"], note=data.get("note", "").strip(),
@@ -167,6 +174,18 @@ def record_payment(*, actor, data, touch_plan=True):
     if delivery is not None:
         acknowledge_activity_delivery(delivery, activity.created_at)
     return payment, False
+
+
+def _patient_advance_branch(actor, business, branch_id):
+    if not (settings.DENTAL_FINANCIAL_EVENTS_ENABLED and business.business_type == Business.BusinessTypes.DENTISTRY
+            and business.currency == "KZT" and business.financial_source_mode == "manual"):
+        raise PermissionDenied("Patient advances require manual dental finances in KZT.")
+    payment_business(actor, business.pk)
+    if not can_view_sensitive_field(actor, business, Resources.PAYMENTS, "amount"):
+        raise PermissionDenied("Financial field access is required.")
+    branch = get_object_or_404(Branch.objects.filter(business=business), pk=branch_id)
+    assert_branch_access(actor, business, branch, active=True)
+    return branch
 
 
 def write_payment_activity(payment):

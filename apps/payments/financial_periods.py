@@ -55,7 +55,7 @@ def _checked_facts(period):
     matching = Payment.objects.filter(
         pk=OuterRef("payment_id"), business_id=period.business_id, currency="KZT", source="manual",
     ).filter(financial_fact_matches(
-        business=period.business_id, kind=F("kind"), amount="amount", occurred_at="occurred_at",
+        business=period.business_id, kind=F("kind"), amount="amount", occurred_at="occurred_at", payment=True,
     ))
     checked = _facts(period).annotate(payment_conflict=Case(
         When(kind__in=(FinancialEvent.Kinds.RECEIPT, FinancialEvent.Kinds.REFUND), then=~Exists(matching)),

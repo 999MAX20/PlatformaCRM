@@ -20,7 +20,7 @@ from apps.core.models import AuditLog
 
 from .cash_models import CashRegister, CashShift, CashShiftPayment
 from .models import Payment
-from .selectors import payment_business, payment_queryset
+from .selectors import payment_at_branch, payment_business, payment_queryset
 
 
 ZERO = Decimal("0.00")
@@ -177,10 +177,10 @@ def candidate_payments(actor, business, shift):
     # The payment form records a local time to the minute.
     opening_minute = shift.opened_at.replace(second=0, microsecond=0)
     return payment_queryset(actor, business).filter(
+        payment_at_branch(business, shift.register.branch_id),
         source="manual", method=Payment.Methods.CASH, currency="KZT",
         occurred_at__gte=opening_minute, occurred_at__lte=timezone.now(),
         created_at__gte=shift.opened_at, cash_shift_link__isnull=True,
-        appointment__business=business, appointment__branch=shift.register.branch,
     ).order_by("-occurred_at", "-pk")
 
 
