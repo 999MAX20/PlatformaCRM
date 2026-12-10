@@ -93,6 +93,15 @@ class ExcessStockScope(LotsScope):
         return data
 
 
+class ExcessStockLine(StrictSerializer):
+    receipt = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
+    quantity = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=Decimal("0.001"))
+
+
+class ExcessStockBatchScope(LotsScope):
+    lines = ExcessStockLine(many=True, min_length=2, max_length=50)
+
+
 class ExpiryScope(LotsScope):
     window = serializers.ChoiceField(choices=EXPIRY_WINDOWS, default=30)
     state = serializers.ChoiceField(choices=EXPIRY_STATES, allow_blank=True, default="")
@@ -505,13 +514,14 @@ class StockViewSet(viewsets.GenericViewSet):
             lambda: stock.save_storage_instruction(actor=actor, business=business, branch=branch, material_id=material_id,
                 expected_revision=data["expected_revision"], instructions=data["instructions"], source=data["source"]))
 
-    @action(detail=True, methods=["get"], url_path="excess-stock")
+    @action(detail=True, methods=["get", "post"], url_path="excess-stock")
     def excess_stock(self, request, pk=None):
         material_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807).run_validation(pk)
-        data = validated(ExcessStockScope, request.query_params)
+        data = (validated(ExcessStockBatchScope, request.data) if request.method == "POST"
+                else validated(ExcessStockScope, request.query_params))
         actor, business, branch = self.scoped(data)
         result = stock_excess.excess_stock(actor, business, branch, material_id, after=data["after"],
-                                          receipt=data.get("receipt"), quantity=data.get("quantity"))
+                                          receipt=data.get("receipt"), quantity=data.get("quantity"), selections=data.get("lines"))
         return Response(result, headers={"Cache-Control": "private, no-store"})
 
     @action(detail=True, methods=["post"], url_path="purchase-simulation")

@@ -16,11 +16,16 @@ export type StockPurchaseAssumptions = { quantity: string; unit_price: string; d
   arrival_on: string; payment_on: string; expires_on?: string };
 export type StockPurchaseSimulation = { current_quantity: string; projected_quantity: string; over_maximum: string | null;
   total: string; currency: string; arrival_on: string; payment_on: string; days_to_expiry: number | null };
+export type StockExcessLot = { receipt: Id; lot_code: string | null; expires_on: string | null; quantity: string; maximum_release: string };
+export type StockExcessSelection = { receipt: Id; quantity: string };
+type StockExcessLine = StockExcessSelection & { unit_cost: string | null; value: string | null; currency: string | null };
 export type StockExcess = {
   usable_quantity: string; maximum: string | null; excess_quantity: string | null;
-  items: { receipt: Id; lot_code: string | null; expires_on: string | null; quantity: string; maximum_release: string }[];
+  items: StockExcessLot[];
   next: Id | null;
-  estimate: { receipt: Id; quantity: string; usable_after: string; unit_cost: string | null; value: string | null; currency: string | null } | null;
+  estimate: (StockExcessLine & { usable_after: string }) | null;
+  batch_estimate?: { quantity: string; usable_after: string; unpriced_quantity: string; value: string | null;
+    known_value: string | null; currency: string | null; lines: StockExcessLine[] };
 };
 export type StockMaterial = { id: Id; name: string; sku: string; barcode: string; category: string; unit: StockUnit;
   quantity: string; quantity_without_expired_lots?: string; numbered_quantity?: string; requires_receipt_lot?: boolean;
@@ -218,9 +223,12 @@ export const stockApi = {
     (await apiClient.post<StockPurchaseSimulation>(`${root}${scope.material}/purchase-simulation/`,
       { business: scope.business, branch: scope.branch, ...assumptions })).data,
   excessStock: async ({ business, branch, material }: StockCountScope, after: Id,
-    selection?: { receipt: Id; quantity: string }, signal?: AbortSignal) =>
+    selection?: StockExcessSelection, signal?: AbortSignal) =>
     (await apiClient.get<StockExcess>(`${root}${material}/excess-stock/`,
       { params: { business, branch, after, ...selection }, signal })).data,
+  excessStockBatch: async ({ business, branch, material }: StockCountScope, after: Id,
+    lines: StockExcessSelection[]) =>
+    (await apiClient.post<StockExcess>(`${root}${material}/excess-stock/`, { business, branch, after, lines })).data,
   materialKits: async (scope: { business: Id; branch: Id; service?: Id }, before?: number, signal?: AbortSignal) =>
     (await apiClient.get<StockPage<StockKitVersion> & { available: boolean }>(`${root}material-kits/`,
       { params: { ...scope, before }, signal })).data,

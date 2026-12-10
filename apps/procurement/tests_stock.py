@@ -384,6 +384,70 @@ class InternalStockTests(TestCase):
         StockExternalAuthority.objects.create(business=self.business)
         request(expected=409)
 
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_excess_stock_estimates_distinct_lots_with_a_shared_limit_and_known_subtotal(self):
+        material = self.post("", self.scope | {"name": "Selected lots", "unit": "gram"})["id"]
+        limit = StockMaterialBranchLimits.objects.create(material_id=material, branch=self.branch, maximum=Decimal(7))
+
+        def receive(quantity, lot, **details):
+            line = self.line(material, quantity) | {"receipt_details": {"lot_code": lot} | details}
+            return self.post("movements/", self.scope | {"kind": "receipt", "lines": [line]})["items"][0]["id"]
+
+        first = receive("5", "FIRST", unit_cost="12.0050")
+        second = receive("4", "SECOND", unit_cost="4.1250")
+        unknown = receive("3", "UNKNOWN")
+        zero = receive("2", "ZERO", unit_cost="0")
+        expired = receive("6", "EXPIRED", unit_cost="3",
+                          expires_on=(timezone.localdate(timezone=ZoneInfo(self.business.timezone)) - timedelta(days=1)).isoformat())
+        route = f"/api/stock/{material}/excess-stock/"
+
+        def request(picks, expected=200, **params):
+            lines = [{"receipt": receipt, "quantity": quantity} for receipt, quantity in picks]
+            response = self.api.post(route, self.scope | {"lines": lines} | params, format="json")
+            self.assertEqual(response.status_code, expected, getattr(response, "data", None))
+            return response
+
+        models = (StockMovement, StockLotAllocation, StockReceiptDetails, PurchaseRequest, Payment, FinancialEvent, AuditLog)
+        before = {model: model.objects.count() for model in models}
+        picks = [(first, "1.125"), (second, "2.250"), (zero, "0.500")]
+        full = request(picks, after=first)
+        self.assertEqual(full["Cache-Control"], "private, no-store")
+        complete = full.data["batch_estimate"]
+        self.assertEqual([Decimal(complete[key]) for key in ("quantity", "usable_after", "value", "known_value", "unpriced_quantity")],
+                         [Decimal("3.875"), Decimal("10.125"), Decimal("22.786875"), Decimal("22.786875"), Decimal("0")])
+        self.assertEqual(complete["currency"], "KZT")
+        self.assertEqual([line["receipt"] for line in complete["lines"]], [first, second, zero])
+        self.assertEqual(Decimal(complete["lines"][-1]["value"]), 0)
+        self.assertNotIn(first, [row["receipt"] for row in full.data["items"]])
+        partial = request(picks + [(unknown, "1.250")]).data["batch_estimate"]
+        self.assertIsNone(partial["value"])
+        self.assertEqual(Decimal(partial["known_value"]), Decimal("22.786875"))
+        self.assertEqual(Decimal(partial["unpriced_quantity"]), Decimal("1.250"))
+        self.assertIsNone(partial["lines"][-1]["unit_cost"])
+        request([(first, "4"), (second, "4")], expected=400)
+        request([(first, "5.001"), (second, "1")], expected=400)
+        request([(first, "1"), (first, "1")], expected=400)
+        request([(first, "1"), (expired, "1")], expected=400)
+        request([(first, "1"), (second, "1")], expected=400, branch=self.other_branch.pk)
+
+        reader = BusinessMember.objects.get(business=self.business, user=self.doctor)
+        reader.crm_access = {"clinic_services": {"view": "business"}, "payments": {"view": "business"},
+                             "sensitive_fields": {"view_all": "business"}}
+        reader.save(update_fields=["crm_access"])
+        self.api.force_authenticate(self.doctor)
+        self.assertEqual(request(picks).data["batch_estimate"], complete)
+        request(picks, expected=404, branch=self.other_branch.pk)
+        reader.crm_access.pop("sensitive_fields")
+        reader.save(update_fields=["crm_access"])
+        request(picks, expected=403)
+        self.api.force_authenticate(self.foreign)
+        request(picks, expected=404)
+        self.api.force_authenticate(self.owner)
+        limit.maximum = Decimal(14)
+        limit.save(update_fields=["maximum"])
+        request(picks, expected=400)
+        self.assertEqual({model: model.objects.count() for model in models}, before)
+
     def test_purchase_simulation_uses_current_branch_stock_and_creates_no_records(self):
         material = self.post("", self.scope | {"name": "Compound", "sku": "SIM", "unit": "gram", "initial": "2.5"})["id"]
         whole_material = self.add(initial="0")["id"]
