@@ -1,4 +1,10 @@
 export const analytics: Record<string, string> = {
+  "analyticsWorkspace.exportMenu": "Export",
+  "analyticsWorkspace.cashMovement": "Cash movement",
+  "analyticsWorkspace.financialReports": "Financial reports",
+  "analyticsWorkspace.moreFinancialReports": "Other reports and settings",
+  "analyticsWorkspace.reportRange": "{start} – {end}",
+  "analyticsWorkspace.reportAsOf": "As of {date}",
   "analyticsWorkspace.openRecords": "Open appointments: {name}, {value}",
   "analyticsWorkspace.openPreviousRecords": "Open previous-period appointments: {name}, {value}",
   "analyticsWorkspace.previous": "Previous",

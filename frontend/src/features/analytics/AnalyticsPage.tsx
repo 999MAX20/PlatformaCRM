@@ -1,13 +1,15 @@
 import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { calendarText } from "../../components/ui/calendarText";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { CalendarDays, Download, HelpCircle, History, RefreshCw } from "lucide-react";
+import { CalendarDays, ChevronDown, Download, HelpCircle, History, RefreshCw } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
 import { analyticsApi } from "../../api/analytics";
 import { normalizeAppError } from "../../api/appError";
 import { analyticsExports } from "../../api/analyticsExports";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
+import { CrmListToolbar, CrmListWorkspace } from "../../components/crm/CrmListWorkspace";
+import { ActionMenu } from "../../components/ui/ActionMenu";
 import { Button } from "../../components/ui/Button";
 import { StatusNotice } from "../../components/ui/StatusNotice";
 import { DatePickerPanel, isCalendarDate, type DateRangeValue } from "../../components/ui/DateRangePicker";
@@ -81,7 +83,7 @@ function AnalyticsWorkspacePage({ business, userId }: { business: Business; user
   }, [active, language]);
   const metrics = useQuery({
     queryKey: ["analytics-workspace", userId, business.id, start, end],
-    queryFn: () => analyticsApi.workspace(business.id, { start, end }), retry: false,
+    queryFn: ({ signal }) => analyticsApi.workspace(business.id, { start, end }, { signal }), retry: false,
   });
   const sectionFailure = useSectionQueryFailure(metrics);
   const maxDays = metrics.data?.period.max_days ?? 366;
@@ -116,20 +118,27 @@ function AnalyticsWorkspacePage({ business, userId }: { business: Business; user
     ? new Intl.DateTimeFormat(language, { day: "numeric", month: language === "kk" ? "numeric" : "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`)) : day;
 
   if (sectionFailure) return sectionFailure;
-  return <div className="space-y-4" data-testid="analytics-workspace">
-    <h1 className="text-xl font-bold lg:sr-only">{t("analytics.title")}</h1>
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-platforma-border pb-3">
-      <nav ref={tabList} aria-label={t("analyticsWorkspace.sections")} className="relative flex w-full gap-1 overflow-x-auto xl:w-auto">
+  return <CrmListWorkspace title={t("analytics.title")} testId="analytics-workspace">
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-platforma-border pb-2">
+      <nav ref={tabList} aria-label={t("analyticsWorkspace.sections")} className="relative flex min-w-0 max-w-full gap-1 overflow-x-auto max-sm:w-full">
         {tabs.map(tab => <Button key={tab} variant={active === tab ? "secondary" : "ghost"} aria-current={active === tab ? "page" : undefined} onClick={() => changeTab(tab)} className="min-h-11 shrink-0 whitespace-nowrap px-3">{t(`analyticsWorkspace.${tab}`)}</Button>)}
       </nav>
-      <div className="flex w-full flex-wrap items-center gap-2 xl:w-auto">
-        <Button ref={periodAnchor} data-calendar-trigger type="button" variant="secondary" onClick={openPeriod} className="min-h-11 w-[272px] max-w-full justify-between gap-2" aria-haspopup="dialog" aria-expanded={periodOpen} aria-label={`${t("analyticsWorkspace.period")}: ${dateLabel(start)} — ${dateLabel(end)}`}><span>{calendarText(start)} – {calendarText(end)}</span><CalendarDays size={18} className="shrink-0" /></Button>
-        <Button variant="secondary" disabled={!canExport} isLoading={exportMutation.isPending} onClick={() => exportMutation.mutate()}><Download size={16} />CSV</Button>
-        <Button variant="secondary" aria-label={t("exportHistory.title")} onClick={() => setHistoryOpen(true)}><History size={16} className="sm:hidden" aria-hidden="true" /><span className="hidden sm:inline">{t("exportHistory.title")}</span></Button>
-        <Button variant="ghost" aria-label={t("analyticsWorkspace.refresh")} disabled={metrics.isFetching || !periodValid} onClick={() => void metrics.refetch()}><RefreshCw size={16} /></Button>
-        <Button variant="ghost" aria-label={t("analyticsWorkspace.method")} onClick={() => setHelp(true)}><HelpCircle size={17} /></Button>
-      </div>
+      <div className="min-w-0 max-sm:w-full"><CrmListToolbar testId="analytics-toolbar">
+        <Button ref={periodAnchor} data-calendar-trigger type="button" variant="secondary" onClick={openPeriod} className="min-h-11 min-w-0 justify-between gap-2 px-3 max-sm:basis-full" aria-haspopup="dialog" aria-expanded={periodOpen} aria-label={`${t("analyticsWorkspace.period")}: ${dateLabel(start)} — ${dateLabel(end)}`}><span>{calendarText(start)} – {calendarText(end)}</span><CalendarDays size={18} className="shrink-0" aria-hidden="true" /></Button>
+        <ActionMenu label={t("analyticsWorkspace.exportMenu")}
+          triggerClassName="ml-0 h-auto min-h-11 justify-center border border-platforma-control bg-surface-card text-platforma-text max-sm:flex-1"
+          triggerContent={<><Download size={16} aria-hidden="true" /><span>{t("analyticsWorkspace.exportMenu")}</span><ChevronDown size={14} aria-hidden="true" /></>}
+          items={[
+            { key: "csv", label: t("analyticsWorkspace.download"), icon: Download, disabled: !canExport || exportMutation.isPending, onSelect: () => exportMutation.mutate() },
+            { key: "history", label: t("exportHistory.title"), icon: History, onSelect: () => setHistoryOpen(true) },
+          ]} />
+        <Button variant="ghost" size="icon" className="h-11 w-11" aria-label={t("analyticsWorkspace.refresh")} title={t("analyticsWorkspace.refresh")} disabled={metrics.isFetching || !periodValid} onClick={() => void metrics.refetch()}><RefreshCw size={16} aria-hidden="true" /></Button>
+        <Button variant="ghost" size="icon" className="h-11 w-11" aria-label={t("analyticsWorkspace.method")} title={t("analyticsWorkspace.method")} onClick={() => setHelp(true)}><HelpCircle size={17} aria-hidden="true" /></Button>
+      </CrmListToolbar></div>
     </div>
+    {metrics.data?.comparison && periodValid ? <p className="text-xs text-platforma-subtle sm:text-right" data-testid="analytics-comparison-period">
+      {metrics.data.comparison.available ? t("analyticsWorkspace.comparedPeriod", { start: dateLabel(metrics.data.comparison.period.start), end: dateLabel(metrics.data.comparison.period.end) }) : t("analyticsWorkspace.comparisonUnavailable")}
+    </p> : null}
     {!periodValid ? <StatusNotice tone="warning" title={t("analyticsWorkspace.periodLimit", { days: maxDays })} action={<Button variant="secondary" onClick={openPeriod}>{t("analyticsWorkspace.period")}</Button>} /> : null}
     {exportMutation.error || download.error ? <ErrorState error={exportMutation.error || download.error} /> : null}
     {receipt && !receipt.job ? <p role="status" className="text-sm text-platforma-subtle">{t("analyticsWorkspace.downloaded")}</p> : null}
@@ -140,7 +149,6 @@ function AnalyticsWorkspacePage({ business, userId }: { business: Business; user
     {job.error ? <ErrorState error={job.error} action={<Button variant="secondary" onClick={() => void job.refetch()}>{t("analyticsWorkspace.refresh")}</Button>} /> : null}
     {retainReport ? <ErrorState error={metrics.error} title={t("analyticsWorkspace.refreshFailed")} action={<Button variant="secondary" disabled={metrics.isFetching || !periodValid} onClick={() => void metrics.refetch()}>{t("analyticsWorkspace.refresh")}</Button>} /> : null}
     {metrics.isPending ? <LoadingState scope="page" /> : metrics.error && !retainReport ? (periodValid ? <ErrorState error={metrics.error} action={errorCategory === "permission" || errorCategory === "authentication" ? undefined : <Button variant="secondary" onClick={() => void metrics.refetch()}>{t("analyticsWorkspace.refresh")}</Button>} /> : null) : metrics.data ? <>
-      {metrics.data.comparison ? <p className="text-xs text-platforma-subtle xl:text-right">{metrics.data.comparison.available ? t("analyticsWorkspace.comparedPeriod", { start: dateLabel(metrics.data.comparison.period.start), end: dateLabel(metrics.data.comparison.period.end) }) : t("analyticsWorkspace.comparisonUnavailable")}</p> : null}
       <div aria-busy={metrics.isFetching}>
         {active === "overview" ? <Overview data={metrics.data} onRecords={openRecords} /> : active === "sources" ? <SourcesTable data={metrics.data} onRecords={openRecords} /> : active === "services" ? <ServicesTable data={metrics.data} onRecords={openRecords} /> : active === "team" ? <TeamTable data={metrics.data} onRecords={openRecords} /> : <FinancialSummary report={metrics.data.financial} comparison={metrics.data.comparison} />}
       </div>
@@ -156,5 +164,5 @@ function AnalyticsWorkspacePage({ business, userId }: { business: Business; user
     <Dialog title={t("analyticsWorkspace.method")} open={help} onClose={() => setHelp(false)} size="sm">
       <dl className="space-y-4 text-sm">{["period", "recordCompletion", "noShow", "history", "money", "comparison"].map(key => <div key={key}><dt className="font-bold">{t(`analyticsWorkspace.method.${key}`)}</dt><dd className="mt-1 leading-6 text-platforma-subtle">{t(`analyticsWorkspace.method.${key}Text`)}</dd></div>)}</dl>
     </Dialog>
-  </div>;
+  </CrmListWorkspace>;
 }

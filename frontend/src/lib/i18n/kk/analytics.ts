@@ -1,4 +1,10 @@
 export const analytics: Record<string, string> = {
+  "analyticsWorkspace.exportMenu": "Экспорт",
+  "analyticsWorkspace.cashMovement": "Ақша қозғалысы",
+  "analyticsWorkspace.financialReports": "Қаржылық есептер",
+  "analyticsWorkspace.moreFinancialReports": "Басқа есептер мен баптаулар",
+  "analyticsWorkspace.reportRange": "{start} – {end}",
+  "analyticsWorkspace.reportAsOf": "{date} күнгі жағдай",
   "analyticsWorkspace.openRecords": "Жазбаларды ашу: {name}, {value}",
   "analyticsWorkspace.openPreviousRecords": "Алдыңғы кезең жазбаларын ашу: {name}, {value}",
   "analyticsWorkspace.previous": "Бұрын",

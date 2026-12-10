@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 
 import { normalizeAppError } from "../../api/appError";
 import { cashShiftsApi, shiftReportAmountFields, type CashShift, type CashShiftCommand, type CashShiftFilters } from "../../api/cashShifts";
@@ -39,14 +39,19 @@ function CashShiftsWorkspace({ business, userId, canViewPayments }: { business: 
   const { t, language } = useI18n();
   const { setPageHeader } = usePageHeader();
   const cache = useQueryClient();
+  const [params] = useSearchParams();
+  const openedFrom = params.get("opened_from") ?? "";
+  const openedTo = params.get("opened_to") ?? "";
   const [selection, setSelection] = useState<Id | null>(null);
   const [setup, setSetup] = useState<"register" | "open" | null>(null);
   const [registerName, setRegisterName] = useState("");
   const [branch, setBranch] = useState("");
   const [register, setRegister] = useState("");
   const [opening, setOpening] = useState("");
-  const [filters, setFilters] = useState<CashShiftFilters>({});
-  const [filterDraft, setFilterDraft] = useState<CashShiftFilters>({});
+  const [filters, setFilters] = useState<CashShiftFilters>(() => isCalendarDate(openedFrom) && isCalendarDate(openedTo)
+    && openedFrom >= "0002-01-01" && openedTo <= "9998-12-31" && openedFrom <= openedTo
+    ? { opened_from: openedFrom, opened_to: openedTo } : {});
+  const [filterDraft, setFilterDraft] = useState<CashShiftFilters>(filters);
   const [advanced, setAdvanced] = useState<Pick<CashShiftFilters, "branch_id" | "register_id" | "state" | "opened_by_id">>({});
   const lastSubmission = useRef<{ payload: string; key: string } | null>(null);
   const queryKey = ["cash-shifts", userId, business.id];
