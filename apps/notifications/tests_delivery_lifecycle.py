@@ -158,6 +158,7 @@ class NotificationDeliveryLifecycleTests(DeliveryFixtures, TestCase):
                                                      metadata__notification_id=claimed.pk).exists())
 
     def test_exception_exhaustion_alerts_once_and_redacts_provider_error(self):
+        self.business.members.filter(user=self.admin).update(crm_access={"notifications": {"receive_technical": "business"}})
         claimed = claim_notification(self.external(max_attempts=1).pk)
         stale = Notification.objects.get(pk=claimed.pk)
         with patch("apps.notifications.delivery._deliver", side_effect=RuntimeError("token=synthetic-secret")):

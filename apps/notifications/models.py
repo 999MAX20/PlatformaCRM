@@ -37,6 +37,12 @@ class Notification(SanitizedErrorFieldsMixin, TimeStampedModel):
         FAILED = "failed", "Failed"
         CANCELLED = "cancelled", "Cancelled"
 
+    class ProviderDeliveryStatuses(models.TextChoices):
+        SENT = "sent", "Sent"
+        FAILED = "failed", "Failed"
+        DELIVERED = "delivered", "Delivered"
+        READ = "read", "Read"
+
     class Categories(models.TextChoices):
         SALES = "sales", "Sales"
         FINANCE = "finance", "Finance"
@@ -97,6 +103,8 @@ class Notification(SanitizedErrorFieldsMixin, TimeStampedModel):
     failed_at = models.DateTimeField(null=True, blank=True)
     last_error = models.TextField(blank=True)
     provider_reference = models.CharField(max_length=255, blank=True)
+    provider_attempt_id = models.UUIDField(null=True, editable=False, unique=True)
+    provider_delivery_status = models.CharField(max_length=16, choices=ProviderDeliveryStatuses.choices, blank=True)
 
     class Meta:
         ordering = ["read_at", "-send_at"]

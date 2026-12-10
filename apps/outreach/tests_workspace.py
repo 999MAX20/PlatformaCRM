@@ -1,3 +1,6 @@
+import hashlib
+import hmac
+import json
 from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -13,6 +16,7 @@ from apps.businesses.models import Business, BusinessMember, BusinessRole, RoleP
 from apps.branches.models import Branch, BranchAccess
 from apps.clients.models import Client
 from apps.core.models import ImportJob
+from apps.integrations.whatsapp_credentials import store_whatsapp_access_token
 from apps.notifications.delivery import deliver_notification
 from apps.notifications.models import Notification
 from apps.outreach.models import OutreachCampaign, OutreachConsent, OutreachRecipient, OutreachTemplate
@@ -21,6 +25,8 @@ from apps.outreach.models import OutreachCampaign, OutreachConsent, OutreachReci
 class ServiceCampaignWorkspaceTests(TestCase):
     root = "/api/outreach/campaigns/"
     body = "Hello, {client_name}! The clinic hours have changed."
+    templates = {"test-sender": {"service_hours": {"en": body}}}
+    signing_key = "synthetic-outreach-signing-key-for-tests-only"
 
     def setUp(self):
         self.owner = User.objects.create_user(username="campaign-owner", email="owner@outreach.test")
@@ -65,7 +71,7 @@ class ServiceCampaignWorkspaceTests(TestCase):
             "message_text": self.body, **options,
         }, format="json")
 
-    @override_settings(OUTREACH_SERVICE_WHATSAPP_TEMPLATES={"test-sender": {"service_hours": {"en": body}}})
+    @override_settings(OUTREACH_SERVICE_WHATSAPP_TEMPLATES=templates, WHATSAPP_ENABLED=True)
     @patch("apps.outreach.workspace.has_whatsapp_access_token", return_value=True)
     @patch("apps.notifications.delivery.send_message")
     def test_message_preview_uses_selected_recipient_and_discloses_only_sender_number(self, send, _credentials):
@@ -106,7 +112,7 @@ class ServiceCampaignWorkspaceTests(TestCase):
         BusinessMember.objects.create(business=self.business, user=other_owner, role=BusinessMember.Roles.SPECIALIST)
         self.assertEqual(self.message_preview().status_code, 403)
 
-    @override_settings(OUTREACH_SERVICE_WHATSAPP_TEMPLATES={"test-sender": {"service_hours": {"en": body}}})
+    @override_settings(OUTREACH_SERVICE_WHATSAPP_TEMPLATES=templates, WHATSAPP_ENABLED=True)
     @patch("apps.outreach.workspace.has_whatsapp_access_token", return_value=True)
     @patch("apps.notifications.delivery.send_message")
     def test_review_blocks_drift_and_worker_rejects_renamed_recipient(self, send, _credentials):
@@ -271,7 +277,10 @@ class ServiceCampaignWorkspaceTests(TestCase):
     def test_branch_scope_filters_contacts_and_draft_ownership(self):
         branch = Branch.objects.create(business=self.business, name="Outside grant")
         actor = User.objects.create_user(username="branch-marketer", email="branch@outreach.test")
-        member = BusinessMember.objects.create(business=self.business, user=actor, role="marketer")
+        member = BusinessMember.objects.create(business=self.business, user=actor, role="marketer", crm_access={
+            "notifications": {"view": "business", "manage": "business", "outreach": "business"},
+            "clients": {"view": "business"},
+        })
         BranchAccess.objects.create(member=member, all_branches=False)
         self.api.force_authenticate(actor)
         self.assertEqual(self.preview().data["clients"], [])
@@ -279,7 +288,7 @@ class ServiceCampaignWorkspaceTests(TestCase):
         self.assertEqual(self.preview(branch=branch.pk).status_code, 403)
         self.assertEqual(self.draft().status_code, 400)
 
-    @override_settings(OUTREACH_SERVICE_WHATSAPP_TEMPLATES={"test-sender": {"service_hours": {"en": body}}})
+    @override_settings(OUTREACH_SERVICE_WHATSAPP_TEMPLATES=templates, WHATSAPP_ENABLED=True)
     @patch("apps.outreach.workspace.has_whatsapp_access_token", return_value=True)
     @patch("apps.notifications.delivery.send_message", return_value={"ok": True, "message_id": "synthetic-receipt"})
     def test_confirm_rechecks_refusal_and_worker_rejects_changed_address(self, send, _credentials):
@@ -309,7 +318,7 @@ class ServiceCampaignWorkspaceTests(TestCase):
         self.assertEqual(send.call_args.kwargs["payload"]["template_parameters"], ["A Patient"])
         self.assertEqual(notifications.get(client=second).status, Notification.Statuses.FAILED)
 
-    @override_settings(OUTREACH_SERVICE_WHATSAPP_TEMPLATES={"test-sender": {"service_hours": {"en": body}}})
+    @override_settings(OUTREACH_SERVICE_WHATSAPP_TEMPLATES=templates, WHATSAPP_ENABLED=True)
     @patch("apps.outreach.workspace.has_whatsapp_access_token", return_value=True)
     @patch("apps.notifications.delivery.send_message", return_value={"ok": True, "message_id": "synthetic-receipt"})
     def test_old_draft_queues_without_opt_in_and_worker_honors_late_refusals(self, send, _credentials):
@@ -349,3 +358,94 @@ class ServiceCampaignWorkspaceTests(TestCase):
         OutreachCampaign.objects.filter(pk=draft["id"]).update(updated_at=timezone.now())
         self.assertEqual(self.launch(draft, [self.client.pk]).status_code, 400)
         self.assertFalse(Notification.objects.filter(category="outreach").exists())
+
+    def _queue_service_message(self):
+        store_whatsapp_access_token(self.sender, "synthetic-outreach-token")
+        draft = self.draft().data
+        response = self.launch(draft, [self.client.pk])
+        self.assertEqual(response.status_code, 200, response.data)
+        return draft["id"], Notification.objects.get(category="outreach", channel="whatsapp")
+
+    def _post_receipt(self, status, *, correlation=None, phone="test-sender", address="77012000001", message_id="wamid.campaign"):
+        item = {"id": message_id, "status": status, "recipient_id": address}
+        if correlation:
+            item["biz_opaque_callback_data"] = correlation
+        value = {"metadata": {"phone_number_id": phone}, "statuses": [item]}
+        body = json.dumps({"object": "whatsapp_business_account", "entry": [{"changes": [{"value": value}]}]}).encode()
+        signature = hmac.new(self.signing_key.encode(), body, hashlib.sha256).hexdigest()
+        response = self.api.generic("POST", "/api/integrations/whatsapp/webhook/", body, content_type="application/json",
+            HTTP_X_HUB_SIGNATURE_256=f"sha256={signature}")
+        self.assertEqual(response.status_code, 200, response.data)
+        return response.data["processed"]
+
+    @override_settings(OUTREACH_SERVICE_WHATSAPP_TEMPLATES=templates, WHATSAPP_ENABLED=True,
+        WHATSAPP_APP_SECRET=signing_key, WHATSAPP_GRAPH_BASE_URL="https://graph.facebook.com")
+    @patch("apps.integrations.providers.whatsapp.urllib_request.urlopen")
+    def test_cloud_receipts_update_campaign_without_downgrading_or_crossing_scope(self, http):
+        campaign_id, notification = self._queue_service_message()
+        http.return_value.__enter__.return_value.read.return_value = b'{"messages":[{"id":"wamid.campaign"}]}'
+        self.assertEqual(deliver_notification(notification)["status"], "sent")
+        notification.refresh_from_db()
+        self.assertEqual(notification.provider_reference, "wamid.campaign")
+        self.assertIsNone(notification.delivered_at)
+        correlation = json.loads(http.call_args.args[0].data)["biz_opaque_callback_data"]
+        self.assertEqual(correlation, f"outreach:{notification.provider_attempt_id}")
+        outsider = User.objects.create_user(username="receipt-outsider", email="outside@receipt.test")
+        other = Business.objects.create(owner=outsider, name="Other sender", slug="other-receipt")
+        BotChannel.objects.create(bot=Bot.objects.create(business=other, name="Other"), channel="whatsapp",
+            status="active", external_id="other-receipt", config_json={"provider_mode": "meta_cloud"})
+        self.assertEqual(self._post_receipt("read", correlation=correlation, phone="other-receipt"), 0)
+        self.assertEqual(self._post_receipt("read", correlation=correlation, address="77012000002"), 0)
+        self.assertEqual(self._post_receipt("read", correlation=correlation, message_id="wrong-id"), 0)
+        self.assertEqual(self._post_receipt("failed"), 1)
+        stats = self.api.get(f"{self.root}{campaign_id}/stats/").data
+        self.assertEqual((stats["sent"], stats["failed"], stats["delivered"], stats["read"]), (0, 1, 0, 0))
+        self.assertEqual(self._post_receipt("read", correlation=correlation), 1)
+        self.assertEqual(self._post_receipt("read", correlation=correlation), 0)
+        self.assertEqual(self._post_receipt("delivered"), 0)
+        self.assertEqual(self._post_receipt("failed"), 0)
+        notification.refresh_from_db()
+        self.assertIsNotNone(notification.delivered_at)
+        stats = self.api.get(f"{self.root}{campaign_id}/stats/").data
+        self.assertEqual((stats["sent"], stats["failed"], stats["delivered"], stats["read"]), (1, 0, 1, 1))
+        http.assert_called_once()
+
+    @override_settings(OUTREACH_SERVICE_WHATSAPP_TEMPLATES=templates, WHATSAPP_ENABLED=True,
+        WHATSAPP_APP_SECRET=signing_key)
+    @patch("apps.notifications.delivery.send_message")
+    def test_receipt_arriving_before_send_response_is_preserved(self, send):
+        campaign_id, notification = self._queue_service_message()
+
+        def respond(*args, payload):
+            self.assertEqual(self._post_receipt("delivered", correlation=payload["meta_attempt_id"]), 1)
+            return {"ok": True, "provider_message_id": "wamid.campaign"}
+
+        send.side_effect = respond
+        deliver_notification(notification)
+        notification.refresh_from_db()
+        self.assertEqual(notification.provider_delivery_status, "delivered")
+        self.assertEqual(notification.provider_reference, "wamid.campaign")
+        self.assertEqual(self.api.get(f"{self.root}{campaign_id}/stats/").data["delivered"], 1)
+
+    @override_settings(OUTREACH_SERVICE_WHATSAPP_TEMPLATES=templates, WHATSAPP_ENABLED=True)
+    @patch("apps.notifications.delivery.send_message")
+    def test_disabled_transport_stops_launch_and_existing_queue(self, send):
+        campaign_id, notification = self._queue_service_message()
+        with override_settings(WHATSAPP_ENABLED=False):
+            self.assertIn("delivery_disabled", self.message_preview().data["blockers"])
+            draft = self.draft().data
+            self.assertEqual(self.launch(draft, [self.client.pk]).status_code, 400)
+            self.assertEqual(deliver_notification(notification)["status"], "failed")
+        send.assert_not_called()
+        self.api.post(f"{self.root}{campaign_id}/refresh-status/", {})
+        stats = self.api.get(f"{self.root}{campaign_id}/stats/").data
+        self.assertEqual((stats["sent"], stats["failed"]), (0, 1))
+
+    @override_settings(OUTREACH_SERVICE_WHATSAPP_TEMPLATES=templates, WHATSAPP_ENABLED=True)
+    @patch("apps.notifications.delivery.send_message", return_value={"ok": True, "mock": True})
+    def test_mock_result_is_not_counted_as_sent(self, send):
+        _, notification = self._queue_service_message()
+        self.assertEqual(deliver_notification(notification)["status"], "failed")
+        notification.refresh_from_db()
+        self.assertFalse(notification.provider_reference)
+        send.assert_called_once()

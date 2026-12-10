@@ -235,7 +235,7 @@ export function OutreachComposer({ business, userId, campaign, onClose, onLaunch
       </aside>
     </fieldset>
 
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-platforma-border pt-3">
+    <div data-mobile-notification-clearance className="flex flex-wrap items-center justify-between gap-3 border-t border-platforma-border pt-3">
       {step > 0 ? <Button variant="secondary" disabled={mutation.isPending} onClick={() => goTo(step - 1)}>{t("common.back")}</Button> : <div />}
       <div className="flex w-full flex-wrap justify-end gap-2 sm:w-auto">
         <Button variant="secondary" disabled={unavailable} isLoading={mutation.isPending} onClick={() => mutation.mutate(null)}>{t("outreach.workspace.saveDraft")}</Button>

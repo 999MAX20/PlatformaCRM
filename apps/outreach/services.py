@@ -472,7 +472,7 @@ def campaign_stats(campaign):
     failed = counts.get(OutreachRecipient.Statuses.FAILED, 0)
     skipped = counts.get(OutreachRecipient.Statuses.SKIPPED, 0)
     pending = counts.get(OutreachRecipient.Statuses.PENDING, 0) + counts.get(OutreachRecipient.Statuses.QUEUED, 0)
-    return {
+    stats = {
         "campaign_id": campaign.id,
         "status": campaign.status,
         "total": total,
@@ -486,6 +486,14 @@ def campaign_stats(campaign):
         "errors": [{"code": code, "count": count, "label": error_label(code)} for code, count in sorted(errors.items())],
         "retryable_failed": sum(count for code, count in errors.items() if code in RETRYABLE_ERROR_CODES),
     }
+    if campaign.workspace is not None:
+        receipts = dict(campaign.recipients.exclude(notification__isnull=True)
+            .values("notification__provider_delivery_status").annotate(count=Count("id"))
+            .values_list("notification__provider_delivery_status", "count"))
+        stats["read"] = receipts.get(Notification.ProviderDeliveryStatuses.READ, 0)
+        stats["delivered"] = receipts.get(Notification.ProviderDeliveryStatuses.DELIVERED, 0) + stats["read"]
+        stats["delivery_rate"] = round(stats["delivered"] / total * 100, 2) if total else 0
+    return stats
 
 
 def campaign_launch_checklist(campaign):
@@ -632,21 +640,25 @@ def _check(key, label, ok):
 
 
 @transaction.atomic
-def refresh_campaign_status(campaign):
+def refresh_campaign_status(campaign, *, notification_id=None):
     if campaign.workspace is not None:
         campaign = OutreachCampaign.objects.select_for_update().get(pk=campaign.pk)
-    for recipient in campaign.recipients.select_related("notification").filter(notification__isnull=False):
+    recipients = campaign.recipients.select_related("notification").filter(notification__isnull=False)
+    if notification_id is not None:
+        recipients = recipients.filter(notification_id=notification_id)
+    for recipient in recipients:
         notification_status = recipient.notification.status
         if notification_status == Notification.Statuses.SENT:
             recipient.status = OutreachRecipient.Statuses.SENT
-            recipient.sent_at = recipient.notification.updated_at
+            if recipient.sent_at is None:
+                recipient.sent_at = recipient.notification.updated_at
             recipient.error = ""
             recipient.error_code = ""
             recipient.provider_result = _notification_delivery_result(recipient.notification)
         elif notification_status == Notification.Statuses.FAILED:
             recipient.status = OutreachRecipient.Statuses.FAILED
             result = sanitize_error_payload(_notification_delivery_result(recipient.notification))
-            reason = sanitize_error_text(_delivery_reason(result) or "Notification delivery failed.")
+            reason = sanitize_error_text(recipient.notification.last_error or _delivery_reason(result) or "Notification delivery failed.")
             recipient.error = sanitize_error_text(reason)
             recipient.error_code = classify_delivery_error(reason)
             recipient.provider_result = result

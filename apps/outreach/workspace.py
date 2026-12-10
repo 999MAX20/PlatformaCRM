@@ -276,6 +276,7 @@ def _message_review(business, template_id, text, clients, rows, *, missing_conta
     blockers = [code for code, blocked in {
         "no_sender": channel is None,
         "no_sender_number": channel is not None and not phone,
+        "delivery_disabled": channel is not None and not settings.WHATSAPP_ENABLED,
         "no_template": template_id is None,
         "template_changed": template_id is not None and (template is None or text != message),
         "unapproved_template": template is not None and not approved,

@@ -48,18 +48,18 @@ def process_whatsapp_statuses(payload, auth_context=None):
         return None
     processed = 0
     for channel, statuses, portion in batches:
-        processed += _process_whatsapp_status_batch(channel, statuses, portion)
+        processed += _process_whatsapp_status_batch(channel, statuses, portion, allow_outreach=auth_context.mode == "meta")
     return {"processed": processed, "statuses": sum(len(statuses) for _, statuses, _ in batches)}
 
 
-def _process_whatsapp_status_batch(channel, statuses, payload):
+def _process_whatsapp_status_batch(channel, statuses, payload, *, allow_outreach):
     from apps.integrations.whatsapp.receipts import apply_receipt
 
     business = channel.bot.business
     safe_payload = sanitize_config(payload)
     processed = 0
     for item in statuses:
-        processed += apply_receipt(channel, item)
+        processed += apply_receipt(channel, item, allow_outreach=allow_outreach)
 
     IntegrationEventLog.objects.create(
         business=business,

@@ -7,7 +7,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
-from apps.businesses.models import Business, BusinessCapability, BusinessMember, BusinessRole, RolePermission, Team, TeamMember
+from apps.businesses.models import Business, BusinessCapability, BusinessMember, Team, TeamMember
 from apps.clients.models import Client
 from apps.core.domain_errors import ModuleDisabled
 from apps.notifications.models import Notification
@@ -23,11 +23,10 @@ class AutomationStatusAccessTests(TestCase):
         self.actor = User.objects.create_user(username="status-reader", email="status-reader@example.test")
         self.peer = User.objects.create_user(username="status-peer", email="status-peer@example.test")
         self.business = Business.objects.create(owner=self.owner, name="Status", slug="status-access")
-        self.role = BusinessRole.objects.create(business=self.business, name="Status reader")
-        self.member = BusinessMember.objects.create(business=self.business, user=self.actor, role="staff", business_role=self.role)
+        self.member = BusinessMember.objects.create(business=self.business, user=self.actor, role="staff", crm_access={
+            resource: {"view": "business"} for resource in ("notifications", "clients", "appointments")
+        })
         self.peer_member = BusinessMember.objects.create(business=self.business, user=self.peer, role="staff")
-        for resource in ("notifications", "clients", "appointments"):
-            RolePermission.objects.create(business_role=self.role, resource=resource, action="view", scope="business")
         self.customer = Client.objects.create(business=self.business, full_name="Visible customer", phone="+77000001122")
         service = Service.objects.create(business=self.business, name="Session")
         resource = Resource.objects.create(business=self.business, name="Specialist", linked_user=self.peer)
@@ -47,7 +46,8 @@ class AutomationStatusAccessTests(TestCase):
         return Notification.objects.create(**values)
 
     def permission(self, resource="notifications", *, allowed=True, scope="business"):
-        RolePermission.objects.filter(business_role=self.role, resource=resource, action="view").update(is_allowed=allowed, scope=scope)
+        self.member.crm_access[resource]["view"] = scope if allowed else "none"
+        self.member.save(update_fields=["crm_access"])
 
     def get(self, **params):
         return self.api.get("/api/outreach/campaigns/appointment-automation-status/", {"business": self.business.pk, **params})

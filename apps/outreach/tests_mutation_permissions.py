@@ -1,4 +1,4 @@
-"""OFFICIAL-19: effective action permissions constrain existing outreach roles."""
+"""Effective action permissions require individual outreach access."""
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -7,7 +7,7 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
-from apps.businesses.models import Business, BusinessMember, BusinessRole, RolePermission, Team, TeamMember
+from apps.businesses.models import Business, BusinessMember, Team, TeamMember
 from apps.businesses.access import Resources
 from apps.businesses.capabilities import module_for_resource
 from apps.core.domain_errors import ModuleDisabled
@@ -23,12 +23,10 @@ class OutreachMutationPermissionTests(TestCase):
         self.peer = User.objects.create_user(username="outreach-policy-peer", email="outreach-policy-peer@example.test")
         self.outside = User.objects.create_user(username="outreach-policy-outside", email="outreach-policy-outside@example.test")
         self.business = Business.objects.create(owner=self.owner, name="Synthetic outreach", slug="outreach-mutation-policy")
-        self.role = BusinessRole.objects.create(business=self.business, name="Restricted marketer")
-        self.member = BusinessMember.objects.create(business=self.business, user=self.actor, role="marketer", business_role=self.role)
+        self.member = BusinessMember.objects.create(business=self.business, user=self.actor, role="marketer",
+            crm_access={"notifications": {"view": "business", "outreach": "business"}})
         self.peer_member = BusinessMember.objects.create(business=self.business, user=self.peer, role="marketer")
         BusinessMember.objects.create(business=self.business, user=self.outside, role="marketer")
-        RolePermission.objects.create(business_role=self.role, resource="notifications", action="view", scope="business")
-        RolePermission.objects.create(business_role=self.role, resource="notifications", action="manage", is_allowed=False, scope="none")
         self.customer = Client.objects.create(business=self.business, full_name="Synthetic customer", telegram_id="synthetic-recipient")
         self.campaign = OutreachCampaign.objects.create(business=self.business, created_by=self.actor,
             name="Synthetic campaign", channel="telegram", message_text="Hello", audience_type="manual")
@@ -42,8 +40,8 @@ class OutreachMutationPermissionTests(TestCase):
         self.addCleanup(scanner.stop)
 
     def grant(self, action="manage", allowed=True, scope="business"):
-        RolePermission.objects.update_or_create(business_role=self.role, resource="notifications", action=action,
-            defaults={"is_allowed": allowed, "scope": scope})
+        self.member.crm_access["notifications"][action] = scope if allowed else "none"
+        self.member.save(update_fields=["crm_access"])
 
     def effects(self):
         return tuple(model.objects.count() for model in (OutreachCampaign, OutreachTemplate, OutreachConsent, OutreachRecipient, Notification))
@@ -145,23 +143,21 @@ class OutreachMutationPermissionTests(TestCase):
         response = self.api.post("/api/outreach/templates/", self.template_payload(), format="json")
         self.assertEqual(response.status_code, 201, response.data)
 
-    def test_admin_preset_create_control(self):
+    def test_admin_with_individual_create_grant(self):
         self.member.role = "admin"
-        self.member.business_role = None
-        self.member.save(update_fields=["role", "business_role"])
+        self.member.save(update_fields=["role"])
+        self.grant(action="create")
         response = self.api.post("/api/outreach/campaigns/", self.campaign_payload(), format="json")
         self.assertEqual(response.status_code, 201, response.data)
 
-    def test_marketer_preset_create_control(self):
-        self.member.business_role = None
-        self.member.save(update_fields=["business_role"])
+    def test_marketer_with_individual_create_grant(self):
+        self.grant(action="create")
         response = self.api.post("/api/outreach/templates/", self.template_payload(), format="json")
         self.assertEqual(response.status_code, 201, response.data)
 
-    def test_existing_role_eligibility_fence_is_not_expanded(self):
-        self.grant()
-        self.member.role = "manager"
-        self.member.save(update_fields=["role"])
+    def test_create_requires_the_separate_outreach_grant(self):
+        self.grant(action="create")
+        self.grant(action="outreach", allowed=False)
         response = self.api.post("/api/outreach/campaigns/", self.campaign_payload(), format="json")
         self.assertEqual(response.status_code, 403, response.data)
 
@@ -193,13 +189,13 @@ class OutreachMutationPermissionTests(TestCase):
         self.assertEqual(self.campaign.name, "Allowed update")
 
     def test_create_own_uses_server_creator_candidate(self):
-        self.grant(scope="own")
+        self.grant(action="create", scope="own")
         response = self.api.post("/api/outreach/templates/", self.template_payload(created_by=self.peer.pk), format="json")
         self.assertEqual(response.status_code, 201, response.data)
         self.assertEqual(OutreachTemplate.objects.get(pk=response.data["id"]).created_by_id, self.actor.pk)
 
     def test_consent_create_own_has_no_invented_client_ownership(self):
-        self.grant(scope="own")
+        self.grant(action="create", scope="own")
         response = self.api.post("/api/outreach/consents/", {"business": self.business.pk, "client": self.customer.pk,
             "channel": "whatsapp", "status": "opted_out"}, format="json")
         self.assertEqual(response.status_code, 403, response.data)
@@ -229,12 +225,10 @@ class OutreachMutationPermissionTests(TestCase):
             call.assert_not_called()
 
     def test_multibusiness_action_grants_are_not_reused(self):
-        self.grant()
+        self.grant(action="create")
         foreign = Business.objects.create(owner=self.outside, name="Second outreach", slug="second-outreach-policy")
-        role = BusinessRole.objects.create(business=foreign, name="Second restricted marketer")
-        BusinessMember.objects.create(business=foreign, user=self.actor, role="marketer", business_role=role)
-        RolePermission.objects.create(business_role=role, resource="notifications", action="view", scope="business")
-        RolePermission.objects.create(business_role=role, resource="notifications", action="manage", is_allowed=False, scope="none")
+        BusinessMember.objects.create(business=foreign, user=self.actor, role="marketer",
+            crm_access={"notifications": {"view": "business", "outreach": "business"}})
         self.assertEqual(self.api.post("/api/outreach/campaigns/", self.campaign_payload(), format="json").status_code, 201)
         response = self.api.post("/api/outreach/campaigns/", self.campaign_payload(business=foreign.pk), format="json")
         self.assertEqual(response.status_code, 403, response.data)

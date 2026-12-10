@@ -1074,6 +1074,13 @@ HEAD98925b67 + WIP/18 prior closed packets + patch. Evidence OFFICIAL-19-2026102
 output/security-remediation-20261028/outreach-mutation-permissions/fix-report.md.
 No real delivery or production/PG/full browser certification.
 
+Сервисные кампании Meta, 11.12. На изолированном стенде очередь принимает
+настроенный шаблон. Карточка отдельно показывает доставку и прочтение по
+квитанциям, а выключенный транспорт блокирует запуск. Миграция уведомлений
+добавляет идентификатор попытки и статус провайдера. Реальная доставка и выбор
+источника согласия остаются открытыми. [Контракт](../current/integrations.md#сервисные-кампании-клиники) ·
+[Проверки](../testing/task-state/PRIMARY-SESSION.md#рассылки--сервисные-кампании-02122026).
+
 OFFICIAL-18, 28.10.2026: Lead follow-up Task creation now validates the
 resolved assignee with ordinary validate_assignment(creating=True) and checks TASKS
 CREATE on the final unsaved Task, not on the source Lead. Current source Lead VIEW,

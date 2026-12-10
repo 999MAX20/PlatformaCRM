@@ -1,5 +1,7 @@
 import logging
+from uuid import uuid4
 
+from django.conf import settings
 from django.core.mail import send_mail
 from django.db import transaction
 from django.db.models import F, Q
@@ -72,6 +74,10 @@ def retry_notification(notification, *, actor):
     assert_can(actor, business, Resources.NOTIFICATIONS, Actions.MANAGE, obj=notification)
     if notification.channel == Notification.Channels.SYSTEM or notification.kind == Notification.Kinds.ANNOUNCEMENT:
         raise ValidationError("Internal notifications cannot be retried through external delivery.")
+    if notification.category == Notification.Categories.OUTREACH and notification.outreach_recipients.filter(
+        campaign__workspace__isnull=False,
+    ).exists():
+        raise ValidationError("Check the campaign delivery result before sending another message.")
     from apps.integrations.ycloud.confirmation_models import YCloudVisitConfirmation
     if YCloudVisitConfirmation.objects.filter(notification=notification).exists():
         raise ValidationError("Check the outcome of the original WhatsApp confirmation request before sending again.")
@@ -167,19 +173,21 @@ def deliver_notification(notification, *, claimed=False):
     except Exception as exc:
         logger.exception("notifications.delivery_failed", extra={"notification_id": notification.id})
         reason = sanitize_error_text(exc)
-        status = _record_delivery_failure(notification, reason=reason, retryable=True)
+        attempt_started = notification.provider_attempt_id is not None
+        result = {"reason": reason, "delivery_outcome": "unknown"} if attempt_started else None
+        status = _record_delivery_failure(notification, reason=reason, retryable=not attempt_started, result=result)
         return {"notification_id": notification.id, "status": status, "reason": reason}
 
     if result.get("deferred"):
         return {"notification_id": notification.id, "status": Notification.objects.get(pk=notification.pk).status}
     if result.get("ok"):
         notification.status = Notification.Statuses.SENT
-        notification.delivered_at = timezone.now()
+        notification.delivered_at = None if notification.provider_attempt_id else timezone.now()
         notification.failed_at = None
         notification.locked_at = None
         notification.last_error = ""
         notification.provider_reference = str(
-            result.get("provider_reference") or result.get("message_id") or result.get("id") or ""
+            result.get("provider_reference") or result.get("provider_message_id") or result.get("message_id") or result.get("id") or ""
         )[:255]
         changed = claim.update(status=notification.status, delivered_at=notification.delivered_at,
             failed_at=None, locked_at=None, last_error="", provider_reference=notification.provider_reference, updated_at=timezone.now())
@@ -345,6 +353,8 @@ def _deliver(notification):
             if recipient and recipient.campaign.workspace is not None:
                 from apps.outreach.workspace import workspace_delivery_parameters, workspace_delivery_target
 
+                if not settings.WHATSAPP_ENABLED:
+                    return {"ok": False, "retryable": False, "reason": "WhatsApp campaign delivery is disabled."}
                 recipient_id = workspace_delivery_target(recipient, channel)
                 if not recipient_id:
                     return {"ok": False, "retryable": False, "reason": "The reviewed WhatsApp recipient, sender or template changed."}
@@ -355,12 +365,26 @@ def _deliver(notification):
                     payload["template_parameters"] = parameters
                 elif "{client_name}" not in recipient.campaign.message_text:
                     payload["template_parameters"] = []
+                return _send_workspace_campaign(notification, channel, recipient_id, payload)
         if not recipient_id:
             return {"ok": False, "reason": "Client channel id is missing."}
         return send_message(channel, recipient_id, notification.text, payload=payload)
     if notification.channel == Notification.Channels.SMS:
         return {"ok": False, "reason": "SMS provider is not configured."}
     return {"ok": False, "reason": f"Unsupported channel: {notification.channel}."}
+
+
+def _send_workspace_campaign(notification, channel, recipient_id, payload):
+    attempt_id = uuid4()
+    if not _owned_claim(notification).update(provider_attempt_id=attempt_id, provider_reference="", provider_delivery_status=""):
+        return {"deferred": True}
+    notification.provider_attempt_id = attempt_id
+    result = send_message(channel, recipient_id, notification.text, payload={**payload, "meta_attempt_id": f"outreach:{attempt_id}"})
+    if result.get("mock"):
+        return {"ok": False, "retryable": False, "reason": "WhatsApp campaign delivery is disabled."}
+    if result.get("ok") and not (result.get("provider_message_id") or result.get("message_id")):
+        return {"ok": False, "retryable": False, "delivery_outcome": "unknown", "reason": "WhatsApp did not confirm acceptance."}
+    return result
 
 
 def _delivery_payload(notification):

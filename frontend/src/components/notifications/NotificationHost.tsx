@@ -37,7 +37,15 @@ export function NotificationHost({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     const stopLayout = host.layout.start();
     let navigation: HTMLElement | null = null;
+    let actions: HTMLElement | null = null;
     const resize = new ResizeObserver(position);
+    function updateClearance() {
+      const navClearance = navigation?.getClientRects().length
+        ? Math.max(0, window.innerHeight - navigation.getBoundingClientRect().top) : 0;
+      const bounds = navClearance ? actions?.getBoundingClientRect() : undefined;
+      const actionClearance = bounds && bounds.bottom > 0 ? Math.max(0, window.innerHeight - Math.max(0, bounds.top)) : 0;
+      host.root.style.setProperty("--notification-nav-clearance", `${Math.max(navClearance, actionClearance)}px`);
+    }
     function position() {
       const dialogs = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]'));
       const parent = dialogs.filter(node => node.getClientRects().length && node.dataset.testid !== "notification-details").at(-1) || document.body;
@@ -50,18 +58,26 @@ export function NotificationHost({ children }: { children: ReactNode }) {
         navigation = nav;
         if (nav) resize.observe(nav);
       }
-      const clearance = nav?.getClientRects().length ? Math.max(0, window.innerHeight - nav.getBoundingClientRect().top) : 0;
-      host.root.style.setProperty("--notification-nav-clearance", `${clearance}px`);
+      const protectedActions = parent === document.body
+        ? document.querySelector<HTMLElement>("[data-mobile-notification-clearance]") : null;
+      if (protectedActions !== actions) {
+        if (actions) resize.unobserve(actions);
+        actions = protectedActions;
+        if (actions) resize.observe(actions);
+      }
+      updateClearance();
     }
     position();
     const observer = new MutationObserver(position);
     observer.observe(document.body, { childList: true, subtree: true });
     window.addEventListener("resize", position);
+    window.addEventListener("scroll", updateClearance, { capture: true, passive: true });
     return () => {
       observer.disconnect();
       resize.disconnect();
       stopLayout();
       window.removeEventListener("resize", position);
+      window.removeEventListener("scroll", updateClearance, true);
       host.root.remove();
     };
   }, [host]);

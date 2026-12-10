@@ -179,7 +179,7 @@ function CampaignDetail({ business, userId, campaignId, manage, onClose, onLaunc
   const campaign = detail.data;
   const draft = campaign?.status === "draft";
   const stats = useQuery({ queryKey: [...key, "stats"], queryFn: () => outreachCampaignsApi.stats(campaignId),
-    enabled: Boolean(campaign && !draft) });
+    enabled: Boolean(campaign && !draft), refetchInterval: 15_000 });
   const reconcile = useMutation({ mutationFn: async (cancel: boolean) => {
     if (cancel) await outreachCampaignsApi.cancel(campaignId);
     else await outreachCampaignsApi.refreshStatus(campaignId);
@@ -190,7 +190,8 @@ function CampaignDetail({ business, userId, campaignId, manage, onClose, onLaunc
   if (draft && manage && Array.isArray(campaign.draft_client_ids)) {
     return <OutreachComposer business={business} userId={userId} campaign={campaign} onClose={onClose} onLaunch={onLaunch} />;
   }
-  const canCancel = manage && (campaign.status === "scheduled" || campaign.status === "running");
+  const status = stats.data?.status ?? campaign.status;
+  const canCancel = manage && (status === "scheduled" || status === "running");
   async function cancel() {
     const result = await confirm({ title: t("outreach.workspace.cancelCampaign"), description: t("outreach.workspace.cancelDescription"),
       confirmLabel: t("outreach.workspace.cancelCampaign"), cancelLabel: t("common.back"), tone: "danger" });
@@ -198,16 +199,17 @@ function CampaignDetail({ business, userId, campaignId, manage, onClose, onLaunc
   }
   return <div className="max-w-4xl space-y-5">
     <Button variant="ghost" onClick={onClose}>{t("outreach.workspace.backToCampaigns")}</Button>
-    <div className="flex flex-wrap items-center gap-3"><h2 className="break-all text-2xl font-semibold">{campaign.name}</h2><CampaignStatus status={campaign.status} /></div>
+    <div className="flex flex-wrap items-center gap-3"><h2 className="break-all text-2xl font-semibold">{campaign.name}</h2><CampaignStatus status={status} /></div>
     <div className="rounded-card border border-platforma-border bg-surface-card p-4">
       <h3 className="font-semibold">{t("outreach.message")}</h3>
       <p className="mt-2 whitespace-pre-wrap break-words text-sm text-platforma-subtle">{campaign.message_text || "–"}</p>
     </div>
     {stats.isPending && !draft ? <LoadingState /> : stats.isError ? <ErrorState error={stats.error} onReadRetry={() => void stats.refetch()} /> : stats.data ? (
-      <dl className="grid grid-cols-2 gap-3 rounded-card border border-platforma-border bg-surface-card p-4 sm:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-3 rounded-card border border-platforma-border bg-surface-card p-4 sm:grid-cols-3">
         {[[t("outreach.workspace.pending"), stats.data.pending], [t("outreach.workspace.sent"), stats.data.sent],
+          [t("outreach.workspace.delivered"), stats.data.delivered], [t("outreach.workspace.read"), stats.data.read],
           [t("outreach.workspace.failed"), stats.data.failed], [t("outreach.workspace.skipped"), stats.data.skipped]].map(([label, value]) => (
-          <div key={label}><dt className="text-sm text-platforma-subtle">{label}</dt><dd className="text-xl font-semibold tabular-nums">{value}</dd></div>
+          value === undefined ? null : <div key={label}><dt className="text-sm text-platforma-subtle">{label}</dt><dd className="text-xl font-semibold tabular-nums">{value}</dd></div>
         ))}
       </dl>
     ) : null}

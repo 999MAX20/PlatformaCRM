@@ -82,7 +82,8 @@ def process_whatsapp_webhook(payload, auth_context, headers=None):
             continue
         statuses = value.get("statuses") or []
         if statuses:
-            result["processed"] += _process_whatsapp_status_batch(channel, statuses, portion)
+            result["processed"] += _process_whatsapp_status_batch(channel, statuses, portion,
+                allow_outreach=auth_context.mode == "meta")
             result["statuses"] += len(statuses)
     for channel, single, parsed in incoming:
         conversation, message = _save_parsed_inbound_message(channel, single, parsed)

@@ -24,6 +24,8 @@ export type OutreachCampaignStats = {
   status: OutreachCampaign["status"];
   total: number;
   sent: number;
+  delivered?: number;
+  read?: number;
   failed: number;
   skipped: number;
   pending: number;
@@ -134,7 +136,7 @@ export type WorkspaceMessagePreview = {
   template: { name: string; code: string; language: string; approved: boolean } | null;
   recipient: WorkspaceContact | null;
   message: string | null;
-  blockers: Array<"no_sender" | "no_sender_number" | "no_template" | "template_changed" | "unapproved_template"
+  blockers: Array<"no_sender" | "no_sender_number" | "delivery_disabled" | "no_template" | "template_changed" | "unapproved_template"
     | "invalid_message" | "missing_name" | "no_recipients" | "unavailable_contacts">;
   audience_revision: string;
   message_revision: string | null;

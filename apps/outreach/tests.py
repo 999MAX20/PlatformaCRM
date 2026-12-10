@@ -26,7 +26,8 @@ class OutreachCampaignTests(APITestCase):
         self.accountant = User.objects.create_user(username="outreach-accountant", email="outreach-accountant@example.com", password="pass", role=User.Roles.BUSINESS_MANAGER)
         self.business = Business.objects.create(owner=self.owner, name="Outreach Biz", slug="outreach-biz")
         BusinessMember.objects.create(business=self.business, user=self.owner, role=BusinessMember.Roles.OWNER)
-        BusinessMember.objects.create(business=self.business, user=self.marketer, role=BusinessMember.Roles.MARKETER)
+        BusinessMember.objects.create(business=self.business, user=self.marketer, role=BusinessMember.Roles.MARKETER,
+            crm_access={"notifications": {"view": "business", "create": "business", "manage": "business", "outreach": "business"}})
         BusinessMember.objects.create(business=self.business, user=self.manager, role=BusinessMember.Roles.MANAGER)
         BusinessMember.objects.create(business=self.business, user=self.operator, role=BusinessMember.Roles.OPERATOR)
         BusinessMember.objects.create(business=self.business, user=self.accountant, role=BusinessMember.Roles.ACCOUNTANT)
