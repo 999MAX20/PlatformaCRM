@@ -19,17 +19,18 @@ import { StockExpiryReport } from "./StockExpiryReport";
 import { StockMaterialLabelDialog } from "./StockMaterialLabelDialog";
 import { StockMaterialReceiptDocuments } from "./StockMaterialReceiptDocuments";
 import { StockPurchaseSimulationDialog } from "./StockPurchaseSimulationDialog";
-import { StockCountDraftsDialog } from "./StockCountDraftsDialog";
+import { StockCountDraftsDialog, StockCountReviewDialog } from "./StockCountDraftsDialog";
 import { StockReceiptPreviewDialog } from "./StockReceiptPreviewDialog";
 import { StockReceiptFiles } from "./StockReceiptFiles";
 import { StockReceiptExpiryEditor, StockReceiptMetadataEditor, StockReceiptOpeningEditor } from "./StockReceiptExpiryEditor";
 import { StockTransferDispatchDialog, StockTransferSuggestionsDialog, StockTransfersDialog } from "./StockTransfersDialog";
 import { CursorButtons, MaterialEditor, MovementList, PurchasePackagingEditor, StockCountEditor, stockAmount, type ReceiptDocumentDraft } from "./StockForms";
 
-type Editor = { kind: "add" | "count" | "receipt-preview" | "barcode-receipt" | "transfers" } |
+type Editor = { kind: "add" | "count" | "count-review" | "receipt-preview" | "barcode-receipt" | "transfers" } |
   ({ kind: "receipt-document" } & ReceiptDocumentDraft) |
   { kind: "transfer"; material: StockMaterial; suggestion?: StockTransferSuggestion } |
-  { kind: "history" | "purchase-prices" | "purchase-simulation" | "receipt" | "count-drafts" | "transfer-suggestions" | "purchase-packaging" | "label" | "branch-limits" | "material-documents"; material: StockMaterial };
+  { kind: "count-drafts"; material: Pick<StockMaterial, "id" | "name" | "unit">; draft?: Id } |
+  { kind: "history" | "purchase-prices" | "purchase-simulation" | "receipt" | "transfer-suggestions" | "purchase-packaging" | "label" | "branch-limits" | "material-documents"; material: StockMaterial };
 
 function stockId(value: string | null) {
   const id = Number(value);
@@ -148,6 +149,9 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
         {branches.length > 1 && <Button variant="secondary" onClick={() => setEditor({ kind: "transfers" })}>
           <ArrowRightLeft size={17} aria-hidden />{t("stockTransfer.title")}
         </Button>}
+        <Button variant="secondary" onClick={() => setEditor({ kind: "count-review" })}>
+          <ClipboardList size={17} aria-hidden />{t("stockCount.review.title")}
+        </Button>
         {canManage && <>
           <Button variant="secondary" onClick={() => setEditor({ kind: "barcode-receipt" })}>
             <Barcode size={17} aria-hidden />{t("stock.barcodeReceipt.title")}
@@ -266,7 +270,10 @@ function StockCatalog({ business, timezone, branch, branches, categories, canMan
       canViewFiles={canViewFiles} canAddFiles={canManage}
       materialId={editor.material.id} materialName={editor.material.name} onClose={close} />}
     {editor?.kind === "count-drafts" && <StockCountDraftsDialog business={business} branch={branch}
-      material={editor.material} timezone={timezone} onClose={close} />}
+      material={editor.material} timezone={timezone} initialDraft={editor.draft} onClose={close} />}
+    {editor?.kind === "count-review" && <StockCountReviewDialog business={business} branch={branch} timezone={timezone}
+      branchName={branches.find(item => item.id === branch)?.name}
+      onOpen={row => setEditor({ kind: "count-drafts", material: row.material, draft: row.id })} onClose={close} />}
     {canManage && editor?.kind === "barcode-receipt" && <StockBarcodeReceiptDialog business={business} branch={branch}
       onClose={close} onChoose={material => setEditor({ kind: "receipt", material })} />}
     {editor?.kind === "receipt-preview" && <StockReceiptPreviewDialog business={business} branch={branch}

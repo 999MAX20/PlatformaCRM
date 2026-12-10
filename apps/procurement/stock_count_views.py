@@ -33,6 +33,10 @@ class CountPageScope(CountScope):
     before = serializers.IntegerField(min_value=1, max_value=MAX_ID, required=False)
 
 
+class CountReviewScope(BranchScope):
+    before = serializers.IntegerField(min_value=1, max_value=MAX_ID, required=False)
+
+
 class CountLotScope(CountScope):
     after = serializers.IntegerField(min_value=0, max_value=MAX_ID, default=0)
 
@@ -55,7 +59,7 @@ class StockCountDraftViewSet(viewsets.GenericViewSet):
     permission_classes = [IsAuthenticated]
     lookup_value_regex = r"[1-9][0-9]{0,18}"
 
-    def scope(self, serializer):
+    def branch_scope(self, serializer):
         reading = self.request.method == "GET"
         data = validated(serializer, self.request.query_params if reading else self.request.data)
         actor = self.request.user
@@ -63,6 +67,10 @@ class StockCountDraftViewSet(viewsets.GenericViewSet):
         branch = stock.branch_for(actor, business, data["branch"])
         stock.assert_catalog(actor, business, Actions.VIEW if reading else Actions.UPDATE)
         stock.assert_internal_authority(business)
+        return actor, business, branch, data
+
+    def scope(self, serializer):
+        actor, business, branch, data = self.branch_scope(serializer)
         material = get_object_or_404(StockMaterial, pk=data["material"], business=business)
         return actor, business, branch, material, data
 
@@ -78,6 +86,14 @@ class StockCountDraftViewSet(viewsets.GenericViewSet):
         rows = stock_counts.list_drafts(business, branch, material.pk, data.get("before"))
         return Response(rows | {"state": "ready", "can_manage": stock.catalog_allowed(actor, business, Actions.UPDATE)},
                         headers=NO_STORE)
+
+    @action(detail=False, methods=["get"])
+    def review(self, request):
+        _, business, branch, data = self.branch_scope(CountReviewScope)
+        if not stock_counts.available():
+            return Response({"state": "setup_required", "items": [], "next": None}, headers=NO_STORE)
+        report = stock_counts.review_discrepancies(business, branch, data.get("before"))
+        return Response(report | {"state": "ready"}, headers=NO_STORE)
 
     @action(detail=False, methods=["get"])
     def lots(self, request):

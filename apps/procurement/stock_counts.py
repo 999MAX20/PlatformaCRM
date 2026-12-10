@@ -47,12 +47,17 @@ def _snapshot_lots(business, branch):
     )
 
 
-def _drafts(business, branch, material_id):
+def _branch_drafts(business, branch):
     return StockCountDraft.objects.filter(
-        receipt__movement__material_id=material_id, receipt__movement__material__business=business,
+        receipt__movement__material__business=business,
         receipt__movement__branch=branch, receipt__movement__kind__in=LOT_STOCK_IN,
-        receipt__movement__lot_tracking=True, snapshot_movement__material_id=material_id, snapshot_movement__branch=branch,
-    ).select_related("receipt__movement", "created_by")
+        receipt__movement__lot_tracking=True, snapshot_movement__branch=branch,
+        snapshot_movement__material_id=F("receipt__movement__material_id"),
+    ).select_related("receipt__movement")
+
+
+def _drafts(business, branch, material_id):
+    return _branch_drafts(business, branch).filter(receipt__movement__material_id=material_id).select_related("created_by")
 
 
 def _summary(draft):
@@ -68,6 +73,30 @@ def list_drafts(business, branch, material_id, before):
     if before is not None:
         rows = rows.filter(pk__lt=before)
     return stock.page(rows, _summary)
+
+
+def review_discrepancies(business, branch, before):
+    last = StockCountObservation.objects.filter(draft_id=OuterRef("pk")).order_by("-revision")
+    current = StockMovement.objects.filter(branch=branch, material_id=OuterRef("receipt__movement__material_id")).order_by("-pk")
+    rows = _branch_drafts(business, branch).select_related("receipt__movement__material").annotate(
+        observed_quantity=Subquery(last.values("quantity")[:1]),
+        observed_at=Subquery(last.values("created_at")[:1]),
+        current_movement_id=Subquery(current.values("pk")[:1]),
+    ).filter(observed_quantity__isnull=False).exclude(observed_quantity=F("snapshot_quantity")).order_by("-pk")
+    if before is not None:
+        rows = rows.filter(pk__lt=before)
+
+    def item(row):
+        material = row.receipt.movement.material
+        return {
+            "id": row.pk, "material": {"id": material.pk, "name": material.name, "unit": material.unit},
+            "receipt": row.receipt.movement_id, "lot_code": row.receipt.lot_code,
+            "observed_at": row.observed_at,
+            "difference": str(row.observed_quantity - row.snapshot_quantity),
+            "movement_changed": row.current_movement_id != row.snapshot_movement_id,
+        }
+
+    return stock.page(rows, item)
 
 
 def lots(business, branch, material_id, after):

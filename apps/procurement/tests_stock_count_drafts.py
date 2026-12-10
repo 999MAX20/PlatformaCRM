@@ -47,6 +47,67 @@ class StockCountFixtures:
 
 @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
 class StockCountDraftTests(StockCountFixtures, TestCase):
+    def test_review_shows_latest_discrepancies_before_paging_and_requires_stock_view(self):
+        sku = self.material.pk
+        deficit = self.create("deficit").data["id"]
+        self.assertEqual(self.observe(deficit, "seen-deficit", quantity="4").status_code, 201)
+        corrected = self.create("count-again").data["id"]
+        self.assertEqual(self.observe(corrected, "seen-first", quantity="2").status_code, 201)
+        self.assertEqual(self.observe(corrected, "seen-second", expected_revision=1, quantity="5").status_code, 201)
+
+        material = stock.add_material(actor=self.owner, business=self.business, branch=self.branch,
+            fields={"name": "Another material", "sku": "SECOND", "barcode": "", "category": "", "unit": "piece"}).resource
+        receipt = stock.post_movements(actor=self.owner, business=self.business, branch=self.branch,
+            kind=StockMovement.Kinds.RECEIPT, lines=[{"material": material.pk, "quantity": Decimal(2), "revision": 0,
+                "receipt_details": {"lot_code": "SECOND"}}]).resource
+        surplus = self.create("surplus", material=material.pk, lot=receipt.receipt_details.pk).data["id"]
+        self.assertEqual(self.observe(surplus, "seen-surplus", material=material.pk, quantity="3").status_code, 201)
+        newer = stock.post_movements(actor=self.owner, business=self.business, branch=self.branch,
+            kind=StockMovement.Kinds.RECEIPT, lines=[{"material": sku, "quantity": Decimal(1), "revision": self.receipt.pk}]).resource
+        other_branch = stock.post_movements(actor=self.owner, business=self.business, branch=self.other_branch,
+            kind=StockMovement.Kinds.RECEIPT, lines=[{"material": sku, "quantity": Decimal(2), "revision": 0,
+                "receipt_details": {"lot_code": "OTHER-BRANCH"}}]).resource
+        other = self.create("other-branch", branch=self.other_branch.pk, lot=other_branch.receipt_details.pk).data["id"]
+        self.assertEqual(self.observe(other, "other-observed", branch=self.other_branch.pk, quantity="1").status_code, 201)
+        StockCountDraft.objects.bulk_create([
+            StockCountDraft(receipt=self.receipt.receipt_details, snapshot_movement=newer,
+                            snapshot_quantity=Decimal(5), created_by=self.owner)
+            for _ in range(51)
+        ])
+
+        path = self.root + "review/"
+        review_scope = {"business": self.business.pk, "branch": self.branch.pk}
+        models = (StockMovement, AuditLog, Payment, FinancialEvent, StockCountObservation)
+        before = {model: model.objects.count() for model in models}
+        review = self.api.get(path, review_scope)
+        self.assertEqual(review.status_code, 200, review.data)
+        self.assertEqual(review["Cache-Control"], "private, no-store")
+        items = review.data["items"]
+        self.assertEqual([(row["id"], row["material"]["id"], Decimal(row["difference"]), row["movement_changed"])
+                          for row in items], [(surplus, material.pk, 1, False), (deficit, sku, -1, True)])
+        self.assertEqual(self.api.get(path, review_scope | {"before": surplus}).data["items"], items[1:])
+        self.assertEqual([row["id"] for row in self.api.get(path, review_scope | {
+            "branch": self.other_branch.pk,
+        }).data["items"]], [other])
+        details = self.api.get(f"{self.root}{deficit}/", self.scope).data
+        self.assertEqual(Decimal(details["observations"][0]["difference"]), Decimal(items[1]["difference"]))
+        self.assertTrue({"actor", "note", "created_by", "current_quantity", "snapshot_quantity",
+                         "observed_quantity", "unit_cost"}.isdisjoint(items[1]))
+        self.assertEqual({model: model.objects.count() for model in models}, before)
+
+        self.api.force_authenticate(self.foreign)
+        self.assertEqual(self.api.get(path, review_scope).status_code, 404)
+        reader = BusinessMember.objects.get(business=self.business, user=self.doctor)
+        reader.crm_access = {"clinic_services": {"view": "none", "update": "business"}}
+        reader.save(update_fields=["crm_access"])
+        self.api.force_authenticate(self.doctor)
+        self.assertEqual(self.api.get(path, review_scope).status_code, 403)
+        self.assertEqual(self.api.get(f"{self.root}{deficit}/", self.scope).status_code, 403)
+        reader.crm_access = {"clinic_services": {"view": "business", "update": "none"}}
+        reader.save(update_fields=["crm_access"])
+        self.assertEqual(self.api.get(path, review_scope).data["items"], items)
+        self.assertEqual(self.api.get(path, review_scope | {"branch": self.other_branch.pk}).status_code, 404)
+
     def test_a_later_issue_marks_the_snapshot_stale_and_retains_observation_and_author(self):
         available = self.api.get(self.root + "lots/", self.scope)
         self.assertEqual(available.status_code, 200, available.data)

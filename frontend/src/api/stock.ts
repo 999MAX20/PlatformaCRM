@@ -44,6 +44,10 @@ export type StockCountDraft = StockCountSummary & {
   observations: { revision: number; quantity: string; difference: string; note: string; created_by: string; created_at: string }[];
 };
 export type StockCountLot = { id: Id; receipt: Id; lot_code: string | null; quantity: string };
+export type StockCountDiscrepancy = {
+  id: Id; material: Pick<StockMaterial, "id" | "name" | "unit">;
+  receipt: Id; lot_code: string | null; difference: string; observed_at: string; movement_changed: boolean;
+};
 export const expiryStates = ["expired", "expiring", "later", "unknown"] as const;
 export const defaultExpiryWindow = 30;
 
@@ -139,6 +143,9 @@ export const stockTransferApi = {
 };
 
 export const stockCountApi = {
+  review: async (business: Id, branch: Id, before?: number, signal?: AbortSignal) =>
+    (await apiClient.get<StockPage<StockCountDiscrepancy> & { state: "ready" | "setup_required" }>(
+      `${countRoot}review/`, { params: { business, branch, before }, signal })).data,
   list: async (scope: StockCountScope, before?: number, signal?: AbortSignal) =>
     (await apiClient.get<StockPage<StockCountSummary> & { state: "ready" | "setup_required"; can_manage: boolean }>(
       countRoot, { params: { ...scope, before }, signal },

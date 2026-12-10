@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 
 import { saveCsv } from "../../api/analyticsExports";
 import { normalizeAppError } from "../../api/appError";
-import { stockCountApi, type StockCountDraft, type StockCountScope, type StockMaterial } from "../../api/stock";
+import { stockCountApi, type StockCountDiscrepancy, type StockCountDraft, type StockCountScope, type StockMaterial } from "../../api/stock";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import { Modal } from "../../components/ui/Modal";
@@ -18,13 +18,53 @@ import { FormShell } from "./FormShell";
 import { CursorButtons, quantityStep, stockAmount, useStockError, useStockKey } from "./StockForms";
 
 type Editor = "snapshot" | { draft: Id; revision: number };
+type CountMaterial = Pick<StockMaterial, "id" | "name" | "unit">;
 
-export function StockCountDraftsDialog({ business, branch, material, timezone, onClose }: {
-  business: Id; branch: Id; material: StockMaterial; timezone?: string; onClose: () => void;
+export function StockCountReviewDialog({ business, branch, branchName, timezone, onOpen, onClose }: {
+  business: Id; branch: Id; branchName?: string; timezone?: string;
+  onOpen: (row: StockCountDiscrepancy) => void; onClose: () => void;
+}) {
+  const { t, language } = useI18n();
+  const [pages, setPages] = useState([0]);
+  const query = useQuery({
+    queryKey: ["stock-count-review", business, branch, pages.at(-1)],
+    queryFn: ({ signal }) => stockCountApi.review(business, branch, pages.at(-1) || undefined, signal),
+    retry: false, gcTime: 0,
+  });
+  const data = query.data;
+  return <Modal open title={t("stockCount.review.title")} onClose={onClose}>
+    {branchName && <p className="mb-3 text-sm text-platforma-subtle">{branchName}</p>}
+    {query.isPending && <LoadingState />}
+    {query.isError && <ErrorState inFlow error={query.error} onReadRetry={() => query.refetch()} />}
+    {query.isSuccess && data?.state === "setup_required" && <StatusNotice tone="info" title={t("stockCount.setup")} />}
+    {query.isSuccess && data?.state === "ready" && <>
+      {data.items.length ? <ul className="divide-y divide-platforma-border">
+        {data.items.map(row => <li key={row.id} className="flex flex-wrap items-start justify-between gap-2 py-3">
+          <div className="min-w-0 break-words text-sm">
+            <p className="font-semibold">{row.material.name}</p>
+            <p className="text-platforma-subtle">
+              {row.lot_code || t("stock.receiptReference", { id: row.receipt })} · {formatDateTime(row.observed_at, timezone, true, language)}
+            </p>
+            <p>{t("stockCount.difference")} · {Number(row.difference) > 0 ? "+" : ""}
+              {stockAmount(row.difference, language)} {t(`stock.unit.${row.material.unit}`)}</p>
+            {row.movement_changed && <p className="text-platforma-subtle">{t("stockCount.review.changed")}</p>}
+          </div>
+          <Button type="button" variant="secondary" onClick={() => onOpen(row)}>{t("stockCount.open", { id: row.id })}</Button>
+        </li>)}
+      </ul> : <EmptyState title={t("stockCount.review.empty")} />}
+      <CursorButtons cursors={pages} next={data.next}
+        previousPage={() => setPages(current => current.slice(0, -1))}
+        nextPage={value => setPages(current => [...current, value])} />
+    </>}
+  </Modal>;
+}
+
+export function StockCountDraftsDialog({ business, branch, material, timezone, initialDraft, onClose }: {
+  business: Id; branch: Id; material: CountMaterial; timezone?: string; initialDraft?: Id; onClose: () => void;
 }) {
   const { t, language } = useI18n();
   const scope = { business, branch, material: material.id };
-  const [selected, setSelected] = useState<Id>();
+  const [selected, setSelected] = useState<Id | undefined>(initialDraft);
   const [editor, setEditor] = useState<Editor>();
   const [listPages, setListPages] = useState([0]);
   const [recordPages, setRecordPages] = useState([0]);
@@ -99,7 +139,7 @@ export function StockCountDraftsDialog({ business, branch, material, timezone, o
 }
 
 function CountEvidence({ draft, material, timezone, observationAction, onExport, exporting }: {
-  draft: StockCountDraft; material: StockMaterial; timezone?: string;
+  draft: StockCountDraft; material: CountMaterial; timezone?: string;
   observationAction?: () => void; onExport: () => void; exporting: boolean;
 }) {
   const { t, language } = useI18n();
@@ -137,7 +177,7 @@ function CountEvidence({ draft, material, timezone, observationAction, onExport,
 }
 
 function CaptureSnapshot({ scope, material, onClose, onSave }: {
-  scope: StockCountScope; material: StockMaterial; onClose: () => void; onSave: (id: Id) => void;
+  scope: StockCountScope; material: CountMaterial; onClose: () => void; onSave: (id: Id) => void;
 }) {
   const { t } = useI18n();
   const [pages, setPages] = useState([0]);
@@ -172,7 +212,7 @@ function CaptureSnapshot({ scope, material, onClose, onSave }: {
 }
 
 function RecordObservation({ scope, material, editor, onClose }: {
-  scope: StockCountScope; material: StockMaterial; editor: { draft: Id; revision: number }; onClose: () => void;
+  scope: StockCountScope; material: CountMaterial; editor: { draft: Id; revision: number }; onClose: () => void;
 }) {
   const { t } = useI18n();
   const key = useStockKey();
