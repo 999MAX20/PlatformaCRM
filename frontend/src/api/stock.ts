@@ -88,7 +88,7 @@ export const lotPriceStates = ["known", "missing"] as const;
 export type LotPriceState = typeof lotPriceStates[number];
 type ExpiryLot = StockLot & { receipt_id: Id; material: string; sku: string; unit: StockUnit;
   state: ExpiryState; unit_cost?: string | null; supplier_name?: string | null;
-  is_receipt: boolean;
+  is_receipt: boolean; opened_on?: string | null;
   restriction?: "expired" | "required_lot_missing";
   supplier_status?: "known" | "missing" | "not_applicable" };
 export type StockReceiptBatchField = "supplier_name" | "expires_on" | "lot_code";

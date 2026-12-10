@@ -3,7 +3,9 @@ from datetime import timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from django.db.models import Case, CharField, Count, DecimalField, ExpressionWrapper, F, Max, Q, Sum, Value, When
+from django.db.models import Case, CharField, Count, DecimalField, ExpressionWrapper, F, Max, OuterRef, Q, Subquery, Sum, Value, When
+from django.db.models.fields.json import KeyTextTransform
+from django.db.models.functions import Cast
 from django.utils import timezone
 from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 
@@ -122,7 +124,12 @@ def expiry_report(actor, business, branch, *, window, state, after, price="", su
                         today, can_see_cost, snapshot)
     available = selected_count <= MAX_EXPORT_ROWS
     selected = rows.filter(quality_scope)
-    ordered = selected.annotate(expiry_state=Case(
+    opening = AuditLog.objects.filter(business=business, entity_type="StockMovement",
+        entity_id=Cast(OuterRef("movement_id"), CharField()), metadata__branch_id=branch.pk,
+        metadata__kind=stock.RECEIPT_OPENING_AUDIT_KIND).order_by("-pk")
+    ordered = selected.annotate(opened_on=Subquery(opening.annotate(
+        opened_on=KeyTextTransform.from_lookup("metadata__opening__opened_on"),
+    ).values("opened_on")[:1]), expiry_state=Case(
         *(When(condition, then=Value(name)) for name, condition in conditions.items()),
         output_field=CharField(),
     )).select_related("movement__material").order_by("pk")
@@ -136,7 +143,7 @@ def expiry_report(actor, business, branch, *, window, state, after, price="", su
         row = {"receipt_id": lot.movement_id, "material": material.name, "sku": material.sku,
                "unit": material.unit, "lot_code": lot.lot_code, "expires_on": lot.expires_on,
                "state": lot.expiry_state, "quantity": str(lot.remaining),
-               "is_receipt": lot.movement.kind == StockMovement.Kinds.RECEIPT}
+               "is_receipt": lot.movement.kind == StockMovement.Kinds.RECEIPT, "opened_on": lot.opened_on}
         if restricted:
             row["restriction"] = "expired" if lot.expiry_state == "expired" else "required_lot_missing"
         if can_see_cost:

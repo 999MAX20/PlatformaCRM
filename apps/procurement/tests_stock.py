@@ -783,6 +783,7 @@ class InternalStockTests(TestCase):
         expiry_path = "/api/stock/expiry/"
         report_scope = self.scope | {"window": 7, "state": "expiring"}
         before = self.api.get(expiry_path, report_scope).data
+        self.assertIsNone(before["items"][0]["opened_on"])
         path = f"{material}/receipt-opening/"
         opening = self.scope | {"receipt": receipt["id"], "opened_on": today.isoformat(), "usable_through": usable,
                                 "source": "Synthetic manufacturer instruction", "whole_receipt_confirmed": True}
@@ -791,13 +792,18 @@ class InternalStockTests(TestCase):
         self.assertEqual(self.post(path, opening, key="opening-1", expect=200), saved)
         self.post(path, opening | {"source": "Different document"}, key="opening-1", expect=409)
         self.post(path, opening, expect=409)
-        after = self.api.get(expiry_path, report_scope).data
+        after = self.api.get(expiry_path, report_scope).json()
+        opened, = after["items"]
+        self.assertEqual((opened["receipt_id"], opened["opened_on"], opened["expires_on"], Decimal(opened["quantity"])),
+                         (receipt["id"], today.isoformat(), usable, 3))
         self.assertEqual(before["totals"], after["totals"])
         self.assertNotEqual(before["revision"], after["revision"])
         self.assertEqual(self.api.get(expiry_path, report_scope | {"export_revision": before["revision"]}).status_code, 409)
         export = self.api.get(expiry_path, report_scope | {"export_revision": after["revision"]})
         self.assertEqual(export.status_code, 200)
-        self.assertIn(usable, export.content.decode())
+        exported, = list(csv.DictReader(io.StringIO(export.content.decode())))
+        self.assertEqual((exported["receipt_id"], exported["opened_on"], exported["expires_on"], Decimal(exported["quantity"])),
+                         (str(receipt["id"]), today.isoformat(), usable, 3))
 
         history, = self.api.get(f"/api/stock/{material}/history/", self.scope).data["items"]
         self.assertEqual(history["receipt_opening"], saved["receipt_opening"])
@@ -809,6 +815,9 @@ class InternalStockTests(TestCase):
         with patch("django.utils.timezone.now", return_value=now + timedelta(days=3)):
             row = self.row(material)
             self.assertEqual((Decimal(row["quantity"]), Decimal(row["quantity_without_expired_lots"])), (3, 0))
+            expired, = self.api.get(expiry_path, self.scope | {"state": "expired", "restricted": True}).data["items"]
+            self.assertEqual((expired["opened_on"], expired["restriction"], Decimal(expired["quantity"])),
+                             (today.isoformat(), "expired", 3))
             self.assertEqual(self.api.get(f"/api/stock/{visit_path}receipt-lots/", visit_scope | {"material": material}).data["items"], [])
             self.post(visit_path, visit_scope | {"lines": [self.line(material, "1") | {"confirmed_receipt": receipt["id"]}]}, expect=400)
         self.assertEqual(StockMovement.objects.count(), 1)

@@ -195,6 +195,9 @@ export function StockExpiryReport({ business, branch, branches, canAddReceiptSup
               {lot.restriction === "required_lot_missing" &&
                 <p className="mt-1 text-platforma-subtle">{t("stock.expiry.requiredLotMissing")}</p>}
               {lot.expires_on && <p className="mt-1 text-platforma-subtle">{dateLabel(lot.expires_on)}</p>}
+              {lot.opened_on && <p className="mt-1 text-platforma-subtle">
+                {t("stock.receiptOpening.openedOn")} · {dateLabel(lot.opened_on)}
+              </p>}
             </div>
             <div className="sm:text-right">
               <p className="font-medium tabular-nums">{stockAmount(lot.quantity, language)} {t(`stock.unit.${lot.unit}`)}</p>

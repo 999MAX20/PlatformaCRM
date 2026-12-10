@@ -340,6 +340,7 @@ def expiry_csv(request, business, branch, payload):
         fields += ("supplier_name", "supplier_status")
     if payload.get("restricted"):
         fields += ("restriction",)
+    fields += ("opened_on",)
     writer.writerow(("branch_id", "as_of", "cutoff", *fields))
     for item in payload["items"]:
         writer.writerow([branch.pk, payload["today"], payload["cutoff"], *(safe_csv_cell(item[field]) for field in fields)])
