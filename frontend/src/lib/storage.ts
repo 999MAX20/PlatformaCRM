@@ -1,6 +1,6 @@
 import { readSessionIdentity } from "../api/sessionIdentity";
 import { clearLeadOfflineStorage } from "./leadOfflineStorage";
-import { clearStockReceiptDrafts } from "./stockReceiptDraft";
+import { clearStockReceiptDrafts } from "./stockReceiptDraftSession";
 
 const ACCESS_TOKEN_KEY = "ai_smb_access_token";
 const USER_EMAIL_KEY = "ai_smb_user_email";
@@ -40,11 +40,12 @@ export const tokenStorage = {
   },
   broadcastLogout: () => channel?.postMessage({ type: "logout", sessionId: readSessionIdentity(accessToken)?.sessionId }),
   clear: () => {
+    const sessionId = readSessionIdentity(accessToken)?.sessionId;
     sessionGeneration += 1;
     userId = null;
     accessToken = null;
     clearLeadOfflineStorage();
-    clearStockReceiptDrafts();
+    clearStockReceiptDrafts(sessionId);
     localStorage.removeItem(ACCESS_TOKEN_KEY);
     localStorage.removeItem(USER_EMAIL_KEY);
   },

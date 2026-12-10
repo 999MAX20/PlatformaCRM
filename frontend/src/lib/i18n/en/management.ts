@@ -280,6 +280,7 @@ export const management = {
   "stock.receiptRetry": "Retry receipt",
   "stock.receiptRetryExpired": "The retry window ended. Check movement history before removing the draft.",
   "stock.receiptDraftUnavailable": "The browser couldn’t save or remove the draft. Your entries are still in this form.",
+  "stock.receiptDraftLocked": "The draft couldn’t be opened. If you submitted the receipt, check the movement history before removing the draft.",
   "stock.receiptRefresh": "Stock changed. Reopen the receipt and review the current quantity.",
   "stock.receiptDraftUpdated": "Review the current quantity before sending the saved draft.",
   "stock.receiptDraftClear": "Remove local draft",

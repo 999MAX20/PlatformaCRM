@@ -263,11 +263,33 @@ export function PurchasePackagingEditor({ business, branch, material, onClose }:
   </FormShell>;
 }
 
-export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDetails = false, canAddReceiptCost = false,
-  canAddReceiptSupplier = false, canCountLots = false, onClose, onReceiptDocument }: {
+type StockCountEditorProps = {
   business: Id; branch: Id; rows: StockMaterial[]; kind: "count" | "receipt";
   canAddReceiptDetails?: boolean; canAddReceiptCost?: boolean; canAddReceiptSupplier?: boolean; canCountLots?: boolean; onClose: () => void;
   onReceiptDocument?: (draft: ReceiptDocumentDraft) => void;
+};
+
+export function StockCountEditor(props: StockCountEditorProps) {
+  const { user } = useAuth();
+  const { t } = useI18n();
+  const { business, branch, rows, kind, onClose, canAddReceiptDetails, canAddReceiptCost, canAddReceiptSupplier } = props;
+  const material = kind === "receipt" && rows.length === 1 ? rows[0] : undefined;
+  const session = user ? readSessionIdentity(tokenStorage.getAccess()) : null;
+  const slot = material && session?.sessionId && session.userId === String(user?.id)
+    ? receiptDraftSlot(session.sessionId, business, branch, material.id) : null;
+  const saved = useQuery({
+    queryKey: ["receipt-draft", slot, canAddReceiptDetails, canAddReceiptCost, canAddReceiptSupplier],
+    queryFn: () => readReceiptDraft(slot!, material!.id, Boolean(canAddReceiptDetails), Boolean(canAddReceiptCost), canAddReceiptSupplier),
+    enabled: !!slot, networkMode: "always", gcTime: 0, staleTime: Infinity, retry: false,
+  });
+  if (slot && saved.isPending) return <Modal open title={t("stock.receipt")} onClose={onClose}><LoadingState /></Modal>;
+  return <StockMovementForm key={slot ?? kind} {...props} draftSlot={slot}
+    restored={saved.data ?? null} locked={saved.isError} />;
+}
+
+function StockMovementForm({ business, branch, rows, kind, canAddReceiptDetails = false, canAddReceiptCost = false,
+  canAddReceiptSupplier = false, canCountLots = false, onClose, onReceiptDocument, draftSlot, restored, locked }: StockCountEditorProps & {
+  draftSlot: string | null; restored: { draft: StockReceiptDraft; stored: boolean } | null; locked: boolean;
 }) {
   const { t, language } = useI18n();
   const { user } = useAuth();
@@ -282,13 +304,11 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
   const [cameraVersion, setCameraVersion] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
   const postedDocument = useRef<ReceiptDocumentDraft | undefined>(undefined);
-  const session = user ? readSessionIdentity(tokenStorage.getAccess()) : null;
-  const draftSlot = material && session?.sessionId && session.userId === String(user?.id)
-    ? receiptDraftSlot(session.sessionId, business, branch, material.id) : null;
-  const [localDraft, setLocalDraft] = useState(() => material
-    ? readReceiptDraft(draftSlot, material.id, showDetails, canAddReceiptCost, canAddReceiptSupplier) : null);
-  const [draftStored, setDraftStored] = useState(Boolean(localDraft));
-  const [storageError, setStorageError] = useState(false);
+  const [localDraft, setLocalDraft] = useState(restored?.draft ?? null);
+  const [draftStored, setDraftStored] = useState(restored?.stored ?? false);
+  const [storageError, setStorageError] = useState(Boolean(restored && !restored.stored));
+  const [draftLocked, setDraftLocked] = useState(locked);
+  const [storing, setStoring] = useState(false);
   const [staleReceipt, setStaleReceipt] = useState(false);
   const firstSentAt = localDraft?.firstSentAt ?? null;
   const awaitingReceipt = firstSentAt !== null;
@@ -357,10 +377,12 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
       key: matchesDraft && localDraft ? localDraft.key : key({ lines, reason }),
     };
   }
-  function storeLocally(form: HTMLFormElement | null) {
+  async function storeLocally(form: HTMLFormElement | null) {
     if (!reportReceiptExpiryValidity(form)) return;
     const draft = receiptDraft(null);
-    const stored = writeReceiptDraft(draftSlot, draft);
+    setStoring(true);
+    const stored = await writeReceiptDraft(draftSlot, draft);
+    setStoring(false);
     setStorageError(!stored);
     if (stored) {
       setDraftStored(true);
@@ -370,17 +392,19 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
   async function clearLocalCopy() {
     if (!(await confirm({ title: t("stock.receiptDraftClearTitle"),
       description: t("stock.receiptDraftClearDescription"), confirmLabel: t("actions.discardChanges"), tone: "warning" })).confirmed) return;
-    const removed = !draftSlot || writeReceiptDraft(draftSlot, null);
+    const removed = !draftSlot || await writeReceiptDraft(draftSlot, null);
     setStorageError(!removed);
     if (!removed) return;
+    setDraftLocked(false);
     setDraftStored(false);
     if (awaitingReceipt) onClose();
     else setLocalDraft(null);
   }
   return <FormShell title={t(`stock.${kind}`)} submitLabel={t(awaitingReceipt ? "stock.receiptRetry" : "stock.post")}
     fitVisualViewport={kind === "receipt"} dirty={Boolean(file)}
-    canSubmit={valid && (!material || (online && !expiredRetry && !staleReceipt))} queryKeys={["stock"]}
+    canSubmit={valid && !storing && !draftLocked && (!material || (online && !expiredRetry && !staleReceipt))} queryKeys={["stock"]}
     localDraftSaved={draftStored && matchesDraft && !file} errorMessage={staleReceipt ? () => t("stock.receiptRefresh") : message} onClose={() => {
+      if (storing) return;
       if (postedDocument.current && onReceiptDocument) onReceiptDocument(postedDocument.current);
       else onClose();
     }}
@@ -389,13 +413,16 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
       if (draft?.firstSentAt != null && Date.now() - draft.firstSentAt >= receiptRetryWindow) throw new Error(t("stock.receiptRetryExpired"));
       const generation = tokenStorage.getGeneration();
       if (draft) {
-        setDraftStored(writeReceiptDraft(draftSlot, draft));
+        const stored = await writeReceiptDraft(draftSlot, draft);
+        if (generation !== tokenStorage.getGeneration()) throw new Error(t("stock.receiptAccessLost"));
+        setStorageError(!stored);
+        setDraftStored(stored);
         setLocalDraft(draft);
       }
       try {
         const result = await stockApi.move(business, branch, kind, lines, reason, draft?.key ?? key({ lines, reason }));
         if (draft && generation === tokenStorage.getGeneration()) {
-          writeReceiptDraft(draftSlot, null);
+          await writeReceiptDraft(draftSlot, null);
           if (canPrepareFile && file && result.items.length === 1) {
             postedDocument.current = { file, receipt: result.items[0].id };
           }
@@ -405,7 +432,7 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
         if (draft && generation === tokenStorage.getGeneration()) {
           const { status } = normalizeAppError(error);
           if (status === 401 || status === 403 || status === 404) {
-            writeReceiptDraft(draftSlot, null);
+            await writeReceiptDraft(draftSlot, null);
             setLocalDraft(null);
             setDraftStored(false);
             setValues({});
@@ -418,7 +445,7 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
           } else if (status === 400 || status === 422 ||
               (status === 409 && isAxiosError(error) && error.response?.data?.code === "stock_changed")) {
             const rejected = { ...draft, firstSentAt: null };
-            const stored = writeReceiptDraft(draftSlot, rejected);
+            const stored = await writeReceiptDraft(draftSlot, rejected);
             setStorageError(!stored);
             setDraftStored(stored);
             setLocalDraft(rejected);
@@ -441,12 +468,14 @@ export function StockCountEditor({ business, branch, rows, kind, canAddReceiptDe
           ? <p>{t("stock.receiptDraftUpdated")}</p>
           : matchesDraft && <p>{t("stock.receiptDraftSaved")}</p>)}
       {storageError && <p>{t("stock.receiptDraftUnavailable")}</p>}
+      {draftLocked && <p>{t("stock.receiptDraftLocked")}</p>}
     </div>}
     {material && <div className="flex flex-wrap gap-2">
-      {!awaitingReceipt && <Button type="button" variant="secondary" disabled={!valid} onClick={event => storeLocally(event.currentTarget.form)}>
+      {!awaitingReceipt && <Button type="button" variant="secondary" disabled={!valid || draftLocked} isLoading={storing}
+        onClick={event => void storeLocally(event.currentTarget.form)}>
         {t("stock.receiptSaveDraft")}
       </Button>}
-      {localDraft && <Button type="button" variant="ghost" onClick={() => void clearLocalCopy()}>
+      {(localDraft || draftLocked) && <Button type="button" variant="ghost" disabled={storing} onClick={() => void clearLocalCopy()}>
         {t("stock.receiptDraftClear")}
       </Button>}
     </div>}
