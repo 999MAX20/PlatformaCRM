@@ -22,6 +22,9 @@ from apps.core.models import AuditLog, ExportJob
 from apps.scheduling.models import Appointment, Resource, VisitPlan
 from .cash_models import CashRegister, CashShiftPayment
 from .cash_shifts import confirm_discrepancy, count_shift, link_payment, open_shift
+from .finance_account_models import FinanceAccount
+from .finance_expense_models import ExpenseCategory, FinanceExpenseDraft
+from .finance_transfer_models import FinanceTransferDraft
 from .financial_events import record_manual_payment_event, record_plan_allocation_event
 from .models import FinancialEvent, Payment, PlanAllocation, PlanTerms
 
@@ -87,6 +90,80 @@ class CashflowReportTests(SelectedFinancialSourceFixtures, TestCase):
         self.assertEqual(job.status, ExportJob.Statuses.PENDING)
         self.assertFalse(job.result_file)
         return job
+
+    def pair_preview_setup(self):
+        self.previous = self.next_month
+        self.next_month += timedelta(minutes=20)
+        shift_id, receipt = self.close_test_shift(opening="20.00", counted="55.00")
+        register = CashRegister.objects.get(branch=self.first)
+        day = self.previous.astimezone(ZoneInfo(self.business.timezone)).date()
+        category = ExpenseCategory.objects.create(business=self.business, name="Synthetic", name_key="synthetic")
+        expense = FinanceExpenseDraft.objects.create(business=self.business, branch=self.first, category=category,
+            cash_register=register, title="Cash expense", source_date=day, amount="5.00", currency="KZT",
+            evidence="Synthetic document", created_by=self.owner)
+        bank = FinanceAccount.objects.create(business=self.business, branch=self.first, name="Pilot bank", name_key="pilot bank",
+                                              kind="bank", currency="KZT", created_by=self.owner)
+        transfer = FinanceTransferDraft.objects.create(business=self.business, source_register=register,
+            destination_account=bank, amount="10.00", currency="KZT", transfer_date=day, reason="Synthetic transfer",
+            created_by=self.owner)
+        self.pair_control = {"business": self.business.pk, "shift": shift_id, "bank": bank.pk,
+                             "expense": expense.pk, "transfer": transfer.pk, "bank_opening": "100.00", "bank_control": "110.00"}
+        return expense, transfer, receipt
+
+    def pair_preview(self, **changes):
+        return self.api.post("/api/finance-accounts/cashflow-preview/", self.pair_control | changes, format="json")
+
+    def test_pair_preview_reconciles_selected_drafts_without_changing_posted_cashflow(self):
+        self.pair_preview_setup()
+        self.add_movement("40.00", at=self.next_month, branch=self.first, method="card")
+        before = self.report(branch=self.first.pk).data
+        models = (Payment, FinancialEvent, FinanceExpenseDraft, FinanceTransferDraft, CashShiftPayment, AuditLog)
+        counts = [model.objects.count() for model in models]
+        response = self.pair_preview()
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        result = response.data
+        self.assertEqual((result["state"], result["net"], result["internal_net"]), ("preview", "45.00", "0.00"))
+        self.assertEqual(result["cash"], {"name": "Pilot drawer", "opening": "20.00", "recorded": "50.00",
+            "expense": "5.00", "transfer": "-10.00", "closing": "55.00", "control": "55.00", "difference": "0.00"})
+        self.assertEqual(result["bank"], {"name": "Pilot bank", "opening": "100.00", "recorded": None,
+            "expense": "0.00", "transfer": "10.00", "closing": "110.00", "control": "110.00", "difference": "0.00"})
+        self.assertEqual(self.pair_preview().data, result)
+        self.assertEqual(self.report(branch=self.first.pk).data, before)
+        self.assertEqual((before["totals"]["net"], before["totals"]["closing"]), ("90.00", None))
+        self.assertEqual([model.objects.count() for model in models], counts)
+
+    def test_pair_preview_keeps_missing_controls_unknown_and_accepts_reverse_transfer(self):
+        expense, transfer, receipt = self.pair_preview_setup()
+        register, bank = transfer.source_register, transfer.destination_account
+        FinanceTransferDraft.objects.filter(pk=transfer.pk).update(source_account=bank, destination_register=register,
+                                                                   source_register=None, destination_account=None)
+        FinanceExpenseDraft.objects.filter(pk=expense.pk).update(cash_register=None, account=bank)
+        unknown = self.pair_preview(bank_opening=None, bank_control="0.00").data
+        self.assertEqual((unknown["cash"]["closing"], unknown["cash"]["difference"]), ("80.00", "-25.00"))
+        self.assertEqual((unknown["bank"]["opening"], unknown["bank"]["closing"], unknown["bank"]["difference"],
+                          unknown["bank"]["control"]), (None, None, None, "0.00"))
+        result = self.pair_preview(bank_opening="0.00", bank_control="0.00").data
+        self.assertEqual((result["bank"]["closing"], result["bank"]["difference"], result["internal_net"]),
+                         ("-15.00", "15.00", "0.00"))
+        FinancialEvent.objects.filter(payment=receipt).delete()
+        self.assertEqual(self.pair_preview().data, {"state": "incomplete_shift"})
+
+    def test_pair_preview_filters_choices_and_denies_out_of_scope_data(self):
+        expense, transfer, _ = self.pair_preview_setup()
+        foreign_branch_bank = FinanceAccount.objects.create(business=self.business, branch=self.second,
+            name="Other branch", name_key="other", kind="bank", currency="KZT", created_by=self.owner)
+        path = "/api/finance-accounts/cashflow-preview/"
+        scope = {key: self.pair_control[key] for key in ("business", "shift", "bank")}
+        options = self.api.get(path, scope).data
+        self.assertEqual([row["id"] for row in options["expenses"]["items"]], [expense.pk])
+        self.assertEqual([row["id"] for row in options["transfers"]["items"]], [transfer.pk])
+        self.assertEqual(self.pair_preview(bank=foreign_branch_bank.pk).status_code, 404)
+        FinanceTransferDraft.objects.filter(pk=transfer.pk).update(transfer_date=transfer.transfer_date + timedelta(days=1))
+        self.assertEqual(self.pair_preview().status_code, 404)
+        self.api.force_authenticate(self.other_owner)
+        self.assertEqual(self.api.get(path, scope).status_code, 403)
+        self.assertEqual(self.pair_preview().status_code, 403)
 
     def test_background_cashflow_uses_report_filters_and_controls_the_download(self):
         payment = self.add_movement("30.50", at=self.next_month, branch=self.first)

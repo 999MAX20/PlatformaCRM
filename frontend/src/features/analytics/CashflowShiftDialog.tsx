@@ -7,10 +7,13 @@ import { Dialog } from "../../components/ui/Overlay";
 import { Select } from "../../components/ui/Select";
 import { EmptyState, ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { StatusNotice } from "../../components/ui/StatusNotice";
+import { useAuth } from "../auth/AuthProvider";
 import { formatDateTime, formatMoney } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
+import { canOpenFinanceSettings } from "../../lib/permissions";
 import type { Business, Id } from "../../types";
 import type { CashflowShiftCheck, CashflowShiftScope } from "../../types/analyticsWorkspace";
+import { CashflowAccountPreview } from "./CashflowAccountPreview";
 
 const amounts = [
   ["opening", "financeCashflow.opening"], ["receipts", "financeCashflow.receipts"],
@@ -32,6 +35,7 @@ export function CashflowShiftDialog(props: { business: Business; userId: Id; fil
 
 function ShiftCheck({ business, userId, filters }: { business: Business; userId: Id; filters: CashflowShiftScope }) {
   const { t, language } = useI18n();
+  const { user } = useAuth();
   const [shift, setShift] = useState(0);
   const key = ["cashflow-shift-check", business.id, userId, filters];
   const list = useQuery({
@@ -57,6 +61,8 @@ function ShiftCheck({ business, userId, filters }: { business: Business; userId:
     {list.data.more && <p className="text-sm text-platforma-subtle">{t("financeCashflow.shiftLimit")}</p>}
     {available && (detail.error ? <ErrorState error={detail.error} onReadRetry={detail.refetch} />
       : detail.data ? <ShiftAmounts value={detail.data} countedAt={formatTime(detail.data.counted_at)} /> : <LoadingState />)}
+    {available && detail.data && detail.data.state !== "incomplete" && canOpenFinanceSettings(user, business.id) &&
+      <CashflowAccountPreview key={shift} business={business.id} shift={shift} userId={userId} />}
   </div>;
 }
 

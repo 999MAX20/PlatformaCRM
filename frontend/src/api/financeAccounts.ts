@@ -16,9 +16,31 @@ type Directory = {
   export?: { state: "ready"; revision: string } | { state: "too_many"; limit: number };
 };
 
+type PreviewOptions<T> = { items: T[]; more: boolean };
+export type CashflowPreviewAccount = {
+  name: string; opening: string | null; recorded: string | null; expense: string; transfer: string;
+  closing: string | null; control: string | null; difference: string | null;
+};
+type CashflowAccountPreview = { state: "incomplete_shift" } | {
+  state: "preview"; day: string; expense: Id; transfer: Id; cash: CashflowPreviewAccount; bank: CashflowPreviewAccount;
+  net: string; internal_net: string;
+};
+type PreviewInput = { shift: Id; bank: Id; expense: Id; transfer: Id; bank_opening: string | null; bank_control: string | null };
+
 const path = "/api/finance-accounts/";
 
 export const financeAccountsApi = {
+  previewBanks: async (business: Id, shift: Id, signal?: AbortSignal) =>
+    (await apiClient.get<{ banks: PreviewOptions<{ id: Id; name: string }> }>(`${path}cashflow-preview/`, {
+      params: { business, shift }, signal,
+    })).data.banks,
+  previewDrafts: async (business: Id, shift: Id, bank: Id, signal?: AbortSignal) =>
+    (await apiClient.get<{
+      expenses: PreviewOptions<{ id: Id; title: string; amount: string }>;
+      transfers: PreviewOptions<{ id: Id; source_register_id: Id | null; amount: string }>;
+    }>(`${path}cashflow-preview/`, { params: { business, shift, bank }, signal })).data,
+  previewCashflow: async (business: Id, data: PreviewInput) =>
+    (await apiClient.post<CashflowAccountPreview>(`${path}cashflow-preview/`, { business, ...data })).data,
   list: async (business: Id, kind?: FinanceAccountKind, branch?: Id, cursor?: FinanceAccountCursor,
     signal?: AbortSignal, options?: { includeExport: boolean }) =>
     (await apiClient.get<Directory>(path, {
