@@ -1,5 +1,7 @@
 import csv
+import logging
 from io import StringIO
+from time import perf_counter
 from zoneinfo import ZoneInfo
 
 from django.http import HttpResponse
@@ -13,7 +15,7 @@ from rest_framework.response import Response
 from apps.businesses.access import Actions
 from apps.core.audit import write_audit_log
 from apps.core.csv_safety import safe_csv_cell
-from apps.core.domain_errors import InvalidTransition
+from apps.core.domain_errors import FileScanUnavailable, InvalidTransition
 from apps.core.models import AuditLog
 
 from . import stock, stock_receipt_posting, stock_receipt_preview, stock_receipt_xlsx
@@ -21,6 +23,7 @@ from .stock_views import BranchScope, validated
 
 
 NO_STORE = {"Cache-Control": "private, no-store"}
+logger = logging.getLogger("zani.stock_receipt_preview")
 
 
 class ReceiptDocumentInput(BranchScope):
@@ -116,14 +119,36 @@ def _source(data):
     return stock_receipt_preview.read_source(data["csv"])
 
 
+def _log_preview(source_format, started_at, *, outcome, status, report=None):
+    details = {"receipt_file_format": source_format, "status_code": status,
+               "duration_ms": round((perf_counter() - started_at) * 1000, 2),
+               "receipt_preview_result": outcome}
+    if report is not None:
+        rows = report["rows"]
+        document = report["document"]
+        details.update(receipt_document_state=document["state"] if document else "none",
+                       receipt_rows=len(rows), receipt_review_rows=len(rows) - report["matched"],
+                       receipt_duplicate_rows=sum("repeated_row" in row["issues"] for row in rows),
+                       receipt_conflict_rows=sum("conflicting_row" in row["issues"] for row in rows))
+    logger.info("stock.receipt_preview_completed", extra=details)
+
+
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def stock_receipt_preview_view(request):
     data = validated(ReceiptPreviewInput, request.data)
     actor = request.user
     business, branch, today, key = _context(actor, data)
-    source = _source(data)
     exporting = "export_revision" in data
+    source_format = "xlsx" if "xlsx" in data else "csv"
+    started_at = perf_counter()
+    try:
+        source = _source(data)
+    except (ValidationError, FileScanUnavailable) as error:
+        if not exporting:
+            outcome = "scan_unavailable" if isinstance(error, FileScanUnavailable) else "invalid_source"
+            _log_preview(source_format, started_at, outcome=outcome, status=error.status_code)
+        raise
     document = None
     if source.rows:
         if exporting:
@@ -138,7 +163,9 @@ def stock_receipt_preview_view(request):
         if document is None or data["export_revision"] != report["export_revision"]:
             raise InvalidTransition("Run this receipt preview again before exporting.")
         return _export(request, business, branch, report)
-    return Response(_preview_result(actor, business, branch, report), headers=NO_STORE)
+    payload = _preview_result(actor, business, branch, report)
+    _log_preview(source_format, started_at, outcome=report["state"], status=200, report=report)
+    return Response(payload, headers=NO_STORE)
 
 
 @api_view(["POST"])

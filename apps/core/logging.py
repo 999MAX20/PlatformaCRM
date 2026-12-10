@@ -39,6 +39,12 @@ class JsonLogFormatter(logging.Formatter):
                 value = getattr(record, key, None)
                 if isinstance(value, (str, int, float)) and not isinstance(value, bool):
                     payload[key] = value
+        if record.name == "zani.stock_receipt_preview" and record.msg == "stock.receipt_preview_completed":
+            for key in ("receipt_file_format", "receipt_preview_result", "receipt_document_state", "receipt_rows",
+                        "receipt_review_rows", "receipt_duplicate_rows", "receipt_conflict_rows"):
+                value = getattr(record, key, None)
+                if type(value) in (str, int):
+                    payload[key] = value
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
         # Normalize custom context values before redaction; retain complete tracebacks.

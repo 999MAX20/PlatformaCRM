@@ -1,4 +1,5 @@
 import csv
+import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from io import StringIO
@@ -13,6 +14,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.businesses.models import BusinessMember
+from apps.core.logging import JsonLogFormatter
 from apps.core.models import AuditLog
 from apps.payments.models import FinancialEvent, Payment
 
@@ -56,6 +58,41 @@ class ReceiptPreviewFixtures:
 
 @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
 class StockReceiptPreviewTests(ReceiptPreviewFixtures, TestCase):
+    def test_preview_telemetry_counts_duplicates_and_parse_failures_without_document_data(self):
+        repeated = ("REPEAT", "LOCAL", "piece", "3", "PRIVATE-LOT", "", "11.2345")
+        document = self.file(repeated, repeated, ("CONFLICT", "LOCAL", "piece", "1", "", "", ""),
+            ("CONFLICT", "LOCAL", "piece", "2", "", "", ""), ("UNKNOWN", "PRIVATE-UNKNOWN-SKU", "piece", "1", "", "", ""))
+        scope = {"supplier": "PRIVATE-SUPPLIER", "document_number": "PRIVATE-DOCUMENT"}
+        with self.assertLogs("zani.stock_receipt_preview", level="INFO") as capture:
+            first = self.preview(document, **scope)
+            self.assertEqual(first.status_code, 200, first.data)
+            self.assertEqual(self.preview(document, **scope).status_code, 200)
+            self.assertEqual(self.preview(document, **scope, export_revision=first.data["export_revision"]).status_code, 200)
+            revised = self.preview(self.file(repeated), **scope)
+            self.assertEqual(revised.status_code, 200, revised.data)
+            self.assertEqual(self.preview("invalid,header", **scope).status_code, 400)
+            self.api.force_authenticate(self.foreign)
+            self.assertEqual(self.preview(document, **scope).status_code, 404)
+
+        formatter = JsonLogFormatter()
+        rendered = [formatter.format(record) for record in capture.records]
+        rows = [json.loads(event) for event in rendered]
+        self.assertEqual(len(rows), 4)
+        self.assertEqual([event["receipt_preview_result"] for event in rows],
+                         ["review_required", "review_required", "checked", "invalid_source"])
+        self.assertEqual([event.get("receipt_document_state") for event in rows],
+                         ["new_document", "exact_repeat", "revised_document", None])
+        self.assertEqual([event["status_code"] for event in rows], [200, 200, 200, 400])
+        self.assertTrue(all(event["receipt_file_format"] == "csv" and event["duration_ms"] >= 0 for event in rows))
+        self.assertEqual(tuple(rows[0][field] for field in ("receipt_rows", "receipt_review_rows", "receipt_duplicate_rows",
+                                                          "receipt_conflict_rows")), (5, 4, 1, 2))
+        self.assertNotIn("receipt_rows", rows[-1])
+        for sensitive in (scope["supplier"], scope["document_number"], "PRIVATE-UNKNOWN-SKU", "PRIVATE-LOT", "11.2345", "invalid,header"):
+            self.assertNotIn(sensitive, "\n".join(rendered))
+        self.assertFalse(StockMovement.objects.exists())
+        self.assertFalse(FinancialEvent.objects.exists())
+        self.assertFalse(Payment.objects.exists())
+
     def test_exact_repeat_and_changed_bytes_have_distinct_scoped_versions(self):
         first = self.file(("1", "LOCAL", "piece", "3", "=BATCH-A", "", "0.00"))
         new = self.preview(first)

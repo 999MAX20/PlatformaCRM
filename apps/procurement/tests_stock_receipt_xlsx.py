@@ -41,6 +41,17 @@ class StockReceiptXlsxTests(ReceiptPreviewFixtures, TestCase):
         return self.api.post(self.endpoint + endpoint, self.scope | {"xlsx": upload} | extra,
                              format="multipart", HTTP_IDEMPOTENCY_KEY=key)
 
+    def test_xlsx_telemetry_distinguishes_valid_preview_and_rejected_workbook(self):
+        line = ("1", "LOCAL", "piece", 1, "LOT")
+        with self.assertLogs("zani.stock_receipt_preview", level="INFO") as capture:
+            with patch("apps.procurement.stock_receipt_xlsx.scan_stream", return_value=SimpleNamespace(clean=True)):
+                self.assertEqual(self.request_xlsx(workbook_bytes(line)).status_code, 200)
+                self.assertEqual(self.request_xlsx(workbook_bytes(line, second_sheet=True)).status_code, 400)
+            with patch("apps.procurement.stock_receipt_xlsx.scan_stream", side_effect=ScanUnavailable):
+                self.assertEqual(self.request_xlsx(workbook_bytes(line)).status_code, 503)
+        self.assertEqual([(event.receipt_file_format, event.receipt_preview_result) for event in capture.records],
+                         [("xlsx", "checked"), ("xlsx", "invalid_source"), ("xlsx", "scan_unavailable")])
+
     def test_xlsx_reuses_preview_partial_post_match_export_and_original_fingerprint(self):
         self.material("00017", "Text SKU")
         expires = date.fromisoformat(self.scope["issued_on"]) + timedelta(days=5)
