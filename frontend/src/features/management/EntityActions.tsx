@@ -9,7 +9,7 @@ import { useI18n } from "../../lib/i18n";
 import type { Id } from "../../types";
 import { managementQueryKeys } from "./FormShell";
 
-export function EntityActions({ business, kind, id, name, active, archived, canManage, canDelete, edit, absence, branch }: { business: Id; kind: ManagementKind; id: Id; name: string; active: boolean; archived: boolean; canManage: boolean; canDelete: boolean; edit: () => void; absence?: () => void; branch?: Id }) {
+export function EntityActions({ business, kind, id, name, active, archived, canManage, canDelete, edit, absence, branch, priceScenario }: { business: Id; kind: ManagementKind; id: Id; name: string; active: boolean; archived: boolean; canManage: boolean; canDelete: boolean; edit: () => void; absence?: () => void; branch?: Id; priceScenario?: () => void }) {
   const { t } = useI18n();
   const cache = useQueryClient();
   const confirm = useActionConfirm();
@@ -30,6 +30,10 @@ export function EntityActions({ business, kind, id, name, active, archived, canM
         <div className="absolute right-0 z-20 grid w-56 gap-1 rounded-control border border-platforma-border bg-white p-2 shadow-lg">
           <Link className="platforma-focus-ring p-2 text-sm text-brand-700" to={`/app/${kind === "rooms" ? "appointments" : "calendar"}?${calendar}`}>{t("management.appointments")}</Link>
           {absence && <Button variant="secondary" onClick={() => { if (details.current) details.current.open = false; absence(); }}>{t("management.unavailability")}</Button>}
+          {priceScenario && <Button variant="secondary" onClick={() => {
+            if (details.current) details.current.open = false;
+            priceScenario();
+          }}>{t("management.servicePriceScenario.title")}</Button>}
           {canManage && <>
             {!archived && <Button variant="secondary" disabled={mutation.isPending} onClick={() => void perform(active ? "deactivate" : "activate")}>{t(active ? "management.deactivate" : "management.activate")}</Button>}
             <Button variant="secondary" disabled={mutation.isPending} onClick={() => void perform(archived ? "restore" : "archive")}>{t(archived ? "management.restore" : "management.archive")}</Button>
