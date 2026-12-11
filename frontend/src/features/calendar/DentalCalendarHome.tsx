@@ -13,7 +13,7 @@ import { Select } from "../../components/ui/Select";
 import { ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { useActiveBusiness } from "../../hooks/useBusiness";
 import { isManualDentalFinance } from "../../lib/financePilot";
-import { todayInTimeZone } from "../../lib/format";
+import { dateInTimeZone, todayInTimeZone } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import { canPracticePayment, canViewFinanceAmounts, getPermissionScope, hasPermission } from "../../lib/permissions";
 import type { Business } from "../../types";
@@ -22,6 +22,7 @@ import { formatFormyDate } from "../voice/formyDates";
 import { branchIntervals } from "./branchHours";
 import { dentalVisitRefreshInterval } from "./appointmentDisplayStatus";
 import { getQueryDate, shiftDateValue } from "./calendarUtils";
+import { CalendarRecordLinkState, useCalendarRecordLink, type CalendarRecord } from "./useCalendarRecordLink";
 import { CalendarDayGrid, type ClinicBranchSchedule } from "./components/CalendarDayGrid";
 import { CalendarAppointmentDialog, type CalendarVisit } from "./components/CalendarAppointmentDialog";
 import { useDentalBookingResources } from "./components/CalendarBookingForm";
@@ -48,13 +49,21 @@ function DentalSchedule({ business }: { business: Business }) {
   const { user } = useAuth();
   const [params, setParams] = useSearchParams();
   const today = todayInTimeZone(business.timezone);
-  const date = getQueryDate(params.get("date"), today);
   const canView = hasPermission(user, business.id, "appointments");
   const canFilterDoctors = canView && user?.id === business.owner;
   const canBook = canView && hasPermission(user, business.id, "appointments", "create") && hasPermission(user, business.id, "clients");
   const ownBooking = canBook && getPermissionScope(user, business.id, "appointments", "create") === "own";
   const canEditShifts = hasPermission(user, business.id, "clinic_schedule", "update");
   const [visitWindow, setVisitWindow] = useState<CalendarVisit | null>(null);
+  const recordLink = useCalendarRecordLink(business.id, user?.id, canView);
+  const date = getQueryDate(params.get("date"),
+    recordLink.appointment ? dateInTimeZone(recordLink.appointment.start_at, business.timezone) : today);
+  const currentDraftOrSaved = visitWindow && (!("appointment" in visitWindow) || visitWindow.appointment.id === recordLink.id)
+    ? visitWindow : null;
+  const shownVisit = recordLink.appointment ? { appointment: recordLink.appointment } : currentDraftOrSaved;
+  function openRecord(appointment: CalendarRecord) {
+    recordLink.open(appointment.id, dateInTimeZone(appointment.start_at, business.timezone));
+  }
   const roomPosition = useRef<CalendarRoomPosition | null>(null);
   const [visibleDays, setVisibleDays] = useState<DateRangeValue | null>(null);
   const doctors = useDentalBookingResources(business.id, user?.id, ownBooking);
@@ -190,7 +199,7 @@ function DentalSchedule({ business }: { business: Business }) {
           : <CalendarDayGrid key={`${date}:${doctorId ?? "all"}`} date={date} today={today} timeZone={business.timezone} group="rooms"
               resourceId={doctorId} loading={false} branchSelected clinicBranches={schedules} appointments={visits.data || []}
               roomPosition={roomPosition}
-              onAppointment={appointment => setVisitWindow({ appointment })}
+              onAppointment={openRecord}
               onClinicSlot={canBook ? slot => setVisitWindow({ slot, date }) : undefined}
               bookableDoctors={bookableDoctors} t={t} />}
       </div>
@@ -200,7 +209,12 @@ function DentalSchedule({ business }: { business: Business }) {
       {canEditShifts && <Link className="platforma-focus-ring inline-flex min-h-11 items-center font-semibold text-brand-700 underline"
         to={`/app/business/shifts?${new URLSearchParams({ view: "exceptions", date })}`}>{t("management.shifts")}</Link>}
     </div>}
-    {visitWindow && <CalendarAppointmentDialog visit={visitWindow} business={business} close={() => setVisitWindow(null)}
-      onSaved={appointment => setVisitWindow({ appointment })} />}
+    {recordLink.active && !shownVisit && <CalendarRecordLinkState pending={recordLink.pending}
+      error={recordLink.error} retry={recordLink.retry} close={recordLink.close} />}
+    {shownVisit && <CalendarAppointmentDialog visit={shownVisit} business={business} close={() => {
+      setVisitWindow(null);
+      if (recordLink.active) recordLink.close();
+    }}
+      onSaved={appointment => { openRecord(appointment); setVisitWindow({ appointment }); }} />}
   </section>;
 }

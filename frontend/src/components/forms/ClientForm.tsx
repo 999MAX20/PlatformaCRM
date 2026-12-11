@@ -17,6 +17,7 @@ import { Select } from "../ui/Select";
 import { ErrorState } from "../ui/StateViews";
 import { StatusNotice } from "../ui/StatusNotice";
 import { Textarea } from "../ui/Textarea";
+import { BookingWhatsAppLink } from "./BookingVisitExtras";
 
 function createSchema(t: (key: string) => string, requirePhone: boolean) {
   return z.object({
@@ -58,7 +59,6 @@ export function ClientForm({
   bookingProfile,
   onPhoneChange,
   onRequestSubmit,
-  bookingDetailsTarget,
   bookingNotesTarget,
   onNameChange,
 }: {
@@ -77,7 +77,6 @@ export function ClientForm({
   bookingProfile?: ReactNode;
   onPhoneChange?: (phone: string) => void;
   onRequestSubmit?: () => void;
-  bookingDetailsTarget?: HTMLElement | null;
   bookingNotesTarget?: HTMLElement | null;
   onNameChange?: (name: string) => void;
   onStateChange?: (state: { dirty: boolean; pending: boolean }) => void;
@@ -226,9 +225,9 @@ export function ClientForm({
 
   const patientNotes = canEditNotes ? <Textarea label={t(bookingProfile ? "calendar.card.patientNotes" : "clients.notes")} {...form.register("notes")} />
     : canViewNotes && initial?.notes && <p className="whitespace-pre-wrap text-sm">{initial.notes}</p>;
-  const contactDetails = <div className={bookingProfile ? "grid min-w-0 grid-cols-2 gap-3" : "grid gap-4"}>
-      {!bookingProfile && <Select
-        label={t(bookingProfile ? "calendar.card.patientSource" : "appointment.source")}
+  const contactDetails = !bookingProfile && <div className="grid gap-4">
+      <Select
+        label={t("appointment.source")}
         options={[
           { value: "manual", label: t("clients.sourceManual") },
           { value: "website", label: t("clients.sourceWebsite") },
@@ -240,9 +239,9 @@ export function ClientForm({
         ]}
         {...form.register("source")}
         value={form.watch("source")}
-      />}
+      />
       {compactCreate && !showContactEmail && <Input label={t("common.email")} error={form.formState.errors.email?.message} {...form.register("email")} />}
-      {!bookingProfile && <Input label={t("clients.sourceDetail")} {...form.register("source_detail")} />}
+      <Input label={t("clients.sourceDetail")} {...form.register("source_detail")} />
       </div>;
   return (
     <form
@@ -256,8 +255,10 @@ export function ClientForm({
       {bookingProfile ? <div className="grid min-w-0 gap-2">
         <Input label={t("medical.fullName")} placeholder={t("medical.booking.draft.nameHint")}
           error={form.formState.errors.full_name?.message} {...form.register("full_name")} />
-        <Input label={t("medical.booking.draft.contactPhone")} placeholder="+7 (___) ___-__-__" type="tel"
-          error={form.formState.errors.phone?.message} {...form.register("phone")} />
+        <div className="flex items-end gap-2"><div className="min-w-0 flex-1">
+          <Input label={t("medical.booking.draft.contactPhone")} placeholder="+7 (___) ___-__-__" type="tel"
+            error={form.formState.errors.phone?.message} {...form.register("phone")} />
+        </div><BookingWhatsAppLink phone={phone || ""} disabled={disabled || form.formState.isSubmitting} /></div>
       </div> : <>
       <Input label={t("clients.name")} error={form.formState.errors.full_name?.message} {...form.register("full_name")} />
       <div className={showContactEmail ? "grid gap-4 sm:grid-cols-2" : "grid gap-4"}>
@@ -300,7 +301,7 @@ export function ClientForm({
       {compactCreate && !bookingProfile && <Button type="button" variant="ghost" className="justify-self-start" aria-expanded={additional}
         onClick={() => setAdditional(value => !value)}>{t("common.additionalDetails")}</Button>}
       <div className={compactCreate && !additional && !bookingProfile ? "hidden" : "grid gap-4"}>
-      {bookingDetailsTarget ? createPortal(<fieldset disabled={disabled || form.formState.isSubmitting}>{contactDetails}</fieldset>, bookingDetailsTarget) : contactDetails}
+      {contactDetails}
       {bookingNotesTarget ? createPortal(<fieldset disabled={disabled || form.formState.isSubmitting}>{patientNotes}</fieldset>, bookingNotesTarget) : patientNotes}
       </div>
       </div>

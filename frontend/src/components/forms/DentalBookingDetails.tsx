@@ -12,6 +12,7 @@ import { Button } from "../ui/Button";
 import { Modal } from "../ui/Modal";
 import { Select } from "../ui/Select";
 import { ClientPicker } from "./ClientPicker";
+import { BookingWhatsAppLink } from "./BookingVisitExtras";
 
 type LookupProps = {
   businessId: number; branchId?: number; clientId: number; locked: boolean;
@@ -48,8 +49,6 @@ export function BookingPatientLookup({ businessId, branchId, clientId, locked, n
   const demographics = identification?.demographics;
   const facts = [
     ["medical.booking.crmCard", person?.id ? `№ ${person.id}` : ""],
-    ["medical.search.phone", person?.phone],
-    ["medical.search.email", person?.email],
     ["medical.birth", demographics?.date_of_birth],
     ["medical.sex", demographics?.sex === "male" || demographics?.sex === "female" ? t(`medical.booking.${demographics.sex}`) : demographics?.sex],
     ["medical.address", demographics?.address],
@@ -68,7 +67,13 @@ export function BookingPatientLookup({ businessId, branchId, clientId, locked, n
           placeholder={t("calendar.card.patientSearch")} onChange={value => onSelect(Number(value))} error={error} />
       </>}
     {person && <section aria-label={t("medical.booking.selectedCard")} className="space-y-3 rounded-control bg-surface-muted p-3 text-sm">
-      <h4 className="font-semibold">{person.full_name}</h4>
+      <div className="flex items-end justify-between gap-2">
+        <div className="min-w-0 break-words">
+          <h4 className="font-semibold">{person.full_name}</h4>
+          {person.phone && <p>{person.phone}</p>}
+        </div>
+        <BookingWhatsAppLink phone={person.phone} />
+      </div>
       <dl className="grid min-w-0 gap-2 sm:grid-cols-2">
         {facts.filter(([, value]) => value).map(([key, value]) => <div key={key} className="min-w-0 break-words">
           <dt className="text-platforma-subtle">{t(String(key))}</dt><dd>{value}</dd>

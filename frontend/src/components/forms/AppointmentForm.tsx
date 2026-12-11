@@ -1,6 +1,6 @@
 import { useCrmConfirm } from "../actions/useCrmConfirm";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useForm } from "react-hook-form";
@@ -222,7 +222,6 @@ export function AppointmentForm({
   const basicRequest = useRef<{ payload: string; key: string } | null>(null);
   const registeredClient = useRef<number | undefined>(undefined);
   const bookingSubmitting = useRef(false);
-  const [patientDetailsTarget, setPatientDetailsTarget] = useState<HTMLDivElement | null>(null);
   const [patientNotesTarget, setPatientNotesTarget] = useState<HTMLDivElement | null>(null);
   const [medicalPreview, setMedicalPreview] = useState<{ maskedIin?: string; representative?: string; relationship?: string }>({});
   const [basicName, setBasicName] = useState("");
@@ -246,7 +245,7 @@ export function AppointmentForm({
   const registrationHeading = useRef<HTMLHeadingElement>(null);
   const registrationTrigger = useRef<HTMLButtonElement>(null);
   const branch = useBranchBooking(businessId, initial?.branch || prefill?.branch);
-  const registrationBranch = branch.ready && branch.branchId ? Number(branch.branchId) : undefined;
+  const registrationBranch = branch.branches.find(item => String(item.id) === branch.branchId)?.id;
   useEffect(() => {
     if (inlinePatientCreate && creatingClient) registrationHeading.current?.focus();
   }, [inlinePatientCreate, creatingClient]);
@@ -254,6 +253,7 @@ export function AppointmentForm({
     queryKey: ["medical-patient-admin-access", businessId, registrationBranch, user?.id],
     queryFn: ({ signal }) => medicalPatientsApi.access({ business_id: businessId, branch_id: registrationBranch! }, signal),
     enabled: inlinePatientCreate && (creatingClient || (bookingLayout && !lockedClient)) && !!registrationBranch, retry: false,
+    placeholderData: bookingLayout ? keepPreviousData : undefined,
   });
   const canRegisterPatient = patientAccess.data?.actions.create;
   const canWritePatientNotes = hasPermission(user, businessId, "clients", "edit_notes");
@@ -274,9 +274,9 @@ export function AppointmentForm({
   }, [canCreateClient, childRequest, lockedClient]);
   const registerPatient = bookingLayout && !lockedClient && patientMode !== "existing";
   const requireBookingIin = requirePatientIdentity && patientMode === "child";
-  const basicBookingRegistration = !!registrationBranch && patientAccess.isFetched && !canRegisterPatient &&
-    (!patientAccess.error || patientAccessDenied);
-  const allowRegistration = registerPatient && canCreateClient &&
+  const basicBookingRegistration = (patientAccess.isPlaceholderData || (!!registrationBranch && patientAccess.isFetched)) &&
+    !canRegisterPatient && (!patientAccess.error || patientAccessDenied);
+  const allowRegistration = registerPatient && canCreateClient && !patientAccess.isPlaceholderData &&
     (!!canRegisterPatient || (basicBookingRegistration && !requireBookingIin));
   const members = useQuery({
     queryKey: ["team-members", "appointment", businessId, user?.id],
@@ -284,7 +284,9 @@ export function AppointmentForm({
     enabled: recordFirst && hasPermission(user, businessId, "team", "view"), retry: false,
   });
   const { getRecoverableMessage } = useActionFeedback();
-  const calendar = prefill?.calendar;
+  const [choosingCalendarSlot, setChoosingCalendarSlot] = useState(false);
+  const [bookingRoom, setBookingRoom] = useState("");
+  const calendar = choosingCalendarSlot ? undefined : prefill?.calendar;
   const [calendarEnd, setCalendarEnd] = useState(calendar?.end || "");
   const [calendarTime, setCalendarTime] = useState<CalendarTimeOption>();
   const [calendarConflict, setCalendarConflict] = useState(false);
@@ -316,7 +318,7 @@ export function AppointmentForm({
       notes: initial?.notes || "",
     },
   });
-  const isDirty = form.formState.isDirty || Boolean(calendar && calendarEnd !== calendar.end) ||
+  const isDirty = form.formState.isDirty || choosingCalendarSlot || Boolean(calendar && calendarEnd !== calendar.end) ||
     (inlinePatientCreate && clientDraft.dirty) || !!(visitReason.trim() || bookingSource || visitType || second.enabled ||
       Object.keys(bookingLinks).length || Object.keys(patientStatuses).length ||
       reminder.enabled || bookingAssistant || Object.keys(contactEdits).length || Object.values(tagEdits).some(ids => ids.length));
@@ -389,7 +391,11 @@ export function AppointmentForm({
     enabled: Boolean(!calendar && branch.ready && businessId && (withoutService || selectedService) && hasResources && resourceId && date && !initial),
   });
   const useFutureSlots = dental && recordFirst;
-  const eligibleSlots = useFutureSlots ? slots.data?.filter(slot => Date.parse(slot.start_at) > Date.now()) : slots.data;
+  const availableSlots = useFutureSlots ? slots.data?.filter(slot => Date.parse(slot.start_at) > Date.now()) : slots.data;
+  const availableRooms = [...new Map(availableSlots?.flatMap(slot => slot.room != null && slot.room_name
+    ? [[String(slot.room), slot.room_name] as const] : []) ?? [])];
+  const eligibleSlots = choosingCalendarSlot && bookingRoom
+    ? availableSlots?.filter(slot => String(slot.room) === bookingRoom) : availableSlots;
   const noSlots = !initial && !slots.isLoading && eligibleSlots?.length === 0;
   const workingHours = useQuery({
     queryKey: ["working-hours"],
@@ -424,6 +430,7 @@ export function AppointmentForm({
         return;
       }
       form.setValue("slot", "");
+      setBookingRoom("");
       setSubmitError(null);
     }
   }, [date, serviceId, resourceId, branch.branchId, initial, form, calendar]);
@@ -435,8 +442,13 @@ export function AppointmentForm({
   }, [form, initial, prefill?.hour, eligibleSlots, timeZone]);
 
   const calendarBranch = calendar ? branch.branches.find(item => String(item.id) === String(prefill?.branch)) : undefined;
-  const branchControl = branch.requiresSelection ? <Select label={t("branches.branch")} value={branch.branchId} disabled={!!initial || fixedBranch}
-    onChange={event => branch.setBranchId(event.target.value)} options={[{ value: "", label: t("branches.choose") }, ...branch.branches.map(item => ({ value: item.id, label: [item.name, item.address].filter(Boolean).join(" · ") }))]} /> : null;
+  const branchControl = branch.requiresSelection ? <Select label={t("branches.branch")} value={branch.branchId}
+    disabled={!!initial || (fixedBranch && !choosingCalendarSlot) || form.formState.isSubmitting || clientDraft.pending}
+    onChange={event => {
+      branch.setBranchId(event.target.value);
+      onBookingAssistantChange?.("");
+      if (second.enabled) bookingSecond?.onChange(emptySecondAssignment);
+    }} options={[{ value: "", label: t("branches.choose") }, ...branch.branches.map(item => ({ value: item.id, label: [item.name, item.address].filter(Boolean).join(" · ") }))]} /> : null;
   const serviceControl = <Select disabled={fixedContext} label={t("appointment.service")} error={form.formState.errors.service?.message} options={[{ value: 0, label: t("appointment.selectService") }, ...selectableServices.map(service => ({ value: service.id, label: `${service.name} · ${service.duration_minutes} ${t("appointment.minutes")}${recordFirst ? ` · ${formatMoney(service.price_from, currency)}` : ""}` }))]} {...form.register("service")} value={form.watch("service")} />;
   const anyConfiguredStaff = businessStaff.some(resource =>
     (!branch.enabled || branch.catalog?.assignments.some(item => item.resource === resource.id && item.service_ids.some(id => selectableServices.some(service => service.id === id)))));
@@ -526,11 +538,12 @@ export function AppointmentForm({
   };
   const secondDoctors = businessStaff.filter(staff => staff.id !== Number(calendar ? prefill?.resource : resourceId) &&
     branch.catalog?.assignments.some(assignment => assignment.resource === staff.id && assignment.is_active));
-  const secondRooms = (branch.catalog?.physical_resources || []).filter(room =>
-    room.resource_type === "room" && room.is_active && room.id !== calendar?.room);
   const selectedBranch = branch.branches.find(item => String(item.id) === branch.branchId);
   const chosenSlot = String(form.watch("slot") || "");
   const chosenAvailability = eligibleSlots?.find(slot => slot.start_at === chosenSlot);
+  const chosenRoom = calendar?.room ?? chosenAvailability?.room;
+  const secondRooms = (branch.catalog?.physical_resources || []).filter(room =>
+    room.resource_type === "room" && room.is_active && room.id !== chosenRoom);
   const chosenEndValue = chosenAvailability?.end_at;
   const chosenEnd = chosenEndValue ? new Date(chosenEndValue) : chosenSlot && selectedService
     ? new Date(Date.parse(chosenSlot) + selectedService.duration_minutes * 60_000) : null;
@@ -540,7 +553,7 @@ export function AppointmentForm({
     (Date.parse(calendarEnd) - Date.parse(calendarStart)) / 60_000 !== selectedService.duration_minutes);
   const resourceControl = (
         <Select
-          disabled={Boolean(calendar)}
+          disabled={Boolean(calendar) || submission || clientDraft.pending}
           label={t(bookingLayout ? "medical.booking.draft.doctor" : "appointment.resource")}
           error={form.formState.errors.resource?.message}
           options={[
@@ -555,7 +568,7 @@ export function AppointmentForm({
   return (<>
     {onBookingPreview && <BookingPreviewReporter onChange={onBookingPreview} value={{
       date, start: calendar ? calendarStart : chosenSlot, end: calendar ? calendarEnd : chosenEnd?.toISOString() ?? "",
-      branch: (selectedBranch || calendarBranch)?.name || "", room: calendar?.roomName || "", doctor: currentDoctor?.name || "",
+      branch: (selectedBranch || calendarBranch)?.name || "", room: calendar?.roomName || chosenAvailability?.room_name || "", doctor: currentDoctor?.name || "",
       branchId: (selectedBranch || calendarBranch)?.id,
       patientId: patientMode === "existing" ? patientId || undefined : undefined,
       service: selectedService ? { id: selectedService.id, title: selectedService.name, price: String(selectedService.price_from) } : undefined,
@@ -588,29 +601,29 @@ export function AppointmentForm({
         onSelect={choosePatient} error={form.formState.errors.client?.message} />}
       {!lockedClient && canCreateClient && <div hidden={patientMode === "existing" || !canRegisterPatient}>
         <PatientRegistrationForm key={registrationRevision} scope={{ business_id: businessId, branch_id: registrationBranch || 0 }} initialKind="name" initialQuery="" hasMatches={false}
-          guard={patientGuard} onDraft={setClientDraft} onCancel={() => setPatientMode("existing")} onSaved={selectCreatedClient}
+          guard={patientGuard} onDraft={canRegisterPatient ? setClientDraft : undefined} onCancel={() => setPatientMode("existing")} onSaved={selectCreatedClient}
           onDenied={() => setSubmitError(t("medical.denied"))} calendarDetails canWriteNotes={canWritePatientNotes}
           booking={{ child: patientMode === "child", control: registrationControl, submitAppointment: () => appointmentFormRef.current?.requestSubmit(),
+            checkingScope: patientAccess.isPlaceholderData,
             source: bookingSource,
-            detailsTarget: patientMode !== "existing" && !basicBookingRegistration ? patientDetailsTarget : null,
             notesTarget: patientMode !== "existing" && !basicBookingRegistration ? patientNotesTarget : null, onPreview: setMedicalPreview,
             onExistingSelected: canRegisterPatient ? id => { choosePatient(id); setPatientMode("existing"); } : undefined,
-            onPhone: onRegistrationPhone,
+            onPhone: canRegisterPatient ? onRegistrationPhone : undefined,
             onBasicField: (field, value) => setBasicRegistration(current => ({ ...current, [field]: value })) }} />
       </div>}
       {registerPatient && canCreateClient && !allowRegistration && registrationBranch && !basicBookingRegistration && (
         patientAccess.error && !patientAccessDenied ? <ErrorState inFlow error={patientAccess.error}
           onReadRetry={() => patientAccess.refetch({ cancelRefetch: false })} retrying={patientAccess.isFetching} /> : <LoadingState />
       )}
-      {!lockedClient && canCreateClient && basicBookingRegistration && <div data-testid="booking-basic-registration" hidden={patientMode === "existing"}>
+      {!lockedClient && canCreateClient && <div data-testid="booking-basic-registration" hidden={patientMode === "existing" || !basicBookingRegistration}>
         <ClientForm key={registrationRevision} compactCreate businessId={businessId} initial={basicRegistration}
           formHandle={basicRegistrationControl} showSubmit={false} checkBeforeCreate
+          disabled={!basicBookingRegistration || patientMode === "existing" || patientAccess.isPlaceholderData}
           onRequestSubmit={() => appointmentFormRef.current?.requestSubmit()}
-          bookingDetailsTarget={patientMode !== "existing" ? patientDetailsTarget : null}
-          bookingNotesTarget={patientMode !== "existing" ? patientNotesTarget : null}
-          onNameChange={setBasicName}
-          onPhoneChange={onRegistrationPhone}
-          onCancel={() => setPatientMode("existing")} onStateChange={setClientDraft}
+          bookingNotesTarget={patientMode !== "existing" && basicBookingRegistration ? patientNotesTarget : null}
+          onNameChange={basicBookingRegistration ? setBasicName : undefined}
+          onPhoneChange={basicBookingRegistration ? onRegistrationPhone : undefined}
+          onCancel={() => setPatientMode("existing")} onStateChange={basicBookingRegistration ? setClientDraft : undefined}
           bookingProfile={<>{requireBookingIin && <p role="status" className="text-sm text-platforma-subtle">{t("medical.booking.draft.childIdentityAccess")}</p>}</>}
           existingClientActionLabel={t("common.select")} onOpenClient={id => selectCreatedClient(Number(id))}
           onSubmit={async payload => {
@@ -637,7 +650,6 @@ export function AppointmentForm({
         onChange={value => setContactEdits(current => ({ ...current, [contactKey]: {
           ...value, expected_updated_at: current[contactKey] ? current[contactKey].expected_updated_at : contactPatient?.updated_at,
         } }))} />}
-      {patientMode !== "existing" && <details><summary className="platforma-focus-ring cursor-pointer text-sm font-medium">{t("medical.booking.contacts")}</summary><div ref={setPatientDetailsTarget} /></details>}
     </div>}
     {inlineRegistration && <section className="min-w-0 space-y-4 rounded-card border border-platforma-border p-4" aria-label={t("medical.registration.title")}>
       <h3 ref={registrationHeading} tabIndex={-1} className="font-semibold">{t("medical.registration.title")}</h3>
@@ -666,6 +678,10 @@ export function AppointmentForm({
         if (!initial && !branch.ready) { setSubmitError(t("branches.choose")); return; }
         const startAt = initial?.start_at || values.slot;
         if (!initial && !startAt) {
+          form.setError("slot", { message: t("appointment.selectSlotError") });
+          return;
+        }
+        if (choosingCalendarSlot && !chosenAvailability) {
           form.setError("slot", { message: t("appointment.selectSlotError") });
           return;
         }
@@ -746,7 +762,8 @@ export function AppointmentForm({
               } } : {}),
             } : {}),
             ...extras,
-            ...(calendar ? { calendar_booking: { room: calendar.room, end_at: calendarEnd } } : {}),
+            ...(calendar ? { calendar_booking: { room: calendar.room, end_at: calendarEnd } } :
+              choosingCalendarSlot && chosenRoom && chosenEndValue ? { calendar_booking: { room: chosenRoom, end_at: chosenEndValue } } : {}),
             ...(recordFirst ? {
               responsible_user: values.responsible_user || user?.id,
               source_conversation: prefill?.source_conversation || undefined,
@@ -886,9 +903,21 @@ export function AppointmentForm({
       {bookingLayout && <>
         <div className={bookingFieldPair}>
           {branchControl || <Input label={t("branches.branch")} value={(selectedBranch || calendarBranch)?.name || ""} readOnly />}
-          <Input label={t("calendar.shiftRoom")} value={calendar?.roomName || chosenAvailability?.room_name || ""}
-            title={calendar?.roomName || chosenAvailability?.room_name} readOnly />
+          {choosingCalendarSlot && availableRooms.length > 0
+            ? <Select label={t("calendar.shiftRoom")} value={bookingRoom || (chosenRoom ? String(chosenRoom) : "")} disabled={submission}
+              options={[{ value: "", label: t("common.all") }, ...availableRooms.map(([value, label]) => ({ value, label }))]}
+              onChange={event => { setBookingRoom(event.target.value); form.setValue("slot", ""); }} />
+            : <Input label={t("calendar.shiftRoom")} value={calendar?.roomName || chosenAvailability?.room_name || ""}
+              title={calendar?.roomName || chosenAvailability?.room_name} readOnly />}
         </div>
+        {calendar && !fixedContext && <Button type="button" variant="secondary" size="sm" disabled={submission}
+          onClick={() => {
+            setChoosingCalendarSlot(true);
+            setCalendarConflict(false);
+            alternativeTimes.reset();
+            setSubmitError(null);
+            form.setValue("slot", "");
+          }}>{t("medical.booking.changeCalendarSlot")}</Button>}
         <div className={bookingFieldPair}>
           {resourceControl}
           <BookingSchedulingOptions disabled={submission} assistant={bookingAssistant}

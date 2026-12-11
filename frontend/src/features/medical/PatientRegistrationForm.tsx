@@ -6,6 +6,7 @@ import { useMutation } from "@tanstack/react-query";
 import { medicalPatientsApi, type PatientRegistration, type PatientScope, type PatientSearchKind } from "../../api/medicalPatients";
 import { getApiErrorMessage } from "../../api/client";
 import { Button } from "../../components/ui/Button";
+import { BookingWhatsAppLink } from "../../components/forms/BookingVisitExtras";
 import { Input } from "../../components/ui/Input";
 import { Textarea } from "../../components/ui/Textarea";
 import { Select } from "../../components/ui/Select";
@@ -22,10 +23,10 @@ export function PatientRegistrationForm({ scope, initialKind, initialQuery, hasM
   onDraft?: (value: RoleDraftState) => void;
   calendarDetails?: boolean; canWriteNotes?: boolean;
   booking?: { child: boolean; control: Ref<BookingRegistrationHandle>; submitAppointment: () => void;
-    source?: string; detailsTarget?: HTMLElement | null; notesTarget?: HTMLElement | null;
+    source?: string; notesTarget?: HTMLElement | null; checkingScope?: boolean;
     onPreview?: (preview: { maskedIin?: string; representative?: string; relationship?: string }) => void;
     onExistingSelected?: (clientId: number) => void;
-    onPhone: (phone: string) => void;
+    onPhone?: (phone: string) => void;
     onBasicField: (field: keyof Pick<Client, "full_name" | "phone" | "email" | "source_detail" | "notes">, value: string) => void };
 }) {
   const confirmCrm = useCrmConfirm();
@@ -70,7 +71,7 @@ export function PatientRegistrationForm({ scope, initialKind, initialQuery, hasM
   useEffect(() => { onDraft?.({ dirty, pending }); }, [dirty, pending, onDraft]);
   useEffect(() => () => { request.current?.abort(); guard.current = { dirty: false, pending: false }; }, [guard]);
   async function submit() {
-    if (request.current || conflict || (reviewMatches && !confirmed) || !element.current?.reportValidity()) return;
+    if (booking?.checkingScope || request.current || conflict || (reviewMatches && !confirmed) || !element.current?.reportValidity()) return;
     const { mother_name, mother_phone, father_name, father_phone } = values;
     const source = booking?.source ?? values.source;
     const payload: PatientRegistration = { ...scope, full_name: values.full_name,
@@ -116,9 +117,6 @@ export function PatientRegistrationForm({ scope, initialKind, initialQuery, hasM
       booking?.onBasicField(key === "source" ? "source_detail" : key, value);
     }
   }
-  const details = <fieldset disabled={pending || conflict} className="grid min-w-0 grid-cols-2 gap-3">
-    <Input form={formId} label={t("common.email")} value={values.email} onChange={event => change("email", event.target.value)} type="email" />
-  </fieldset>;
   const notes = canWriteNotes && <Textarea form={formId} rows={booking ? 2 : undefined} className={booking ? "min-h-16 py-1.5" : undefined} disabled={pending || conflict} label={t("calendar.card.patientNotes")} value={values.notes}
     onChange={event => change("notes", event.target.value)} maxLength={2000} />;
   return <form id={formId} ref={element} className="space-y-3" autoComplete="off" onSubmit={event => {
@@ -126,12 +124,14 @@ export function PatientRegistrationForm({ scope, initialKind, initialQuery, hasM
     if (booking) booking.submitAppointment();
     else void submit();
   }} data-testid="patient-registration">
-    <fieldset disabled={pending || conflict} className="min-w-0 space-y-3">
+    <fieldset disabled={booking?.checkingScope || pending || conflict} className="min-w-0 space-y-3">
       {booking ? <div className="grid min-w-0 grid-cols-2 gap-2">
         <div className="col-span-2"><Input label={t("medical.fullName")} placeholder={t("medical.booking.draft.nameHint")} value={values.full_name}
           onChange={event => change("full_name", event.target.value)} required maxLength={255} /></div>
-        <div className="col-span-2"><Input label={t("medical.booking.draft.contactPhone")} placeholder="+7 (___) ___-__-__" value={values.phone}
-          onChange={event => change("phone", event.target.value)} type="tel" maxLength={32} /></div>
+        <div className="col-span-2 flex items-end gap-2"><div className="min-w-0 flex-1">
+          <Input label={t("medical.booking.draft.contactPhone")} placeholder="+7 (___) ___-__-__" value={values.phone}
+            onChange={event => change("phone", event.target.value)} type="tel" maxLength={32} />
+        </div><BookingWhatsAppLink phone={values.phone} disabled={pending || conflict} /></div>
         <Input label={t("medical.birth")} value={values.birth} onChange={event => change("birth", event.target.value)} type="date" calendarPurpose="birth-date" />
         <Select label={t("medical.sex")} value={values.sex} onChange={event => change("sex", event.target.value)}
           options={[{ value: "", label: t("medical.booking.unspecified") }, { value: "female", label: t("medical.booking.female") }, { value: "male", label: t("medical.booking.male") }]} />
@@ -198,7 +198,6 @@ export function PatientRegistrationForm({ scope, initialKind, initialQuery, hasM
               type={field.endsWith("_phone") ? "tel" : "text"} maxLength={field.endsWith("_phone") ? 32 : 255} />
           ))}
         </fieldset>}
-        {booking ? (booking.detailsTarget && createPortal(details, booking.detailsTarget)) : null}
         {booking ? (booking.notesTarget && createPortal(notes, booking.notesTarget)) : notes}
       </> : <Input label={t("medical.iin")} value={values.iin} onChange={event => change("iin", event.target.value)} inputMode="numeric" pattern="[0-9]{12}" maxLength={12} />}
       {reviewMatches ? <div className="space-y-2">

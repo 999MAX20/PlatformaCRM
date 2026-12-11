@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import type { PatientAdministration } from "../../../api/medicalPatients";
-import { BookingContactsEditor } from "../../../components/forms/BookingVisitExtras";
+import { BookingContactsEditor, BookingWhatsAppLink } from "../../../components/forms/BookingVisitExtras";
 import { bookingDetailsArea, bookingFieldCard, bookingFieldPair, bookingPatientArea, bookingPatientCard, bookingRecordGrid, bookingScheduleArea, bookingScheduleRow } from "../../../components/forms/bookingRecordLayout";
 import { Input } from "../../../components/ui/Input";
 import { formatDateTime, formatMoney } from "../../../lib/format";
@@ -27,6 +27,13 @@ type Props = {
   history?: ReactNode;
 };
 
+function ScheduleValue({ label, value }: { label: string; value?: string | null }) {
+  return <div className="min-w-0">
+    <dt className="text-sm font-medium text-platforma-subtle">{label}</dt>
+    <dd className="mt-1 break-words text-sm font-medium">{value || "—"}</dd>
+  </div>;
+}
+
 export function CalendarSavedBookingFields({ appointment, client, identity, timeZone, currency, canViewPrice,
   patientState, patientActions, scheduleActionTarget, reasonTarget, statusTarget, recordNumber, visitNotes, details, history }: Props) {
   const { language, t } = useI18n();
@@ -45,7 +52,9 @@ export function CalendarSavedBookingFields({ appointment, client, identity, time
           {patientActions}
         </header>
         <Input label={t("medical.fullName")} value={name} title={name} readOnly />
-        {client && <Input label={t("medical.search.phone")} value={client.phone} type="tel" readOnly />}
+        {client && <div className="flex items-end gap-2"><div className="min-w-0 flex-1">
+          <Input label={t("medical.search.phone")} value={client.phone} type="tel" readOnly />
+        </div><BookingWhatsAppLink phone={client.phone} /></div>}
         <div className={bookingFieldPair}>
           <div ref={statusTarget} className="empty:hidden" />
           {(identity || recordNumber) && <Input label={t("medical.booking.recordNumber")} value={recordNumber || ""}
@@ -81,17 +90,15 @@ export function CalendarSavedBookingFields({ appointment, client, identity, time
           <Input label={t("branches.start")} value={formatTime(appointment.start_at, language, timeZone)} readOnly />
           <Input label={t("branches.end")} value={formatTime(appointment.end_at, language, timeZone)} readOnly />
         </div>
-        <div className={bookingFieldPair}>
-          <Input label={t("branches.branch")} value={appointment.branch_name || ""} readOnly />
-          <Input label={t("calendar.shiftRoom")} value={primaryRoom?.resource_name || ""} title={primaryRoom?.resource_name} readOnly />
-        </div>
-        <div className={bookingFieldPair}>
-          <Input label={t("medical.booking.draft.doctor")} value={appointment.resource_name || ""} title={appointment.resource_name || undefined} readOnly />
-          <Input label={t("medical.booking.assistant")} value={appointment.booking_assistant_name || ""} readOnly />
-        </div>
+        <dl className={bookingFieldPair}>
+          <ScheduleValue label={t("branches.branch")} value={appointment.branch_name} />
+          <ScheduleValue label={t("calendar.shiftRoom")} value={primaryRoom?.resource_name} />
+          <ScheduleValue label={t("medical.booking.draft.doctor")} value={appointment.resource_name} />
+          <ScheduleValue label={t("medical.booking.assistant")} value={appointment.booking_assistant_name} />
+        </dl>
         <div className={bookingFieldPair}>
           {!!appointment.service_name && <Input label={t("appointment.service")} value={appointment.service_name} readOnly />}
-          {canViewPrice && appointment.booked_price != null && <Input label={t("calendar.card.price")}
+          {canViewPrice && appointment.booked_price != null && <Input label={t("visitCalculation.bookedPrice")}
             value={formatMoney(appointment.booked_price, currency, language)} readOnly />}
           {appointment.second_resource && <>
             <Input label={t("medical.booking.secondStaff")} value={appointment.second_resource_name || ""} readOnly />
@@ -100,9 +107,8 @@ export function CalendarSavedBookingFields({ appointment, client, identity, time
         </div>
         <div ref={reasonTarget} className="empty:hidden" />
         {history}
-        {(client?.email || appointment.responsible_user_name) && <details>
+        {appointment.responsible_user_name && <details>
           <summary className="platforma-focus-ring cursor-pointer text-sm font-semibold">{t("common.additionalDetails")}</summary>
-          {client?.email && <Input label={t("common.email")} value={client.email} readOnly />}
           {appointment.responsible_user_name && <Input label={t("appointment.responsible")} value={appointment.responsible_user_name} readOnly />}
         </details>}
       </section>

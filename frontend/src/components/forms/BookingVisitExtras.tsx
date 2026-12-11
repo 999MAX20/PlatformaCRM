@@ -1,3 +1,4 @@
+import { MessageCircle } from "lucide-react";
 import { useI18n } from "../../lib/i18n";
 import type { BookingReminder, Resource } from "../../types";
 import type { BookingContact, BookingContacts } from "../../types/crm";
@@ -20,6 +21,16 @@ export function bookingPhoneOptions(primary: string, contacts: BookingContact[])
   return options;
 }
 
+export function BookingWhatsAppLink({ phone, disabled = false }: { phone: string; disabled?: boolean }) {
+  const key = bookingPhoneKey(phone);
+  if (disabled || key.length < 7 || key.length > 15) return null;
+  return <a aria-label="WhatsApp" title="WhatsApp"
+    className="platforma-focus-ring inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-control border border-platforma-control bg-surface-card text-brand-700 hover:bg-surface-hover"
+    href={`https://wa.me/${key}`} target="_blank" rel="noopener noreferrer">
+    <MessageCircle size={18} aria-hidden="true" />
+  </a>;
+}
+
 export function BookingContactsEditor({ value, primary, onChange, disabled = false, editable = false }: {
   value: BookingContacts; primary: string; onChange?: (value: BookingContacts) => void; disabled?: boolean; editable?: boolean;
 }) {
@@ -36,8 +47,6 @@ export function BookingContactsEditor({ value, primary, onChange, disabled = fal
     <div className="flex flex-wrap items-center justify-between gap-2">
       {editable && <Button type="button" variant="secondary" size="sm" disabled={disabled || value.phones.length >= 8}
         onClick={() => onChange?.({ ...value, phones: [...value.phones, { phone: "", role: "other" }] })}>{t("medical.booking.addPhone")}</Button>}
-      {contact && <a className="entity-text-link platforma-focus-ring px-2 py-1 text-sm" href={`https://wa.me/${bookingPhoneKey(contact.phone)}`}
-        target="_blank" rel="noreferrer">WhatsApp</a>}
     </div>
     {value.phones.map((row, index) => <div key={index} className="grid min-w-0 items-end gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
       <Input label={t("medical.booking.additionalPhone", { number: index + 1 })} type="tel" maxLength={32} value={row.phone}
@@ -58,6 +67,8 @@ export function BookingContactsEditor({ value, primary, onChange, disabled = fal
         options={options.size ? [...options].map(([value, row]) => ({ value, label: `${t(`medical.booking.contactRole.${row.role}`)} · ${row.phone}` }))
           : [{ value: "", label: t("medical.booking.choosePhone") }]}
         onChange={event => onChange?.({ ...value, preferred_phone: event.target.value })} /></div>
+      {contact && bookingPhoneKey(contact.phone) !== bookingPhoneKey(primary) &&
+        <BookingWhatsAppLink phone={contact.phone} disabled={disabled} />}
     </div>}
   </section>;
 }
