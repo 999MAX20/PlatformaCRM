@@ -45,6 +45,8 @@ export function VisitCalculationPanel({ data, business, appointment, onConfirmed
     <dl className="grid gap-2 rounded-card bg-surface-muted p-3 sm:grid-cols-3">
       <div><dt>{t("visitCalculation.total")}</dt><dd className="font-semibold">{amount(data.total)}</dd></div>
       {data.paid !== null && <div><dt>{t("calendar.card.paid")}</dt><dd className="font-semibold">{amount(data.paid)}</dd></div>}
+      {data.applied_advance && Number(data.applied_advance) > 0 &&
+        <div><dt>{t("financeBalances.advances.applied")}</dt><dd className="font-semibold">{amount(data.applied_advance)}</dd></div>}
       {data.remaining !== null && <div><dt>{t("planMoney.remaining")}</dt><dd className="font-semibold">{amount(data.remaining)}</dd></div>}
     </dl>
     {Number(data.overpaid) > 0 && <p className="text-sm">{t("visitCalculation.overpaid", { value: amount(data.overpaid!) })}</p>}

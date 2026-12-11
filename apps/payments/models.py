@@ -197,15 +197,20 @@ class FinancialEvent(models.Model):
 
 class PlanAllocation(models.Model):
     receipt = models.ForeignKey(Payment, on_delete=models.PROTECT, related_name="allocations")
-    terms = models.ForeignKey(PlanTerms, on_delete=models.PROTECT, related_name="allocations")
+    terms = models.ForeignKey(PlanTerms, null=True, on_delete=models.PROTECT, related_name="allocations")
     appointment = models.ForeignKey("scheduling.Appointment", on_delete=models.PROTECT, related_name="payment_allocations")
     amount = models.DecimalField(max_digits=14, decimal_places=2)
+    basis = models.CharField(max_length=500, blank=True)
     reversal_of = models.OneToOneField("self", null=True, on_delete=models.PROTECT, related_name="reversal")
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        constraints = [models.CheckConstraint(condition=models.Q(amount__gt=0), name="plan_allocation_positive")]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(amount__gt=0), name="plan_allocation_positive"),
+            models.CheckConstraint(condition=models.Q(terms__isnull=False) | ~models.Q(basis=""),
+                                   name="standalone_allocation_has_basis"),
+        ]
 
 
 class PlanRemainderDecision(models.Model):

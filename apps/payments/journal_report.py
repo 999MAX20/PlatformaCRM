@@ -33,6 +33,8 @@ def posted_journal_facts(business, *, start, end, branch):
             completion_correction__step__appointment__business=business)
         | Q(kind__in=(KINDS.ALLOCATION, KINDS.ALLOCATION_REVERSED), allocation__receipt__business=business,
             allocation__appointment__business=business, allocation__terms__plan__business=business)
+        | Q(kind__in=(KINDS.ALLOCATION, KINDS.ALLOCATION_REVERSED), allocation__receipt__business=business,
+            allocation__appointment__business=business, allocation__terms__isnull=True, allocation__isnull=False)
     )
     scope = posted_facts_until(business, end).filter(
         Q(branch__business=business) | Q(branch__isnull=True), own_sources, posting_day__gte=start,

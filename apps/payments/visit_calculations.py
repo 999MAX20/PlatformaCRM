@@ -18,7 +18,8 @@ from apps.medical.models import MedicalEncounterRevision
 from apps.scheduling.models import Appointment, VisitPlanStep
 from apps.services.models import Service
 from .financial_events import current_booking_price, record_recognized_visit_event
-from .models import FinancialEvent, Payment, VisitCalculation
+from .models import FinancialEvent, Payment, PlanAllocation, VisitCalculation
+from .plan_balances import net_allocated
 from .selectors import payment_business, payment_queryset, payment_totals, visible_entities
 
 
@@ -91,10 +92,15 @@ def _money_payload(actor, business, visit, currency, total):
         ).exclude(pk__in=scoped.values("pk")).exists()
     totals = payment_totals(scoped) if full_balance_visible else []
     net = totals[0]["received"] - totals[0]["refunded"] if totals else Decimal("0.00")
+    allocations = PlanAllocation.objects.filter(appointment=visit, terms__isnull=True,
+        receipt__business=business, receipt__currency=currency)
+    full_balance_visible = full_balance_visible and not allocations.exclude(receipt__in=payment_queryset(actor, business)).exists()
+    applied = net_allocated(allocations) if full_balance_visible else None
     return {"currency": currency, "total": str(total),
             "paid": str(net) if full_balance_visible else None,
-            "remaining": str(max(Decimal("0.00"), total - net)) if full_balance_visible else None,
-            "overpaid": str(max(Decimal("0.00"), net - total)) if full_balance_visible else None}
+            "applied_advance": format(applied, ".2f") if applied is not None else None,
+            "remaining": str(max(Decimal("0.00"), total - net - applied)) if full_balance_visible else None,
+            "overpaid": str(max(Decimal("0.00"), net + applied - total)) if full_balance_visible else None}
 
 
 def _confirmed_payload(actor, business, visit, calculation):

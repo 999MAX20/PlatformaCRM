@@ -204,6 +204,56 @@ class VisitCalculationTests(TestCase):
         self.assertEqual(self.client.get(debt_url, self.params).status_code, 403)
         self.assertEqual(self.client.post(receipt_url, receipt, format="json").status_code, 403)
 
+    def test_standalone_advance_settles_debt_reverses_and_preserves_cash(self):
+        self.business.financial_source_mode = "manual"
+        self.business.save(update_fields=["financial_source_mode"])
+        BusinessCapability.objects.update_or_create(business=self.business, module_key="analytics",
+                                                    defaults={"is_enabled": True})
+        self.payload["amounts"][0]["amount"] = "60000"
+        self.payload["amounts"][1]["amount"] = "40000"
+        self.assertEqual(self.client.post(self.url, self.payload, format="json").status_code, 200)
+        advance = self.client.post("/api/client-payments/", {
+            "business": self.business.pk, "client": self.patient_client.pk, "advance_branch": self.first.pk,
+            "amount": "60000", "currency": "KZT", "method": "card", "occurred_at": timezone.now(),
+            "submission_id": str(uuid4()),
+        }, format="json")
+        self.assertEqual(advance.status_code, 201, advance.data)
+        receipt = advance.data["id"]
+        endpoint = "/api/client-payments/standalone-advance/"
+        self.assertEqual(self.client.get(endpoint, self.params).data["receipts"][0]["available"], "60000.00")
+        payload = self.params | {"receipt": receipt, "amount": "60000",
+            "expected_available": "60000", "expected_debt": "100000", "basis": "Confirmed patient instruction"}
+        post = lambda changes, key: self.client.post(endpoint, payload | changes, format="json", HTTP_IDEMPOTENCY_KEY=key)
+        self.assertEqual(post({"amount": "60000.01"}, "above").status_code, 400)
+        accepted = post({}, "original")
+        self.assertEqual(accepted.status_code, 201, accepted.data)
+        self.assertEqual(post({}, "original").data, accepted.data)
+        self.assertEqual(post({}, "new-key").status_code, 409)
+        result = self.client.get(self.url, self.params).data
+        self.assertEqual((result["paid"], result["applied_advance"], result["remaining"]),
+                         ("0.00", "60000.00", "40000.00"))
+        facts = FinancialEvent.objects.filter(payment_id=receipt)
+        self.assertEqual(facts.count(), 1)
+        day = str(facts.get().effective_date)
+        params = {"business": self.business.pk, "as_of": day, "branch": self.first.pk}
+        for register, balance in (("advances", "0.00"), ("receivables", "40000.00")):
+            response = self.client.get(f"/api/analytics/reports/balances/{register}/", params)
+            self.assertEqual(response.status_code, 200, response.data)
+            self.assertEqual(response.data["total"], balance)
+        flow = self.client.get("/api/analytics/reports/cashflow/", {
+            "business": self.business.pk, "start": day, "end": day, "branch": self.first.pk,
+        })
+        self.assertEqual([(row["payment"], row["amount"]) for row in flow.data["rows"]], [(receipt, "60000.00")])
+        refund = {"business": self.business.pk, "original": receipt, "amount": "1", "occurred_at": timezone.now(),
+                  "method": "card", "reason": "Synthetic", "submission_id": str(uuid4())}
+        self.assertEqual(self.client.post("/api/client-payments/", refund, format="json").status_code, 400)
+        reversal = self.params | {"allocation": accepted.data["id"], "basis": "Corrected allocation"}
+        for status in (201, 200):
+            response = self.client.post(endpoint, reversal, format="json", HTTP_IDEMPOTENCY_KEY="reversal")
+            self.assertEqual(response.status_code, status, response.data)
+        self.assertEqual(self.client.get(endpoint, self.params).data["remaining"], "100000.00")
+        self.assertEqual(self.client.post("/api/client-payments/", refund, format="json").status_code, 201)
+
     def test_mixed_standalone_receipt_rejects_overpayment_without_a_client_balance(self):
         self.business.financial_source_mode = "manual"
         self.business.save(update_fields=["financial_source_mode"])

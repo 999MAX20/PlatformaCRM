@@ -114,16 +114,19 @@ def record_cash_expense_event(expense, *, actor, occurred_at):
 
 def record_plan_allocation_event(allocation):
     receipt, terms, visit = allocation.receipt, allocation.terms, allocation.appointment
-    business = terms.plan.business
-    if not _supported(business, terms.currency):
+    business = terms.plan.business if terms else visit.business
+    currency = terms.currency if terms else receipt.currency
+    client_id = terms.plan.client_id if terms else visit.client_id
+    if not _supported(business, currency):
         return
     if (receipt.business_id != business.pk or visit.business_id != business.pk
-            or receipt.client_id != terms.plan.client_id or visit.client_id != terms.plan.client_id
-            or terms.currency != receipt.currency or receipt.kind != Payment.Kinds.RECEIPT):
+            or receipt.client_id != client_id or visit.client_id != client_id
+            or currency != receipt.currency or receipt.kind != Payment.Kinds.RECEIPT
+            or (terms is None and (not visit.branch_id or receipt.advance_branch_id != visit.branch_id))):
         raise InvalidTransition("The advance and rendered visit must share a client, business and currency.")
     kind = FinancialEvent.Kinds.ALLOCATION_REVERSED if allocation.reversal_of_id else FinancialEvent.Kinds.ALLOCATION
     FinancialEvent.objects.get_or_create(allocation=allocation, defaults=_snapshot(
-        business, branch=visit.branch, currency=terms.currency, occurred_at=allocation.created_at,
+        business, branch=visit.branch, currency=currency, occurred_at=allocation.created_at,
         kind=kind, amount=allocation.amount, actor_id=allocation.actor_id,
         correlation_id=str(receipt.submission_id),
     ))

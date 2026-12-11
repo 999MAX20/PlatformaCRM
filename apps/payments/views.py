@@ -1,5 +1,8 @@
+from decimal import Decimal
+
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
+from rest_framework import serializers
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.pagination import PageNumberPagination
@@ -15,6 +18,7 @@ from .selectors import appointment_payments, filter_payments, payment_business, 
 from .serializers import MixedReceiptSerializer, PaymentOptionQuerySerializer, PaymentQuerySerializer, PaymentSerializer, PaymentWriteSerializer
 from .serializers import VisitCalculationConfirmSerializer, VisitCalculationQuerySerializer
 from .services import record_payment
+from .standalone_advances import advance_options, change_advance
 from .visit_calculations import confirm_visit_calculation, read_visit_calculation, visit_debt
 
 
@@ -22,6 +26,21 @@ class PaymentPagination(PageNumberPagination):
     page_size = 20
     page_size_query_param = "page_size"
     max_page_size = 100
+
+
+class StandaloneAdvanceInput(VisitCalculationQuerySerializer):
+    allocation = serializers.IntegerField(min_value=1, required=False)
+    receipt = serializers.IntegerField(min_value=1, required=False)
+    amount = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"), required=False)
+    expected_debt = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal(0), required=False)
+    expected_available = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal(0), required=False)
+    basis = serializers.CharField(max_length=500)
+
+    def validate(self, data):
+        fields = {"receipt", "amount", "expected_debt", "expected_available"}
+        if ("allocation" in data and fields & data.keys()) or ("allocation" not in data and fields - data.keys()):
+            raise ValidationError("Provide either an allocation to reverse or an advance and both balances.")
+        return data
 
 
 class PaymentViewSet(GenericViewSet):
@@ -121,3 +140,20 @@ class PaymentViewSet(GenericViewSet):
         serializer.is_valid(raise_exception=True)
         remaining = visit_debt(request.user, **serializer.validated_data)
         return Response({"remaining": remaining}, headers={"Cache-Control": "no-store, private"})
+
+    @action(detail=False, methods=["get", "post"], url_path="standalone-advance")
+    def standalone_advance(self, request):
+        headers = {"Cache-Control": "no-store, private"}
+        if request.method == "GET":
+            serializer = VisitCalculationQuerySerializer(data=request.query_params)
+            serializer.is_valid(raise_exception=True)
+            return Response(advance_options(request.user, **serializer.validated_data), headers=headers)
+        serializer = StandaloneAdvanceInput(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        business, appointment = data.pop("business_id"), data.pop("appointment_id")
+        key = request.headers.get("Idempotency-Key")
+        if not key:
+            raise ValidationError({"idempotency_key": "This header is required."})
+        result = change_advance(request.user, business, appointment, key=key, data=data)
+        return Response(result.data, status=200 if result.replayed else 201, headers=headers)

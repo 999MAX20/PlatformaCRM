@@ -31,9 +31,14 @@ export class AppointmentPaymentsUnavailable extends Error {}
 
 type VisitCalculationLine = { procedure_id: string; service_id: number; name: string };
 type VisitCalculationScope = { business: number; appointment: number };
+export type StandaloneAdvanceCommand = { allocation: number; basis: string } |
+  { receipt: number; amount: string; expected_debt: string; expected_available: string; basis: string };
+type StandaloneAdvanceOptions = { remaining: string | null;
+  receipts: { id: number; available: string; occurred_at: string }[];
+  reversible: { id: number; receipt: number; amount: string }[] };
 type ConfirmedVisitBalance = {
   source_version: number; currency: string; total: string;
-  paid: string | null; remaining: string | null; overpaid?: string | null;
+  paid: string | null; remaining: string | null; overpaid?: string | null; applied_advance?: string | null;
 };
 export type VisitCalculation =
   | { state: "unavailable" }
@@ -44,6 +49,11 @@ export type VisitCalculation =
 
 const path = "/api/client-payments/";
 export const paymentsApi = {
+  standaloneAdvanceOptions: async (params: VisitCalculationScope, signal?: AbortSignal) =>
+    (await apiClient.get<StandaloneAdvanceOptions>(`${path}standalone-advance/`, { params, signal })).data,
+  changeStandaloneAdvance: async (scope: VisitCalculationScope, command: StandaloneAdvanceCommand, key: string) =>
+    (await apiClient.post(`${path}standalone-advance/`, { ...scope, ...command },
+      { headers: { "Idempotency-Key": key } })).data,
   visitDebt: async (params: VisitCalculationScope, signal?: AbortSignal) =>
     (await apiClient.get<{ remaining: string | null }>(`${path}visit-debt/`, { params, signal })).data,
   document: async (business: number, payment: number, language: string) =>
