@@ -56,6 +56,6 @@ export function recordWorkspaceParams(params: URLSearchParams, today: string, bu
 
 export function recordReturnPath(value: unknown) {
   return typeof value === "string" && !/[\r\n\t]/.test(value) &&
-    /^\/app\/(?:appointments|calendar|dashboard|clients(?:\/\d+)?|patients(?:\/\d+(?:\/(?:medical-record|visits|documents|payments|patient-data))?)?)(?:\?[^#]*)?$/.test(value)
+    /^\/app\/(?:appointments|calendar|dashboard|(?:clients|leads|deals)(?:\/\d+)?|patients(?:\/\d+(?:\/(?:medical-record|visits|documents|payments|patient-data))?)?)(?:\?[^#]*)?$/.test(value)
     ? value : "/app/appointments";
 }

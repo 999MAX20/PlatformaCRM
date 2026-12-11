@@ -212,6 +212,8 @@ export function AppointmentWorkspacePage() {
     normalizeAppError(preparationQuery.error).category !== "permission";
   const returnPath = recordReturnPath(location.state?.recordReturnTo);
   const calendarReturn = medical && /^\/app\/(calendar|dashboard)(\?|$)/.test(returnPath);
+  const legacyReturn = /^\/app\/(?:leads|deals)(?:\/|\?|$)/.test(returnPath);
+  const returnLabel = legacyReturn ? "records.legacyTitle" : calendarReturn ? "calendar.card.backToSchedule" : "medical.page.toAppointments";
   const lead = cardQuery.data?.lead || null;
   const tasks = cardQuery.data?.tasks || [];
   const timeline = cardQuery.data?.timeline || [];
@@ -388,7 +390,7 @@ export function AppointmentWorkspacePage() {
     <>
       <ClinicalPageSlots.Provider value={{ save: saveSlot, completion: completionSlot, context: contextSlot, warnings: warningsSlot }}><article className="entity-reference-page appointment-reference-page" data-testid="appointment-reference-page">
         {!documentPage && <nav aria-label={t("common.back")}>
-          <Link className="entity-back platforma-focus-ring" to={patientPath(returnPath)}><ArrowLeft size={18} />{t(calendarReturn ? "calendar.card.backToSchedule" : "medical.page.toAppointments")}</Link>
+          <Link className="entity-back platforma-focus-ring" to={patientPath(returnPath)}><ArrowLeft size={18} />{t(returnLabel)}</Link>
         </nav>}
         <header className="entity-identity">
           {client && !documentPage && <span className="entity-avatar" aria-hidden><UserRound size={22} strokeWidth={1.7} /></span>}
