@@ -192,6 +192,7 @@ export const calendar: Record<string, string> = {
   "calendar.week": "Week",
   "calendar.month": "Month",
   "calendar.newBooking": "New booking",
+  "calendar.bookingSourceUnavailable": "Booking from this conversation is unavailable",
   "calendar.saveAndClose": "Save and close",
   "calendar.createdNotice": "Booking created and added to the calendar.",
   "calendar.quickHoursApplied":

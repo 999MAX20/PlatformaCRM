@@ -6,6 +6,7 @@ import { normalizeAppError } from "../../api/appError";
 import { appointmentsApi, type AppointmentCreatePayload } from "../../api/appointments";
 import { branchesApi } from "../../api/branches";
 import { clientsApi } from "../../api/clients";
+import { inboxApi } from "../../api/inbox";
 import { teamApi } from "../../api/team";
 import { DraftGuard } from "../../components/actions/DraftGuard";
 import { useActionFeedback } from "../../components/actions/useActionFeedback";
@@ -84,15 +85,28 @@ function RecordsListPage() {
   const canCreate = hasPermission(user, business?.id, "appointments", "create");
   const canView = hasPermission(user, business?.id, "appointments", "view");
   const sourceClient = Number(params.get("client")) || undefined;
+  const conversationParam = params.get("conversation");
+  const conversationId = Number(conversationParam);
+  const inboxBooking = dental && conversationParam !== null;
+  const validConversation = Number.isSafeInteger(conversationId) && conversationId > 0;
   const booking = location.state?.taskBooking;
   const taskBooking = booking?.business === business?.id && Number.isSafeInteger(booking?.taskId)
     && booking.taskId > 0 && typeof booking.returnTo === "string"
     && (/^\/app\/tasks(?:\?|$)/.test(booking.returnTo) || booking.returnTo === `/app/tasks/${booking.taskId}`)
     ? booking : null;
   const sourceClientQuery = useQuery({
-    queryKey: ["clients", "record-source", business?.id, user?.id, sourceClient],
-    queryFn: () => clientsApi.get(sourceClient!),
-    enabled: params.get("create") === "1" && (!!params.get("conversation") || !!taskBooking) && !!sourceClient && canCreate && hasPermission(user, business?.id, "clients", "view"),
+    queryKey: ["clients", "record-source", business?.id, user?.id, sourceClient, inboxBooking ? conversationId : undefined],
+    queryFn: async () => {
+      if (inboxBooking) {
+        const context = await inboxApi.getContext(conversationId);
+        if (context.conversation_id !== conversationId || context.business !== business?.id ||
+          !context.actions.book || context.client.data?.id !== sourceClient) return null;
+      }
+      return clientsApi.get(sourceClient!);
+    },
+    enabled: createOpen && (inboxBooking ? validConversation : Boolean(conversationParam || taskBooking)) &&
+      !!sourceClient && canCreate && hasPermission(user, business?.id, "clients", "view"),
+    ...(inboxBooking ? { staleTime: 0, gcTime: 0, refetchOnWindowFocus: false } : {}),
     retry: false,
   });
   const catalog = useCalendarCatalog(business?.id, user?.id, false, false);
@@ -130,6 +144,7 @@ function RecordsListPage() {
   const clearCreateParams = () => setParams(withoutCreateParams);
   const closeCreate = () => {
     if (taskBooking) navigate(taskBooking.returnTo, { replace: true });
+    else if (inboxBooking && validConversation) navigate(`/app/conversations/${conversationId}`, { replace: true });
     else clearCreateParams();
   };
   useEffect(() => {
@@ -177,11 +192,13 @@ function RecordsListPage() {
   const prefill = { service: Number(params.get("service")) || undefined, resource: Number(params.get("resource")) || undefined,
     date: filters.start_from, client: sourceClient, source_conversation: Number(params.get("conversation")) || undefined,
     branch: Number(filters.branch) || undefined };
-  const source = sourceClientQuery.data?.business === business.id ? sourceClientQuery.data : undefined;
+  const source = (!inboxBooking || sourceClientQuery.isFetchedAfterMount) && !sourceClientQuery.error &&
+    sourceClientQuery.data?.business === business.id ? sourceClientQuery.data : undefined;
   const scope = `${business.id}:${user?.id}`;
   const dentalReturn = withoutCreateParams(params).toString();
   const savedBooking = savedDentalBooking?.scope === scope && savedDentalBooking.fromCreate === createOpen
     ? savedDentalBooking.appointment : undefined;
+  const needsInboxSource = unifiedBooking && createOpen && canCreate && inboxBooking && !savedBooking && !source;
   const recordReturnTo = `/app/appointments${dentalReturn ? `?${dentalReturn}` : ""}`;
   return <CrmListWorkspace title={t("appointments.title")} testId="records-workspace" busy={records.isFetching}>
     {!isEmptyWorkspace && <RecordsToolbar params={params} setParams={setParams} today={today} dental={dental} filters={filters} summary={records.data?.summary} periodOpen={periodOpen} setPeriodOpen={setPeriodOpen}
@@ -207,8 +224,13 @@ function RecordsListPage() {
         <CrmPagination compact shown={records.data.results.length} total={records.data.count} page={Number(filters.page)} pageSize={Number(filters.page_size)} onPageChange={page => update("page", String(page))} onPageSizeChange={size => update("page_size", String(size))} previousLabel={t("pagination.previous")} nextLabel={t("pagination.next")} />
       </> : <RecordsEmptyState businessId={business.id} userId={user?.id} filtered={filtered} singleDay={!!filters.start_from && (!params.get("to") || params.get("to") === filters.start_from)} canCreate={canCreate}
         onCreate={() => update("create", "1")} onChooseDate={() => setPeriodOpen(true)} onReset={() => setParams(current => resetRecordFilters(current, today))} />}
-    {unifiedBooking && (savedBooking ? canView : createOpen && canCreate) && <CalendarAppointmentDialog key={scope} business={business}
-      visit={savedBooking ? { appointment: savedBooking } : { prefill, client: source }}
+    {needsInboxSource && <Modal open title={t("calendar.newBooking")} onClose={closeCreate}>
+      {sourceClientQuery.isFetching ? <LoadingState /> : sourceClientQuery.error
+        ? <ErrorState inFlow error={sourceClientQuery.error} onReadRetry={sourceClientQuery.refetch} retrying={sourceClientQuery.isFetching} />
+        : <EmptyState title={t("calendar.bookingSourceUnavailable")} />}
+    </Modal>}
+    {unifiedBooking && !needsInboxSource && (savedBooking ? canView : createOpen && canCreate) && <CalendarAppointmentDialog key={scope} business={business}
+      visit={savedBooking ? { appointment: savedBooking } : { prefill, client: source, fixedClient: inboxBooking }}
       close={createOpen ? closeCreate : () => setSavedDentalBooking(null)}
       onSaved={appointment => setSavedDentalBooking({ scope, appointment, fromCreate: true })}
       recordReturnTo={recordReturnTo} />}

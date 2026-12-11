@@ -192,6 +192,7 @@ export const calendar: Record<string, string> = {
   "calendar.week": "Апта",
   "calendar.month": "Ай",
   "calendar.newBooking": "Жаңа жазба",
+  "calendar.bookingSourceUnavailable": "Бұл диалогтан қабылдауға жазылу қолжетімсіз",
   "calendar.saveAndClose": "Сақтау және жабу",
   "calendar.createdNotice": "Жазба жасалып, күнтізбеде пайда болды.",
   "calendar.quickHoursApplied":
