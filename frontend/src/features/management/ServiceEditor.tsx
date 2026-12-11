@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { managementApi, type ManagementCatalog, type ManagementService, type ServiceFormInput } from "../../api/management";
+import { CustomEntityFields } from "../../components/crm/CustomEntityFields";
 import { Input } from "../../components/ui/Input";
 import { Textarea } from "../../components/ui/Textarea";
 import { useI18n } from "../../lib/i18n";
@@ -17,13 +18,20 @@ export function ServiceEditor({ data, business, item, selectedBranch, onClose }:
   const [duration, setDuration] = useState(String(item?.duration_minutes || 30));
   const [price, setPrice] = useState(item?.price_from ?? "");
   const [requiresRoom, setRequiresRoom] = useState(item?.requires_room || false);
+  const [fieldsDirty, setFieldsDirty] = useState(false);
+  const [fieldsPending, setFieldsPending] = useState(false);
   const branches = data.branches.filter(branch => !branch.archived_at && branch.can_manage);
   const [locations, setLocations] = useState<ServiceFormInput["locations"]>(() => item ? data.offers.filter(offer => offer.service === item.id && offer.is_active).map(offer => ({
     branch: offer.branch, specialist_ids: data.assignments.filter(link => link.branch === offer.branch && link.is_active && link.service_ids.includes(item.id)).map(link => link.resource),
     room_ids: data.room_options.filter(link => link.service_id === item.id && link.branch_id === offer.branch).map(link => link.resource_id),
   })) : (selectedBranch || branches.length === 1 ? [{ branch: selectedBranch || branches[0].id, specialist_ids: [], room_ids: [] }] : []));
   const update = (branch: Id, patch: Partial<ServiceFormInput["locations"][number]>) => setLocations(current => current.map(row => row.branch === branch ? { ...row, ...patch } : row));
-  return <FormShell title={t(item ? "management.editService" : "management.addService")} onClose={onClose} save={() => managementApi.service({ business, id: item?.id, is_active: active, name, description, duration_minutes: Number(duration), price_from: price === "" ? null : price, requires_room: requiresRoom, locations })}>
+  const customFields = item && <CustomEntityFields key={item.id} business={business} kind="service" id={item.id}
+    onDirtyChange={setFieldsDirty} onPendingChange={setFieldsPending} />;
+
+  return <FormShell title={t(item ? "management.editService" : "management.addService")} onClose={onClose}
+    afterForm={customFields} dirty={fieldsDirty} externalPending={fieldsPending} canSubmit={!fieldsDirty}
+    save={() => managementApi.service({ business, id: item?.id, is_active: active, name, description, duration_minutes: Number(duration), price_from: price === "" ? null : price, requires_room: requiresRoom, locations })}>
     <Input label={t("management.name")} required maxLength={255} value={name} onChange={event => setName(event.target.value)} />
     <div className="grid min-w-0 gap-4 sm:grid-cols-2">
       <Input label={t("management.duration")} type="number" min={1} max={1440} required value={duration} onChange={event => setDuration(event.target.value)} />

@@ -18,8 +18,9 @@ export function useCustomFieldContext(business: Id, kind: CustomFieldEntityType,
     }, enabled: enabled && !!business && hasPermission(user, business, "settings", "view") });
 }
 
-export function CustomEntityFields({ business, kind, id, readOnly, onDirtyChange }: {
+export function CustomEntityFields({ business, kind, id, readOnly, onDirtyChange, onPendingChange }: {
   business: Id; kind: CustomFieldEntityType; id: Id; readOnly?: boolean; onDirtyChange?: (dirty: boolean) => void;
+  onPendingChange?: (pending: boolean) => void;
 }) {
   const query = useCustomFieldContext(business, kind, [id]); const { t } = useI18n();
   if (query.isLoading) return <LoadingState />;
@@ -28,5 +29,5 @@ export function CustomEntityFields({ business, kind, id, readOnly, onDirtyChange
     definition, value: query.data?.values.find(value => value.definition === definition.id && value.entity_id === String(id)) || null,
     can_edit: !!query.data?.editable_entities[String(id)] && !!query.data.editable_fields.includes(definition.id),
   }));
-  return <CustomFieldsEditor fields={fields} businessId={business} entity={{ type: kind, id }} readOnly={readOnly} onDirtyChange={onDirtyChange} />;
+  return <CustomFieldsEditor fields={fields} businessId={business} entity={{ type: kind, id }} readOnly={readOnly} onDirtyChange={onDirtyChange} onPendingChange={onPendingChange} />;
 }

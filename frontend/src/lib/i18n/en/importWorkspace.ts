@@ -142,6 +142,7 @@ export const importWorkspace: Record<string, string> = {
   "importWorkspace.contains": "Contains",
   "importWorkspace.applyFilter": "Apply filter",
   "importWorkspace.resetFilter": "Reset filter",
+  "importWorkspace.exportCsv": "Export CSV",
   "importWorkspace.exportAll": "Export all records with fields",
   "importWorkspace.exportFailed": "Export failed. Request it again.",
   "importWorkspace.download": "Download CSV",
