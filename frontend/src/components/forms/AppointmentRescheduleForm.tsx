@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { appointmentsApi, type AppointmentReschedulePayload } from "../../api/appointments";
+import { normalizeAppError } from "../../api/appError";
 import { dateInTimeZone, todayInTimeZone } from "../../lib/format";
 import { refreshAppointmentQueries } from "../../lib/appointmentCache";
 import { useI18n } from "../../lib/i18n";
@@ -55,6 +56,7 @@ export function AppointmentRescheduleForm({
   const saving = useRef(false);
   const [reason, setReason] = useState("");
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [refreshRequired, setRefreshRequired] = useState(false);
   useEffect(() => {
     onDirtyChange?.(date !== initialDate || resource !== (appointment.resource ? String(appointment.resource) : "") || !!chosenSlot || !!reason || useServiceDuration || String(branch.branchId || "") !== String(appointment.branch || ""));
     return () => onDirtyChange?.(false);
@@ -114,7 +116,7 @@ export function AppointmentRescheduleForm({
       className="space-y-4"
       onSubmit={async (event) => {
         event.preventDefault();
-        if (!canReschedule || saving.current || isSubmitting || refreshing) return;
+        if (!canReschedule || saving.current || isSubmitting || refreshing || refreshRequired) return;
         if (!branch.ready || !resource || !selectedSlot || slots.isError) {
           setSubmitError(t("appointment.selectSlotError"));
           return;
@@ -132,6 +134,8 @@ export function AppointmentRescheduleForm({
             reason: reason.trim(),
           });
         } catch (error) {
+          const { category } = normalizeAppError(error);
+          setRefreshRequired(["conflict", "offline", "temporary", "internal"].includes(category));
           setSubmitError(getRecoverableMessage(error));
         } finally {
           saving.current = false;
@@ -172,7 +176,7 @@ export function AppointmentRescheduleForm({
       </div>
       {serviceId !== null && <label className="flex min-h-11 items-center gap-2 text-sm">
         <input type="checkbox" checked={useServiceDuration} disabled={isSubmitting || !canReschedule}
-          onChange={event => { setUseServiceDuration(event.target.checked); setSlot(""); setSubmitError(null); }} />
+          onChange={event => { setUseServiceDuration(event.target.checked); setSlot(""); if (!refreshRequired) setSubmitError(null); }} />
         {t("appointments.useServiceDuration")}
       </label>}
       {slots.isLoading ? <LoadingState /> : null}
@@ -188,6 +192,7 @@ export function AppointmentRescheduleForm({
       <Textarea label={t("appointments.rescheduleReason")} value={reason} onChange={(event) => setReason(event.target.value)} placeholder={t("appointments.rescheduleReasonPlaceholder")} />
       {submitError || slots.error ? (
         <ErrorState
+          inFlow
           message={submitError || getRecoverableMessage(slots.error)}
           action={<Button type="button" variant="secondary" isLoading={refreshing} onClick={async () => {
             setRefreshing(true);
@@ -201,6 +206,7 @@ export function AppointmentRescheduleForm({
               setExpectedVersion(current.updated_at);
               setUseServiceDuration(false);
               setSlot("");
+              setRefreshRequired(false);
               setSubmitError(null);
             } catch (error) {
               setSubmitError(getRecoverableMessage(error));
@@ -214,7 +220,7 @@ export function AppointmentRescheduleForm({
         <Button type="button" variant="secondary" disabled={isSubmitting} onClick={onCancel}>
           {t("common.cancel")}
         </Button>
-        <Button data-testid="appointment-reschedule-submit" type="submit" isLoading={isSubmitting} disabled={!canReschedule || refreshing || !branch.ready || !selectedSlot || !resource || slots.isError}>
+        <Button data-testid="appointment-reschedule-submit" type="submit" isLoading={isSubmitting} disabled={!canReschedule || refreshing || refreshRequired || !branch.ready || !selectedSlot || !resource || slots.isError}>
           {t("appointments.reschedule")}
         </Button>
       </div>

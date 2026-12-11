@@ -287,11 +287,6 @@ export function AppointmentWorkspacePage() {
       notifySuccess(t("appointments.rescheduledNotice"));
       await invalidateAppointment(updated);
     },
-    onError: (error) =>
-      notifyError(error, {
-        actionLabel: t("common.refresh"),
-        retry: () => invalidateAppointment(),
-      }),
   });
 
   async function requestReasonAction(status: Appointment["status"]) {

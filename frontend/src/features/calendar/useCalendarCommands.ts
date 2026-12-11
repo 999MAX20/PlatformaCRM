@@ -134,11 +134,6 @@ export function useCalendarCommands({
       setRescheduleTarget(null);
       setNotice(t("appointments.rescheduledNotice"));
     },
-    onError: (error) =>
-      notifyError(error, {
-        actionLabel: t("common.refresh"),
-        retry: () => { setRescheduleTarget(null); return refreshAppointmentData(); },
-      }),
   });
   const archiveMutation = useMutation({
     mutationFn: ({ id, reason }: { id: number; reason: string }) =>
