@@ -21,6 +21,7 @@ export function CalendarAppointmentPayments({ appointment, client, userId, timeZ
 }) {
   const { t, language } = useI18n();
   const { business } = useActiveBusiness();
+  const manualFinance = business?.id === appointment.business && isManualDentalFinance(business);
   const [page, setPage] = useState(1);
   const [calculationEditing, setCalculationEditing] = useState(false);
   const [editor, setEditor] = useState<{ kind: "receipt"; amount?: string; preparation?: PaymentPreparation } | { kind: "refund"; payment: Payment } | null>(null);
@@ -93,11 +94,11 @@ export function CalendarAppointmentPayments({ appointment, client, userId, timeZ
         </>}
     </div>
     {editor && <PaymentForm businessId={appointment.business} currency={editor.kind === "receipt" ? currency : editor.payment.currency}
-      inline={editor.kind === "receipt" && Boolean(business && business.id === appointment.business && isManualDentalFinance(business))}
+      inline={editor.kind === "receipt" && manualFinance}
       preparation={editor.kind === "receipt" ? editor.preparation : undefined}
       original={editor.kind === "refund" ? editor.payment : undefined} initialAmount={editor.kind === "receipt" ? editor.amount : undefined}
       initialClient={{ id: client.id, label: client.full_name }} fixedAppointment={{ id: appointment.id, label: appointment.service_name || t("medical.page.encounter") }}
-      visitBalance={editor.kind === "receipt" ? calculated?.remaining : undefined}
+      visitBalance={editor.kind === "receipt" && manualFinance ? calculated?.remaining : undefined}
       canLinkDeal={false} canLinkAppointment={false} allowMixedReceipt={dental && appointment.status === "completed" && !appointment.visit_plan} onClose={() => {
         if (editor.kind === "receipt" && editor.preparation) onPreparationUsed?.();
         setEditor(null);
