@@ -11,10 +11,10 @@ export type CashShift = {
   expected_amount: string; counted_amount: string | null; difference: string | null; reason: string; currency: string;
 };
 type CashCandidate = { id: Id; kind: "receipt" | "refund"; amount: string; occurred_at: string };
-export type CashShiftDetails = CashShift & { candidate_payments: CashCandidate[]; can_post_expense: boolean;
-  posted_expenses: { id: Id; title: string; amount: string }[] };
+type CashShiftExpensePage = { posted_expenses: { id: Id; title: string; amount: string }[]; expenses_before: Id | null };
+export type CashShiftDetails = CashShift & CashShiftExpensePage & { candidate_payments: CashCandidate[]; can_post_expense: boolean };
 type CashBranch = { id: Id; name: string };
-export const shiftReportAmountFields = ["opening_amount", "expected_amount", "counted_amount", "difference"] as const;
+export const shiftReportAmountFields = ["opening_amount", "expenses", "expected_amount", "counted_amount", "difference"] as const;
 type CashShiftReport = {
   state: "ready"; revision: string; count: number; uncounted: number;
   totals: Record<typeof shiftReportAmountFields[number], string | null>;
@@ -61,6 +61,8 @@ export const cashShiftsApi = {
   },
   detail: async (business: Id, id: Id, signal?: AbortSignal) =>
     (await apiClient.get<CashShiftDetails>(`${root}${id}/`, { params: { business }, signal })).data,
+  expenses: async (business: Id, id: Id, revision: number, before: Id) =>
+    (await apiClient.get<CashShiftExpensePage>(`${root}${id}/expenses/`, { params: { business, revision, before } })).data,
   command: async (business: Id, command: CashShiftCommand, key: string) => {
     const { action, ...fields } = command;
     const options = { headers: { "Idempotency-Key": key } };

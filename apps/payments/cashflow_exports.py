@@ -22,6 +22,7 @@ CONTEXT_FIELDS = ("start", "end", "coverage", "currency")
 FIELDS = ("id", "payment", "kind", "amount", "branch", "method", "group", "source_date", "posting_date", "client",
           "doctor_id", "doctor_name", "fiscal_status")
 REGISTRAR_FIELDS = ("registrar_id", "registrar_name")
+EXPENSE_FIELDS = ("expense", "expense_shift")
 
 
 def can_view_cashflow_registrar(actor, business):
@@ -31,6 +32,8 @@ def can_view_cashflow_registrar(actor, business):
 def cashflow_export(payload, *, show_registrar, export_format, group, language):
     fields = FIELDS + (REGISTRAR_FIELDS if show_registrar else ())
     totals = payload["totals"] if group is None else next(row for row in payload["groups"] if row["date"] == group)
+    if "expenses" in totals:
+        fields += EXPENSE_FIELDS
     if export_format == "xlsx":
         return _xlsx(payload, fields, group, totals)
     if export_format == "pdf":
@@ -51,7 +54,7 @@ def _csv(payload, fields, *, bom=False):
     writer.writerow([*CONTEXT_FIELDS, *fields])
     for row in payload["rows"]:
         writer.writerow([*(payload[key] for key in CONTEXT_FIELDS), *(
-            Decimal(row[key]) if key == "amount" else safe_csv_cell(row[key]) for key in fields
+            Decimal(row[key]) if key == "amount" else safe_csv_cell(row.get(key)) for key in fields
         )])
     response = HttpResponse(buffer.getvalue(), content_type="text/csv; charset=utf-8")
     response["Content-Disposition"] = 'attachment; filename="finance-cashflow.csv"'
@@ -85,6 +88,8 @@ def export_cashflow_job(business, actor, parameters):
     payload = {"start": start.isoformat(), "end": end.isoformat(), "coverage": CONFIRMED_COVERAGE,
                "currency": business.currency, "rows": rows()}
     fields = FIELDS + (REGISTRAR_FIELDS if show_registrar else ())
+    if selection.filter(kind=EXPENSE).exists():
+        fields += EXPENSE_FIELDS
     response = _csv(payload, fields, bom=True)
     return response, {
         **cashflow_totals(amounts[Payment.Kinds.RECEIPT], amounts[Payment.Kinds.REFUND], amounts[EXPENSE]),
@@ -130,7 +135,7 @@ def _xlsx(payload, fields, group, totals):
     for row in payload["rows"]:
         cells = []
         for field in fields:
-            value = row[field]
+            value = row.get(field)
             if field == "amount":
                 cell = xlsx_amount_cell(movements, value)
             else:

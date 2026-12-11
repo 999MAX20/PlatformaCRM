@@ -204,6 +204,21 @@ class VisitCalculationTests(TestCase):
         self.assertEqual(self.client.get(debt_url, self.params).status_code, 403)
         self.assertEqual(self.client.post(receipt_url, receipt, format="json").status_code, 403)
 
+    def test_mixed_standalone_receipt_rejects_overpayment_without_a_client_balance(self):
+        self.business.financial_source_mode = "manual"
+        self.business.save(update_fields=["financial_source_mode"])
+        amounts = [{"procedure_id": row["procedure_id"], "amount": amount}
+                   for row, amount in zip(self.payload["amounts"], ("60000.00", "40000.00"), strict=True)]
+        self.assertEqual(self.client.post(self.url, self.payload | {"amounts": amounts}, format="json").status_code, 200)
+        payload = self.params | {"client": self.patient_client.pk, "currency": "KZT", "submission_id": str(uuid4()),
+            "occurred_at": timezone.now().isoformat(), "payments": [
+                {"method": "cash", "amount": "70000.00"}, {"method": "card", "amount": "40000.00"},
+            ]}
+        reply = self.client.post("/api/client-payments/mixed-receipt/", payload, format="json")
+        self.assertEqual(reply.status_code, 400, reply.data)
+        self.assertFalse(Payment.objects.exists())
+        self.assertEqual(self.client.get("/api/client-payments/visit-debt/", self.params).data, {"remaining": "100000.00"})
+
     def test_mixed_confirmed_receipt_preserves_one_charge_and_correct_visit_debt(self):
         self.business.financial_source_mode = "manual"
         self.business.save(update_fields=["financial_source_mode"])

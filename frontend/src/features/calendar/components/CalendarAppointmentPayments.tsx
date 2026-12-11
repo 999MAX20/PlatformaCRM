@@ -97,6 +97,7 @@ export function CalendarAppointmentPayments({ appointment, client, userId, timeZ
       preparation={editor.kind === "receipt" ? editor.preparation : undefined}
       original={editor.kind === "refund" ? editor.payment : undefined} initialAmount={editor.kind === "receipt" ? editor.amount : undefined}
       initialClient={{ id: client.id, label: client.full_name }} fixedAppointment={{ id: appointment.id, label: appointment.service_name || t("medical.page.encounter") }}
+      visitBalance={editor.kind === "receipt" ? calculated?.remaining : undefined}
       canLinkDeal={false} canLinkAppointment={false} allowMixedReceipt={dental && appointment.status === "completed" && !appointment.visit_plan} onClose={() => {
         if (editor.kind === "receipt" && editor.preparation) onPreparationUsed?.();
         setEditor(null);

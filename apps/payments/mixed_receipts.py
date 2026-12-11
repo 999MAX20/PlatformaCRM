@@ -1,4 +1,5 @@
 """Record multiple means of payment that the cashier has already received."""
+from decimal import Decimal
 from uuid import uuid5
 
 from django.db import transaction
@@ -44,6 +45,11 @@ def record_mixed_receipt(*, actor, data):
         raise InvalidTransition("Select a completed standalone dental visit or an active payment plan.")
 
     def post_rows():
+        if plan is None and business.financial_source_mode == "manual":
+            from .visit_calculations import assert_visit_receipt_amount
+
+            amount = sum((row["amount"] for row in data["payments"]), Decimal("0.00"))
+            assert_visit_receipt_amount(actor, business, visit, amount, require_balance=True)
         common = {key: value for key, value in data.items() if key not in {"payments", "submission_id"}}
         payment_ids = []
         changed = False

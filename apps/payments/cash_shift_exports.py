@@ -95,11 +95,11 @@ def _xlsx(business, filters, rows, snapshot, fields):
 
 PDF_LABELS = {
     "ru": ("Кассовые смены", "Суммы по сменам", "Без пересчёта", "Смена и касса", "Открыта",
-           "Начальный", "Ожидаемый", "Фактический", "Расхождение"),
+           "Начальный", "Расходы", "Ожидаемый", "Фактический", "Расхождение"),
     "kk": ("Касса ауысымдары", "Ауысымдар бойынша сомалар", "Саналмаған", "Ауысым және касса", "Ашылды",
-           "Бастапқы", "Күтілетін", "Нақты", "Айырма"),
+           "Бастапқы", "Шығыстар", "Күтілетін", "Нақты", "Айырма"),
     "en": ("Cash shifts", "Shift totals", "Not counted", "Shift and register", "Opened",
-           "Opening", "Expected", "Counted", "Difference"),
+           "Opening", "Expenses", "Expected", "Counted", "Difference"),
 }
 
 
@@ -135,7 +135,7 @@ def _pdf(business, filters, rows, snapshot, opener, language):
         source = f'#{row["id"]} · {_line(row["register"])}<br/>{_line(row["branch"])}'
         opened = datetime.fromisoformat(row["opened_at"]).strftime("%Y-%m-%d %H:%M")
         cells.append([Paragraph(source, regular), Paragraph(opened, regular), *amounts(row)])
-    table = LongTable(cells, colWidths=[width * mm for width in (61, 45, 39, 39, 39, 39)], repeatRows=2)
+    table = LongTable(cells, colWidths=[width * mm for width in (54, 40, 34, 34, 34, 34, 34)], repeatRows=2)
     table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E7F2EE")),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),

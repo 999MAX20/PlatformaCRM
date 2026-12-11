@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
@@ -11,6 +12,7 @@ from apps.branches.access import accessible_branches
 from apps.businesses.access import Actions, Resources, can
 from apps.businesses.models import RolePermission
 from apps.core.audit import write_audit_log
+from apps.core.domain_errors import InvalidTransition
 from apps.core.idempotency import run_idempotent_crm_command
 from apps.core.models import AuditLog
 from apps.procurement.views import StrictSerializer
@@ -67,6 +69,10 @@ class OpenShiftInput(CashScope):
 
 class ShiftRevision(CashScope):
     revision = serializers.IntegerField(min_value=1)
+
+
+class CashExpensePage(ShiftRevision):
+    before = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
 
 
 class CashLinkInput(ShiftRevision):
@@ -177,12 +183,29 @@ class CashShiftViewSet(viewsets.GenericViewSet):
         return Response(cash_shifts.shift_data(shift) | {
             "candidate_payments": [{**row, "amount": str(row["amount"])} for row in candidates[:50]]
             if shift.state == CashShift.States.OPEN else [],
-            "posted_expenses": [{**row, "amount": str(row["amount"])} for row in shift.posted_expenses.filter(
-                business=business, branch=shift.register.branch, cash_register=shift.register,
-            ).order_by("-pk").values("id", "title", "amount")[:50]],
+            **self.expense_page(shift, business),
             "can_post_expense": business.financial_source_mode == "manual" and
             can(actor, business, Resources.PAYMENTS, Actions.POST_EXPENSE).scope == "business",
         }, headers={"Cache-Control": "private, no-store"})
+
+    @staticmethod
+    def expense_page(shift, business, before=None):
+        expenses = shift.posted_expenses.filter(business=business, branch=shift.register.branch,
+                                              cash_register=shift.register)
+        if before is not None:
+            expenses = expenses.filter(pk__lt=before)
+        page = list(expenses.order_by("-pk").values("id", "title", "amount")[:51])
+        return {"posted_expenses": [{**row, "amount": str(row["amount"])} for row in page[:50]],
+                "expenses_before": page[49]["id"] if len(page) > 50 else None}
+
+    @action(detail=True, methods=["get"])
+    @transaction.atomic
+    def expenses(self, request, pk=None):
+        actor, business, data = self.context(CashExpensePage)
+        shift = get_object_or_404(cash_shifts.shifts_for(actor, business).select_for_update(of=("self",)), pk=pk)
+        if shift.revision != data["revision"]:
+            raise InvalidTransition("The cash shift has changed. Reload it before viewing more expenses.")
+        return Response(self.expense_page(shift, business, data["before"]), headers={"Cache-Control": "private, no-store"})
 
     @action(detail=False, methods=["post"])
     def register(self, request):

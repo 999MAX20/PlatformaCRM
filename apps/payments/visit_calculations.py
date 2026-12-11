@@ -115,6 +115,20 @@ def visit_debt(actor, business_id, appointment_id):
     return balance["remaining"]
 
 
+def assert_visit_receipt_amount(actor, business, visit, amount, *, expected=None, require_balance=False):
+    """Validate a standalone manual visit receipt under the caller's Business lock."""
+    if not require_balance and expected is None:
+        if business.financial_source_mode != "manual" or business.currency != "KZT" or not _eligible_visit(visit):
+            return
+        if not VisitCalculation.objects.filter(appointment=visit).exists() and _booked_charge(visit) is None:
+            return
+    remaining = visit_debt(actor, business.pk, visit.pk)
+    if remaining is None or (expected is not None and Decimal(remaining) != expected):
+        raise InvalidTransition("The visit debt changed. Review the current balance.")
+    if amount > Decimal(remaining):
+        raise ValidationError({"amount": "Payment exceeds the visit debt."})
+
+
 @transaction.atomic
 def read_visit_calculation(*, actor, business_id, appointment_id):
     business, visit, candidate = _scope(actor, business_id, appointment_id)

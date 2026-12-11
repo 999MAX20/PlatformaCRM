@@ -232,7 +232,7 @@ class CashShiftTests(TestCase):
                    "opened_from": day, "opened_to": day}
         preview = self.history_preview(**filters)
         snapshot = preview["export"]
-        expected = {"opening_amount": "560.00", "expected_amount": "560.00",
+        expected = {"opening_amount": "560.00", "expenses": "0.00", "expected_amount": "560.00",
                     "counted_amount": "509.00", "difference": "-1.00"}
         self.assertEqual((len(preview["shifts"]), snapshot["count"], snapshot["uncounted"]), (50, 52, 1))
         self.assertEqual(snapshot["totals"], expected)
@@ -283,6 +283,80 @@ class CashShiftTests(TestCase):
         self.assertNotIn("Content-Disposition", denied)
         self.assertFalse(Payment.objects.exists())
         self.assertFalse(FinancialEvent.objects.exists())
+
+    def test_fifty_one_expenses_have_full_shift_totals_and_stable_ids_in_all_dcs_exports(self):
+        from openpyxl import load_workbook
+        from pypdf import PdfReader
+        from .finance_expense_models import ExpenseCategory
+        from .finance_expenses import post_cash_expense
+
+        self.business.financial_source_mode = "manual"
+        self.business.save(update_fields=["financial_source_mode"])
+        category = ExpenseCategory.objects.create(business=self.business, name="Materials", name_key="materials")
+        main = self.open(count="1000.00")
+        second_register = CashRegister.objects.create(branch=self.main, name="Second drawer")
+        other = self.command(register_id=second_register.pk, opening_amount="100.00", expected=201)
+        by_shift = {main["id"]: set(), other["id"]: set()}
+        for shift_id, count, amount in ((main["id"], 51, "2.50"), (other["id"], 1, "9.00")):
+            for index in range(count):
+                expense = post_cash_expense(self.owner, self.business, shift=shift_id, revision=index + 1,
+                    category=category.pk, title=f"Supplies {index}", amount=Decimal(amount), evidence="Synthetic")
+                by_shift[shift_id].add(expense.data["id"])
+        self.command(f'{main["id"]}/count/', revision=52, counted_amount="872.50")
+        self.command(f'{other["id"]}/count/', revision=2, counted_amount="91.00")
+
+        detail_url = f'{self.root}{main["id"]}/'
+        first_page = self.client.get(detail_url, self.scope).data
+        self.assertEqual(first_page["expenses"], "127.50")
+        self.assertEqual(len(first_page["posted_expenses"]), 50)
+        cursor = {"before": first_page["expenses_before"], "revision": first_page["revision"]}
+        last_page = self.client.get(detail_url + "expenses/", self.scope | cursor)
+        self.assertEqual(last_page.status_code, 200)
+        self.assertIsNone(last_page.data["expenses_before"])
+        self.assertEqual(len(last_page.data["posted_expenses"]), 1)
+        self.assertEqual({row["id"] for row in first_page["posted_expenses"] + last_page.data["posted_expenses"]},
+                         by_shift[main["id"]])
+        self.assertEqual(self.client.get(detail_url + "expenses/", self.scope | cursor | {"revision": 1}).status_code, 409)
+
+        history = self.history_preview(branch_id=self.main.pk)
+        self.assertEqual(history["export"]["totals"]["expenses"], "136.50")
+        shift_scope = self.scope | {"branch_id": self.main.pk, "revision": history["export"]["revision"]}
+        shift_csv = self.client.get(self.root + "export/", shift_scope | {"export_format": "csv"})
+        self.assertEqual({row["id"]: row["expenses"] for row in self.read_csv(shift_csv)},
+                         {str(main["id"]): "127.50", str(other["id"]): "9.00"})
+        shift_pdf = self.client.get(self.root + "export/", shift_scope | {"export_format": "pdf"})
+        self.assertIn("127.50", " ".join(page.extract_text() for page in PdfReader(BytesIO(shift_pdf.content)).pages))
+        shift_xlsx = self.client.get(self.root + "export/", shift_scope | {"export_format": "xlsx"})
+        with BytesIO(shift_xlsx.content) as data:
+            book = load_workbook(data, read_only=True)
+            self.assertEqual(dict(book["Summary"].values)["expenses"], 136.50)
+            book.close()
+
+        endpoint = "/api/analytics/reports/cashflow/"
+        day = timezone.localdate(timezone=ZoneInfo(self.business.timezone))
+        scope = self.scope | {"branch": self.main.pk, "start": day, "end": day}
+        report = self.client.get(endpoint, scope)
+        self.assertEqual(report.status_code, 200, report.data)
+        self.assertEqual(report.data["totals"]["expenses"], "136.50")
+        scope["export_revision"] = report.data["revision"]
+        for fmt in ("csv", "xlsx", "pdf"):
+            response = self.client.get(endpoint, scope | {"export_format": fmt, "export_language": "ru"})
+            self.assertEqual(response.status_code, 200)
+            if fmt == "pdf":
+                contents = " ".join(page.extract_text() for page in PdfReader(BytesIO(response.content)).pages)
+                for shift_id, expenses in by_shift.items():
+                    self.assertEqual(contents.count(f"Смена #{shift_id}\n"), len(expenses))
+                continue
+            if fmt == "csv":
+                rows = list(csv.DictReader(StringIO(response.content.decode("utf-8-sig"))))
+            else:
+                book = load_workbook(BytesIO(response.content), read_only=True)
+                header, *items = book["Movements"].values
+                rows = [dict(zip(header, row, strict=True)) for row in items]
+                book.close()
+            self.assertEqual(len(rows), 52)
+            for shift_id, expenses in by_shift.items():
+                self.assertEqual({int(row["expense"]) for row in rows if int(row["expense_shift"]) == shift_id}, expenses)
 
     def test_history_filters_respect_scope_and_preserve_inactive_branch_history(self):
         first = self.open()

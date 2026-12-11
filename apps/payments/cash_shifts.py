@@ -26,8 +26,8 @@ from .selectors import payment_at_branch, payment_business, payment_queryset
 
 
 ZERO = Decimal("0.00")
-SHIFT_REPORT_AMOUNTS = ("opening_amount", "receipts", "refunds", "expected_amount", "counted_amount", "difference")
-SHIFT_REPORT_TOTALS = ("opening_amount", "expected_amount", "counted_amount", "difference")
+SHIFT_REPORT_AMOUNTS = ("opening_amount", "receipts", "refunds", "expenses", "expected_amount", "counted_amount", "difference")
+SHIFT_REPORT_TOTALS = ("opening_amount", "expenses", "expected_amount", "counted_amount", "difference")
 
 
 def cash_business(actor, business_id, action=Actions.VIEW):
@@ -92,7 +92,8 @@ def shift_data(shift):
         "expected_amount": str(expected), "counted_amount": None if shift.counted_amount is None else str(shift.counted_amount),
         "difference": None if shift.counted_amount is None else str(shift.counted_amount - expected),
         "reason": shift.discrepancy_reason, "currency": "KZT",
-    } | ({"expenses": str(expenses)} if expenses else {})
+        "expenses": format(expenses, ".2f"),
+    }
 
 
 def _expense_amount(shift):

@@ -31,13 +31,14 @@ const paymentMethods = ["cash", "card", "transfer", "other"] as const;
 
 export type PaymentPreparation = { amount: string; method: PaymentMethod; note: string; token?: string };
 
-export function PaymentForm({ businessId, currency, initialClient, initialAmount, preparation, fixedAppointment, original, plan, canLinkDeal, canLinkAppointment, allowMixedReceipt = false, inline = false, debtRepayment, advance, onClose, onSaved }: {
+export function PaymentForm({ businessId, currency, initialClient, initialAmount, preparation, fixedAppointment, original, plan, canLinkDeal, canLinkAppointment, allowMixedReceipt = false, inline = false, debtRepayment, visitBalance, advance, onClose, onSaved }: {
   businessId: number; currency: string; initialClient?: PaymentOption; original?: Payment;
   initialAmount?: string;
   preparation?: PaymentPreparation;
   fixedAppointment?: PaymentOption;
   plan?: { id: number; revision: number; total: string; remaining: string; appointments: PaymentOption[] };
   debtRepayment?: { remaining: string; onRefresh: () => void };
+  visitBalance?: string | null;
   advance?: { branches: PaymentOption[] };
   canLinkDeal: boolean; canLinkAppointment: boolean; allowMixedReceipt?: boolean; inline?: boolean; onClose: () => void; onSaved: () => void;
 }) {
@@ -122,6 +123,9 @@ export function PaymentForm({ businessId, currency, initialClient, initialAmount
     if (debtBefore !== null && enteredCents !== null && enteredCents > debtBefore) errors.amount = t("financePilot.debtLimit");
     if (mixed) for (const row of extraPayments) {
       if (!validAmount(row.amount)) errors[row.key] = t("payments.amountInvalid");
+    }
+    if (visitBalance != null && (mixedTotal ?? (enteredCents === null ? 0 : enteredCents / 100)) > Number(visitBalance)) {
+      errors.form = t("financePilot.debtLimit");
     }
     if (original && Number(amount.replace(",", ".")) > Number(original.remaining_amount)) errors.amount = t("payments.refundLimit", { amount: original.remaining_amount, currency: original.currency });
     if (!date || !Number.isFinite(new Date(date).getTime()) || new Date(date).getTime() > Date.now()) errors.date = t("payments.dateInvalid");
