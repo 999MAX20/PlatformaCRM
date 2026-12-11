@@ -1,12 +1,72 @@
 {
-  "schemaVersion": 1,
-  "asOf": "2026-10-21",
+  "schemaVersion": 2,
+  "asOf": "2026-12-11",
   "archivePolicy": "Historical evidence only; excluded from default search. No task or requirement authority.",
+  "externalSpecifications": [
+    {
+      "id": "UNIFIED-SPEC-20261028",
+      "fileName": "PLATFORMA_CRM_MARKET_UNIFIED_TECHNICAL_SPEC.md",
+      "edition": "2026-10-29",
+      "sourceSha256": "a4e1449d1aadfde70346a56033fd28affa3e7edaa54183e1558e45e7bce39659",
+      "appliedScope": "Accepted CRM decisions and criteria from sections 0.6–0.8, 1.2–1.12, 23 and 25–29. Market work is outside the CRM pilot unless separately assigned.",
+      "appliedIn": ["docs/current/roadmap.md", "docs/current/product.md", "docs/current/acceptance.md"]
+    },
+    {
+      "id": "DENTAL-MCS-20261122",
+      "fileName": "PLATFORMA_CRM_DENTAL_TECH_SPEC_v1_3_2026-11-26.md",
+      "edition": "1.3, 2026-11-26",
+      "sourceSha256": "b858a68afc9f8655d0d094d4faf5b40c30a6fed6e8c5b54e5585a9c07c007ac7",
+      "historicalSource": {
+        "fileName": "PLATFORMA_CRM_DENTAL_TECH_SPEC_v1_2_2026-11-22.md",
+        "edition": "1.2, 2026-11-22",
+        "availability": "The original checkout-external file was not found at the recorded desktop location during the 2026-12-11 reconciliation."
+      },
+      "appliedScope": "Section 0 and section 22 of the consolidated edition help locate the already accepted decisions. Keep D01–D12, B01–B28 and M01–M30 on their existing authority and gates. The consolidation grants no new scope or release approval.",
+      "appliedIn": ["docs/current/product.md", "docs/current/crm-modularity-plan.md", "docs/current/dental-entity-pages-reference-spec.md", "docs/testing/task-state/DENTAL-MCS-20261122.md"]
+    },
+    {
+      "id": "FINANCE-MASTER-1.3",
+      "fileName": "Platforma_Finance_KPI_Loyalty_Master_1.3.md",
+      "edition": "1.3",
+      "sourceSha256": "2c2a3b5931acbcb08e7a1fe6e43cd860de516463e08fd9d3f37e484d81737e84",
+      "appliedScope": "Sections I.1, J.1, J.2 and K. Apply recorded owner decisions. Open rates, external sources, financial approvals and target-environment checks retain their individual gates.",
+      "appliedIn": ["docs/current/acceptance.md", "docs/current/product.md", "docs/current/crm.md"]
+    },
+    {
+      "id": "SMART-INVENTORY-1.1",
+      "fileName": "Platforma_Smart_Inventory_TZ_1.1.md",
+      "edition": "1.1",
+      "sourceSha256": "29792e0a23853a54a4ad6f142b11160d34cfaacbb0ac205275b8946061d6c5fc",
+      "appliedScope": "Sections 20–23 supersede conflicting 1.0 receipt requirements. Physical receipt, completeness and suitability for use retain independent checks.",
+      "appliedIn": ["docs/current/crm.md", "docs/current/acceptance.md"]
+    },
+    {
+      "id": "FORMY-CRM",
+      "fileName": "Platforma_Formy_CRM_TZ.md",
+      "edition": "CRM specification, snapshot checked 2026-12-11",
+      "sourceSha256": "f205f9bb2e06ba7a65df6c60404171bea6faad1a84152e2b5390e17247c3cdbd",
+      "appliedScope": "CRM-only scope derived from Buddy & Pulse 2.0. Use the current product contract and later explicit decisions for onboarding, help and learning.",
+      "appliedIn": ["docs/current/voice-assistant.md", "docs/current/ai.md", "docs/current/frontend.md"]
+    }
+  ],
+  "workspaceEvidence": [
+    {"path": "audit/FORM-057.md", "role": "evidence", "relatedDocument": "docs/testing/task-state/DENTAL-MCS-20261122.md"},
+    {"path": "output/full-audit-20261104/report/api-and-jobs.csv", "role": "generated-evidence", "relatedDocument": "docs/testing/comprehensive-audit-20261103/README.md"},
+    {"path": "output/full-audit-20261104/report/role-permission-matrix.csv", "role": "generated-evidence", "relatedDocument": "docs/testing/comprehensive-audit-20261103/README.md"},
+    {"path": "output/full-audit-20261104/report/routes-and-ui.csv", "role": "generated-evidence", "relatedDocument": "docs/testing/comprehensive-audit-20261103/README.md"},
+    {"path": "output/finance-dental-20261208/ACCEPTANCE-MATRIX-113.md", "role": "evidence", "relatedDocument": "docs/current/acceptance.md"}
+  ],
   "documents": [
     {"path": "docs/current/ai-agents-production-spec.md", "role": "contract"},
     {"path": "docs/current/dental-entity-pages-reference-spec.md", "role": "contract"},
-    {"path": "docs/testing/task-state/DENTAL-MCS-20261122.md", "role": "procedure"},
+    {"path": "docs/current/google-sign-in.md", "role": "contract"},
+    {"path": "docs/testing/task-state/DENTAL-MCS-20261122.md", "role": "checkpoint"},
     {"path": "docs/testing/task-state/RELEASE-TEST-INVENTORY.md", "role": "evidence"},
+    {"path": "docs/testing/evidence/google-auth-20261119.md", "role": "evidence"},
+    {"path": "docs/testing/evidence/google-button-design-20261119.md", "role": "evidence"},
+    {"path": "docs/testing/evidence/local-release-20261108.md", "role": "evidence"},
+    {"path": "docs/testing/evidence/ycloud-coexistence-20261109.md", "role": "evidence"},
+    {"path": "docs/testing/evidence/ycloud-visit-confirmation-20261130.md", "role": "evidence"},
     {"path": "docs/testing/evidence/crm-core-dentistry-map-20261122.md", "role": "evidence"},
     {"path": "docs/testing/evidence/qa-016-task-search-20261121.md", "role": "evidence"},
     {"path": "docs/testing/evidence/qa-006-client-filters-20261121.md", "role": "evidence"},
@@ -104,8 +164,6 @@
     {"path": "docs/testing/evidence/remediation-c02-20261104.md", "role": "evidence"},
     {"path": "docs/testing/evidence/remediation-c01-20261104.md", "role": "evidence"},
     {"path": "docs/current/audit-remediation-cycles.md", "role": "roadmap"},
-    {"path": "audit/FORM-057.md", "role": "evidence"},
-    {"path": "output/full-audit-20261104/report/api-and-jobs.csv", "role": "generated-evidence"},
     {"path": "output/full-audit-20261104/report/architecture.md", "role": "evidence"},
     {"path": "output/full-audit-20261104/report/baseline.md", "role": "evidence"},
     {"path": "output/full-audit-20261104/report/business-processes.md", "role": "evidence"},
@@ -121,8 +179,6 @@
     {"path": "output/full-audit-20261104/report/prior-findings.md", "role": "evidence"},
     {"path": "output/full-audit-20261104/report/README.md", "role": "evidence"},
     {"path": "output/full-audit-20261104/report/remediation-plan.md", "role": "evidence"},
-    {"path": "output/full-audit-20261104/report/role-permission-matrix.csv", "role": "generated-evidence"},
-    {"path": "output/full-audit-20261104/report/routes-and-ui.csv", "role": "generated-evidence"},
     {"path": "output/full-audit-20261104/report/security.md", "role": "evidence"},
     {"path": "output/full-audit-20261104/report/tests.md", "role": "evidence"},
     {"path": "output/full-audit-20261104/package-manifest.json", "role": "generated-evidence"},
@@ -213,7 +269,8 @@
     },
     {
       "path": "docs/testing/platform-rebuild-spec-20261014.md",
-      "role": "evidence"
+      "role": "contract",
+      "scope": "Approved platform scenarios and limits only. Dated results and open proposals within the file retain their separate status."
     },
     {
       "path": "docs/testing/settings-workflow-20261009.md",

@@ -9,7 +9,7 @@ Preserve PlatformaCRM as a simple, action-oriented multi-tenant CRM. Follow the 
 
 ## Establish the change contract
 
-1. Read `AGENTS.md`, the clean-code rules, `docs/current/crm.md`, `docs/current/access.md`, `docs/current/ai.md`, and `docs/current/product.md` as relevant.
+1. Read [AGENTS.md](../../../AGENTS.md), the [engineering rules](../../../docs/current/engineering.md), and `docs/current/crm.md`, `docs/current/access.md`, `docs/current/ai.md`, and `docs/current/product.md` as relevant.
 2. State the business outcome, allowed scope, non-goals, affected roles, and acceptance criteria.
 3. Record permission, notification, BusinessEvent, AI, migration, and environment impact before editing. Use [references/change-impact.md](references/change-impact.md).
 4. Search models, services, selectors, state-machine helpers, permissions, serializers, views, frontend API clients, components, and tests for the existing flow.
@@ -31,7 +31,7 @@ Preserve PlatformaCRM as a simple, action-oriented multi-tenant CRM. Follow the 
 1. Define a stable API contract with explicit validation and forbidden states.
 2. Use `frontend/src/api/*`; do not place raw requests in components.
 3. Preserve role guards and loading, error, empty, and forbidden states.
-4. Keep visible text in i18n. Do not invent decorative or explanatory authenticated-app blocks unless explicitly requested. Preserve approved help and functional explanations; apply AGENTS.md section 8 within the authorized scope.
+4. Keep visible text in i18n. Avoid new decorative or explanatory blocks in the authenticated app unless the task requests them. Preserve approved help and functional explanations. Apply the [frontend contract](../../../docs/current/frontend.md#интерфейс-и-дизайн) within the scope in [AGENTS.md](../../../AGENTS.md#2-one-bounded-work-cycle).
 5. Make AI output source-grounded and require explicit approval for critical actions.
 
 ## Verify and close

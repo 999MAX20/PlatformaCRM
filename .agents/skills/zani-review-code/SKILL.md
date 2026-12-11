@@ -7,7 +7,7 @@ description: Review PlatformaCRM code changes for concrete correctness, regressi
 
 ## Workflow
 
-1. Read `AGENTS.md`, clean-code rules, task-relevant source-of-truth docs, changed code, callers, and tests.
+1. Read [AGENTS.md](../../../AGENTS.md), the [engineering rules](../../../docs/current/engineering.md), the relevant contracts, changed code, callers, and tests.
 2. Establish intended behavior from the request and contracts. Inspect before inferring; do not review only the visible diff when callers or schemas determine correctness.
 3. Review tenant/permission boundaries first, then lifecycle invariants, data integrity, API compatibility, failure states, migrations/env, integrations/AI, and verification coverage.
 4. Use `$zani-review-access`, `$zani-change-crm-domain`, or another focused PlatformaCRM skill when its domain applies.

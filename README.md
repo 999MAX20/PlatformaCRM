@@ -1,3 +1,6 @@
+Документы проекта собраны в [оглавлении](docs/README.md). В нём есть реестр ТЗ,
+правила разработки, профильные контракты и ссылки на доказательства приёмки.
+
 Broad synthetic Scribe v3 verification18Nov completed: explicit KK/RU improves
 clean KK word accuracy, but mixed names, numbers and negations remain unreliable.
 Customer activation stays off; human speech and full planner/CRM acceptance remain open.
@@ -22,8 +25,9 @@ own reviewed migration target. [Behavior and verification](docs/testing/evidence
 Главная `/` показывает встроенный лендинг, «Войти» открывает существующий `/login`.
 Обычная frontend-сборка включает страницы и файлы лендинга; отдельная папка-источник
 не нужна. Для production требуется маршрутизация из `deploy/stand-access/Caddyfile`.
-Лендинг развёрнут на защищённом [стенде](https://platformacrm.kz/); пароль и
-действующая сборка CRM сохранены.
+Лендинг доступен на [platformacrm.kz](https://platformacrm.kz/). Вход в CRM
+использует учётную запись пользователя. С 19.11.2026 дополнительный пароль
+стенда для этого домена снят по [решению о публичном входе](docs/current/google-sign-in.md).
 [Обслуживание исходников](frontend/landing/README.md) ·
 [Проверки и схема одной VM](docs/testing/evidence/crm-landing-integration-20261106.md).
 
@@ -44,10 +48,10 @@ Django, отдельный ASGI для мгновенных уведомлени
 сохранены. [Перенос данных и измерения нагрузки](docs/testing/evidence/postgres-load-20261106.md).
 CRM: [http://127.0.0.1:5173](http://127.0.0.1:5173).
 Логи: `output/local-dev`. Нужны существующие `.venv`, frontend dependencies
-и локальные Redis/ClamAV; команда ничего не скачивает и не устанавливает.
-Миграции не применяются: если они ожидают применения, службы запускаются,
-но выводится предупреждение и код2. Порядок/ограничения —
-[локальный запуск](docs/current/operations.md#единая-команда-local-dev--06112026).
+и локальные Redis/ClamAV. Подготовьте зависимости заранее.
+При ожидающих миграциях команда выводит их список и возвращает код `2` до
+запуска новых служб. Уже работающие службы продолжают работать. Применение
+миграций выполняется отдельно. [Локальный запуск](docs/current/operations.md#единая-команда-local-dev--06112026).
 
 Voice input: microphone in the authenticated header → right sidebar → record →
 review/edit transcript → Send → ordinary permitted
@@ -55,8 +59,10 @@ action or clarification → result link. New clients and tasks require preview a
 confirmation, including a new client created together with appointments; the request
 can be edited or cancelled. Backend permissions, version checks and idempotency remain mandatory.
 No created AI agent is required;
-voice history belongs to the employee and Business, independently of agent settings. Personal microphone settings:
-`/app/settings/voice`. OpenRouter STT uses `VOICE_TRANSCRIPTION_MODEL` separately
+voice history belongs to the employee and Business, independently of agent settings.
+Open **Account → Interface → Formy settings** at `/app/account#formy-settings`
+to set the microphone. The former `/app/settings/voice` URL redirects there.
+OpenRouter STT uses `VOICE_TRANSCRIPTION_MODEL` separately
 from the text model; see `.env.example` and the [voice contract](docs/current/voice-assistant.md).
 Audio is transient, without TTS or continuous listening. Local synthetic checks
 do not certify broad recognition quality or deployment. The independent voice path requires
@@ -77,8 +83,9 @@ Enterprise STT Zero Retention eligibility and no-training terms must be confirme
 before activation; an ordinary API balance alone is insufficient.
 [Configuration, synthetic checks and remaining acceptance](docs/testing/evidence/voice-scribe-v3-20261117.md). The local Gemini audio candidate improved several Kazakh/mixed samples but
 failed exact acceptance and is not the default. [Current accuracy evidence and limitations](docs/testing/evidence/voice-accuracy-20261111.md).
-Local dev uses `AI_QUEUE_LIVE_REQUESTS=False` without Redis/AI worker; production
-queue defaults are unchanged. Real synthetic-Russian audio→OpenRouter→direct Task
+The Windows launcher starts Redis for local services and a worker for `reports_exports`.
+An AI queue worker is outside that launcher's scope. The local direct-voice
+verification used `AI_QUEUE_LIVE_REQUESTS=False`. Real synthetic-Russian audio→OpenRouter→direct Task
 passed browser checks; full language/noise acceptance remains open.
 [Verification](docs/testing/evidence/voice-direct-20261105.md).
 

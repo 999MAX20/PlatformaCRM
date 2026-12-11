@@ -7,7 +7,7 @@ description: Measure, diagnose, and improve PlatformaCRM backend, database, API,
 
 ## Workflow
 
-1. Read `AGENTS.md`, clean-code rules, relevant production/testing docs, and the affected request path.
+1. Read [AGENTS.md](../../../AGENTS.md), the [engineering rules](../../../docs/current/engineering.md), relevant production/testing docs, and the affected request path.
 2. Reproduce and measure the bottleneck with representative data. Record latency, query count/plan, payload size, worker timing, render/profile, or bundle evidence before changing code.
 3. Confirm tenant and permission scope occurs before aggregation, prefetch, caching, or background processing.
 4. Fix the narrow cause: remove N+1 access, select/prefetch only needed relations, paginate, bound exports, move safe work to workers, reduce payloads/waterfalls, or add a justified index.

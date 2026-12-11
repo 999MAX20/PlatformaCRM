@@ -12,8 +12,8 @@
 доступности, локализации и восстановления после ошибок. Найдено пять конкретных
 проблем: четыре P2 и одна P3. Это не перечень всех возможных дефектов системы.
 
-Создан [zani-audit-ui-purpose](../../.agents/skills/zani-audit-ui-purpose/SKILL.md).
-[Происхождение и таблица адаптации](../../.agents/skills/zani-audit-ui-purpose/references/provenance.md)
+Создан [zani-audit-ui-purpose](https://github.com/999MAX20/PlatformaCRM/blob/aa18241cf29e44cd18a4bf16edcd0b1af724fb1b/.agents/skills/zani-audit-ui-purpose/SKILL.md).
+[Историческое происхождение и таблица адаптации](https://github.com/999MAX20/PlatformaCRM/blob/aa18241cf29e44cd18a4bf16edcd0b1af724fb1b/.agents/skills/zani-audit-ui-purpose/references/provenance.md)
 фиксируют upstream `941b1532f9cc8ffde766bca5921d75257c9e5762` и сохранённую MIT-лицензию.
 Убраны обязательные вопросы during/after и all-green Delivery Gate, требования
 декоративного разнообразия и ограничения полезных комментариев. Исправлено ошибочное
