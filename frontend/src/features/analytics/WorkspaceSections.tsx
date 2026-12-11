@@ -6,7 +6,7 @@ import { Card, CardHeader, Surface } from "../../components/ui/Card";
 import { Input } from "../../components/ui/Input";
 import { Select } from "../../components/ui/Select";
 import { ForbiddenState } from "../../components/ui/StateViews";
-import { formatMoney } from "../../lib/format";
+import { dateInTimeZone, formatMoney } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import type { WorkspaceEntitySelection } from "../../types/analyticsWorkspace";
 import { RecordMetric, type ReportProps } from "./Comparison";
@@ -261,7 +261,8 @@ function OverviewComposition({ data, onRecords, onEntities }: ReportProps & {
   const receipts = data.financial.state === "available" ? data.financial.receipts : null;
   const { start, end } = data.period;
   const period = new URLSearchParams({ start, end });
-  const financeHref = data.financial.source?.provider === "manual" ? `/app/finance/cashflow?${period}` : `?${period}&tab=finance`;
+  const canOpenCashflow = data.financial.source?.provider === "manual" && end <= dateInTimeZone(new Date(), data.period.timezone);
+  const financeHref = canOpenCashflow ? `/app/finance/cashflow?${period}` : `?${period}&tab=finance`;
   const money = (value: string | null) => value === null ? "—" : formatMoney(value, data.financial.currency, language);
   const linkClass = "platforma-focus-ring min-h-8 rounded-control underline underline-offset-4";
   const label = t("analyticsWorkspace.serviceEstimate");
