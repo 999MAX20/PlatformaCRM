@@ -525,6 +525,8 @@ export const commerce: Record<string, string> = {
   "financeCashflow.tooMany": "More than {limit} movements. Narrow the dates or select a branch.",
   "financeCashflow.exportBackground": "Prepare CSV in background",
   "financeCashflow.empty": "There are no confirmed ledger movements in this period.",
+  "financeCashflow.emptySelection": "No confirmed transactions match these filters in this period.",
+  "financeCashflow.resetFilters": "Reset filters",
   "financeCashflow.movements": "Cash movements",
   "financeCashflow.export": "Download report CSV",
   "financeCashflow.exportGroup": "Download group CSV",

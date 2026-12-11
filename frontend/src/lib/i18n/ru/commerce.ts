@@ -524,6 +524,8 @@ export const commerce: Record<string, string> = {
   "financeCashflow.tooMany": "Больше {limit} операций. Сузьте период или выберите филиал.",
   "financeCashflow.exportBackground": "Сформировать CSV в фоне",
   "financeCashflow.empty": "За выбранный период нет движений в подтверждённом журнале.",
+  "financeCashflow.emptySelection": "По выбранным фильтрам за этот период нет подтверждённых операций.",
+  "financeCashflow.resetFilters": "Сбросить фильтры",
   "financeCashflow.movements": "Денежные операции",
   "financeCashflow.export": "Скачать CSV отчёта",
   "financeCashflow.exportGroup": "Скачать CSV группы",

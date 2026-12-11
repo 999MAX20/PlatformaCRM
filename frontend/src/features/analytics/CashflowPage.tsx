@@ -117,13 +117,19 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
     setPageHeader({ title });
     return () => setPageHeader(null);
   }, [setPageHeader, title]);
-  if (report.error && ["permission", "authentication"].includes(normalizeAppError(report.error).category)) {
+  const reportError = report.error && normalizeAppError(report.error);
+  if (reportError?.category === "permission" || reportError?.category === "authentication") {
     return <ErrorState error={report.error} />;
   }
   const valid = isCalendarDate(draft.start) && isCalendarDate(draft.end) &&
     draft.start >= "0002-01-01" && draft.start <= draft.end && draft.end <= today;
   const data = report.isPlaceholderData || report.error ? undefined : report.data;
   const busy = report.isFetching || download.isPending || backgroundExport.isPending;
+  const hasSelection = Boolean(filters.branch || filters.method || filters.doctor_id || filters.registrar_id);
+  const branchOptions = (report.data?.branches ?? []).map(branch => ({ value: String(branch.id), label: branch.name }));
+  if (draft.branch && draft.branch !== "unassigned" && !branchOptions.some(branch => branch.value === draft.branch)) {
+    branchOptions.push({ value: draft.branch, label: `#${draft.branch}` });
+  }
   const saveFilters = () => {
     try {
       localStorage.setItem(savedKey, JSON.stringify(filters));
@@ -144,6 +150,15 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
       && next.method === filters.method && next.group_by === filters.group_by
       && next.doctor_id === filters.doctor_id && next.registrar_id === filters.registrar_id) void report.refetch();
     else setFilters(next);
+  };
+  const resetSelection = () => {
+    if (daily) {
+      const next = new URLSearchParams(params);
+      next.delete("branch");
+      setParams(next, { replace: true });
+      return;
+    }
+    show({ start: filters.start, end: filters.end, group_by: filters.group_by });
   };
   const selectedGroup = data?.state === "ready" && data.groups.find(item => item.date === group);
   const filtered = data?.state === "ready" ? data.rows.filter(item => !selectedGroup || item.group === selectedGroup.date) : [];
@@ -225,9 +240,8 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
           : <div id="finance-range" tabIndex={-1}><DateRangePicker label={t("analyticsWorkspace.period")} today={today} max={today} allowClear={false}
             value={{ from: draft.start, to: draft.end }} onChange={({ from, to }) => setDraft({ ...draft, start: from, end: to })} /></div>}
         <Select label={t("financeReconciliation.branch")} value={draft.branch || ""}
-          options={[{ value: "", label: t("branches.all") }, ...(report.data?.branches || []).map(branch => ({
-            value: branch.id, label: branch.name,
-          })), { value: "unassigned", label: t("financeReconciliation.noBranch") }]}
+          options={[{ value: "", label: t("branches.all") }, ...branchOptions,
+            { value: "unassigned", label: t("financeReconciliation.noBranch") }]}
           onChange={event => {
             const branch = event.target.value;
             if (!daily) { setDraft({ ...draft, branch: branch || undefined }); return; }
@@ -269,7 +283,11 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
       {saveStatus && <p className="text-sm text-platforma-subtle" role="status">{t(`financeCashflow.${saveStatus}`)}</p>}
     </Surface>
     {report.isFetching && !data && <LoadingState />}
-    {report.error && <ErrorState error={report.error} />}
+    {report.error && <ErrorState error={report.error} onReadRetry={report.refetch} retrying={report.isFetching}
+      action={reportError?.category === "temporary" && !reportError.retryable
+        ? <Button variant="secondary" isLoading={report.isFetching} onClick={() => void report.refetch()}>
+          {t("common.retry")}
+        </Button> : undefined} />}
     {backgroundExport.error && <ErrorState error={backgroundExport.error} />}
     {data?.state === "too_many" && <StatusNotice tone="info" title={t("financeCashflow.tooMany", { limit: data.limit })}
       action={<Button variant="secondary" isLoading={backgroundExport.isPending} disabled={report.isFetching}
@@ -313,9 +331,17 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
           {exportButtons(data.revision)}
         </div>
         {download.error && (normalizeAppError(download.error).status === 409
-          ? <StatusNotice tone="warning" title={t("financeBalances.changed")} />
+          ? <StatusNotice tone="warning" title={t("financeBalances.changed")}
+            action={<Button variant="secondary" disabled={busy} onClick={() => {
+              download.reset();
+              void report.refetch();
+            }}>{t("common.refresh")}</Button>} />
           : <ErrorState error={download.error} />)}
-        {data.rows.length === 0 ? <EmptyState title={t("financeCashflow.empty")} /> : <>
+        {data.rows.length === 0 ? <EmptyState
+          title={t(hasSelection ? "financeCashflow.emptySelection" : "financeCashflow.empty")}
+          action={hasSelection ? <Button variant="secondary" disabled={busy} onClick={resetSelection}>
+            {t("financeCashflow.resetFilters")}
+          </Button> : undefined} /> : <>
           {!daily && <Select label={t("financeCashflow.detailsGroup")} value={group} disabled={download.isPending}
             options={[{ value: "", label: t("common.all") }, ...data.groups.map(item => ({ value: item.date, label: date(item.date) }))]}
             onChange={event => { setGroup(event.target.value); setPage(1); download.reset(); }} />}
