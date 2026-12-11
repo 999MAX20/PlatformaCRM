@@ -30,7 +30,6 @@ import { cn } from "../../lib/cn";
 import { financeToday } from "../../lib/financePilot";
 import { useI18n } from "../../lib/i18n";
 import { canOpenAIAgents, canOpenOutreach, canOpenSettings, hasPermission, stockSources } from "../../lib/permissions";
-import { prefetchRouteData } from "../../lib/prefetch";
 import { realtimeIntervals, realtimeQueryOptions } from "../../lib/realtime";
 import { useTemplateAccess } from "../../features/medical/templates/useTemplateAccess";
 import { useDentalWorkspace, usePatientRoute } from "../../features/medical/PatientWorkspaceScope";
@@ -150,6 +149,21 @@ export function Sidebar({
   const location = useLocation();
   const { user } = useAuth();
   const { business } = useActiveBusiness();
+  const prefetchScope = user && business ? `${user.id}:${business.id}` : null;
+  const activePrefetchScope = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    activePrefetchScope.current = prefetchScope;
+    return () => { activePrefetchScope.current = null; };
+  }, [prefetchScope]);
+  const prefetch = (path?: string) => {
+    if (!path || !business || !prefetchScope) return;
+    // Speculative loading must never prevent navigation when a chunk is unavailable.
+    void import("../../lib/prefetch")
+      .then(({ prefetchRouteData }) => {
+        if (activePrefetchScope.current === prefetchScope) prefetchRouteData(path, queryClient, business.id);
+      })
+      .catch(() => {});
+  };
   const financeAccess = useFinancePilotAccess(user, business);
   const financePath = financeAccess.reports ? financeToday : financeAccess.cash ? "/app/finance/shifts" : undefined;
   const templates = useTemplateAccess();
@@ -302,8 +316,8 @@ export function Sidebar({
                                   key={child.to}
                                   to={child.to}
                                   onClick={onNavigate}
-                                  onMouseEnter={() => prefetchRouteData(child.to!, queryClient, business?.id)}
-                                  onFocus={() => prefetchRouteData(child.to!, queryClient, business?.id)}
+                                  onMouseEnter={() => prefetch(child.to)}
+                                  onFocus={() => prefetch(child.to)}
                                   title={t(child.label)}
                                   className={cn(
                                     "platforma-focus-ring group relative flex min-h-9 items-center gap-2 rounded-control px-2.5 py-1.5 text-xs font-semibold text-platforma-subtle transition-colors duration-150",
@@ -328,8 +342,8 @@ export function Sidebar({
                       to={item.to!}
                       end={item.to === "/app/dashboard"}
                       onClick={onNavigate}
-                      onMouseEnter={() => prefetchRouteData(item.to!, queryClient, business?.id)}
-                      onFocus={() => prefetchRouteData(item.to!, queryClient, business?.id)}
+                      onMouseEnter={() => prefetch(item.to)}
+                      onFocus={() => prefetch(item.to)}
                       title={t(item.label)}
                       className={cn(
                         "platforma-focus-ring group relative flex min-h-10 items-center gap-2 rounded-control border-l-2 border-transparent px-3 py-2 text-xs font-semibold text-platforma-subtle transition-colors duration-150",
