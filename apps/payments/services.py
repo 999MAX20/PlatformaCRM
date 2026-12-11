@@ -69,6 +69,8 @@ def record_payment(*, actor, data, touch_plan=True):
             raise ValidationError({"amount": "Refund exceeds the remaining received amount."})
         if data["occurred_at"] < original.occurred_at:
             raise ValidationError({"occurred_at": "Refund cannot precede receipt."})
+        if hasattr(original, "remainder_review") and data["method"] != original.method:
+            raise ValidationError({"method": "Refund this reviewed payment through its original method."})
         client, deal, appointment, currency = original.client, original.deal, original.appointment, original.currency
         advance_branch = original.advance_branch if original.advance_branch_id else None
         from .plan_balances import receipt_plan
@@ -141,7 +143,7 @@ def record_payment(*, actor, data, touch_plan=True):
         business=business, client=client, deal=deal, appointment=appointment, plan=plan, advance_branch=advance_branch,
         original=original, kind=Payment.Kinds.REFUND if original else Payment.Kinds.RECEIPT,
         amount=amount, currency=currency, occurred_at=data["occurred_at"],
-        method=data["method"], note=data.get("note", "").strip(),
+        method=data["method"], note=data.get("note", "").strip(), confirmed_reference=data.get("confirmed_reference", ""),
         reason=data.get("reason", "").strip() if original else "",
         created_by=actor, submission_id=data["submission_id"], request_hash=request_hash,
     )

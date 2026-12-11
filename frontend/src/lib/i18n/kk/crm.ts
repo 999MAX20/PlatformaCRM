@@ -1,4 +1,11 @@
 export const crm: Record<string, string> = {
+  "paymentReview.alreadyReceived": "Ақша алынды",
+  "paymentReview.reference": "{number}-төлемнің негізі · {method}",
+  "paymentReview.referencesRequired": "Әр алынған төлемнің негізін көрсетіңіз.",
+  "paymentReview.reviewNotice": "Расталған сома толық көрсетіледі. Қарыздан асқан қалдық салыстыруды күтеді.",
+  "paymentReview.pending": "Салыстырылатын артық төлем · {amount}",
+  "paymentReview.keep": "Аванс ретінде қалдыру",
+  "financeBalances.pending_review": "Салыстырылатын артық төлем",
   "financePilot.title": "Қаржы",
   "financePilot.cash": "Касса",
   "financePilot.balances": "Қарыздар мен аванстар",

@@ -44,6 +44,7 @@ class Payment(models.Model):
     method = models.CharField(max_length=16, choices=Methods.choices)
     source = models.CharField(max_length=24, default="manual", editable=False)
     note = models.CharField(max_length=1000, blank=True)
+    confirmed_reference = models.CharField(max_length=250, blank=True)
     reason = models.CharField(max_length=500, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="recorded_client_payments")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -58,6 +59,8 @@ class Payment(models.Model):
         ]
         constraints = [
             models.UniqueConstraint(fields=["business", "submission_id"], name="payment_submission_unique"),
+            models.UniqueConstraint(fields=["business", "method", "confirmed_reference"],
+                condition=~models.Q(confirmed_reference=""), name="payment_confirmed_reference_unique"),
             models.CheckConstraint(condition=models.Q(amount__gt=0), name="payment_amount_positive"),
             models.CheckConstraint(condition=models.Q(refunded_amount__gte=0, refunded_amount__lte=models.F("amount")), name="payment_refund_bounded"),
             models.CheckConstraint(condition=(models.Q(kind="receipt", original__isnull=True) | models.Q(kind="refund", original__isnull=False, refunded_amount=0)), name="payment_original_matches_kind"),
@@ -65,6 +68,24 @@ class Payment(models.Model):
             models.CheckConstraint(condition=(models.Q(advance_branch__isnull=True) |
                 (models.Q(deal__isnull=True, appointment__isnull=True) &
                  (models.Q(kind="refund") | models.Q(plan__isnull=True)))), name="payment_patient_advance_standalone"),
+        ]
+
+
+class PaymentRemainderReview(models.Model):
+    receipt = models.OneToOneField(Payment, on_delete=models.PROTECT, related_name="remainder_review")
+    appointment = models.ForeignKey("scheduling.Appointment", on_delete=models.PROTECT)
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    accepted_at = models.DateTimeField(null=True)
+    accepted_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    consent_basis = models.CharField(max_length=500, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(amount__gt=0), name="payment_review_amount_positive"),
+            models.CheckConstraint(condition=(
+                models.Q(accepted_at__isnull=True, consent_basis="") |
+                (models.Q(accepted_at__isnull=False) & ~models.Q(consent_basis=""))
+            ), name="payment_review_acceptance_has_basis"),
         ]
 
 

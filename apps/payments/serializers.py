@@ -3,7 +3,7 @@ from decimal import Decimal
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 
-from apps.businesses.access import Actions, Resources, can
+from apps.businesses.access import Actions, Resources, can, can_view_sensitive_field
 from apps.businesses.capabilities import resource_is_enabled
 from apps.core.domain_errors import ModuleDisabled
 from .models import Payment
@@ -132,12 +132,14 @@ class PaymentSerializer(serializers.ModelSerializer):
     remaining_amount = serializers.SerializerMethodField()
     can_refund = serializers.SerializerMethodField()
     link = serializers.SerializerMethodField()
+    remainder_review = serializers.SerializerMethodField()
 
     class Meta:
         model = Payment
         fields = ["id", "business", "client", "client_name", "kind", "original", "amount",
                   "currency", "refunded_amount", "remaining_amount", "occurred_at", "method",
-                  "source", "note", "reason", "created_at", "actor_name", "can_refund", "link", "advance_branch"]
+                  "source", "note", "reason", "created_at", "actor_name", "can_refund", "link", "advance_branch",
+                  "remainder_review"]
         read_only_fields = fields
 
     def get_actor_name(self, obj):
@@ -172,8 +174,25 @@ class PaymentSerializer(serializers.ModelSerializer):
                 return None
             return {"kind": "plan", "id": plan.pk}
         related, resource = (obj.deal, Resources.DEALS) if obj.deal_id else (obj.appointment, Resources.APPOINTMENTS)
+        review = getattr(obj, "remainder_review", None)
+        if review and not related and review.appointment.business_id == obj.business_id:
+            related = review.appointment
         if not related or not resource_is_enabled(obj.business, resource):
             return None
         if not can(self.context["request"].user, obj.business, resource, Actions.VIEW, obj=related).allowed:
             return None
         return {"kind": "deal" if obj.deal_id else "appointment", "id": related.pk}
+
+    def get_remainder_review(self, obj):
+        from .plan_balances import refundable
+
+        review = getattr(obj, "remainder_review", None)
+        if not review:
+            return None
+        actor = self.context["request"].user
+        if not can_view_sensitive_field(actor, obj.business, Resources.PAYMENTS, "amount"):
+            return None
+        amount = refundable(obj)
+        state = "resolved" if amount <= 0 else "accepted" if review.accepted_at else "pending"
+        return {"state": state, "balance": format(amount, ".2f"),
+                "can_keep": state == "pending" and can(actor, obj.business, Resources.PAYMENTS, Actions.MANAGE, obj=obj).allowed}

@@ -1,4 +1,11 @@
 export const crm: Record<string, string> = {
+  "paymentReview.alreadyReceived": "Деньги уже получены",
+  "paymentReview.reference": "Основание платежа {number} · {method}",
+  "paymentReview.referencesRequired": "Укажите основание для каждого полученного платежа.",
+  "paymentReview.reviewNotice": "В ДДС попадёт вся подтверждённая сумма. Остаток сверх долга будет ждать сверки.",
+  "paymentReview.pending": "Переплата к сверке · {amount}",
+  "paymentReview.keep": "Оставить авансом",
+  "financeBalances.pending_review": "Переплата к сверке",
   "financePilot.title": "Финансы",
   "financePilot.cash": "Касса",
   "financePilot.balances": "Долги и авансы",

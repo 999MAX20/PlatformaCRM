@@ -1,4 +1,11 @@
 export const crm: Record<string, string> = {
+  "paymentReview.alreadyReceived": "Money already received",
+  "paymentReview.reference": "Evidence for payment {number} · {method}",
+  "paymentReview.referencesRequired": "Enter the evidence for each received payment.",
+  "paymentReview.reviewNotice": "The full confirmed amount is recorded. Any amount above the debt stays pending review.",
+  "paymentReview.pending": "Overpayment pending review · {amount}",
+  "paymentReview.keep": "Keep as advance",
+  "financeBalances.pending_review": "Overpayment pending review",
   "financePilot.title": "Finance",
   "financePilot.cash": "Cash register",
   "financePilot.balances": "Debts and advances",

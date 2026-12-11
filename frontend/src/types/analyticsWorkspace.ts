@@ -84,7 +84,8 @@ export type BalanceRow = {
   applied: string;
   reversed: string;
   balance: string | null;
-  issue: "missing_source" | "review_required" | null;
+  issue: "missing_source" | "review_required" | "pending_review" | null;
+  pending_amount?: string;
   due_date?: string | null;
   days_overdue?: number | null;
   term_revision?: number | null;

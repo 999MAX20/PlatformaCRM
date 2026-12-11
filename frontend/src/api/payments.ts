@@ -9,6 +9,7 @@ export type Payment = {
   reason: string; created_at: string; actor_name: string; can_refund: boolean;
   link: { kind: "deal" | "appointment" | "plan"; id: number } | null;
   advance_branch?: number | null;
+  remainder_review?: { state: "pending" | "accepted" | "resolved"; balance: string; can_keep: boolean } | null;
 };
 export type PaymentDraft = {
   business: number; submission_id: string; client?: number; deal?: number;
@@ -22,6 +23,10 @@ export type PaymentDraft = {
 export type MixedReceiptDraft = {
   business: number; client: number; appointment?: number; plan?: number; expected_revision?: number; submission_id: string; currency: string;
   occurred_at: string; note: string; payments: { amount: string; method: PaymentMethod }[];
+};
+export type ReceivedPaymentDraft = {
+  business: number; appointment: number; submission_id: string; occurred_at: string; confirmed_received: true;
+  payments: { amount: string; method: PaymentMethod; reference: string }[];
 };
 export type PaymentOption = { id: number; label: string; occurred_at?: string | null };
 export type PaymentOptionKind = "client" | "deal" | "appointment";
@@ -49,6 +54,12 @@ export type VisitCalculation =
 
 const path = "/api/client-payments/";
 export const paymentsApi = {
+  recordReceived: async (data: ReceivedPaymentDraft) =>
+    (await apiClient.post<{ payment_ids: number[]; applied: string; pending: string; remaining: string | null }>(
+      `${path}received-payments/`, data)).data,
+  keepRemainder: async (business: number, id: number, basis: string, key: string) =>
+    (await apiClient.post(`${path}${id}/keep-remainder/`, { business, basis },
+      { headers: { "Idempotency-Key": key } })).data,
   standaloneAdvanceOptions: async (params: VisitCalculationScope, signal?: AbortSignal) =>
     (await apiClient.get<StandaloneAdvanceOptions>(`${path}standalone-advance/`, { params, signal })).data,
   changeStandaloneAdvance: async (scope: VisitCalculationScope, command: StandaloneAdvanceCommand, key: string) =>

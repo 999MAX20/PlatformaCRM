@@ -24,7 +24,7 @@ from .selectors import payment_business, payment_queryset, visible_entities
 from .visit_calculations import read_visit_calculation, visit_debt
 
 
-def _scope(actor, business_id, appointment_id):
+def standalone_visit_scope(actor, business_id, appointment_id):
     business = payment_business(actor, business_id)
     if (not settings.DENTAL_FINANCIAL_EVENTS_ENABLED or business.business_type != "dentistry"
             or business.currency != "KZT" or business.financial_source_mode != "manual"
@@ -52,14 +52,19 @@ def _row(allocation):
             "amount": format(allocation.amount, ".2f")}
 
 
+def _available_for_allocation(sources):
+    return sources.filter(models.Q(remainder_review__isnull=True)
+                          | models.Q(remainder_review__accepted_at__isnull=False))
+
+
 def advance_options(actor, business_id, appointment_id):
-    business, visit = _scope(actor, business_id, appointment_id)
+    business, visit = standalone_visit_scope(actor, business_id, appointment_id)
     sources = _sources(actor, business, visit)
     calculation = read_visit_calculation(actor=actor, business_id=business.pk, appointment_id=visit.pk)
     remaining = calculation.get("remaining")
     options = []
     if remaining and Decimal(remaining) > 0 and can(actor, business, Resources.PAYMENTS, Actions.CREATE).allowed:
-        for receipt in sources.order_by("-occurred_at", "-pk"):
+        for receipt in _available_for_allocation(sources).order_by("-occurred_at", "-pk"):
             available = refundable(receipt)
             if available > 0 and can(actor, business, Resources.PAYMENTS, Actions.CREATE, obj=receipt).allowed:
                 options.append({"id": receipt.pk, "available": format(available, ".2f"), "occurred_at": receipt.occurred_at})
@@ -72,9 +77,9 @@ def advance_options(actor, business_id, appointment_id):
 
 @transaction.atomic
 def change_advance(actor, business_id, appointment_id, *, key, data):
-    business, visit = _scope(actor, business_id, appointment_id)
+    business, visit = standalone_visit_scope(actor, business_id, appointment_id)
     Business.objects.select_for_update().get(pk=business.pk)
-    business, visit = _scope(actor, business_id, appointment_id)
+    business, visit = standalone_visit_scope(actor, business_id, appointment_id)
     sources = _sources(actor, business, visit)
     reversal = None
     if "allocation" in data:
@@ -83,7 +88,7 @@ def change_advance(actor, business_id, appointment_id, *, key, data):
         receipt = reversal.receipt
         assert_can(actor, business, Resources.PAYMENTS, Actions.MANAGE, obj=receipt)
     else:
-        receipt = get_object_or_404(sources, pk=data["receipt"])
+        receipt = get_object_or_404(_available_for_allocation(sources), pk=data["receipt"])
         assert_can(actor, business, Resources.PAYMENTS, Actions.CREATE, obj=receipt)
 
     def change():

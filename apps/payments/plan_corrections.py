@@ -30,7 +30,7 @@ def legacy_options(plan, actor):
         appointment__status__in=["created", "confirmed", "rescheduled"], appointment__is_archived=False).values("appointment_id")
     return payment_queryset(actor, plan.business).filter(client=plan.client, currency=currency,
         kind="receipt", source="manual", plan__isnull=True, plan_attachment__isnull=True,
-        deal__isnull=True, allocations__isnull=True).filter(
+        deal__isnull=True, allocations__isnull=True, remainder_review__isnull=True).filter(
             Q(appointment__isnull=True) | Q(appointment_id__in=visits)).order_by("occurred_at", "pk")
 
 

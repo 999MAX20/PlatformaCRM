@@ -13,7 +13,9 @@ from apps.core.audit import write_audit_log
 from apps.core.models import AuditLog
 from apps.core.permissions import IsTenantMember
 from .mixed_receipts import record_mixed_receipt
+from .models import Payment
 from .payment_documents import read_payment_document
+from .received_overpayments import keep_received_remainder, record_confirmed_receipts
 from .selectors import appointment_payments, filter_payments, payment_business, payment_options, payment_queryset, payment_totals
 from .serializers import MixedReceiptSerializer, PaymentOptionQuerySerializer, PaymentQuerySerializer, PaymentSerializer, PaymentWriteSerializer
 from .serializers import VisitCalculationConfirmSerializer, VisitCalculationQuerySerializer
@@ -41,6 +43,29 @@ class StandaloneAdvanceInput(VisitCalculationQuerySerializer):
         if ("allocation" in data and fields & data.keys()) or ("allocation" not in data and fields - data.keys()):
             raise ValidationError("Provide either an allocation to reverse or an advance and both balances.")
         return data
+
+
+class ReceivedTenderInput(serializers.Serializer):
+    amount = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"))
+    method = serializers.ChoiceField(choices=Payment.Methods.choices)
+    reference = serializers.CharField(max_length=250)
+
+
+class ReceivedPaymentInput(VisitCalculationQuerySerializer):
+    submission_id = serializers.UUIDField()
+    occurred_at = serializers.DateTimeField()
+    confirmed_received = serializers.BooleanField()
+    payments = ReceivedTenderInput(many=True, min_length=1, max_length=4)
+
+    def validate_confirmed_received(self, value):
+        if not value:
+            raise ValidationError("Confirm that the amounts were already received.")
+        return value
+
+
+class RemainderConsentInput(serializers.Serializer):
+    business = serializers.IntegerField(min_value=1)
+    basis = serializers.CharField(max_length=500)
 
 
 class PaymentViewSet(GenericViewSet):
@@ -157,3 +182,24 @@ class PaymentViewSet(GenericViewSet):
             raise ValidationError({"idempotency_key": "This header is required."})
         result = change_advance(request.user, business, appointment, key=key, data=data)
         return Response(result.data, status=200 if result.replayed else 201, headers=headers)
+
+    @action(detail=False, methods=["post"], url_path="received-payments")
+    def received_payments(self, request):
+        serializer = ReceivedPaymentInput(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        business, appointment = data.pop("business_id"), data.pop("appointment_id")
+        result = record_confirmed_receipts(request.user, business, appointment, data)
+        return Response(result.data, status=200 if result.replayed else 201,
+                        headers={"Cache-Control": "no-store, private"})
+
+    @action(detail=True, methods=["post"], url_path="keep-remainder")
+    def keep_remainder(self, request, pk=None):
+        serializer = RemainderConsentInput(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        key = request.headers.get("Idempotency-Key")
+        if not key:
+            raise ValidationError({"idempotency_key": "This header is required."})
+        result = keep_received_remainder(request.user, serializer.validated_data["business"], pk,
+                                         basis=serializer.validated_data["basis"], key=key)
+        return Response(result.data, headers={"Cache-Control": "no-store, private"})

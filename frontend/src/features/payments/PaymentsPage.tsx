@@ -17,7 +17,8 @@ import { useActiveBusiness } from "../../hooks/useBusiness";
 import { useAuth } from "../auth/AuthProvider";
 import { canViewFinanceAmounts, hasPermission } from "../../lib/permissions";
 import { useI18n } from "../../lib/i18n";
-import { dateInTimeZone, formatDateTime } from "../../lib/format";
+import { dateInTimeZone, formatDateTime, formatMoney } from "../../lib/format";
+import { KeepPaymentRemainderDialog } from "./KeepPaymentRemainderDialog";
 import { PaymentEntityPicker } from "./PaymentEntityPicker";
 import { PaymentDocumentButton } from "./PaymentDocumentButton";
 import { PaymentForm } from "./PaymentForm";
@@ -46,7 +47,7 @@ export function PaymentsPage() {
 }
 
 function PaymentsWorkspace({ client, payment }: { client?: PaymentOption; payment?: string }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { business } = useActiveBusiness();
   const { user } = useAuth();
   const [search, setSearch] = useState("");
@@ -59,6 +60,7 @@ function PaymentsWorkspace({ client, payment }: { client?: PaymentOption; paymen
   const sentinel = useRef<HTMLDivElement>(null);
   const { setPageHeader } = usePageHeader();
   const [form, setForm] = useState<"receipt" | Payment | null>(null);
+  const [remainder, setRemainder] = useState<Payment | null>(null);
   const [saved, setSaved] = useState(false);
   const canView = hasPermission(user, business?.id, "payments") && hasPermission(user, business?.id, "clients");
   const canCreate = canView && hasPermission(user, business?.id, "payments", "create");
@@ -137,7 +139,8 @@ function PaymentsWorkspace({ client, payment }: { client?: PaymentOption; paymen
           {payments.data && <ul className="space-y-3" aria-label={t("payments.title")}>
             {payments.data.pages.flatMap(page => page.results).map((payment) => <li key={payment.id} className="space-y-3 rounded-card border border-platforma-border bg-surface-card p-4" data-testid={`payment-row-${payment.id}`}>
               <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0"><p className="break-words font-semibold">{payment.client_name}</p><p className="text-sm text-platforma-muted">#{payment.id} · {t(payment.kind === "refund" ? "payments.refundKind" : payment.advance_branch ? "financePilot.advanceReceipt" : "payments.receipt")}{payment.original ? ` · #${payment.original}` : ""}</p></div>
+                <div className="min-w-0"><p className="break-words font-semibold">{payment.client_name}</p><p className="text-sm text-platforma-muted">#{payment.id} · {t(payment.kind === "refund" ? "payments.refundKind" : payment.remainder_review?.state === "pending"
+                  ? "financeBalances.pending_review" : payment.advance_branch ? "financePilot.advanceReceipt" : "payments.receipt")}{payment.original ? ` · #${payment.original}` : ""}</p></div>
                 <strong className="break-all text-lg tabular-nums">{payment.kind === "refund" ? "−" : "+"}{payment.amount} {payment.currency}</strong>
               </div>
               <dl className="grid gap-2 text-sm sm:grid-cols-2">
@@ -151,6 +154,11 @@ function PaymentsWorkspace({ client, payment }: { client?: PaymentOption; paymen
               {(payment.note || payment.reason) && <p className="whitespace-pre-wrap break-words text-sm">{payment.reason || payment.note}</p>}
               <div className="flex flex-wrap items-start gap-2">
                 {canDownloadDocument && payment.source === "manual" && <PaymentDocumentButton payment={payment} />}
+                {payment.remainder_review?.state === "pending" && <p className="text-sm text-platforma-warning">
+                  {t("paymentReview.pending", { amount: formatMoney(payment.remainder_review.balance, payment.currency, language) })}
+                </p>}
+                {payment.remainder_review?.can_keep && <Button type="button" variant="secondary" onClick={() => setRemainder(payment)}>
+                  {t("paymentReview.keep")}</Button>}
                 {payment.can_refund && <Button type="button" variant="secondary" onClick={() => { setForm(payment); setSaved(false); }}>{t("payments.refund")}</Button>}
               </div>
             </li>)}
@@ -165,5 +173,6 @@ function PaymentsWorkspace({ client, payment }: { client?: PaymentOption; paymen
       original={form === "receipt" ? undefined : form} canLinkDeal={hasPermission(user, business.id, "deals")}
       canLinkAppointment={hasPermission(user, business.id, "appointments")} onClose={() => setForm(null)}
       onSaved={() => { setForm(null); setSaved(true); }} />}
+    {remainder && <KeepPaymentRemainderDialog payment={remainder} onClose={() => setRemainder(null)} />}
   </>;
 }

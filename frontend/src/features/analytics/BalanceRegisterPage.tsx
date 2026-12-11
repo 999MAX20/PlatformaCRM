@@ -234,7 +234,9 @@ function BalanceWorkspace({ register, business, userId, canPickPlan }: {
                 </div>
                   : <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
                     to={`/app/payments?client=${row.client}&payment=${row.id}`}>{t("financeBalances.receipt", { id: row.id })}</Link>}
-                {row.issue && <p className="text-sm text-platforma-warning">{t(`financeBalances.${row.issue}`)}</p>}
+                {row.issue && <p className="text-sm text-platforma-warning">{row.pending_amount
+                  ? t("paymentReview.pending", { amount: money(row.pending_amount) })
+                  : t(`financeBalances.${row.issue}`)}</p>}
               </div>
               {periodTotals ? periodAmounts(row) : <dl className="grid min-w-0 grid-cols-2 gap-2 text-sm md:grid-cols-4">
                 {pointFields.map(key => <div key={key}>

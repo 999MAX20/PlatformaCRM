@@ -38,7 +38,7 @@ def payment_queryset(actor, business):
         Payment.objects.filter(business=business, client__in=clients).filter(
             Q(advance_branch__isnull=True) | Q(advance_branch__in=branches)),
         actor, business, Resources.PAYMENTS,
-    ).select_related("client", "created_by", "business", "deal", "appointment")
+    ).select_related("client", "created_by", "business", "deal", "appointment", "remainder_review__appointment")
 
 
 def payment_at_branch(business, branch_id, *, prefix=""):
@@ -64,7 +64,9 @@ def filter_payments(queryset, params, business):
 
 def appointment_payments(queryset, actor, business, appointment_id):
     appointments = visible_entities(Appointment, actor, business, Resources.APPOINTMENTS)
-    return queryset.filter(appointment__in=appointments.filter(pk=appointment_id))
+    visible = appointments.filter(pk=appointment_id)
+    return queryset.filter(Q(appointment__in=visible) | Q(remainder_review__appointment__in=visible)
+                           | Q(original__remainder_review__appointment__in=visible))
 
 
 def payment_totals(queryset):
