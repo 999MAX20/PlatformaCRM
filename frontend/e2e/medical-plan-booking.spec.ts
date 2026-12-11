@@ -1,5 +1,4 @@
 import { withCrmConfirmation } from "./crm-confirm";
-import { openClinicalWorkspace } from "./clinical-card-navigation";
 import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import AxeBuilder from "@axe-core/playwright";
@@ -17,6 +16,8 @@ for (const language of ["ru", "kk", "en"] as const) for (const mobile of [false,
     const entry = JSON.parse(output.trim().split(/\r?\n/).at(-1)!);
     const id = entry.appointment_id;
     const t = { ru, kk, en }[language];
+    const patientLabel = { ru: "Пациент", kk: "Пациент", en: "Patient" }[language];
+    const doctorLabel = { ru: "Врач", kk: "Дәрігер", en: "Doctor" }[language];
     await page.setViewportSize({ width: mobile ? 390 : 1440, height: 1000 });
     await page.addInitScript(value => localStorage.setItem("ai_smb_language", value), language);
     await page.goto("/login");
@@ -27,6 +28,7 @@ for (const language of ["ru", "kk", "en"] as const) for (const mobile of [false,
     await page.locator('form button[type="submit"]').click();
     const headers = { Authorization: `Bearer ${(await (await login).json()).access}` };
     await me;
+    await expect(page.getByTestId("header-account-link")).toBeVisible();
     const api = process.env.E2E_API_BASE_URL!;
     const businessId = (await (await page.request.get(`${api}/api/appointments/${id}/`, { headers })).json()).business;
     const context = await (await page.request.get(`${api}/api/medical/encounters/appointment-context/?business_id=${businessId}&appointment_id=${id}`, { headers })).json();
@@ -41,19 +43,20 @@ for (const language of ["ru", "kk", "en"] as const) for (const mobile of [false,
     expect(encounter.status()).toBe(201);
     const encounterId = (await encounter.json()).id;
     await page.goto(`/app/calendar?appointment=${id}&date=${context.appointment.start_at.slice(0, 10)}`);
-    await openClinicalWorkspace(page);
     const workspace = page.getByTestId("clinical-workspace");
-    await workspace.getByRole("tab", { name: t["medical.clinical.plan"], exact: true }).click();
+    await expect(workspace).toBeVisible();
     const openBooking = workspace.getByRole("button", { name: t["medical.plan.book"], exact: true });
     await openBooking.click();
     const dialog = page.getByTestId("clinical-plan-booking");
-    const client = dialog.getByRole("textbox", { name: t["appointment.client"], exact: true });
+    const client = dialog.getByRole("textbox", { name: patientLabel, exact: true });
     await expect(client).toHaveValue(context.patient.full_name);
     await expect(client).toHaveAttribute("readonly", "");
-    await dialog.getByRole("combobox", { name: new RegExp(`^${t["appointment.resource"]}`) }).click();
+    await dialog.getByRole("combobox", { name: new RegExp(`^${doctorLabel}`) }).click();
     await page.getByRole("option", { name: "Synthetic clinician", exact: true }).click();
     const future = new Date(); future.setUTCDate(future.getUTCDate() + 3);
-    await dialog.getByLabel(t["appointment.date"], { exact: true }).fill(future.toISOString().slice(0, 10));
+    await dialog.getByRole("textbox", { name: t["appointment.date"], exact: true })
+      .fill(future.toISOString().slice(0, 10).split("-").reverse().join("."));
+    await dialog.getByRole("textbox", { name: t["appointment.date"], exact: true }).blur();
     await expect(dialog.getByTestId("appointment-submit")).toBeEnabled();
     await dialog.getByRole("combobox", { name: new RegExp(`^${t["appointment.slot"]}`) }).click();
     await page.getByRole("option").filter({ hasText: /^\d{1,2}:\d{2}/ }).first().click();
@@ -105,18 +108,21 @@ for (const language of ["ru", "kk", "en"] as const) for (const mobile of [false,
       await page.route(/\/api\/visit-plans\/\d+\//, route => route.fulfill({ status: 403,
         contentType: "application/json", body: JSON.stringify({ code: "permission_denied" }) }));
       await openBooking.click();
-      await expect(workspace.getByRole("alert")).toBeVisible();
+      const appointmentPage = page.getByTestId("appointment-reference-page");
+      await expect(appointmentPage.getByRole("status").filter({ hasText: t["medical.denied"] })).toBeVisible();
       await expect(workspace.getByRole("textbox")).toHaveCount(0);
-      await workspace.screenshot({ path: info.outputPath("booking-denied.png") });
+      await expect(appointmentPage.getByText("Private synthetic booking plan " + id, { exact: true })).toHaveCount(0);
+      await expect(dialog).toHaveCount(0);
+      await appointmentPage.screenshot({ path: info.outputPath("booking-denied.png") });
     }
     if (language === "ru" && !mobile) {
       await page.goto(`/app/calendar?date=${future.toISOString().slice(0, 10)}&branch=${context.appointment.branch_id}`);
       await page.getByRole("button", { name: t["calendar.newBooking"], exact: true }).first().click();
       const ordinary = page.getByTestId("appointment-form");
-      await ordinary.getByRole("button", { name: new RegExp(`^${t["appointment.client"]} `) }).click();
+      await ordinary.getByRole("button", { name: new RegExp(`^${patientLabel} `) }).click();
       await page.getByPlaceholder(t["common.search"], { exact: true }).fill(context.patient.full_name);
       await page.getByRole("option", { name: context.patient.full_name, exact: true }).click();
-      await ordinary.getByRole("combobox", { name: new RegExp(`^${t["appointment.resource"]}`) }).click();
+      await ordinary.getByRole("combobox", { name: new RegExp(`^${doctorLabel}`) }).click();
       await page.getByRole("option", { name: "Synthetic clinician", exact: true }).click();
       await expect(ordinary.getByTestId("appointment-submit")).toBeEnabled();
       await ordinary.getByRole("combobox", { name: new RegExp(`^${t["appointment.slot"]}`) }).click();

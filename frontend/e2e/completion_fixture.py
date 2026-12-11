@@ -39,12 +39,11 @@ def prepare_completion(*, actual=False, follow_up=False, open_encounter=True):
         for action in ("view", "create", "update"):
             RolePermission.objects.create(business_role=role, resource=resource, action=action, scope="own", is_allowed=True)
     if actual:
-        booking_role = BusinessRole.objects.create(business=business, name="Synthetic actual visit creator")
-        member.business_role = booking_role
-        member.save(update_fields=["business_role"])
-        for resource, action, scope in [("clients", "view", "all"), ("appointments", "view", "own"),
-                ("appointments", "create", "own"), ("appointments", "update", "own")]:
-            RolePermission.objects.create(business_role=booking_role, resource=resource, action=action, scope=scope, is_allowed=True)
+        member.crm_access = {
+            "clients": {"view": "business"},
+            "appointments": {"view": "own", "create": "own", "update": "own"},
+        }
+        member.save(update_fields=["crm_access"])
         for day in range(7):
             WorkingHours.objects.create(business=business, weekday=day, start_time=time(0), end_time=time(23, 59))
     client = Client.objects.create(business=business, full_name=f"Synthetic completion patient {suffix}")
