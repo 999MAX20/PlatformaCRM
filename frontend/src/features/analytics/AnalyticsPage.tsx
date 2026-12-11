@@ -19,10 +19,11 @@ import { useActiveBusiness } from "../../hooks/useBusiness";
 import { dateInTimeZone } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import type { Business, Id } from "../../types";
-import type { WorkspaceReport, WorkspaceRecordSelection } from "../../types/analyticsWorkspace";
+import type { WorkspaceEntitySelection, WorkspaceReport, WorkspaceRecordSelection } from "../../types/analyticsWorkspace";
 import { useAuth } from "../auth/AuthProvider";
 import { FinancialSummary } from "./FinancialSummary";
 import { RecordDetails } from "./RecordDetails";
+import { CrmEntityDetails } from "./CrmEntityDetails";
 import { ExportHistory } from "./ExportHistory";
 import { Overview, ServicesTable, SourcesTable, TeamTable } from "./WorkspaceSections";
 
@@ -60,8 +61,9 @@ function AnalyticsWorkspacePage({ business, userId }: { business: Business; user
   const context = `${userId}:${business.id}:${start}:${end}:${active}`;
   const periodAnchor = useRef<HTMLButtonElement>(null);
   const tabList = useRef<HTMLElement>(null);
-  const [detail, setDetail] = useState<{ context: string; selection: WorkspaceRecordSelection } | null>(null);
+  const [detail, setDetail] = useState<{ context: string; selection: WorkspaceRecordSelection | WorkspaceEntitySelection } | null>(null);
   const openRecords = (selection: WorkspaceRecordSelection) => setDetail({ context, selection });
+  const openEntities = (selection: WorkspaceEntitySelection) => setDetail({ context, selection });
   useEffect(() => { setDetail(null); }, [context]);
   const [help, setHelp] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -152,7 +154,7 @@ function AnalyticsWorkspacePage({ business, userId }: { business: Business; user
     {retainReport ? <ErrorState error={metrics.error} title={t("analyticsWorkspace.refreshFailed")} action={<Button variant="secondary" disabled={metrics.isFetching || !periodValid} onClick={() => void metrics.refetch()}>{t("analyticsWorkspace.refresh")}</Button>} /> : null}
     {metrics.isPending ? <LoadingState scope="page" /> : metrics.error && !retainReport ? (periodValid ? <ErrorState error={metrics.error} action={errorCategory === "permission" || errorCategory === "authentication" ? undefined : <Button variant="secondary" onClick={() => void metrics.refetch()}>{t("analyticsWorkspace.refresh")}</Button>} /> : null) : metrics.data ? <>
       <div aria-busy={metrics.isFetching}>
-        {active === "overview" ? <Overview data={metrics.data} onRecords={openRecords} sourcesHref={`?${sourcesParams}`} />
+        {active === "overview" ? <Overview data={metrics.data} onRecords={openRecords} onEntities={openEntities} sourcesHref={`?${sourcesParams}`} />
           : active === "sources" ? <SourcesTable data={metrics.data} onRecords={openRecords} />
           : active === "services" ? <ServicesTable data={metrics.data} onRecords={openRecords} />
           : active === "team" ? <TeamTable data={metrics.data} onRecords={openRecords} />
@@ -161,7 +163,9 @@ function AnalyticsWorkspacePage({ business, userId }: { business: Business; user
       <p className="text-xs text-platforma-subtle">{t("analyticsWorkspace.updated", { time: new Intl.DateTimeFormat(language, { dateStyle: "short", timeStyle: "short", timeZone: business.timezone }).format(new Date(metrics.data.generated_at)) })} · {metrics.data.period.timezone}</p>
     </> : null}
     <Dialog title={detail?.selection.title || t("appointments.title")} open={Boolean(detail && detail.context === context && (!metrics.error || retainReport))} onClose={() => setDetail(null)} size="lg">
-      {detail && detail.context === context && (!metrics.error || retainReport) ? <RecordDetails key={JSON.stringify(detail)} business={business} userId={userId} selection={detail.selection} /> : null}
+      {detail && detail.context === context && (!metrics.error || retainReport) ? ("kind" in detail.selection
+        ? <CrmEntityDetails key={JSON.stringify(detail)} business={business} userId={userId} selection={detail.selection} />
+        : <RecordDetails key={JSON.stringify(detail)} business={business} userId={userId} selection={detail.selection} />) : null}
     </Dialog>
     <Dialog title={t("exportHistory.title")} open={historyOpen} onClose={() => setHistoryOpen(false)} size="lg">
       {historyOpen ? <ExportHistory business={business} userId={userId} /> : null}

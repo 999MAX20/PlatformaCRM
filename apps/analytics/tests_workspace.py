@@ -69,6 +69,59 @@ class AnalyticsWorkspaceTests(TestCase):
         self.assertEqual(result["leads"], {"total": 2, "converted": 1, "conversion_rate": 50.0})
         self.assertEqual(result["sources"][0]["conversion_rate"], 50.0)
 
+    @override_settings(REPORT_EXPORT_SYNC_MAX_DAYS=30)
+    def test_primary_rows_and_estimate_use_the_same_period_as_the_overview(self):
+        import csv
+        import io
+
+        won_at = datetime(2026, 10, 4, tzinfo=ZoneInfo("Asia/Almaty"))
+        converted = self.lead()
+        won = self.deal(converted, status=Deal.Statuses.WON, won_at=won_at)
+        self.deal(converted)
+        self.deal(self.lead(), at="2026-10-15T00:00:00+05:00")
+        priced = self.appointment(status="completed", booked_duration_minutes=60, booked_price="123.45")
+        unknown = self.appointment(at="2026-10-02T10:00:00+05:00", status="completed", booked_duration_minutes=60)
+        self.appointment(at="2026-10-15T00:00:00+05:00", status="completed", booked_duration_minutes=60, booked_price="201.00")
+        report = self.report().data
+        self.assertEqual((report["leads"]["converted"], report["deals"]["won"], report["appointments"]["completed"]), (1, 1, 2))
+        self.assertEqual(report["service_estimate"], {"known_amount": "123.45", "unknown_prices": 1})
+        self.assertIsNone(report["financial"]["receipts"])
+
+        base = {"business": self.business.pk, "start": "2026-10-01", "end": "2026-10-14", "page_size": 1}
+        for kind, item in (("converted_leads", converted), ("won_deals", won)):
+            details = self.api.get("/api/analytics/reports/crm-entities/", {**base, "kind": kind})
+            self.assertEqual(details.status_code, 200, details.data)
+            self.assertEqual(details.data["count"], 1)
+            self.assertEqual(details.data["results"][0]["id"], item.pk)
+        for page, item, price in ((1, priced, "123.45"), (2, unknown, None)):
+            rows = self.api.get("/api/analytics/reports/records/", {**base, "metric": "completed",
+                "service_estimate": "true", "page": page})
+            self.assertEqual(rows.status_code, 200, rows.data)
+            self.assertEqual(rows.data["count"], 2)
+            self.assertEqual((rows.data["results"][0]["id"], rows.data["results"][0]["service_estimate"]), (item.pk, price))
+        export = self.export(report="records_overview")
+        self.assertEqual(export.status_code, 200, export.data if hasattr(export, "data") else export.content)
+        values = {row["metric"]: row["value"] for row in csv.DictReader(io.StringIO(export.content.decode()))}
+        self.assertEqual((values["converted_leads"], values["won_deals"], values["service_estimate_known_amount"],
+                          values["service_estimate_unknown_prices"]), ("1", "1", "123.45", "1"))
+
+    def test_estimate_and_crm_entities_keep_their_separate_permissions(self):
+        member = self.business.members.create(user=User.objects.create_user(username="reports-operator",
+            email="reports-operator@example.test"), role="operator",
+            crm_access={"analytics": {"view": "own"}, "appointments": {"view": "business"}})
+        self.appointment(status="completed", booked_duration_minutes=60, booked_price="123.45")
+        self.api.force_authenticate(member.user)
+        report = self.report().data
+        self.assertEqual(report["appointments"]["completed"], 1)
+        self.assertIsNone(report["service_estimate"])
+        base = {"business": self.business.pk, "start": "2026-10-01", "end": "2026-10-14"}
+        rows = self.api.get("/api/analytics/reports/records/", {**base, "metric": "completed", "service_estimate": "true"})
+        self.assertEqual(rows.status_code, 200, rows.data)
+        self.assertNotIn("service_estimate", rows.data["results"][0])
+        for kind in ("converted_leads", "won_deals"):
+            response = self.api.get("/api/analytics/reports/crm-entities/", {**base, "kind": kind})
+            self.assertEqual(response.status_code, 403, response.data)
+
     def test_business_timezone_boundaries_are_inclusive_days(self):
         for at in ("2026-09-30T18:59:59+00:00", "2026-09-30T19:00:00+00:00",
                    "2026-10-14T18:59:59+00:00", "2026-10-14T19:00:00+00:00"):

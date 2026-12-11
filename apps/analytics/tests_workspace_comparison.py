@@ -53,7 +53,8 @@ class WorkspaceComparisonTests(TestCase):
         role = BusinessRole.objects.create(business=self.business, name="Own comparison")
         for resource in ("analytics", "appointments"):
             RolePermission.objects.create(business_role=role, resource=resource, action="view", scope="own")
-        BusinessMember.objects.create(business=self.business, user=manager, role="manager", business_role=role)
+        BusinessMember.objects.create(business=self.business, user=manager, role="manager", business_role=role,
+            crm_access={"analytics": {"view": "own", "team_performance": "own"}, "appointments": {"view": "own"}})
         resource = Resource.objects.create(business=self.business, name="Own specialist", linked_user=manager)
         self.appointment(at="2026-09-25T10:00:00+05:00", responsible_user=manager, resource=resource)
         self.appointment(at="2026-09-25T12:00:00+05:00", responsible_user=self.owner)

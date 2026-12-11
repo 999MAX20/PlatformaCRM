@@ -100,7 +100,7 @@ from apps.payments.payroll_preview_views import payroll_example_view
 from apps.payments.payroll_contract_views import payroll_contract_download, payroll_contract_review, payroll_contracts_view
 from apps.payments.tax_rule_views import TaxRulesViewSet
 from apps.payments.journal_views import journal_report
-from apps.analytics.workspace_records import report_records
+from apps.analytics.workspace_records import report_crm_entities, report_records
 from apps.payments.kpi_attribution_views import kpi_attribution_view
 from apps.loyalty.views import LoyaltyProgramViewSet
 from apps.analytics.profit_loss_views import profit_loss_report
@@ -396,6 +396,7 @@ urlpatterns = [
     path("api/analytics/owner-dashboard/", owner_dashboard, name="owner_dashboard"),
     path("api/analytics/reports/summary/", report_summary, name="analytics_report_summary"),
     path("api/analytics/reports/records/", report_records, name="analytics_report_records"),
+    path("api/analytics/reports/crm-entities/", report_crm_entities, name="analytics_report_crm_entities"),
     path("api/analytics/reports/accruals/", report_accrual_register, name="analytics_report_accruals"),
     path("api/analytics/reports/reconciliation/", report_financial_reconciliation, name="financial_reconciliation"),
     path("api/analytics/reports/balances/<str:register>/", balance_register, name="financial_balance_register"),

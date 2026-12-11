@@ -6,7 +6,9 @@ import { Card, CardHeader, Surface } from "../../components/ui/Card";
 import { Input } from "../../components/ui/Input";
 import { Select } from "../../components/ui/Select";
 import { ForbiddenState } from "../../components/ui/StateViews";
+import { formatMoney } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
+import type { WorkspaceEntitySelection } from "../../types/analyticsWorkspace";
 import { RecordMetric, type ReportProps } from "./Comparison";
 import { includePreviousGroups } from "./comparisonValues";
 import { MetricsTable } from "./MetricsTable";
@@ -149,7 +151,9 @@ export function TeamTable({ data, onRecords }: ReportProps) {
   </div>;
 }
 
-export function Overview({ data, onRecords, sourcesHref }: ReportProps & { sourcesHref: string }) {
+export function Overview({ data, onRecords, onEntities, sourcesHref }: ReportProps & {
+  sourcesHref: string; onEntities: (selection: WorkspaceEntitySelection) => void;
+}) {
   const previous = data.comparison?.available ? data.comparison.appointments : null;
   const { t } = useI18n();
   const { appointments } = data;
@@ -232,6 +236,7 @@ export function Overview({ data, onRecords, sourcesHref }: ReportProps & { sourc
         </Card>
       </div>
     </> : <ForbiddenState />}
+    <OverviewComposition data={data} onRecords={onRecords} onEntities={onEntities} />
     {attention.length > 0 && <Card>
       <CardHeader>
         <h2 className="font-semibold text-platforma-ink">{t("analyticsWorkspace.attentionNow")}</h2>
@@ -246,4 +251,42 @@ export function Overview({ data, onRecords, sourcesHref }: ReportProps & { sourc
       </ul>
     </Card>}
   </div>;
+}
+
+function OverviewComposition({ data, onRecords, onEntities }: ReportProps & {
+  onEntities: (selection: WorkspaceEntitySelection) => void;
+}) {
+  const { t, language } = useI18n();
+  const estimate = data.service_estimate;
+  const receipts = data.financial.state === "available" ? data.financial.receipts : null;
+  const { start, end } = data.period;
+  const period = new URLSearchParams({ start, end });
+  const financeHref = data.financial.source?.provider === "manual" ? `/app/finance/cashflow?${period}` : `?${period}&tab=finance`;
+  const money = (value: string | null) => value === null ? "—" : formatMoney(value, data.financial.currency, language);
+  const linkClass = "platforma-focus-ring min-h-8 rounded-control underline underline-offset-4";
+  const label = t("analyticsWorkspace.serviceEstimate");
+  const entities = [
+    { kind: "converted_leads" as const, title: t("analyticsWorkspace.convertedLeads"), value: data.leads.converted },
+    { kind: "won_deals" as const, title: t("analyticsWorkspace.wonDeals"), value: data.deals.won },
+  ];
+  return <Card>
+    <CardHeader><h2 className="font-semibold">{t("analyticsWorkspace.reportComposition")}</h2></CardHeader>
+    <dl className="divide-y divide-platforma-border px-4" data-testid="analytics-composition">
+      {entities.filter(metric => metric.value !== null).map(metric => <div key={metric.kind} className="flex items-center justify-between gap-3 py-2 text-sm">
+        <dt>{metric.title}</dt>
+        <dd><button className={linkClass} type="button" aria-label={`${metric.title}: ${metric.value}`}
+          onClick={() => onEntities({ kind: metric.kind, period: data.period, title: metric.title })}><MetricValue value={metric.value} /></button></dd>
+      </div>)}
+      {estimate && <div className="flex items-start justify-between gap-3 py-2 text-sm">
+        <dt>{label}{estimate.unknown_prices > 0 && <p className="mt-1 text-platforma-subtle">{t("analyticsWorkspace.unknownServicePrices", { count: estimate.unknown_prices })}</p>}</dt>
+        <dd>{data.appointments.completed ? <button className={linkClass} type="button" aria-label={`${label}: ${money(estimate.known_amount)}`}
+          onClick={() => onRecords({ title: label, period: data.period, filters: { metric: "completed", service_estimate: true } })}>
+          {money(estimate.known_amount)}</button> : "—"}</dd>
+      </div>}
+      <div className="flex items-center justify-between gap-3 py-2 text-sm">
+        <dt>{t("financeCashflow.receipts")}</dt>
+        <dd>{receipts === null ? "—" : <Link className={linkClass} to={financeHref}>{money(receipts)}</Link>}</dd>
+      </div>
+    </dl>
+  </Card>;
 }

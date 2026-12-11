@@ -195,6 +195,7 @@ export type AnalyticsWorkspace = {
   deals: { won: number | null; lost: number | null; open_now: number | null };
   appointments: { completed: number | null; repeat_clients?: number | null; completion_rate: number | null; total: number | null;
     by_status: Record<string, number> | null; no_show_rate: number | null };
+  service_estimate?: { known_amount: string | null; unknown_prices: number } | null;
   record_sources: { source: string; total: number; completed: number; cancelled: number; no_show: number }[];
   sources: { source: string; leads: number; converted: number | null; conversion_rate: number | null }[];
   services: { service_id: Id | null; service__name: string | null; total: number; completed: number; no_show: number }[];
@@ -221,11 +222,15 @@ export type WorkspaceComparison = { available: false; reason: string; period: nu
 
 export type WorkspaceRecordFilter = {
   metric?: "total" | "completed" | "cancelled" | "no_show" | "planned";
-  service?: Id; without_service?: true; source?: string; responsible_user?: Id;
+  service?: Id; without_service?: true; source?: string; responsible_user?: Id; service_estimate?: true;
 };
 export type WorkspaceRecordSelection = { title: string; period: AnalyticsPeriod; filters: WorkspaceRecordFilter };
+export type WorkspaceEntityKind = "converted_leads" | "won_deals";
+export type WorkspaceEntitySelection = { title: string; period: AnalyticsPeriod; kind: WorkspaceEntityKind };
+export type WorkspaceEntity = { id: Id; created_at?: string; title?: string; won_at?: string };
 export type WorkspaceRecord = {
   id: Id; client: Id | null; client_name: string; service: Id; service_name: string;
   start_at: string; end_at: string; status: string; source: string;
   responsible_user: Id | null; responsible_user_name: string; is_archived: boolean;
+  service_estimate?: string | null;
 };
