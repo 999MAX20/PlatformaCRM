@@ -17,6 +17,7 @@ from apps.core.sanitization import sanitize_error_text
 from apps.core.viewsets import TenantModelViewSet
 from apps.outreach.imports import read_consent_upload
 from apps.outreach import workspace
+from apps.outreach.audience_history import restrict_campaigns_for_branch_access
 from apps.outreach.contact_import import preview_contact_import
 from apps.outreach.whatsapp_contacts import list_whatsapp_contacts
 from apps.outreach.models import OutreachCampaign, OutreachConsent, OutreachRecipient, OutreachTemplate
@@ -98,7 +99,7 @@ class OutreachCampaignViewSet(TenantModelViewSet):
     def get_queryset(self):
         queryset = super().get_queryset()
         limited = workspace.limited_branch_businesses(accessible_businesses(self.request.user), self.request.user)
-        queryset = queryset.exclude(Q(business_id__in=limited, workspace__isnull=False) & ~Q(created_by=self.request.user))
+        queryset = restrict_campaigns_for_branch_access(queryset, self.request.user, limited)
         if self.request.query_params.get("workspace") == "service":
             business = _resolve_accessible_business(self.request)
             _assert_outreach_access(self.request.user, business, obj=None, action=Actions.VIEW)

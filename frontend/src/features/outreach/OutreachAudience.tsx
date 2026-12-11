@@ -5,14 +5,34 @@ import type { WorkspaceAudience, WorkspaceChoices } from "../../api/outreach";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Card, CardHeader } from "../../components/ui/Card";
+import type { DateRangeValue } from "../../components/ui/DateRangePicker";
 import { Input } from "../../components/ui/Input";
 import { Select } from "../../components/ui/Select";
 import { EmptyState } from "../../components/ui/StateViews";
 import { useI18n } from "../../lib/i18n";
 import { OutreachSourceSelect } from "./OutreachSourceSelect";
 
-export type AudienceFilters = { term: string; branch: string; tag: string; segment: string; source: string; page: number };
+export type AudienceFilters = { term: string; branch: string; tag: string; segment: string; source: string; page: number;
+  lastVisit: DateRangeValue; lastCampaign: DateRangeValue };
 const audienceColumns = "grid-cols-[1.5rem_minmax(0,1fr)] md:grid-cols-[1.5rem_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,.7fr)_minmax(0,1.1fr)]";
+
+function AudienceDateFilter({ label, value, today, onChange }:
+  { label: string; value: DateRangeValue; today: string; onChange: (value: DateRangeValue) => void }) {
+  const { t } = useI18n();
+  const from = t("crmFilters.from");
+  const to = t("crmFilters.to");
+  return <fieldset className="min-w-0 sm:col-span-2">
+    <legend className="mb-1 text-sm font-semibold">{label}</legend>
+    <div className="grid grid-cols-2 gap-2">
+      <Input type="date" label={from} aria-label={`${label} ${from.toLocaleLowerCase()}`} value={value.from}
+        min="0001-01-02" max={value.to || today}
+        onChange={(event) => { if (event.target.validity.valid) onChange({ ...value, from: event.target.value }); }} />
+      <Input type="date" label={to} aria-label={`${label} ${to.toLocaleLowerCase()}`} value={value.to}
+        min={value.from || undefined} max={today}
+        onChange={(event) => { if (event.target.validity.valid) onChange({ ...value, to: event.target.value }); }} />
+    </div>
+  </fieldset>;
+}
 
 export function CampaignPager({ page, hasMore, setPage }: { page: number; hasMore: boolean; setPage: (page: number) => void }) {
   const { t } = useI18n();
@@ -24,18 +44,22 @@ export function CampaignPager({ page, hasMore, setPage }: { page: number; hasMor
   </div>;
 }
 
-export function OutreachAudience({ filters, setFilters, choices, audience, selected, onSelect, limit, canFilterBranch,
+export function OutreachAudience({ filters, setFilters, choices, audience, selected, onSelect, limit, canViewAppointments, today,
   onAddPatient, patientFocus, onClearPatientFocus }:
   { filters: AudienceFilters; setFilters: (value: AudienceFilters) => void; choices?: WorkspaceChoices; audience?: WorkspaceAudience;
-    selected: number[]; onSelect: (ids: number[]) => void; limit: number; canFilterBranch: boolean;
+    selected: number[]; onSelect: (ids: number[]) => void; limit: number; canViewAppointments: boolean; today: string;
     onAddPatient?: () => void; patientFocus?: { id: number; created: boolean }; onClearPatientFocus: () => void }) {
   const { t } = useI18n();
   const [showFilters, setShowFilters] = useState(false);
-  const update = (key: keyof Omit<AudienceFilters, "page">, value: string) => setFilters({ ...filters, [key]: value, page: 1 });
+  const update = <Key extends Exclude<keyof AudienceFilters, "page">>(key: Key, value: AudienceFilters[Key]) =>
+    setFilters({ ...filters, [key]: value, page: 1 });
   const contacts = audience?.clients.filter((contact) => !patientFocus || patientFocus.id === contact.id) ?? [];
   const selectable = contacts.filter(({ reason }) => !reason).map(({ id }) => id);
   const allSelected = selectable.length > 0 && selectable.every((id) => selected.includes(id));
   const isPaginated = Boolean(audience && !patientFocus && (filters.page > 1 || audience.has_more));
+  const activeFilterCount = [filters.branch, filters.tag, filters.segment, filters.source,
+    canViewAppointments && (filters.lastVisit.from || filters.lastVisit.to), filters.lastCampaign.from || filters.lastCampaign.to,
+  ].filter(Boolean).length;
   const options = (choices: Array<{ id: number; name: string }> = [], label: string) => [{ value: "", label },
     ...choices.map(({ id, name }) => ({ value: id, label: name }))];
   const addPatient = onAddPatient ? <Button variant="secondary" onClick={onAddPatient} aria-haspopup="dialog">
@@ -57,15 +81,19 @@ export function OutreachAudience({ filters, setFilters, choices, audience, selec
         <Button variant="secondary" aria-expanded={showFilters} aria-controls="outreach-audience-filters"
           onClick={() => setShowFilters((value) => !value)}>
           <SlidersHorizontal size={17} aria-hidden="true" />{t("outreach.workspace.filters")}
-          {[filters.branch, filters.tag, filters.segment, filters.source].filter(Boolean).length || null}
+          {activeFilterCount > 0 ? <span className="tabular-nums">{activeFilterCount}</span> : null}
         </Button>
       {addPatient}
       </div>
       <div id="outreach-audience-filters" className={showFilters ? "mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-4" : "hidden"}>
         <OutreachSourceSelect value={filters.source} onChange={(source) => update("source", source)} />
-        {canFilterBranch ? <Select portal label={t("outreach.workspace.branch")} value={filters.branch} options={options(choices?.branches, t("outreach.workspace.allBranches"))} onChange={(event) => update("branch", event.target.value)} /> : null}
+        {canViewAppointments ? <Select portal label={t("outreach.workspace.branch")} value={filters.branch} options={options(choices?.branches, t("outreach.workspace.allBranches"))} onChange={(event) => update("branch", event.target.value)} /> : null}
         <Select portal label={t("outreach.workspace.tag")} value={filters.tag} options={options(choices?.tags, t("outreach.workspace.allTags"))} onChange={(event) => update("tag", event.target.value)} />
         <Select portal label={t("outreach.workspace.segment")} value={filters.segment} options={options(choices?.segments, t("outreach.workspace.allSegments"))} onChange={(event) => update("segment", event.target.value)} />
+        {canViewAppointments ? <AudienceDateFilter label={t("outreach.workspace.lastVisit")} value={filters.lastVisit}
+          today={today} onChange={(value) => update("lastVisit", value)} /> : null}
+        <AudienceDateFilter label={t("outreach.workspace.lastCampaign")} value={filters.lastCampaign}
+          today={today} onChange={(value) => update("lastCampaign", value)} />
       </div>
     </div>}
     {contacts.length ? (

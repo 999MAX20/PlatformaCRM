@@ -1,4 +1,5 @@
 import re
+from datetime import date
 
 from django.conf import settings
 from django.db import transaction
@@ -15,8 +16,10 @@ from apps.businesses.access import Actions, Resources, assert_can
 from apps.clients.identity import normalize_phone
 from apps.clients.models import Client
 from apps.clients.workspace import client_workspace_filters
+from apps.core.crm_filters import dates
 from apps.core.crm_read_scope import readable_queryset
-from apps.integrations.whatsapp_credentials import has_whatsapp_access_token
+from apps.integrations.whatsapp_credentials import whatsapp_access_token_issue
+from apps.outreach.audience_history import filter_by_history
 from apps.outreach.models import OutreachCampaign, OutreachConsent, OutreachRecipient, OutreachTemplate
 from apps.outreach.services import (
     MAX_OUTREACH_TEMPLATE_CHARS, channel_recipient_id, launch_campaign,
@@ -37,8 +40,21 @@ class AudienceInput(serializers.Serializer):
     tag = serializers.IntegerField(min_value=1, required=False)
     segment = serializers.IntegerField(min_value=1, required=False)
     source = serializers.ChoiceField(choices=Client.Sources.values, required=False)
+    last_visit_from = serializers.CharField(max_length=10, required=False)
+    last_visit_to = serializers.CharField(max_length=10, required=False)
+    last_campaign_from = serializers.CharField(max_length=10, required=False)
+    last_campaign_to = serializers.CharField(max_length=10, required=False)
     page = serializers.IntegerField(min_value=1, default=1, max_value=1000000)
     template = serializers.IntegerField(min_value=1, allow_null=True, required=False)
+
+    def validate(self, attrs):
+        for prefix in ("last_visit", "last_campaign"):
+            bounds = dates(attrs, prefix)
+            if bounds[0] == date.min:
+                raise ValidationError({f"{prefix}_from": "Date is outside the supported range."})
+            if any(bounds):
+                attrs[prefix] = bounds
+        return attrs
 
 
 class DraftInput(serializers.Serializer):
@@ -66,9 +82,12 @@ class MessagePreviewInput(serializers.Serializer):
 def contact_queryset(business, actor):
     clients = readable_queryset(Client.objects.filter(is_archived=False), actor=actor, business=business, resource=Resources.CLIENTS)
     branches = accessible_branches(actor, business)
-    visits = Appointment.objects.filter(business=business, is_archived=False, client_id=OuterRef("pk"), branch__in=branches)
+    visits = Appointment.objects.filter(business=business, is_archived=False, client_id=OuterRef("pk"))
     if Branch.objects.filter(business=business).exclude(pk__in=branches).exists():
+        visits = visits.filter(branch__in=branches)
         clients = clients.filter(Exists(visits))
+    else:
+        visits = visits.filter(Q(branch__in=branches) | Q(branch__isnull=True))
     return clients, visits
 
 
@@ -132,13 +151,21 @@ def _template(business, pk):
     return OutreachTemplate.objects.filter(pk=pk, business=business, channel=WORKSPACE_CHANNEL, is_active=True).first()
 
 
-def _sender(business):
+def _sender_readiness(business):
     from apps.notifications.delivery import _active_bot_channel
 
     channel = _active_bot_channel(business, WORKSPACE_CHANNEL)
-    if channel and (channel.config_json or {}).get("provider_mode") == "meta_cloud" and has_whatsapp_access_token(channel):
-        return channel
-    return None
+    if channel is None:
+        return None, "no_sender"
+    if (channel.config_json or {}).get("provider_mode") != "meta_cloud":
+        return None, "unsupported_sender"
+    if not str(_sender_identifier(channel) or "").strip() or not _sender_phone(channel):
+        return channel, "no_sender_number"
+    if issue := whatsapp_access_token_issue(channel):
+        return channel, f"{issue}_sender_credentials"
+    if not settings.WHATSAPP_ENABLED:
+        return channel, "delivery_disabled"
+    return channel, None
 
 
 def _sender_identifier(channel):
@@ -171,6 +198,12 @@ def _approved_template(channel, name, language, body):
         return False
 
 
+def _template_matches_sender(channel, template):
+    return bool(template and template.is_approved and _approved_template(
+        channel, template.external_template_name, template.language_code, template.body,
+    ))
+
+
 def choices(business, actor):
     assert_can(actor, business, Resources.CLIENTS, Actions.VIEW)
     segments = Segment.objects.filter(business=business, entity_type=Segment.EntityTypes.CLIENT,
@@ -193,6 +226,7 @@ def visible_draft_ids(campaign, actor):
 def audience(business, actor, data):
     assert_can(actor, business, Resources.CLIENTS, Actions.VIEW)
     clients, visits = contact_queryset(business, actor)
+    clients = filter_by_history(clients, visits, business=business, actor=actor, filters=data)
     if "client" in data:
         clients = clients.filter(pk=data["client"])
     if "source" in data:
@@ -217,7 +251,7 @@ def audience(business, actor, data):
         if number := normalize_phone(term):
             match |= Q(normalized_phone__contains=number)
         clients = clients.filter(match)
-    visible_visits = readable_queryset(visits, actor=actor, business=business, resource=Resources.APPOINTMENTS)
+    visible_visits = readable_queryset(visits, actor=actor, business=business, resource=Resources.APPOINTMENTS).filter(branch__isnull=False)
     clients = clients.annotate(workspace_branch=Subquery(visible_visits.order_by("-start_at", "-pk").values("branch__name")[:1])).order_by("full_name", "pk")
     start = (data["page"] - 1) * 20
     page = list(clients[start:start + 21])
@@ -229,15 +263,14 @@ def audience(business, actor, data):
     selected = rows[:len(selected_clients)]
     rows_by_id = {row["id"]: row for row in rows}
     template = _template(business, data.get("template"))
-    sender = _sender(business)
+    sender, sender_issue = _sender_readiness(business)
     return {
         "clients": [{**rows_by_id[client.pk], "branch": client.workspace_branch, "source": client.source} for client in visible],
         "has_more": len(page) > 20,
         "selected": selected, "unavailable_ids": sorted(requested - {row["id"] for row in selected}),
         "audience_revision": _audience_revision(business, selected_clients, selected),
-        "limit": MAX_RECIPIENTS, "channel_ready": sender is not None,
-        "template_ready": bool(template and template.is_approved and _approved_template(
-            sender, template.external_template_name, template.language_code, template.body)),
+        "limit": MAX_RECIPIENTS, "channel_ready": sender_issue is None,
+        "template_ready": _template_matches_sender(sender, template),
     }
 
 
@@ -249,13 +282,20 @@ def _check_revision(campaign, revision):
 
 
 def _message_review(business, template_id, text, clients, rows, *, missing_contacts):
-    channel = _sender(business)
+    channel, sender_issue = _sender_readiness(business)
     phone = _sender_phone(channel) if channel else ""
     template = _template(business, template_id)
-    approved = bool(template and template.is_approved and _approved_template(
-        channel, template.external_template_name, template.language_code, template.body,
-    ))
+    approved = _template_matches_sender(channel, template)
     message = template.body if template else text
+    template_issue = None
+    if template_id is None:
+        template_issue = "no_template"
+    elif template is None or text != message:
+        template_issue = "template_changed"
+    elif not template.is_approved or (channel and _sender_identifier(channel) and not approved):
+        template_issue = "unapproved_template"
+    elif not approved:
+        template_issue = "template_waiting_for_sender"
     rendered = {}
     missing_names = 0
     invalid_text = False
@@ -273,18 +313,13 @@ def _message_review(business, template_id, text, clients, rows, *, missing_conta
         invalid_text = True
         rendered.clear()
 
-    blockers = [code for code, blocked in {
-        "no_sender": channel is None,
-        "no_sender_number": channel is not None and not phone,
-        "delivery_disabled": channel is not None and not settings.WHATSAPP_ENABLED,
-        "no_template": template_id is None,
-        "template_changed": template_id is not None and (template is None or text != message),
-        "unapproved_template": template is not None and not approved,
+    blockers = [issue for issue in (sender_issue, template_issue) if issue]
+    blockers.extend(code for code, blocked in {
         "invalid_message": invalid_text or not message.strip(),
         "missing_name": missing_names > 0,
         "no_recipients": not eligible,
         "unavailable_contacts": missing_contacts,
-    }.items() if blocked]
+    }.items() if blocked)
     audience_revision = _audience_revision(business, clients, rows)
     message_revision = None
     if not blockers:
@@ -295,6 +330,7 @@ def _message_review(business, template_id, text, clients, rows, *, missing_conta
         "sender": {"number": phone} if channel else None,
         "template": {"name": template.name, "code": template.external_template_name,
             "language": template.language_code, "approved": approved} if template else None,
+        "readiness": {"sender_issue": sender_issue, "template_issue": template_issue},
         "blockers": blockers, "audience_revision": audience_revision, "message_revision": message_revision,
     }, rendered, channel, template
 

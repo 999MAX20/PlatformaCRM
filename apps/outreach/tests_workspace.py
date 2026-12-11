@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+from datetime import datetime, timedelta, timezone as utc_timezone
 from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -20,6 +21,7 @@ from apps.integrations.whatsapp_credentials import store_whatsapp_access_token
 from apps.notifications.delivery import deliver_notification
 from apps.notifications.models import Notification
 from apps.outreach.models import OutreachCampaign, OutreachConsent, OutreachRecipient, OutreachTemplate
+from apps.scheduling.models import Appointment
 
 
 class ServiceCampaignWorkspaceTests(TestCase):
@@ -72,7 +74,7 @@ class ServiceCampaignWorkspaceTests(TestCase):
         }, format="json")
 
     @override_settings(OUTREACH_SERVICE_WHATSAPP_TEMPLATES=templates, WHATSAPP_ENABLED=True)
-    @patch("apps.outreach.workspace.has_whatsapp_access_token", return_value=True)
+    @patch("apps.outreach.workspace.whatsapp_access_token_issue", return_value=None)
     @patch("apps.notifications.delivery.send_message")
     def test_message_preview_uses_selected_recipient_and_discloses_only_sender_number(self, send, _credentials):
         second = self.patient("B Patient", "+77012000002", None)
@@ -84,6 +86,7 @@ class ServiceCampaignWorkspaceTests(TestCase):
         self.assertEqual(response.data["recipient"]["whatsapp_tail"], "0002")
         self.assertEqual(response.data["sender"], {"number": "+77000000001"})
         self.assertEqual(response.data["template"], {"name": "Hours", "code": "service_hours", "language": "en", "approved": True})
+        self.assertEqual(response.data["readiness"], {"sender_issue": None, "template_issue": None})
         self.assertTrue(response.data["message_revision"])
         self.assertFalse(OutreachCampaign.objects.exists())
         self.assertFalse(OutreachRecipient.objects.exists())
@@ -103,7 +106,7 @@ class ServiceCampaignWorkspaceTests(TestCase):
         self.assertEqual(response.data["message"], "Hello {clinic}.\nA Patient")
         self.assertIsNone(response.data["message_revision"])
         self.assertIn("no_template", response.data["blockers"])
-        self.assertIn("no_sender", response.data["blockers"])
+        self.assertIn("missing_sender_credentials", response.data["blockers"])
         invalid = self.message_preview(template=None, message_text="Hello {phone}")
         self.assertIn("invalid_message", invalid.data["blockers"])
         self.assertIsNone(invalid.data["message"])
@@ -113,7 +116,51 @@ class ServiceCampaignWorkspaceTests(TestCase):
         self.assertEqual(self.message_preview().status_code, 403)
 
     @override_settings(OUTREACH_SERVICE_WHATSAPP_TEMPLATES=templates, WHATSAPP_ENABLED=True)
-    @patch("apps.outreach.workspace.has_whatsapp_access_token", return_value=True)
+    def test_sender_readiness_uses_stored_credential_and_blocks_stale_launch(self):
+        draft = self.draft().data
+        missing = self.message_preview().data
+        self.assertEqual(missing["readiness"]["sender_issue"], "missing_sender_credentials")
+        self.assertFalse(self.preview().data["channel_ready"])
+        credential = store_whatsapp_access_token(self.sender, "synthetic-readiness-token", timezone.now() + timedelta(hours=1))
+        reviewed = self.message_preview().data
+        self.assertTrue(reviewed["message_revision"])
+        self.assertTrue(self.preview().data["channel_ready"])
+        self.assertNotIn("synthetic-readiness-token", str(reviewed))
+        credential.expires_at = timezone.now() - timedelta(seconds=1)
+        credential.save(update_fields=["expires_at"])
+        expired = self.message_preview().data
+        self.assertEqual(expired["readiness"]["sender_issue"], "expired_sender_credentials")
+        self.assertIsNone(expired["message_revision"])
+        self.assertEqual(self.launch(draft, [self.client.pk], message_revision=reviewed["message_revision"]).status_code, 400)
+        self.assertFalse(Notification.objects.filter(category="outreach").exists())
+        credential.connector.refresh_from_db()
+        self.assertEqual(credential.connector.status, "connected")
+        credential.expires_at = None
+        credential.encrypted_value = "unreadable"
+        credential.save(update_fields=["expires_at", "encrypted_value"])
+        self.assertEqual(self.message_preview().data["readiness"]["sender_issue"], "unavailable_sender_credentials")
+
+    @override_settings(OUTREACH_SERVICE_WHATSAPP_TEMPLATES=templates, WHATSAPP_ENABLED=True)
+    def test_template_readiness_checks_sender_language_and_text(self):
+        store_whatsapp_access_token(self.sender, "synthetic-template-readiness-token")
+        with self.settings(OUTREACH_SERVICE_WHATSAPP_TEMPLATES={"other-sender": self.templates["test-sender"]}):
+            self.assertEqual(self.message_preview().data["readiness"]["template_issue"], "unapproved_template")
+        self.template.language_code = "ru"
+        self.template.save(update_fields=["language_code"])
+        self.assertEqual(self.message_preview().data["readiness"]["template_issue"], "unapproved_template")
+        self.template.language_code = "en"
+        self.template.body = "Updated service message"
+        self.template.save(update_fields=["language_code", "body"])
+        self.assertEqual(self.message_preview().data["readiness"]["template_issue"], "template_changed")
+        self.assertEqual(self.message_preview(message_text=self.template.body).data["readiness"]["template_issue"], "unapproved_template")
+        self.sender.config_json["provider_mode"] = "ycloud"
+        self.sender.save(update_fields=["config_json"])
+        result = self.message_preview(message_text=self.template.body).data
+        self.assertEqual(result["readiness"], {"sender_issue": "unsupported_sender", "template_issue": "template_waiting_for_sender"})
+        self.assertIsNone(result["message_revision"])
+
+    @override_settings(OUTREACH_SERVICE_WHATSAPP_TEMPLATES=templates, WHATSAPP_ENABLED=True)
+    @patch("apps.outreach.workspace.whatsapp_access_token_issue", return_value=None)
     @patch("apps.notifications.delivery.send_message")
     def test_review_blocks_drift_and_worker_rejects_renamed_recipient(self, send, _credentials):
         draft = self.draft().data
@@ -203,6 +250,87 @@ class ServiceCampaignWorkspaceTests(TestCase):
         self.assertEqual(result["unavailable_ids"], [])
         self.assertEqual(self.preview(source="unrecognized").status_code, 400)
 
+    def test_audience_uses_latest_completed_visit_and_sent_campaign_in_business_timezone(self):
+        self.business.timezone = "Asia/Almaty"
+        self.business.save(update_fields=["timezone"])
+        first = datetime(2025, 1, 1, 19, tzinfo=utc_timezone.utc)  # Jan 2 in the clinic.
+        last = first + timedelta(days=1)
+        patient = self.patient("Other recent patient", "+77012000023", None)
+        no_history = self.patient("No history", "+77012000024", None)
+
+        def visit(client, start_at, **kwargs):
+            Appointment.objects.create(business=self.business, client=client, start_at=start_at,
+                end_at=start_at + timedelta(hours=1), **kwargs)
+
+        visit(self.client, first, status="completed")
+        visit(self.client, last, status="completed")
+        visit(self.client, last + timedelta(days=1), status="no_show")
+        visit(self.client, last + timedelta(days=2), status="completed", is_archived=True)
+        visit(patient, first, status="completed")
+
+        def mailed(client, sent_at, *, status="sent", channel="whatsapp"):
+            campaign = OutreachCampaign.objects.create(business=self.business, name="Earlier campaign", channel=channel)
+            OutreachRecipient.objects.create(business=self.business, client=client, campaign=campaign,
+                status=status, sent_at=sent_at)
+
+        mailed(self.client, first)
+        mailed(self.client, last)
+        mailed(self.client, last + timedelta(days=1), status="failed")
+        mailed(self.client, None, status="pending")
+        mailed(self.client, last + timedelta(days=2), channel="telegram")
+        mailed(patient, first)
+
+        def visible(**filters):
+            response = self.preview(**filters)
+            self.assertEqual(response.status_code, 200, response.data)
+            return [client["id"] for client in response.data["clients"]]
+
+        for prefix in ("last_visit", "last_campaign"):
+            self.assertEqual(visible(**{f"{prefix}_to": "2025-01-02"}), [patient.pk])
+            self.assertEqual(visible(**{f"{prefix}_from": "2025-01-03", f"{prefix}_to": "2025-01-03"}), [self.client.pk])
+            self.assertEqual(self.preview(**{f"{prefix}_from": "2025-01-04", f"{prefix}_to": "2025-01-03"}).status_code, 400)
+            self.assertEqual(self.preview(**{f"{prefix}_to": "2025-02-30"}).status_code, 400)
+            self.assertEqual(self.preview(**{f"{prefix}_from": "0001-01-01"}).status_code, 400)
+        self.assertEqual(visible(last_visit_from="2025-01-03", last_campaign_to="2025-01-02"), [])
+        selected = self.preview(last_campaign_from="2025-01-03", client_ids=[no_history.pk]).data
+        self.assertEqual([client["id"] for client in selected["selected"]], [no_history.pk])
+        self.assertEqual(selected["unavailable_ids"], [])
+
+    def test_audience_history_respects_appointment_permission_and_branch_scope(self):
+        clinic_branch = Branch.objects.create(business=self.business, name="Accessible")
+        private_branch = Branch.objects.create(business=self.business, name="Private")
+        actor = User.objects.create_user(username="branch-campaign-history", email="history@outreach.test")
+        member = BusinessMember.objects.create(business=self.business, user=actor, role="marketer", crm_access={
+            "notifications": {"view": "business", "outreach": "business"}, "clients": {"view": "business"},
+        })
+        BranchAccess.objects.create(member=member).branches.add(clinic_branch)
+        first = datetime(2025, 1, 1, 12, tzinfo=utc_timezone.utc)
+        last = first + timedelta(days=1)
+        for branch, start in ((clinic_branch, first), (private_branch, last)):
+            Appointment.objects.create(business=self.business, branch=branch, client=self.client,
+                start_at=start, end_at=start + timedelta(hours=1), status="completed")
+        campaign = OutreachCampaign.objects.create(business=self.business, name="Private campaign", channel="whatsapp",
+            workspace={"client_ids": [self.client.pk]}, created_by=self.owner)
+        OutreachRecipient.objects.create(business=self.business, client=self.client, campaign=campaign,
+            status="sent", sent_at=last)
+        other_business = Business.objects.create(owner=actor, name="Other clinic", slug="history-other-clinic")
+        foreign_campaign = OutreachCampaign.objects.create(business=other_business, name="Other campaign", channel="whatsapp")
+        OutreachRecipient.objects.create(business=other_business, client=self.client, campaign=foreign_campaign,
+            status="sent", sent_at=last)
+
+        self.api.force_authenticate(actor)
+        self.assertEqual(self.preview(last_visit_from="2025-01-01").status_code, 403)
+        member.crm_access["appointments"] = {"view": "business"}
+        member.save(update_fields=["crm_access"])
+        response = self.preview(last_visit_to="2025-01-01")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual([client["id"] for client in response.data["clients"]], [self.client.pk])
+        self.assertEqual(self.preview(last_visit_from="2025-01-02").data["clients"], [])
+        self.assertEqual(self.preview(last_campaign_from="2025-01-01").data["clients"], [])
+        self.api.force_authenticate(self.owner)
+        self.assertEqual(self.preview(last_visit_to="2025-01-01").data["clients"], [])
+        self.assertEqual(len(self.preview(last_campaign_from="2025-01-02").data["clients"]), 1)
+
     def preview_contact_import(self, data, extension="csv", business=None):
         content_type = "text/csv" if extension == "csv" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         return self.api.post(f"{self.root}workspace-contact-import-preview/?business={business or self.business.pk}", {
@@ -289,7 +417,7 @@ class ServiceCampaignWorkspaceTests(TestCase):
         self.assertEqual(self.draft().status_code, 400)
 
     @override_settings(OUTREACH_SERVICE_WHATSAPP_TEMPLATES=templates, WHATSAPP_ENABLED=True)
-    @patch("apps.outreach.workspace.has_whatsapp_access_token", return_value=True)
+    @patch("apps.outreach.workspace.whatsapp_access_token_issue", return_value=None)
     @patch("apps.notifications.delivery.send_message", return_value={"ok": True, "message_id": "synthetic-receipt"})
     def test_confirm_rechecks_refusal_and_worker_rejects_changed_address(self, send, _credentials):
         second = self.patient("B Patient", "+77012000002", "opted_in")
@@ -319,7 +447,7 @@ class ServiceCampaignWorkspaceTests(TestCase):
         self.assertEqual(notifications.get(client=second).status, Notification.Statuses.FAILED)
 
     @override_settings(OUTREACH_SERVICE_WHATSAPP_TEMPLATES=templates, WHATSAPP_ENABLED=True)
-    @patch("apps.outreach.workspace.has_whatsapp_access_token", return_value=True)
+    @patch("apps.outreach.workspace.whatsapp_access_token_issue", return_value=None)
     @patch("apps.notifications.delivery.send_message", return_value={"ok": True, "message_id": "synthetic-receipt"})
     def test_old_draft_queues_without_opt_in_and_worker_honors_late_refusals(self, send, _credentials):
         unmarked = self.patient("Unmarked", "+77012000002", None)

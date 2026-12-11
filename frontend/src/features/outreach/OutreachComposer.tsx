@@ -15,6 +15,7 @@ import { Select } from "../../components/ui/Select";
 import { ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { Textarea } from "../../components/ui/Textarea";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
+import { todayISO } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import { hasPermission } from "../../lib/permissions";
 import type { Id } from "../../types";
@@ -45,20 +46,25 @@ export function OutreachComposer({ business, userId, campaign, onClose, onLaunch
   const [previewRecipient, setPreviewRecipient] = useState<number>();
   const stepHeading = useRef<HTMLHeadingElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
-  const [filters, setFilters] = useState<AudienceFilters>({ term: "", branch: "", tag: "", segment: "", source: "", page: 1 });
+  const [filters, setFilters] = useState<AudienceFilters>({ term: "", branch: "", tag: "", segment: "", source: "", page: 1,
+    lastVisit: { from: "", to: "" }, lastCampaign: { from: "", to: "" } });
   const [patientOpen, setPatientOpen] = useState(false);
   const [patientForm, setPatientForm] = useState({ dirty: false, pending: false });
   const [patientFocus, setPatientFocus] = useState<{ id: Id; created: boolean }>();
   const canAddPatient = hasPermission(user, business.id, "clients", "create");
-  const canFilterBranch = hasPermission(user, business.id, "appointments");
+  const canViewAppointments = hasPermission(user, business.id, "appointments");
   const term = useDebouncedValue(filters.term.trim());
   const choices = useQuery({ queryKey: ["outreach-choices", userId, business.id], queryFn: () => outreachWorkspaceApi.choices(business.id) });
   const lookup = {
     client: patientFocus?.id, q: patientFocus ? "" : term, page: patientFocus ? 1 : filters.page,
-    branch: !patientFocus && canFilterBranch && filters.branch ? Number(filters.branch) : undefined,
+    branch: !patientFocus && canViewAppointments && filters.branch ? Number(filters.branch) : undefined,
     tag: !patientFocus && filters.tag ? Number(filters.tag) : undefined,
     segment: !patientFocus && filters.segment ? Number(filters.segment) : undefined,
     source: !patientFocus && filters.source ? filters.source : undefined,
+    last_visit_from: !patientFocus && canViewAppointments ? filters.lastVisit.from || undefined : undefined,
+    last_visit_to: !patientFocus && canViewAppointments ? filters.lastVisit.to || undefined : undefined,
+    last_campaign_from: !patientFocus ? filters.lastCampaign.from || undefined : undefined,
+    last_campaign_to: !patientFocus ? filters.lastCampaign.to || undefined : undefined,
     client_ids: draft.client_ids, template: draft.template,
   };
   const audienceQuery = useQuery({ queryKey: ["outreach-audience", userId, business.id, lookup],
@@ -67,7 +73,9 @@ export function OutreachComposer({ business, userId, campaign, onClose, onLaunch
       const prior = previous?.queryKey[3] as typeof lookup | undefined;
       return previous?.queryKey[1] === userId && previous?.queryKey[2] === business.id && prior
         && prior.client === lookup.client && prior.q === lookup.q && prior.page === lookup.page && prior.branch === lookup.branch
-        && prior.tag === lookup.tag && prior.segment === lookup.segment && prior.source === lookup.source ? data : undefined;
+        && prior.tag === lookup.tag && prior.segment === lookup.segment && prior.source === lookup.source
+        && prior.last_visit_from === lookup.last_visit_from && prior.last_visit_to === lookup.last_visit_to
+        && prior.last_campaign_from === lookup.last_campaign_from && prior.last_campaign_to === lookup.last_campaign_to ? data : undefined;
     },
   });
   const contactPage = audienceQuery.isError ? undefined : audienceQuery.data;
@@ -187,8 +195,9 @@ export function OutreachComposer({ business, userId, campaign, onClose, onLaunch
         {audienceQuery.isError ? <ErrorState error={audienceQuery.error} onReadRetry={() => void audienceQuery.refetch()} /> : null}
         {activeStep === "audience" ? <>
           <OutreachAudience filters={filters} setFilters={setFilters} choices={availableChoices} audience={contactPage}
+            today={todayISO()}
             selected={draft.client_ids} onSelect={(client_ids) => change({ client_ids })} limit={audience?.limit ?? 100}
-            canFilterBranch={canFilterBranch} onAddPatient={canAddPatient ? () => setPatientOpen(true) : undefined}
+            canViewAppointments={canViewAppointments} onAddPatient={canAddPatient ? () => setPatientOpen(true) : undefined}
             patientFocus={patientFocus} onClearPatientFocus={() => setPatientFocus(undefined)} />
           {audienceQuery.isPending ? <LoadingState /> : null}
         </> : null}
@@ -221,7 +230,8 @@ export function OutreachComposer({ business, userId, campaign, onClose, onLaunch
         {activeStep !== "audience" && previewQuery.isError ? <ErrorState error={previewQuery.error}
           onReadRetry={() => { void audienceQuery.refetch(); void previewQuery.refetch(); }} /> : null}
         {activeStep === "review" ? <>
-          <OutreachMessageReview preview={preview} />
+          <OutreachMessageReview preview={preview} loading={previewLoading && !previewQuery.isError}
+            onRecheck={() => void previewQuery.refetch()} />
           <AudienceSummary compact audience={audience} ids={draft.client_ids} onRemove={removeRecipients} />
         </> : null}
         {errors.message_revision?.length ? <p role="alert" className="rounded-control bg-surface-muted p-3 text-sm">

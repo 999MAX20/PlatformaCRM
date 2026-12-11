@@ -4,6 +4,9 @@ from django.db import transaction
 from apps.bots.models import BotChannel
 from apps.integrations.bot_channel_credentials import credential_lookup_digest, find_bot_channel_by_credential, get_bot_channel_connector
 from apps.integrations.connectors import create_or_update_credential, read_connector_credential
+from apps.integrations.credential_encryption import (
+    ConnectorCredentialError, CredentialExpiredError, decrypt_connector_credential,
+)
 from apps.integrations.channel_boundary import lock_channel_business
 from apps.integrations.models import BusinessConnector, ConnectorCredential
 
@@ -39,12 +42,31 @@ def store_whatsapp_access_token(channel, access_token, expires_at=None):
     return credential
 
 
-def get_whatsapp_access_token(channel):
-    connector = BusinessConnector.objects.filter(
+def _connected_whatsapp_connector(channel):
+    return BusinessConnector.objects.filter(
         business=channel.bot.business,
         provider=BusinessConnector.Providers.WHATSAPP,
         config_json__bot_channel_id=channel.id,
     ).first()
+
+
+def whatsapp_access_token_issue(channel):
+    """Check local credential readiness without updating the connector or exposing its token."""
+    connector = _connected_whatsapp_connector(channel)
+    credential = connector.credentials.filter(key="access_token").first() if connector else None
+    if credential is None:
+        token = (channel.config_json or {}).get("access_token")
+        return None if isinstance(token, str) and token.strip() else "missing"
+    try:
+        return None if decrypt_connector_credential(credential).strip() else "unavailable"
+    except CredentialExpiredError:
+        return "expired"
+    except ConnectorCredentialError:
+        return "unavailable"
+
+
+def get_whatsapp_access_token(channel):
+    connector = _connected_whatsapp_connector(channel)
     credential = connector.credentials.filter(key="access_token").first() if connector else None
     if credential:
         return read_connector_credential(
@@ -65,11 +87,7 @@ def get_whatsapp_access_token(channel):
 
 
 def has_whatsapp_access_token(channel):
-    connector = BusinessConnector.objects.filter(
-        business=channel.bot.business,
-        provider=BusinessConnector.Providers.WHATSAPP,
-        config_json__bot_channel_id=channel.id,
-    ).first()
+    connector = _connected_whatsapp_connector(channel)
     if connector and ConnectorCredential.objects.filter(connector=connector, key="access_token").exists():
         return True
     return bool((channel.config_json or {}).get("access_token"))

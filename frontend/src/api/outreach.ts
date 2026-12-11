@@ -131,13 +131,17 @@ type WhatsAppBookContact = {
   client_name: string;
 };
 
+type SenderIssue = "no_sender" | "unsupported_sender" | "no_sender_number" | "delivery_disabled"
+  | "missing_sender_credentials" | "expired_sender_credentials" | "unavailable_sender_credentials";
+type TemplateIssue = "no_template" | "template_changed" | "unapproved_template" | "template_waiting_for_sender";
+
 export type WorkspaceMessagePreview = {
   sender: { number: string } | null;
   template: { name: string; code: string; language: string; approved: boolean } | null;
   recipient: WorkspaceContact | null;
   message: string | null;
-  blockers: Array<"no_sender" | "no_sender_number" | "delivery_disabled" | "no_template" | "template_changed" | "unapproved_template"
-    | "invalid_message" | "missing_name" | "no_recipients" | "unavailable_contacts">;
+  blockers: Array<SenderIssue | TemplateIssue | "invalid_message" | "missing_name" | "no_recipients" | "unavailable_contacts">;
+  readiness: { sender_issue: SenderIssue | null; template_issue: TemplateIssue | null };
   audience_revision: string;
   message_revision: string | null;
 };
@@ -199,6 +203,10 @@ type WorkspaceDraftFilters = {
   tag?: number;
   segment?: number;
   source?: string;
+  last_visit_from?: string;
+  last_visit_to?: string;
+  last_campaign_from?: string;
+  last_campaign_to?: string;
   client_ids: number[];
   template: number | null;
 };
