@@ -1131,6 +1131,7 @@ class InboxBackendTests(TestCase):
         self.assertFalse(Notification.objects.filter(business=self.business, recipient=operator).exists())
 
     def test_inbox_messages_assign_handoff_and_mark_read_actions_work(self):
+        self.business.members.filter(user=self.manager).update(crm_access={"conversations": {"assign": "business"}})
         self.api.force_authenticate(self.owner)
         message_response = self.api.post(
             "/api/bot-messages/",

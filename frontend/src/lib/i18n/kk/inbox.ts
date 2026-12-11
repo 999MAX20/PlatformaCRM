@@ -262,6 +262,7 @@ export const inbox: Record<string, string> = {
     "Клиентке кім жауап беретінін түсіну үшін диалогты өзіңізге тағайындаңыз.",
   "conversations.takeDialog": "Диалогты алу",
   "conversations.assign": "Тағайындау",
+  "conversations.assignEmployee": "Қызметкерді тағайындау",
   "conversations.pauseBotTooltip": "Осы диалогта ботты паузаға қою.",
   "conversations.enableBotTooltip": "Осы диалогта ботты қайта қосу.",
   "conversations.handoffTooltip":

@@ -1,6 +1,7 @@
 import { useSectionQueriesFailure } from "../../components/ui/SectionReadFailure";
 import { useInboxLinking } from "./useInboxLinking";
 import { InboxTaskDialog } from "./InboxTaskDialog";
+import { InboxAssignEmployeeDialog } from "./InboxAssignEmployeeDialog";
 import { InboxQuickRepliesDialog } from "./InboxQuickRepliesDialog";
 import { useInboxQueries } from "./useInboxQueries";
 import { useInboxFilterOptions } from "./useInboxFilterOptions";
@@ -31,7 +32,7 @@ import { usePageLoading } from "../../components/ui/PageLoadingBoundary";
 
 import { cn } from "../../lib/cn";
 import { useI18n } from "../../lib/i18n";
-import { hasPermission } from "../../lib/permissions";
+import { getPermissionScope, hasPermission } from "../../lib/permissions";
 
 import { useActiveBusiness } from "../../hooks/useBusiness";
 import { useAuth } from "../auth/AuthProvider";
@@ -100,6 +101,7 @@ export function ConversationsPage() {
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
   const [priorityOpen, setPriorityOpen] = useState(false);
+  const [assignEmployeeFor, setAssignEmployeeFor] = useState<number | null>(null);
   const [automationOpen, setAutomationOpen] = useState(false);
   const desktopInspector = useMediaQuery("(min-width: 1440px)");
   const desktopThread = useMediaQuery("(min-width: 1024px)");
@@ -219,10 +221,13 @@ export function ConversationsPage() {
   const canUpdate =
     context.data?.actions.update ??
     hasPermission(user, selected?.business, "conversations", "update");
+  const updateScope = getPermissionScope(user, selected?.business, "conversations", "update");
+  const canAssignEmployee = canUpdate && (updateScope === "business" || updateScope === "team");
   useEffect(() => {
     setSuggestedReply("");
     setMobileInspectorOpen(false);
     setCrmLinkModal(null);
+    setAssignEmployeeFor(null);
     setClientLinkPreview(null);
     setAutomationOpen(false);
     setPipelineReview(null);
@@ -1024,6 +1029,10 @@ export function ConversationsPage() {
       onSelect: () => openCrmLinkModal(kind),
     }));
   const threadMenu: ActionMenuItem[] = [
+    ...(selected && canAssignEmployee ? [{
+      key: "assign-employee", label: t("conversations.assignEmployee"), icon: UserRound,
+      onSelect: () => setAssignEmployeeFor(selected.id),
+    }] : []),
     ...(canUpdate && selected?.status === "open" && selected.bot_enabled
       ? [
           {
@@ -1348,6 +1357,9 @@ export function ConversationsPage() {
       >
         {customerContext}
       </Drawer>
+      {selected && user && canAssignEmployee && assignEmployeeFor === selected.id && <InboxAssignEmployeeDialog
+        key={`${selected.business}:${selected.id}:${user.id}`} conversation={selected} actorId={user.id}
+        onClose={() => setAssignEmployeeFor(null)} onAssigned={invalidateInbox} />}
       {selected && createClientFor === Number(selected.id) && <InboxNewClientDialog key={selected.id} t={t}
         canEditNotes={business?.business_type !== "dentistry" || hasPermission(user, business?.id, "clients", "edit_notes")}
         phone={selected.channel === "whatsapp" && /^\+?[1-9]\d{7,14}$/.test(selected.external_user_id) ? selected.external_user_id : ""}

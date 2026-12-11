@@ -18,6 +18,11 @@ def member_is_available(member, *, now=None):
     return bool(member.unavailable_until and member.unavailable_until <= now)
 
 
+def _member_can_receive_assignment(member, resource):
+    return (member.user_id == member.business.owner_id or resource not in ASSIGNABLE_RESOURCES
+            or employee_scope(member, resource, "assign") == "business")
+
+
 def resolve_assignment_member(*, business, user, resource):
     if business.owner_id == user.id:
         member = business.members.filter(user=user, is_active=True).first()
@@ -27,8 +32,7 @@ def resolve_assignment_member(*, business, user, resource):
         member = business.members.filter(user=user, is_active=True).first()
         if member is None:
             raise ValidationError({"user_id": "Assignee must be an active member of this business."})
-    if (member and member.user_id != business.owner_id and resource in ASSIGNABLE_RESOURCES
-            and employee_scope(member, resource, "assign") != "business"):
+    if member and not _member_can_receive_assignment(member, resource):
         raise ValidationError({"user_id": "This employee cannot receive this type of work."})
     if member is not None and not member_is_available(member):
         raise AssigneeUnavailable(
@@ -37,18 +41,33 @@ def resolve_assignment_member(*, business, user, resource):
     return member
 
 
-def assert_assignment_allowed(*, actor, business, target_user, resource):
-    target_member = resolve_assignment_member(business=business, user=target_user, resource=resource)
+def _actor_assignment_scope(actor, business, resource):
     if user_is_business_owner(actor, business):
-        return target_member
+        return RolePermission.Scopes.BUSINESS
     result = can(actor, business, resource, Actions.UPDATE)
     if not result.allowed:
         raise PermissionDenied(result.reason or "Assignment is not allowed.")
-    if result.scope == RolePermission.Scopes.BUSINESS:
-        return target_member
-    if result.scope == RolePermission.Scopes.OWN and target_user.id != actor.id:
+    return result.scope
+
+
+def assignment_candidates(*, actor, business, resource):
+    scope = _actor_assignment_scope(actor, business, resource)
+    members = business.members.filter(is_active=True).select_related("user", "business")
+    if scope == RolePermission.Scopes.OWN:
+        members = members.filter(user_id=actor.id)
+    elif scope == RolePermission.Scopes.TEAM:
+        members = members.filter(user_id__in=team_user_ids_for(actor, business))
+    now = timezone.now()
+    return [member for member in members.order_by("user__full_name", "user_id")
+            if _member_can_receive_assignment(member, resource) and member_is_available(member, now=now)]
+
+
+def assert_assignment_allowed(*, actor, business, target_user, resource):
+    target_member = resolve_assignment_member(business=business, user=target_user, resource=resource)
+    scope = _actor_assignment_scope(actor, business, resource)
+    if scope == RolePermission.Scopes.OWN and target_user.id != actor.id:
         raise PermissionDenied("You can assign this work item only to yourself.")
-    if result.scope == RolePermission.Scopes.TEAM and target_user.id not in team_user_ids_for(actor, business):
+    if scope == RolePermission.Scopes.TEAM and target_user.id not in team_user_ids_for(actor, business):
         raise PermissionDenied("Target assignee must belong to your active team.")
     return target_member
 
