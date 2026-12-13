@@ -1,5 +1,23 @@
 # CRM-LANDING-INTEGRATION-20261106
 
+## LANDING-CONTACT-20261213
+
+Existing landing → owner requested a new contact and common icon → scoped static deployment.
+CRM dirty base 3d0752a2 on codex/patients-list-reference. The existing medical-only
+translation list now covers the chart access hint. The shared completion hint is generic.
+Local PASS for npm --prefix frontend run build, npm --prefix frontend run check:bundle
+(four size warnings), node --test frontend/scripts/tests/landing-routes.test.mjs and
+git diff --check on affected frontend files. No CI claim.
+
+On platforma-kz-main the existing releases received only contact, download and icon edits.
+Backup /opt/platforma/shared/landing-brand-1797171476207819386 includes the previous
+Caddyfile and added file list. Caddy validation and graceful reload passed.
+HTTPS browser checks passed for Digital and CRM RU/KK/EN phone and generated WhatsApp
+links plus SVG bytes. CRM ready returned 200. Server check found no old number in
+30 HTML pages, configuration, text, Word or nested ZIP downloads. The live Market
+catalog uses the browser fallback /favicon.ico behind stand access (401 before login,
+200 and matching ICO after login). No app bundle or database deployment.
+
 ## Result and boundary
 
 Owner-authorized local integration of the supplied CRM landing is complete in
