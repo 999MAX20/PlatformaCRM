@@ -1,3 +1,4 @@
+import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import axios from "axios";
@@ -50,13 +51,22 @@ export function usePatientListProjection(businessId: number, userId: number, cli
       status.identity_status ? t(`medical.${status.identity_status}`) : ""].filter(Boolean).join(" · ") : "";
   } }] : [];
   const retry = () => { if (access.error) void access.refetch(); setAttempt(value => value + 1); };
-  const controls = branches.length || error ? <div className="space-y-3" data-testid="medical-list-controls">
-    <div className="flex flex-wrap items-end gap-3">
-      {branches.length ? <Select label={t("medical.list.branch")} value={branch} className="w-full sm:w-72" onChange={event => setSelection({ owner, branch: event.target.value })}
-        options={[{ value: "", label: t("medical.selectBranch") }, ...branches.map(item => ({ value: item.id, label: item.name }))]} /> : null}
-      {valid ? <Button variant="secondary" size="lg" onClick={() => { if (current || error) retry(); }} aria-disabled={!current && !error}>{t("medical.clinical.reload")}</Button> : null}
+  const controls = branches.length ? (
+    <div className="flex min-w-0 items-center gap-2 max-sm:w-full" data-testid="medical-list-controls">
+      <div className="min-w-0 flex-1 sm:w-56 lg:w-48 xl:w-60" title={t("medical.list.branch")}>
+        <Select aria-label={t("medical.list.branch")} value={branch} density="compact" className="h-10 max-sm:h-11"
+          onChange={event => setSelection({ owner, branch: event.target.value })}
+          options={[{ value: "", label: t("medical.selectBranch") }, ...branches.map(item => ({ value: item.id, label: item.name }))]} />
+      </div>
+      {valid && <Button variant="secondary" size="icon" className="shrink-0 max-sm:h-11 max-sm:w-11"
+        aria-label={t("medical.clinical.reload")} title={t("medical.clinical.reload")}
+        onClick={() => { if (current || error) retry(); }} aria-disabled={!current && !error}>
+        <RefreshCw size={16} aria-hidden />
+      </Button>}
     </div>
-    {error ? <ErrorState message={denied ? t("medical.denied") : getApiErrorMessage(error)} action={!denied ? <Button variant="secondary" onClick={retry}>{t("common.retry")}</Button> : undefined} /> : valid && !current ? <LoadingState /> : null}
-  </div> : null;
-  return { columns, controls };
+  ) : null;
+  const feedback = error ? <ErrorState message={denied ? t("medical.denied") : getApiErrorMessage(error)}
+    action={!denied ? <Button variant="secondary" onClick={retry}>{t("common.retry")}</Button> : undefined} />
+    : valid && !current ? <LoadingState /> : null;
+  return { columns, controls, feedback };
 }

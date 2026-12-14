@@ -28,7 +28,7 @@ import { useFinancePilotAccess } from "../../hooks/useFinancePilotAccess";
 import { cn } from "../../lib/cn";
 import { financeToday } from "../../lib/financePilot";
 import { useI18n } from "../../lib/i18n";
-import { canOpenAIAgents, canOpenOutreach, canOpenSettings, hasPermission, stockSources } from "../../lib/permissions";
+import { canOpenAIAgents, canOpenFinanceSettings, canOpenOutreach, canOpenSettings, hasPermission, stockSources } from "../../lib/permissions";
 import { realtimeIntervals, realtimeQueryOptions } from "../../lib/realtime";
 import { useTemplateAccess } from "../../features/medical/templates/useTemplateAccess";
 import { useDentalWorkspace, usePatientRoute } from "../../features/medical/PatientWorkspaceScope";
@@ -167,7 +167,12 @@ export function Sidebar({
       .catch(() => {});
   };
   const financeAccess = useFinancePilotAccess(user, business);
-  const financePath = financeAccess.reports ? financeToday : financeAccess.cash ? "/app/finance/shifts" : undefined;
+  const analyticsPath = routeMetadata.analytics.path;
+  const financeSummary = business && canOpenFinanceSettings(user, business.id)
+    ? `${analyticsPath}?tab=finance` : undefined;
+  const financePath = financeAccess.reports ? financeToday : financeAccess.cash ? "/app/finance/shifts" : financeSummary;
+  const onFinanceSummary = Boolean(financePath) && location.pathname === analyticsPath
+    && new URLSearchParams(location.search).get("tab") === "finance";
   const templates = useTemplateAccess();
   const credentials = useCredentialAccess();
   const inboxSummary = useQuery({
@@ -270,7 +275,9 @@ export function Sidebar({
                 {group.items.map((item) => {
                   const Icon = item.icon;
                   const childActive = item.children?.some((child) => isItemActive(location.pathname, child.to)) || false;
-                  const active = isItemActive(location.pathname, item.activePrefix || item.to) || childActive;
+                  const active = onFinanceSummary
+                    ? item.to === financePath
+                    : isItemActive(location.pathname, item.activePrefix || item.to) || childActive;
                   const hasChildren = Boolean(item.children?.length);
                   const childrenOpen = Boolean(openGroups[item.label] || childActive);
 
@@ -332,10 +339,10 @@ export function Sidebar({
                   }
 
                   return (
-                    <NavLink
+                    <Link
                       key={item.to}
                       to={item.to!}
-                      end={item.to === "/app/dashboard"}
+                      aria-current={active ? "page" : undefined}
                       onClick={onNavigate}
                       onMouseEnter={() => prefetch(item.to)}
                       onFocus={() => prefetch(item.to)}
@@ -363,7 +370,7 @@ export function Sidebar({
                           {unreadMessages > 99 ? "99+" : unreadMessages}
                         </span>
                       ) : active && isExpanded ? <span className="ml-auto h-2 w-2 rounded-full bg-[var(--platforma-brand-content)]" /> : null}
-                    </NavLink>
+                    </Link>
                   );
                 })}
               </nav>

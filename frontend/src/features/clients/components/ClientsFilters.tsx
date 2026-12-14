@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Columns3 } from "lucide-react";
 import { CrmFilterControls } from "../../../components/crm/CrmFilterControls";
 import { CrmWorkspacePopover } from "../../../components/crm/CrmWorkspacePopover";
@@ -5,7 +6,8 @@ import type { useCustomColumns } from "../../../components/crm/CustomFieldColumn
 import type { ClientTableColumn, Translate } from "../types";
 import type { useCrmFilters } from "../../../components/crm/useCrmFilters";
 
-export function ClientsFilters({ tagOptions, sourceOptions, counts, visibleColumns, onToggleColumn, customTable, t, filters }: {
+export function ClientsFilters({ medicalControls, tagOptions, sourceOptions, counts, visibleColumns, onToggleColumn, customTable, t, filters }: {
+  medicalControls?: ReactNode;
   tagOptions: Array<{ value: string | number; label: string }>;
   sourceOptions: Array<{ value: string | number; label: string }>;
   counts?: Record<string, number | undefined>;
@@ -15,7 +17,7 @@ export function ClientsFilters({ tagOptions, sourceOptions, counts, visibleColum
   t: Translate;
   filters: ReturnType<typeof useCrmFilters>;
 }) {
-  return <CrmFilterControls kind="clients" compact searchLabel={t("clients.search")} counts={counts} filters={filters}
+  return <CrmFilterControls kind="clients" compact context={medicalControls} searchLabel={t("clients.search")} counts={counts} filters={filters}
     options={{ source: sourceOptions, tag: tagOptions }} customDefinitions={customTable.definitions}
     actions={<>
       <CrmWorkspacePopover label={t("clients.columns")} icon={<Columns3 size={16} />}>

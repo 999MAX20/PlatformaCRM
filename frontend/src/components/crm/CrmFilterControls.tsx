@@ -98,7 +98,7 @@ export function CrmFilterControls({ kind, searchLabel, counts, options = {}, act
   );
   const appliedCount = chips.length + (state.custom_field ? 1 : 0);
   if (compact) return <div data-testid={`${kind}-unified-toolbar`} className="space-y-2"><CrmListToolbar className="max-sm:gap-x-1.5 max-sm:[&_button]:px-3">
-    <label className="relative w-full max-w-full min-w-0 lg:w-72 lg:grow lg:max-w-[var(--global-search-width,480px)]">
+    <label className={context ? "relative w-full min-w-0 lg:flex-[1_1_13rem] lg:max-w-[var(--global-search-width,480px)]" : "relative w-full max-w-full min-w-0 lg:w-72 lg:grow lg:max-w-[var(--global-search-width,480px)]"}>
       <Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-platforma-muted" />
       <input aria-label={searchLabel} placeholder={searchLabel} data-testid={`${kind}-search-input`} value={state.search} onChange={event => update({ search: event.target.value }, true)} className="platforma-focus-ring h-10 w-full rounded-control border border-platforma-control bg-platforma-card pl-9 pr-3 text-sm text-platforma-text placeholder:text-platforma-muted max-sm:h-11" />
     </label>
@@ -107,6 +107,7 @@ export function CrmFilterControls({ kind, searchLabel, counts, options = {}, act
     </Button>
     <Button ref={trigger} data-focus-return-id={`${kind}-filters`} type="button" variant="secondary" className="h-10 shrink-0 gap-2 max-sm:h-11" aria-haspopup="dialog" aria-expanded={open} onClick={() => open ? close() : start()}><SlidersHorizontal size={16} />{t("crmFilters.filters")}{appliedCount > 0 && <span className="text-xs tabular-nums">{appliedCount}</span>}</Button>
     <div className="flex shrink-0 items-center gap-2">{actions}</div>
+    {context}
     {state.search || state.quick !== "all" || appliedCount > 0 ? <Button type="button" size="icon" variant="ghost" className="h-10 w-10 shrink-0 max-sm:h-11 max-sm:w-11" aria-label={t("common.reset")} title={t("common.reset")} onClick={reset}><X size={16} /></Button> : null}
     </CrmListToolbar>
     {chips.length > 0 && <div className="flex flex-wrap gap-2" aria-label={t("crmFilters.activeFilters")}>

@@ -2,7 +2,7 @@ import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "../../components/ui/Button";
-import { useNavigate } from "react-router";
+import { useMatch, useNavigate } from "react-router";
 import { hasPermission } from "../../lib/permissions";
 import palette from "../../theme/semantic-tokens.json";
 
@@ -40,6 +40,7 @@ export function ClientsPage() {
   const { business } = useActiveBusiness();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const patientList = Boolean(useMatch("/app/patients"));
   const openPayments = useCallback(() => { void navigate("/app/payments"); }, [navigate]);
   const [mergePreview, setMergePreview] = useState<ClientMergeDryRun | null>(
     null,
@@ -292,7 +293,7 @@ export function ClientsPage() {
   if (pageLoading) return <LoadingState scope="page" />;
 
   const showMobilePayments = !isEmptyWorkspace && hasPermission(user, business.id, "payments");
-  const showMedicalSearch = user?.capabilities?.[String(business.id)]?.modules?.medical_records === true;
+  const showMedicalSearch = !patientList && user?.capabilities?.[String(business.id)]?.modules?.medical_records === true;
   return (
     <>
       <CrmListWorkspace ref={listRef} title={t("clients.title")} testId="clients-workspace-ready"
@@ -303,6 +304,7 @@ export function ClientsPage() {
         {showMedicalSearch && <PatientSearchEntry key={`medical-search:${business.id}:${user.id}`}
           businessId={Number(business.id)} userId={Number(user.id)} />}
         {!isEmptyWorkspace && <ClientsFilters key={`${business.id}:${user?.id}`}
+            medicalControls={medicalList.controls}
             filters={clientFilters}
             tagOptions={tagOptions} sourceOptions={sourceOptions}
           counts={filteredClients.isError || filteredClients.isPlaceholderData ? undefined : filteredClients.data?.summary}
@@ -310,7 +312,8 @@ export function ClientsPage() {
             customTable={customTable} t={t} />}
         {pageError && <ErrorState error={pageError} message={getApiErrorMessage(pageError)} action={<Button variant="secondary" onClick={() => { void Promise.all([filteredClients.refetch(), tagsQuery.refetch(), segments.refetch(), taggedObjects.refetch()]); }}>{t("common.retry")}</Button>} />}
         {customTable.error}
-        {medicalList.controls}
+        {isEmptyWorkspace && medicalList.controls}
+        {medicalList.feedback}
         {!filteredClients.isError && <ClientsTable rows={rows} ordering={ordering} onOrderingChange={setOrdering}
           onOpenClient={id => { if (!filtersPending) openClientCard(id); }}
           hasFilters={hasClientFilters} onResetFilters={clearAllFilters} onCreateClient={canCreate ? openCreateClient : undefined}

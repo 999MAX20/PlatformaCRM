@@ -17506,3 +17506,7 @@ Neutral client-agent starter profiles, templates by field and draft generation a
 ### AI-AGENTS-REDESIGN-20261113 — shared template catalog on 2 Dec
 
 The user changed the scope from in-editor field templates to a shared text library. The dedicated route, header access and clipboard replace the old tab and draft-generation workflow. The previous starter-profile behavior is still verified. [Evidence](../evidence/ai-agents-redesign-20261113.md#shared-agent-template-catalog-on-2-dec-2026).
+
+## patients-finance-menu-20261214
+
+База 11b61d03, codex/patients-list-reference. По снимку владельца разнесённые элементы /app/patients собраны в общую панель, вход в Финансы отделён от режима источника. Проверки в output/patients-toolbar-20261214 и output/finance-menu-20261214 через build_candidate.py и deploy.py. Обе сборки прошли i18n, tsc, Vite, widget и бюджет. На сервере установлены только статические изменения поверх 11b61d03 с резервами patients-c5c098c72a9b и finance-menu-e2f7f89665d5. Итоговый SHA256 index.html 6edf86948918d75bac4a0a988e049f5920e6524c93a765be0bfa8abf97ea3d78. /ready/ OK. В Chrome на сервере при ширине 1536 пять элементов на y=65 высотой 40 CSS px. Фильтры и филиал раскрывались. Проверен отдельный переход Финансы в финансовую сводку. Снимок не получен из-за таймаута, DEV 5173 открыл вход, мобильный и ручной сценарии отдельно не пройдены. Полный прогон и CI не запускались. Настройки, API и данные не менялись. Внешний источник и выключенный серверный флаг финансовых событий ограничивают внутренние отчёты.
