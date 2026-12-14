@@ -20,7 +20,11 @@ for (const language of ["ru", "kk", "en"] as const) {
       const login = page.waitForResponse(r => r.url().endsWith("/api/auth/token/") && r.request().method() === "POST");
       await page.locator('form button[type="submit"]').click();
       const headers = { Authorization: `Bearer ${(await (await login).json()).access}` };
-      await expect(page).toHaveURL(/\/app\//); await page.goto("/app/clients");
+      await expect(page).toHaveURL(/\/app\//);
+      expect((await page.request.patch(process.env.E2E_API_BASE_URL + "/api/auth/me/", {
+        headers, data: { preferences: { language } },
+      })).status()).toBe(200);
+      await page.goto("/app/clients");
       await page.getByTestId("patient-search-open").click();
       const dialog = page.getByRole("dialog");
       await dialog.getByRole("combobox", { name: new RegExp(t["medical.branch"]) }).click();
@@ -44,7 +48,10 @@ for (const language of ["ru", "kk", "en"] as const) {
           keys.push(route.request().headers()["idempotency-key"]);
           return keys.length === 1 ? route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ code: "service_unavailable" }) }) : route.continue();
         });
-        await create.click(); await expect(form.getByRole("alert")).toBeVisible();
+        const unavailable = page.waitForResponse(r => r.url().endsWith("/register/") && r.request().method() === "POST");
+        await create.click();
+        expect((await unavailable).status()).toBe(503);
+        await expect(page.getByRole("alert").last()).toBeVisible();
         await expect(form.getByRole("textbox", { name: t["medical.iin"], exact: true })).toHaveValue(iin);
         const conflict = page.waitForResponse(r => r.url().endsWith("/register/") && r.request().method() === "POST");
         await create.click(); expect((await conflict).status()).toBe(409);
@@ -58,11 +65,17 @@ for (const language of ["ru", "kk", "en"] as const) {
       await create.click();
       const response = await created; expect(response.status()).toBe(201);
       const result = await response.json();
-      await expect(page).toHaveURL(new RegExp(`/app/clients/${result.client_id}$`));
+      await expect(page).toHaveURL(new RegExp(`/app/patients/${result.client_id}([/?]|$)`));
+      // The registration redirect carries the selected branch. Check the API scope used for this exact patient.
+      const profile = page.waitForResponse(r => r.url().includes(`/patients/by-client/${result.client_id}/`));
+      await page.locator(".patient-acts .dropdown > button").click();
+      await page.locator(".patient-acts .options").getByRole("button", { name: t["dental.page.profileIdentity"], exact: true }).click();
       const medical = page.getByTestId("patient-administration");
-      await medical.getByRole("combobox", { name: new RegExp(t["medical.branch"]) }).click();
-      await page.getByRole("option", { name: "First", exact: true }).click();
-      await expect(medical.getByText(t["medical.unverified"], { exact: true })).toBeVisible();
+      const read = await profile;
+      expect(read.status()).toBe(200);
+      expect(new URL(read.url()).searchParams.get("branch_id")).toBe(String(response.request().postDataJSON().branch_id));
+      await expect(medical.getByText(t["dental.page.verifyNeeded"], { exact: true })).toBeVisible();
+      await expect(medical.locator("#patient-field-full_name")).toHaveValue(name);
       const clients = await page.request.get(`${process.env.E2E_API_BASE_URL}/api/clients/`, { headers, params: { q: name } });
       expect((await clients.json()).results.filter((item: { full_name: string }) => item.full_name === name)).toHaveLength(1);
       expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain("Synthetic private registration address");

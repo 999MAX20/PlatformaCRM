@@ -125,7 +125,7 @@ def appointment_duration_minutes(appointment):
 
 
 def get_available_slots(business, service, date, resource=None, after_time=None, exclude_appointment=None, branch=None,
-                        *, duration_minutes=None):
+                        *, duration_minutes=None, calendar_edit=False):
     if service is not None and service.business_id != business.id:
         raise ValueError("Service must belong to the selected business.")
     if resource and resource.business_id != business.id:
@@ -145,12 +145,12 @@ def get_available_slots(business, service, date, resource=None, after_time=None,
     if branch is not None and not branch.uses_business_defaults:
         slots = branch_available_slots(business, service, date, resource=resource, branch=branch,
                                        after_time=after_time, exclude_appointment=exclude_appointment,
-                                       duration_minutes=duration_minutes)
+                                       duration_minutes=duration_minutes, step_minutes=15 if calendar_edit else None)
         from .resource_booking import filter_resource_slots
         from apps.integrations.google_calendar_availability import filter_slots
         slots = filter_slots(business, resource, slots, duration_minutes)
         return filter_resource_slots(business, service, branch, slots, duration_minutes,
-                                     exclude_appointment=exclude_appointment) if service is not None else slots
+                                     exclude_appointment=exclude_appointment) if service is not None and not calendar_edit else slots
 
     from apps.branches.schedule import resource_absent
     if resource_absent(resource, date, branch):
@@ -173,7 +173,7 @@ def get_available_slots(business, service, date, resource=None, after_time=None,
         day_start = max(day_start, threshold)
 
     duration = timedelta(minutes=duration_minutes)
-    step = timedelta(minutes=SLOT_STEP_MINUTES)
+    step = timedelta(minutes=15 if calendar_edit else SLOT_STEP_MINUTES)
     busy_query = Appointment.objects.filter(
         business=business,
         start_at__lt=day_end,
@@ -187,6 +187,9 @@ def get_available_slots(business, service, date, resource=None, after_time=None,
     busy_intervals = list(busy_query.values_list("start_at", "end_at"))
     slots = []
     current = day_start
+    if calendar_edit:
+        floor = day_start.replace(minute=day_start.minute // 15 * 15, second=0, microsecond=0)
+        current = floor if day_start == floor else floor + step
     while current + duration <= day_end:
         slot_end = current + duration
         if not any(_overlaps(current, slot_end, busy_start, busy_end) for busy_start, busy_end in busy_intervals):
@@ -197,7 +200,7 @@ def get_available_slots(business, service, date, resource=None, after_time=None,
     from apps.integrations.google_calendar_availability import filter_slots
     slots = filter_slots(business, resource, slots, duration_minutes)
     return filter_resource_slots(business, service, branch, slots, duration_minutes,
-                                 exclude_appointment=exclude_appointment) if service is not None else slots
+                                 exclude_appointment=exclude_appointment) if service is not None and not calendar_edit else slots
 
 
 def dental_booking_slot_options(business, branch, resource, slots, duration, *, exclude=None):
@@ -211,7 +214,8 @@ def dental_booking_slot_options(business, branch, resource, slots, duration, *, 
     intervals = day_intervals(branch, resource, date=slots[0].astimezone(zone).date())
     room_ids = {row["room"] for row in intervals if row.get("room")}
     rooms = {room.pk: room for room in Resource.objects.filter(pk__in=room_ids, branch=branch,
-        business=business, resource_type=Resource.ResourceTypes.ROOM, is_active=True, retired_at__isnull=True)}
+        business=business, resource_type=Resource.ResourceTypes.ROOM, is_active=True, retired_at__isnull=True,
+        archived_at__isnull=True)}
     available = {pk: ResourceAvailability(business, branch, [room], slots[0], slots[-1] + delta, exclude=exclude)
                  for pk, room in rooms.items()}
     result = []

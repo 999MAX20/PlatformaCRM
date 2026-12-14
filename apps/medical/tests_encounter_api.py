@@ -5,6 +5,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business
 from apps.clients.models import Client
 from apps.services.models import Service
@@ -94,7 +95,7 @@ class MedicalEncounterAPITests(TestCase):
         self.assertEqual(saved.status_code, 200, saved.data)
         self.assertEqual(self.read(saved.data["version_id"]).data["content"], {"form_058_child_exam": updated})
         self.assertEqual(self.read(opened.data["version_id"]).data["content"], {"form_058_child_exam": original})
-        self.api.force_authenticate(self.owner)
+        self.api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(self.read(saved.data["version_id"]).status_code, 403)
 
     def test_replay_and_changed_payload_conflict_without_clinical_echo(self):
@@ -128,6 +129,7 @@ class MedicalEncounterAPITests(TestCase):
         self.assertEqual(self.read(opened.data["version_id"]).data["content"], {"plan_steps": steps})
         self.assertEqual([model.objects.count() for model in models], counts)
         self.assignment.branches.clear()
+        import_employee_fixtures()
         denied = self.api.post(url, payload, format="json", HTTP_IDEMPOTENCY_KEY="plan-save")
         self.assertEqual(denied.status_code, 403)
         self.assert_private(denied)
@@ -149,6 +151,7 @@ class MedicalEncounterAPITests(TestCase):
         stale = self.api.post(url, payload, format="json", HTTP_IDEMPOTENCY_KEY="treatment-stale")
         self.assertEqual(stale.status_code, 409)
         self.assignment.branches.clear()
+        import_employee_fixtures()
         self.assertEqual(self.api.post(url, payload, format="json", HTTP_IDEMPOTENCY_KEY="treatment-denied").status_code, 403)
         self.assertEqual(self.read(opened.data["version_id"]).status_code, 403)
 
@@ -192,6 +195,7 @@ class MedicalEncounterAPITests(TestCase):
             {"procedure_items": [{**original_item, "service_id": selected.pk}]})
         self.assertEqual(self.read(saved.data["version_id"]).data["content"], {"procedure_items": [linked_item]})
         self.assignment.branches.clear()
+        import_employee_fixtures()
         self.assertEqual(save(selected.pk, "linked-treatment-denied", revision=3).status_code, 403)
         self.assertEqual(self.read(updated.data["version_id"]).status_code, 403)
 
@@ -212,6 +216,7 @@ class MedicalEncounterAPITests(TestCase):
         self.assertEqual(invalid.status_code, 400)
         self.assert_private(invalid)
         self.assignment.branches.clear()
+        import_employee_fixtures()
         denied = self.read(saved.data["version_id"])
         self.assertEqual(denied.status_code, 403)
         self.assert_private(denied)
@@ -232,6 +237,7 @@ class MedicalEncounterAPITests(TestCase):
         self.assert_private(invalid)
         self.assertEqual(MedicalEncounterRevision.objects.count(), 1)
         self.assignment.branches.clear()
+        import_employee_fixtures()
         self.assertEqual(self.read(opened.data["version_id"]).status_code, 403)
         self.assertEqual(self.open(content=content).status_code, 403)
 
@@ -255,19 +261,20 @@ class MedicalEncounterAPITests(TestCase):
         self.assertEqual(missing.status_code, 400, missing.data)
         self.assertFalse(MedicalEncounter.objects.exists())
 
-    def test_anonymous_owner_and_revoked_role_fail_closed(self):
+    def test_anonymous_ungranted_employee_and_revoked_role_fail_closed(self):
         opened = self.open()
         self.api.force_authenticate(None)
         response = self.read(opened.data["version_id"])
         self.assertIn(response.status_code, (401, 403))
         self.assert_private(response)
-        self.api.force_authenticate(self.owner)
+        self.api.force_authenticate(ungranted_employee(self.business))
         response = self.read(opened.data["version_id"])
         self.assertEqual(response.status_code, 403)
         self.assert_private(response)
         self.api.force_authenticate(self.doctor)
         self.assignment.revoked_at = timezone.now()
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         response = self.open()
         self.assertEqual(response.status_code, 403)
         self.assert_private(response)

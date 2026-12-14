@@ -5,6 +5,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business, BusinessMember, RolePermission
 from apps.clients.models import Client
 from apps.core.domain_errors import InvalidTransition
@@ -25,7 +26,8 @@ class PrimaryEncounterDraftTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         fixtures.EncounterContentTests.setUpTestData.__func__(cls)
-        cls.member.crm_access = {"clients": {"view": "business"}, "appointments": {"view": "own", "update": "own"}}
+        cls.member.refresh_from_db(fields=["crm_access"])
+        cls.member.crm_access |= {"clients": {"view": "business"}, "appointments": {"view": "own", "update": "own"}}
         cls.member.save(update_fields=["crm_access"])
         # Synthetic verified state; this fixture does not certify a real identity protocol.
         type(cls.patient).objects.filter(pk=cls.patient.pk).update(identity_status="verified",
@@ -33,6 +35,7 @@ class PrimaryEncounterDraftTests(TestCase):
         cls.patient.refresh_from_db()
         RolePermission.objects.create(business_role=cls.role, resource="medical_records",
             action="update", scope="own", is_allowed=True)
+        import_employee_fixtures()
 
     def setUp(self):
         self.first_version = fixtures.EncounterContentTests.append(self)
@@ -79,6 +82,7 @@ class PrimaryEncounterDraftTests(TestCase):
         self.save()
         self.assignment.revoked_at = timezone.now()
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.save()
 
@@ -87,11 +91,13 @@ class PrimaryEncounterDraftTests(TestCase):
             self.save(actor=self.owner)
         self.assignment.kind = "assistant"
         self.assignment.save(update_fields=["kind"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.save()
         self.assignment.kind = "doctor"
         self.assignment.save(update_fields=["kind"])
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.save()
         self.assertFalse(MedicalAuditEvent.objects.exists())
@@ -136,6 +142,7 @@ class PrimaryEncounterDraftTests(TestCase):
 
     def test_participation_from_other_branch_does_not_authorize_write(self):
         self.assignment.branches.add(self.second)
+        import_employee_fixtures()
         now = timezone.now()
         item = TreatmentParticipation.objects.create(patient=self.patient, member=self.member,
             branch=self.second, proposed_by=self.owner, state="active", proposed_at=now, accepted_at=now)

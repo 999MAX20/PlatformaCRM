@@ -11,7 +11,7 @@ from apps.ai_core.models import AgentTurn, AIRequestLog
 from apps.ai_core.providers.elevenlabs_realtime import TOKEN_URL
 
 
-@override_settings(AI_ENABLED=True, VOICE_INPUT_ENABLED=True, ELEVENLABS_SCRIBE_ENABLED=True,
+@override_settings(AI_ENABLED=True, VOICE_INPUT_ENABLED=True, VOICE_TRANSCRIPTION_PROVIDER="elevenlabs", ELEVENLABS_SCRIBE_ENABLED=True,
                    ELEVENLABS_SCRIBE_PRIVACY_CONFIRMED=True, ELEVENLABS_SCRIBE_REALTIME_ENABLED=True,
                    ELEVENLABS_API_KEY="server-only-synthetic-key")
 class RealtimeSpeechTests(TestCase):

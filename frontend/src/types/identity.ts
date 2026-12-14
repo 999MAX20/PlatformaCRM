@@ -63,7 +63,7 @@ export type BusinessCapabilitySummary = {
   business_type: Business["business_type"];
   workflow_mode: "appointment_first" | "standard_crm" | string;
   profile?: { key: string; version: number; assigned_at: string } | null;
-  medical_workspace?: { patient_data: boolean; record_registry: boolean; form_057: boolean; local_appointment_overview?: boolean; owner_read_only?: boolean };
+  medical_workspace?: { patient_data: boolean; record_registry: boolean; form_057: boolean; local_appointment_overview?: boolean; director?: boolean; print_ready?: boolean; booking_printables?: boolean };
   colleague_data?: boolean;
   modules: Record<
     | "inbox"
@@ -119,7 +119,7 @@ export type TeamDepartment = {
 
 export type BranchAccessSelection = { all_branches: boolean; branch_ids: Id[] };
 
-export type StaffPosition = "administrator" | "doctor" | "assistant";
+export type StaffPosition = "administrator" | "doctor" | "assistant" | "accountant";
 export type ColleagueSection = "appointments" | "payments" | "medical_records";
 export type ColleagueGrant = { member_id: Id } & Record<ColleagueSection, boolean>;
 
@@ -127,6 +127,7 @@ export type TeamMember = {
   colleague_access?: ColleagueGrant[];
   staff_position?: StaffPosition | "";
   suggested_staff_position?: StaffPosition | "";
+  clinical_branch_ids?: number[] | null;
   access_cells?: Pick<RolePermission, "resource" | "action" | "scope">[];
   branch_access?: BranchAccessSelection;
   id: Id;

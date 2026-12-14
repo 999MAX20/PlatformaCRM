@@ -6,6 +6,7 @@ from django.test import TestCase, override_settings
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import RolePermission
 from apps.core.domain_errors import InvalidTransition
 from . import tests_document_template_source as fixtures
@@ -28,6 +29,7 @@ class OrderTemplateTests(TestCase):
         for action in ("view", "create", "update"):
             RolePermission.objects.get_or_create(business_role=cls.role, resource="medical_prescriptions",
                 action=action, defaults={"scope": "own", "is_allowed": True})
+            import_employee_fixtures()
 
     def setUp(self):
         fixtures.DocumentTemplateSourceTests.setUp(self)
@@ -95,9 +97,11 @@ class OrderTemplateTests(TestCase):
         for resource in ("medical_records", "medical_prescriptions"):
             permission = RolePermission.objects.get(business_role=self.role, resource=resource, action="view")
             permission.is_allowed = False; permission.save(update_fields=["is_allowed"])
+            import_employee_fixtures()
             with self.subTest(resource=resource), self.assertRaises(PermissionDenied):
                 self.preview()
             permission.is_allowed = True; permission.save(update_fields=["is_allowed"])
+            import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.preview(actor=self.owner)
 

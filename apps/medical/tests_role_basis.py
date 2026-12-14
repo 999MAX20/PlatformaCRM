@@ -3,8 +3,6 @@ from unittest.mock import patch
 from django.test import TestCase, override_settings
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
-from apps.core.domain_errors import IdempotencyConflict
-from apps.core.idempotency import canonical_request_hash
 from apps.core.models import AuditLog, CRMCommandIdempotency
 from . import tests_role_services as fixtures
 from .identity_crypto import MedicalDataUnavailable, MedicalKeyUnavailable
@@ -57,33 +55,13 @@ class MedicalRoleBasisTests(TestCase):
         first = self.history(limit=1)
         self.assertEqual(self.history(limit=1, after_id=first["next_after_id"])["results"][0]["revision"], 2)
 
-    def test_replay_binds_reason_without_repeating_history(self):
+    def test_a_retired_command_receipt_is_never_used_to_grant_access(self):
         role, _ = self.define()
-        assignment, _ = self.assign(role)
-        self.assertTrue(self.assign(role)[1])
-        with self.assertRaises(IdempotencyConflict):
-            self.assign(role, reason="Changed")
-        self.revoke(assignment)
-        self.assertTrue(self.revoke(assignment)[1])
-        with self.assertRaises(IdempotencyConflict):
-            self.revoke(assignment, reason="Changed")
-        self.assertEqual(MedicalRoleRevision.objects.count(), 2)
-
-    def test_old_receipts_replay_without_inventing_reason(self):
-        role, _ = self.define()
-        assignment, _ = self.assign(role)
-        old = {"member": self.member.pk, "role": role.pk, "branches": [self.branch.pk],
-               "all_branches": False, "expected_revision": 0}
-        CRMCommandIdempotency.objects.filter(action="medical.role.assign").update(request_hash=canonical_request_hash(old))
+        self.assign(role)
         MedicalRoleRevision.objects.all().delete()
-        self.assertTrue(self.assign(role, reason="")[1])
         self.assertEqual(self.history()["results"], [])
-        self.revoke(assignment)
-        CRMCommandIdempotency.objects.filter(action="medical.role.revoke").update(
-            request_hash=canonical_request_hash({"member": self.member.pk, "expected_revision": 1}))
-        MedicalRoleRevision.objects.all().delete()
-        self.assertTrue(self.revoke(assignment, expected_revision=1, reason="")[1])
-        self.assertEqual(self.history()["results"], [])
+        self.member.refresh_from_db()
+        self.assertFalse(self.member.crm_access)
 
     def test_crypto_failure_rolls_back_assignment_and_revocation(self):
         role, _ = self.define()

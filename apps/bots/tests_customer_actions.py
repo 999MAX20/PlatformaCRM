@@ -187,6 +187,11 @@ class CustomerActionsBookingTests(booking_fixtures.AutomaticBookingTests):
     def test_staff_booking_is_not_enabled_by_automatic_task_policy(self):
         self.bot.settings_json['auto_crm_pipeline'].update(task_creation_policy='automatic', appointment_creation_policy='staff_confirmation')
         self.bot.save()
+        # A delivery made under automatic policy is invalid after switching to staff review.
+        self.assertEqual(self.book().status, 'selection_expired')
+        self.assertFalse(self.conversation.business.appointments.exists())
+        store_offered_slots(conversation=self.conversation, scheduling_context={'next_available_slots': [self.slot]},
+            runtime_fingerprint=agent_runtime_fingerprint(self.conversation), offer_message_id=self.offer.pk)
         result = self.book()
         self.assertEqual(result.status, 'requires_staff')
 

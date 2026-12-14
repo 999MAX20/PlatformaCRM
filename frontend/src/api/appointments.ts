@@ -4,6 +4,7 @@ import { createCrudApi } from "./crud";
 import type { Appointment, AppointmentMessageSetting, AvailableSlot, CrmCardPayload, Id, Note } from "../types";
 import type { BookingContacts } from "../types/crm";
 import type { BookingPreparationDraft } from "./bookingPreparation";
+import type { AllergyProbeInput } from "./medicalAllergyProbes";
 
 export type AppointmentCreatePayload = Omit<
   Partial<Appointment>,
@@ -14,6 +15,7 @@ export type AppointmentCreatePayload = Omit<
   require_patient_identity?: boolean;
   booking_tags?: Id[];
   booking_preparation?: BookingPreparationDraft;
+  booking_allergy_probe?: AllergyProbeInput;
 };
 
 export type AppointmentUpdatePayload = Omit<
@@ -25,6 +27,8 @@ export type AppointmentReschedulePayload = {
   expected_updated_at?: string;
   expected_end_at?: string;
   use_service_duration?: boolean;
+  duration_minutes?: number;
+  room?: Id;
   branch?: Id;
   start_at: string;
   resource?: Id | null;
@@ -114,6 +118,7 @@ export const appointmentsApi = {
     resource_id?: Id | "";
     exclude_appointment_id?: Id;
     duration_mode?: "preserve" | "service";
+    duration_minutes?: number;
   }) => {
     const { data } = await apiClient.get<AvailableSlot[]>("/api/appointments/available-slots/", { params });
     return data;

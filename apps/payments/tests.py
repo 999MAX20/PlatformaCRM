@@ -127,6 +127,78 @@ class PaymentFlowTests(TestCase):
         self.assertEqual(AuditLog.objects.filter(business=self.business, actor=self.owner, action=AuditLog.Actions.DOWNLOAD,
                          metadata__document_type="payment_statement").count(), 4)
 
+    def test_payment_statement_print_layouts_keep_the_same_transaction(self):
+        original = self.receipt()
+        path = f"{self.url}{original.pk}/document/"
+        scope = {"business": self.business.pk, "language": "kk"}
+        for layout in ("thermal", "duplicate"):
+            response = self.api.get(path, scope | {"layout": layout})
+            self.assertEqual(response.status_code, 200)
+            pages = PdfReader(BytesIO(response.content)).pages
+            self.assertEqual(len(pages), 1 if layout == "thermal" else 2)
+            if layout == "thermal":
+                self.assertAlmostEqual(float(pages[0].mediabox.width) / 72 * 25.4, 80, places=2)
+            for page in pages:
+                self.assertIn("120.50 KZT", page.extract_text())
+                self.assertIn("Фискалдық күй расталмаған", page.extract_text())
+        self.assertEqual(Payment.objects.count(), 1)
+        self.assertEqual(self.api.get(path, scope | {"layout": "unknown"}).status_code, 400)
+        self.api.force_authenticate(self.other)
+        self.assertEqual(self.api.get(path, scope | {"layout": "thermal"}).status_code, 403)
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_preliminary_receipt_uses_recorded_booking_price_and_writes_no_payment(self):
+        from .financial_events import capture_booking_price
+
+        self.business.business_type = "dentistry"
+        self.business.financial_source_mode = "manual"
+        self.business.save(update_fields=["business_type", "financial_source_mode"])
+        branch = Branch.objects.create(business=self.business, name="Clinic")
+        service = Service.objects.create(business=self.business, name="Review", price_from=12000)
+        at = timezone.now()
+        visit = Appointment.objects.create(business=self.business, client=self.client, branch=branch,
+            service=service, booked_price=7500, start_at=at, end_at=at + timedelta(hours=1))
+        path = f"{self.url}preliminary-receipt/"
+        scope = {"business": self.business.pk, "appointment": visit.pk}
+        self.assertEqual(self.api.get(path, scope).status_code, 404)
+        capture_booking_price(visit)
+        response = self.api.get(path, scope)
+        self.assertEqual(response.status_code, 200, getattr(response, "data", None))
+        page = PdfReader(BytesIO(response.content)).pages[0]
+        self.assertAlmostEqual(float(page.mediabox.width) / 72 * 25.4, 80, places=2)
+        self.assertIn("7 500.00 KZT", page.extract_text())
+        self.assertIn("Оплату не подтверждает", " ".join(page.extract_text().split()))
+        self.assertNotIn("12 000.00", page.extract_text())
+        self.assertEqual(Payment.objects.count(), 0)
+        self.assertEqual(FinancialEvent.objects.count(), 0)
+        self.api.force_authenticate(self.other)
+        self.assertEqual(self.api.get(path, scope).status_code, 403)
+
+    @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_reconciliation_limits_patient_and_does_not_claim_legacy_balances(self):
+        self.business.business_type = "dentistry"
+        self.business.financial_source_mode = "manual"
+        self.business.save(update_fields=["business_type", "financial_source_mode"])
+        today = timezone.localdate(timezone=ZoneInfo(self.business.timezone))
+        original = self.receipt(occurred_at=timezone.now().isoformat())
+        path = f"{self.url}patient-reconciliation/"
+        scope = {"business": self.business.pk, "client": self.client.pk, "start": today, "end": today}
+        response = self.api.get(path, scope)
+        self.assertEqual(response.status_code, 200, getattr(response, "data", None))
+        text = PdfReader(BytesIO(response.content)).pages[0].extract_text()
+        self.assertIn("Начальное сальдо: 0.00 KZT", text)
+        self.assertIn("Конечное сальдо: -120.50 KZT", text)
+        self.assertEqual(self.api.get(path, scope | {"client": self.other_client.pk}).status_code, 404)
+        self.assertEqual(self.api.get(path, scope | {"end": today + timedelta(days=1)}).status_code, 400)
+        Payment.objects.filter(pk=original.pk).update(source="one_c")
+        incomplete = self.api.get(path, scope)
+        self.assertEqual(incomplete.status_code, 200)
+        text = PdfReader(BytesIO(incomplete.content)).pages[0].extract_text()
+        self.assertIn("Полнота остатков не подтверждена.", text)
+        self.assertNotIn("Конечное сальдо:", text)
+        self.api.force_authenticate(self.manager)
+        self.assertEqual(self.api.get(path, scope).status_code, 403)
+
     def test_payment_statement_rechecks_access_and_rejects_untrusted_sources(self):
         original = self.receipt()
         path = f"{self.url}{original.pk}/document/"

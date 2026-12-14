@@ -1,0 +1,334 @@
+/* Geometry from the approved Visit screen. These rules do not change CRM forms outside the booking dialog. */
+.booking-dialog .bk-tabs .bk-disclosure > button { color: var(--color-text-primary); }
+.booking-dialog > footer button.rounded-control:disabled { color: var(--muted); }
+.booking-dialog .visit-title, .booking-dialog .visit-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  overflow-wrap: anywhere;
+}
+.booking-dialog > header .visit-name { letter-spacing: -.3px; gap: 3px 9px; }
+.booking-dialog > header .visit-name > span { letter-spacing: normal; }
+.booking-dialog > header .visit-name > .whitespace-nowrap { color: var(--muted); }
+.booking-dialog > header .visit-title:focus { outline: none; }
+.booking-dialog > footer button.bg-brand-500 { border: 1px solid transparent; }
+.booking-dialog > footer button.bg-brand-500:not(:disabled) { font-weight: 700; }
+.booking-dialog > header .bk-saved-status > span { min-height: 23px; padding: 2px 9px; font-size: 12px; font-weight: 600; }
+.booking-dialog .visit-grid :is([role=combobox],button[aria-haspopup=listbox]) { padding-inline: 10px; gap: 6px; }
+.booking-dialog .visit-grid :is([role=combobox],button[aria-haspopup=listbox]) > svg { width: 15px; height: 15px; stroke-width: 1.6; }
+.visit-grid {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+}
+.visit-grid .visit-column, .visit-grid .visit-stack, .visit-grid .bk-lookup {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 9px;
+}
+.visit-grid .visit-column { padding-inline: 16px; border-left: 1px solid var(--edge); }
+.visit-grid .visit-patient { padding-left: 0; border: 0; }
+.visit-grid .visit-links { padding-right: 0; }
+.visit-grid :is(.visit-pair,.visit-time,.bk-inviter) {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 8px;
+}
+.visit-grid .visit-time { grid-template-columns: minmax(0,1.15fr) repeat(2,minmax(0,1fr)); }
+.booking-dialog .visit-head, .visit-grid :is(.visit-price,.visit-card-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+.booking-dialog .visit-head { min-height: 30px; }
+.booking-dialog .visit-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--muted);
+}
+.booking-dialog .visit-slot-tag {
+  color: var(--muted);
+  border: 1px solid var(--edge);
+  padding: 2px 9px;
+  border-radius: 18px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  min-height: 23px;
+}
+.booking-dialog .visit-title [data-testid=booking-slot-summary] { font-weight: 400; line-height: 17px; color: var(--muted); }
+.visit-grid .visit-identity, .visit-grid .visit-result, .visit-grid .visit-contact {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.visit-grid .visit-identity { flex: 1; }
+.visit-grid .visit-identity strong { font-size: 15px; font-weight: 650; line-height: 1.45; }
+.visit-grid .visit-identity small { margin-top: 3px; }
+.visit-grid .bk-avatar, .bk-payment-person .bk-avatar {
+  display: inline-grid;
+  place-items: center;
+  height: 36px;
+  width: 36px;
+  border-radius: 50%;
+  flex: none;
+  color: var(--accent);
+  background: var(--color-brand-soft);
+  font-weight: 600;
+}
+.visit-grid .visit-result {
+  width: 100%;
+  padding: 10px 5px;
+  border-bottom: 1px solid var(--edge);
+  text-align: left;
+}
+.visit-grid .visit-result strong { line-height: 1.35; }
+.visit-grid .visit-contact { gap: 8px; align-items: end; }
+.visit-grid .visit-contact > :first-child { flex: 1; }
+.visit-grid .visit-contact a { height: var(--field); width: var(--field); border: none; color: var(--muted); }
+.visit-grid .visit-contact > :first-child { min-width: 0; }
+.visit-grid .visit-more-phones {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 44px;
+  min-height: var(--field);
+  border-radius: 10px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.visit-grid .visit-more-phones[aria-expanded=true] svg { transform: rotate(180deg); }
+.visit-grid .visit-more-phones:hover { background: var(--color-surface-hover); }
+.visit-grid .visit-flags { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+.booking-dialog .visit-grid .visit-flags button[data-detail=false] {
+  width: auto;
+  min-height: max(29px, calc(var(--button) - 7px));
+  padding: 3px 2px;
+  border: 0;
+  font-size: 13px;
+  color: var(--accent);
+}
+.visit-grid .visit-flags button[data-detail=false] .ml-auto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.visit-grid .visit-reschedule > button { width: 100%; }
+@media (max-width: 1199px) {
+  .booking-dialog .visit-grid .visit-flags button[data-detail=false] { min-height: var(--button); }
+}
+.visit-grid .visit-verification {
+  display: inline-flex;
+  align-items: center;
+  min-height: 23px;
+  line-height: 16px;
+  color: var(--color-warning-content);
+  background: var(--color-warning-soft);
+  border: 1px solid var(--edge);
+  padding: 2px 9px;
+  border-radius: 18px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.visit-grid .visit-verification[data-verified=true] {
+  color: var(--color-success-content);
+  background: var(--color-success-soft);
+  border-color: var(--color-brand-border);
+}
+.booking-dialog .visit-grid .mb-2:first-child { color: var(--muted); line-height: 16px; }
+.booking-dialog .visit-grid .platforma-calendar-field > div:has(> input[type=datetime-local]) { width: 100%; }
+.booking-dialog .visit-grid :is(input:not([type=checkbox],[type=radio],[type=file]),select,[role=combobox],textarea) {
+  border-radius: 10px;
+  padding-block: 5px;
+  font-weight: 400;
+  line-height: 20px;
+  text-overflow: ellipsis;
+}
+.booking-dialog .visit-grid :is(input[readonly],textarea[readonly],select:disabled,button[role=combobox]:disabled) {
+  background-color: var(--color-surface-subtle);
+  border-color: var(--edge);
+  color: var(--color-text-primary);
+  opacity: 1;
+  box-shadow: none;
+}
+.booking-dialog .visit-grid :is(.visit-time input,.visit-time button[role=combobox],input.visit-birth) { padding-inline: 6px; font-size: 13px; }
+.booking-dialog .visit-grid .bk-lookup .pl-10 { padding-left: 33px; }
+.booking-dialog .visit-grid textarea { min-height: 88px; height: 88px; resize: vertical; }
+.visit-grid label:has(>input[type=checkbox]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 29px;
+  font-size: 14px;
+  font-weight: 400;
+}
+.visit-grid input[type=checkbox] { width: 15px; height: 15px; margin: 0; accent-color: var(--color-brand-default); flex: none; }
+.booking-dialog .visit-grid button.rounded-control:not([role=combobox],[role=option]) { padding-inline: 13px; gap: 7px; }
+.booking-dialog .visit-grid button.visit-link:not([role=combobox],[role=option]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 2px;
+  height: auto;
+  border: 1px solid transparent;
+  color: var(--accent);
+  min-height: 32px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.visit-grid .visit-link:hover { text-decoration: underline; }
+.visit-grid :is(.bk-related,.bk-visit-actions) { border-top: 1px solid var(--edge); padding-top: 14px; margin-top: 5px; }
+.visit-grid .bk-related button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 41px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--edge);
+  font-weight: 600;
+}
+.visit-grid .bk-related button > svg:first-child { color: var(--muted); }
+.visit-grid .bk-related button span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+  min-height: 32px;
+  padding: 4px 2px;
+  font-size: 13px;
+  color: var(--accent);
+}
+.visit-grid .bk-related button:hover, .booking-dialog .visit-icon:hover { background: var(--color-surface-hover); }
+.visit-grid .bk-visit-actions { gap: 0; }
+.visit-grid .visit-price { line-height: 1.45; }
+.visit-grid .visit-price strong { font-weight: 650; }
+.booking-dialog .visit-grid .bk-inviter button[aria-haspopup=listbox]:not([role=combobox]) {
+  min-height: var(--field);
+  height: var(--field);
+  padding: 5px 10px;
+  font-weight: 400;
+}
+.booking-dialog .visit-grid textarea { display: block; }
+.booking-dialog .visit-grid .bk-visit-actions button.visit-other { margin-left: 0; }
+.visit-grid .bk-visit-actions .flex-wrap:not(.visit-head) { justify-content: flex-end; gap: 6px; }
+.visit-grid .visit-other:not(:hover) { background-color: var(--color-surface-default); }
+.visit-grid .visit-other { border: 1px solid var(--color-border-control); color: var(--color-text-primary); }
+@media (max-width:1199px) {
+  .visit-grid { grid-template-columns: repeat(2,minmax(0,1fr)); row-gap: 18px; }
+  .visit-grid .visit-schedule { padding-right: 0; }
+  .visit-grid .visit-links { grid-column: 1/-1; padding: 14px 0 0; border-left: 0; border-top: 1px solid var(--edge); }
+}
+@media (max-width:879px) {
+  .booking-dialog .visit-title { display: grid; gap: 3px; }
+  .booking-dialog .visit-title [data-testid=booking-slot-summary] { font-size: 11px; line-height: 15px; }
+}
+@media (max-width:767px) {
+  .booking-dialog > header .visit-name { gap: 3px 6px; }
+  .booking-dialog > footer .bk-draft-footer .ml-auto { gap: 4px; }
+  .booking-dialog > footer .bk-info + div > .flex { gap: 4px; }
+  .booking-dialog .visit-slot-tag, .booking-dialog > header .bk-saved-status > span {
+    font-size: 11px; line-height: 15px; padding: 1px 6px; min-height: 19px;
+  }
+  .booking-dialog > header:has(.visit-slot-tag) { padding-block: 8px; }
+  .booking-dialog .visit-title { max-width: min(100%,max(235px,calc(100vw - 129px))); }
+  .booking-dialog .visit-grid button.rounded-control:not([role=combobox],[role=option],.visit-link) { padding-inline: 10px; }
+  .visit-grid .bk-related button span { min-height: 44px; }
+  .visit-grid .bk-visit-actions .flex-wrap:not(.visit-head) { gap: 4px; }
+  .visit-grid { display: flex; flex-direction: column; gap: 16px; }
+  .visit-grid .visit-column { padding: 0; border-left: 0; }
+  .visit-grid .visit-column + .visit-column { padding-top: 14px; border-top: 1px solid var(--edge); }
+  .visit-grid .visit-column + .visit-schedule { padding-top: 0; }
+  .visit-grid .visit-time { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .visit-grid .visit-time > :first-child { grid-column: 1/-1; }
+  .booking-dialog .visit-grid :is(.visit-time input,.visit-time button[role=combobox],input.visit-birth) { font-size: 14px; line-height: 18px; }
+  .booking-dialog .visit-head { gap: 4px; }
+  .booking-dialog .visit-head .bk-segment { width: auto; }
+  .booking-dialog .visit-grid button.visit-link:not([role=combobox],[role=option]), .visit-grid label:has(>input[type=checkbox]) { min-height: 44px; }
+  .booking-dialog .visit-icon { height: 44px; width: 44px; }
+}
+@media (max-width:379px) {
+  .visit-grid :is(.visit-pair,.bk-inviter) { grid-template-columns: 1fr; }
+}
+
+/* Match the prototype's native dialog inset (17px per side) for booking portals only. */
+.platforma-dialog-surface:is(.booking-reason-sheet, .bm-confirm, .bp-sheet, .visit-history-sheet) {
+  width: min(100%, calc(100vw - 34px));
+}
+.booking-status-sheet > div > div > :is(div,label) > span:first-child {
+  margin-bottom: 4px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.booking-status-sheet :is([role=combobox],textarea) {
+  display: flex;
+  min-height: 34px;
+  padding: 5px 10px;
+  font-weight: 400;
+  line-height: 20px;
+}
+.booking-status-sheet textarea { display: block; height: 88px; }
+@media (max-width: 1199px) {
+  .booking-status-sheet [role=combobox] { min-height: 40px; }
+}
+@media (max-width: 767px) {
+  .booking-status-sheet :is([role=combobox],textarea) { min-height: 44px; font-size: 16px; padding-inline: 8px; }
+}
+
+/* History is a portal. Keep the timeline and parent booking layout independent. */
+.platforma-dialog-surface.visit-history-sheet {
+  --history-pad: 20px;
+  max-width: 510px;
+  height: auto;
+  max-height: calc(var(--dialog-visible-height, 100dvh) - 24px);
+  border-radius: 16px;
+}
+.visit-history-sheet > header, .visit-history-sheet > footer {
+  min-height: 48px;
+  height: auto;
+  padding: 6px var(--history-pad);
+}
+.visit-history-sheet > header h2 { font-size: 16px; font-weight: 700; line-height: 24px; white-space: normal; }
+.visit-history-sheet > header button { min-width: 34px; min-height: 32px; }
+.visit-history-sheet > div { padding: 18px var(--history-pad); overscroll-behavior: contain; overflow-wrap: anywhere; }
+.visit-history-sheet > footer { display: flex; align-items: center; min-height: 52px; }
+.visit-history-sheet > footer button { min-height: 36px; padding: 6px 13px; }
+.visit-history-summary { margin-bottom: 13px; font-size: 14px; line-height: 20px; }
+.visit-history-summary > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  padding-block: 10px;
+  border-bottom: 1px solid var(--color-border-default);
+}
+.visit-history-summary dt { color: var(--color-text-secondary); }
+.visit-history-summary dd { min-width: 0; text-align: end; font-weight: 600; }
+@media (max-width: 1199px) {
+  .platforma-dialog-surface.visit-history-sheet { --history-pad: 16px; }
+  .visit-history-sheet > footer button { min-height: 40px; }
+}
+@media (max-width: 767px) {
+  .platforma-dialog-surface.visit-history-sheet { --history-pad: 12px; }
+  .visit-history-sheet > header { align-items: start; padding: 8px 5px 8px 12px; gap: 0; }
+  .visit-history-sheet > header h2 { font-size: 15px; }
+  .visit-history-sheet > header button { min-height: 44px; min-width: 44px; }
+  .visit-history-sheet > div { padding: 12px; }
+  .visit-history-sheet > footer { min-height: 60px; padding-bottom: max(6px, env(safe-area-inset-bottom)); }
+  .visit-history-sheet > footer button { min-height: 44px; padding-inline: 10px; font-size: 13px; }
+}
+@media (max-width: 379px) {
+  .visit-history-sheet > footer { padding-inline: 8px; }
+  .visit-history-sheet > footer button { font-size: 12px; padding-inline: 8px; }
+}

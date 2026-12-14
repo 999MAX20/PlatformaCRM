@@ -11,6 +11,7 @@ from django.utils.timezone import now
 from pypdf import PdfReader
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.branches.models import BranchAccess, BranchService
 from apps.businesses.models import Business, BusinessMember, BusinessRole, RolePermission
 from apps.clients.models import Client
@@ -35,10 +36,14 @@ class Form057Tests(TestCase):
     @classmethod
     def setUpTestData(cls):
         fixtures.OpenPrimaryEncounterTests.setUpTestData.__func__(cls)
+        cls.member.refresh_from_db(fields=["crm_access"])
+        cls.member.crm_access.update(clients={"view": "business"}, appointments={"view": "own", "update": "own"})
+        cls.member.save(update_fields=["crm_access"])
         cls.business.timezone = "Asia/Almaty"
         cls.business.save(update_fields=["timezone"])
         RolePermission.objects.create(business_role=cls.role, resource="medical_documents",
                                       action="view", scope="own", is_allowed=True)
+        import_employee_fixtures()
 
     def request(self, actor=None, **filters):
         api = APIClient()
@@ -73,7 +78,7 @@ class Form057Tests(TestCase):
         self.assertNotIn("Private synthetic text", response.content.decode())
 
     def test_denies_other_role_and_out_of_scope_branch_and_validates_period(self):
-        self.assertEqual(self.request(actor=self.owner).status_code, 403)
+        self.assertEqual(self.request(actor=ungranted_employee(self.business)).status_code, 403)
         self.assertEqual(self.request(branch_id=999999).status_code, 403)
         self.assertEqual(self.request(date_to="2027-01-01").status_code, 400)
 
@@ -147,6 +152,7 @@ class Form057Tests(TestCase):
     def test_planned_sanation_counts_patients_and_closes_one_course_on_the_repeat_visit(self):
         RolePermission.objects.get_or_create(business_role=self.role, resource="appointments",
             action="update", defaults={"scope": "own", "is_allowed": True})
+        import_employee_fixtures()
         self.member.business_role = self.role
         self.member.save(update_fields=["business_role"])
         api = APIClient()
@@ -186,6 +192,7 @@ class Form057Tests(TestCase):
         november = datetime(2026, 11, 29, 9, tzinfo=timezone.utc)
         december = datetime(2026, 12, 2, 9, tzinfo=timezone.utc)
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(granted_at=november - timedelta(days=1))
+        import_employee_fixtures()
         PatientProfile.objects.filter(pk=self.patient.pk).update(verified_at=november - timedelta(days=1))
         participation = TreatmentParticipation.objects.create(patient=self.patient, member=self.member,
             branch=self.first, proposed_by=self.owner, state="active", proposed_at=november, accepted_at=november)
@@ -209,7 +216,7 @@ class Form057Tests(TestCase):
         finish_fixture(other_source)
         options_url = f"/api/medical/encounters/{closing.pk}/form-057-prevention-sources/"
         self.assertEqual([row["id"] for row in api.get(options_url, scope).json()["results"]], [source.pk])
-        api.force_authenticate(self.owner)
+        api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(api.get(options_url, scope).status_code, 403)
         api.force_authenticate(self.doctor)
         foreign = Business.objects.create(owner=self.owner, name="Other clinic")
@@ -254,6 +261,7 @@ class Form057Tests(TestCase):
 
     def test_course_counts_once_after_confirmation_and_rejects_competing_closure(self):
         RolePermission.objects.create(business_role=self.role, resource="medical_documents", action="create", scope="own")
+        import_employee_fixtures()
         api = APIClient()
         api.force_authenticate(self.doctor)
         scope = {"business_id": self.business.pk, "patient_id": self.patient.pk}
@@ -261,6 +269,7 @@ class Form057Tests(TestCase):
         start = datetime(2026, 11, 28, 9, tzinfo=timezone.utc)
         closing_day = datetime(2026, 11, 30, 21, tzinfo=timezone.utc)
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(granted_at=start - timedelta(days=1))
+        import_employee_fixtures()
         PatientProfile.objects.filter(pk=self.patient.pk).update(verified_at=start - timedelta(days=1))
         participation = TreatmentParticipation.objects.create(patient=self.patient, member=self.member,
             branch=self.first, proposed_by=self.owner, state="active", proposed_at=start, accepted_at=start)
@@ -309,7 +318,7 @@ class Form057Tests(TestCase):
         source_id = Form057CourseEvent.objects.get(version_id=opened.data["version_id"]).pk
         self.assertEqual([(row["id"], row["category"]) for row in api.get(options_url, scope).json()["results"]],
                          [(source_id, category)])
-        api.force_authenticate(self.owner)
+        api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(api.get(options_url, scope).status_code, 403)
         api.force_authenticate(self.doctor)
         other_clinic = Business.objects.create(owner=self.owner, name="Synthetic foreign clinic")
@@ -374,6 +383,7 @@ class Form057Tests(TestCase):
         with self.assertRaises(MedicalDataUnavailable):
             read_encounter_revision(course_event.version)
         self.assignment.branches.remove(self.first)
+        import_employee_fixtures()
         self.assertEqual(api.post(pdf_url, pdf_payload, format="json").status_code, 403)
 
     def test_course_categories_map_to_graphs_for_same_visit_completion(self):
@@ -396,6 +406,7 @@ class Form057Tests(TestCase):
 
     def test_orthodontic_visits_and_first_enrollment_use_confirmed_facts(self):
         RolePermission.objects.create(business_role=self.role, resource="medical_documents", action="create", scope="own")
+        import_employee_fixtures()
         api = APIClient()
         api.force_authenticate(self.doctor)
         scope = {"business_id": self.business.pk, "patient_id": self.patient.pk}
@@ -405,6 +416,7 @@ class Form057Tests(TestCase):
         first_day = datetime(2026, 11, 30, 21, tzinfo=timezone.utc)
         repeat_day = first_day + timedelta(days=1)
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(granted_at=first_day - timedelta(days=2))
+        import_employee_fixtures()
         PatientProfile.objects.filter(pk=self.patient.pk).update(verified_at=first_day - timedelta(days=2))
         participation = TreatmentParticipation.objects.create(patient=self.patient, member=self.member,
             branch=self.first, proposed_by=self.owner, state="active",
@@ -457,7 +469,7 @@ class Form057Tests(TestCase):
         first = visit(first_day)
         repeat = visit(repeat_day)
         enrollment = {"residence": "city", "enroll": True}
-        api.force_authenticate(self.owner)
+        api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(save(first, enrollment).status_code, 403)
         api.force_authenticate(self.doctor)
         for invalid in ({"enroll": True}, {"residence": "suburb"}, {"residence": "city", "enroll": 1}):
@@ -508,7 +520,7 @@ class Form057Tests(TestCase):
         self.assertEqual([(row["date"], row["visits"], row["city_children"], row["enrolled"])
             for row in report["orthodontics"]["days"]], [("2026-12-01", 1, 1, 1), ("2026-12-02", 3, 0, 0)])
         self.assertNotIn("orthodontics", self.request(date_from="2026-11-30", date_to="2026-11-30").json())
-        self.assertEqual(self.request(actor=self.owner, **period).status_code, 403)
+        self.assertEqual(self.request(actor=ungranted_employee(self.business), **period).status_code, 403)
         self.assertEqual(self.request(branch_id=self.second.pk, **period).status_code, 403)
         other_clinic = Business.objects.create(owner=self.owner, name="Synthetic foreign orthodontics clinic")
         self.assertEqual(self.request(business_id=other_clinic.pk, **period).status_code, 403)
@@ -525,10 +537,12 @@ class Form057Tests(TestCase):
         self.assertTrue(pdf.content.startswith(b"%PDF-"))
         self.assertEqual(api.post(pdf_url, file, format="json").content, pdf.content)
         self.assignment.branches.remove(self.first)
+        import_employee_fixtures()
         self.assertEqual(api.post(pdf_url, file, format="json").status_code, 403)
 
     def test_orthodontic_installations_count_completed_units_and_exclude_plans(self):
         RolePermission.objects.create(business_role=self.role, resource="medical_documents", action="create", scope="own")
+        import_employee_fixtures()
         api = APIClient()
         api.force_authenticate(self.doctor)
         scope = {"business_id": self.business.pk, "patient_id": self.patient.pk}
@@ -629,10 +643,12 @@ class Form057Tests(TestCase):
         self.assertEqual(draft("save", **period, snapshot=initial["snapshot"]).status_code, 409)
         self.assertEqual(draft("pdf", **file).content, original.content)
         self.assignment.branches.remove(self.first)
+        import_employee_fixtures()
         self.assertEqual(draft("pdf", **file).status_code, 403)
 
     def test_orthodontic_completion_counts_people_and_never_infers_from_installation(self):
         RolePermission.objects.create(business_role=self.role, resource="medical_documents", action="create", scope="own")
+        import_employee_fixtures()
         api = APIClient()
         api.force_authenticate(self.doctor)
         scope = {"business_id": self.business.pk, "patient_id": self.patient.pk}
@@ -642,6 +658,7 @@ class Form057Tests(TestCase):
         outcome = "Private synthetic orthodontic outcome"
         profile = {"residence": "unknown"}
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(granted_at=start - timedelta(days=2))
+        import_employee_fixtures()
         PatientProfile.objects.filter(pk=self.patient.pk).update(verified_at=start - timedelta(days=2))
         participation = TreatmentParticipation.objects.create(patient=self.patient, member=self.member,
             branch=self.first, proposed_by=self.owner, state="active",
@@ -700,7 +717,7 @@ class Form057Tests(TestCase):
                         {**confirmed, "completion": {"anomalies": ["sagittal_bite"], "outcome": " "}},
                         {**confirmed, "cost_total": 100}):
             self.assertEqual(save(invalid, str(uuid4())).status_code, 400)
-        api.force_authenticate(self.owner)
+        api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(save(confirmed, "deny-orthodontic-completion").status_code, 403)
         api.force_authenticate(self.doctor)
         saved = save(confirmed, "save-orthodontic-completion")
@@ -737,16 +754,19 @@ class Form057Tests(TestCase):
         self.assertNotEqual(updated.data["id"], pdf_id["draft_id"])
         self.assertEqual(draft("pdf", **pdf_id).content, original.content)
         self.assignment.branches.remove(self.first)
+        import_employee_fixtures()
         self.assertEqual(draft("pdf", draft_id=updated.data["id"]).status_code, 403)
 
     def test_prosthetic_sheet_counts_visits_and_confirmed_natural_tooth_placements(self):
         for resource, action in (("appointments", "update"), ("medical_documents", "create")):
             RolePermission.objects.get_or_create(business_role=self.role, resource=resource, action=action,
                 defaults={"scope": "own"})
+            import_employee_fixtures()
         self.member.business_role = self.role
         self.member.save(update_fields=["business_role"])
         start = datetime(2026, 11, 25, 21, tzinfo=timezone.utc)
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(granted_at=start - timedelta(days=2))
+        import_employee_fixtures()
         PatientProfile.objects.filter(pk=self.patient.pk).update(verified_at=start - timedelta(days=2))
         participation = TreatmentParticipation.objects.create(patient=self.patient, member=self.member,
             branch=self.first, proposed_by=self.owner, state="active",
@@ -811,7 +831,7 @@ class Form057Tests(TestCase):
         ):
             response = save(str(uuid4()), invalid)
             self.assertEqual(response.status_code, 400, response.data)
-        api.force_authenticate(self.owner)
+        api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(save("deny-prosthetics", draft).status_code, 403)
         api.force_authenticate(self.doctor)
         saved = save("save-prosthetics", draft)
@@ -852,10 +872,12 @@ class Form057Tests(TestCase):
         self.assertNotIn("Private synthetic", appendix)
         self.assertEqual(document("pdf", **old_doc).content, original)
         self.assignment.branches.remove(self.first)
+        import_employee_fixtures()
         self.assertEqual(document("pdf", draft_id=new_save.data["id"]).status_code, 403)
 
     def test_prosthetic_implant_crowns_and_bridges_use_distinct_units(self):
         RolePermission.objects.create(business_role=self.role, resource="medical_documents", action="create", scope="own")
+        import_employee_fixtures()
         api = APIClient()
         api.force_authenticate(self.doctor)
         scope = {"business_id": self.business.pk, "patient_id": self.patient.pk}
@@ -864,6 +886,7 @@ class Form057Tests(TestCase):
         clinical = dict.fromkeys(COMPLETION_CLINICAL_FIELDS, "Private synthetic exam")
         profile = {"form_057_prosthetics": {"residence": "local"}}
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(granted_at=start - timedelta(days=2))
+        import_employee_fixtures()
         PatientProfile.objects.filter(pk=self.patient.pk).update(verified_at=start - timedelta(days=2))
         participation = TreatmentParticipation.objects.create(patient=self.patient, member=self.member,
             branch=self.first, proposed_by=self.owner, state="active",
@@ -922,7 +945,7 @@ class Form057Tests(TestCase):
             self.assertEqual(response.status_code, 400, response.data)
         self.assertEqual(save("duplicate-crown-and-bridge",
             [implants("metal_ceramic", 21), pieces[-2]]).status_code, 400)
-        api.force_authenticate(self.owner)
+        api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(save("prosthetic-owner-denied", pieces).status_code, 403)
         api.force_authenticate(self.doctor)
         initial = self.request(**period).json()
@@ -967,10 +990,12 @@ class Form057Tests(TestCase):
         self.assertEqual(document("pdf", draft_id=old_save.data["id"]).content, old_pdf)
         self.assertEqual(document("pdf", draft_id=new.data["id"]).content, pdf.content)
         self.assignment.branches.remove(self.first)
+        import_employee_fixtures()
         self.assertEqual(document("pdf", draft_id=new.data["id"]).status_code, 403)
 
     def test_prosthetic_delivery_counts_appliances_and_people_separately(self):
         RolePermission.objects.create(business_role=self.role, resource="medical_documents", action="create", scope="own")
+        import_employee_fixtures()
         api = APIClient()
         api.force_authenticate(self.doctor)
         scope = {"business_id": self.business.pk, "patient_id": self.patient.pk}
@@ -983,6 +1008,7 @@ class Form057Tests(TestCase):
         paid = {"funding": "paid"}
         unknown = {"funding": "unknown"}
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(granted_at=start - timedelta(days=2))
+        import_employee_fixtures()
         PatientProfile.objects.filter(pk=self.patient.pk).update(verified_at=start - timedelta(days=2))
         participation = TreatmentParticipation.objects.create(patient=self.patient, member=self.member,
             branch=self.first, proposed_by=self.owner, state="active",
@@ -1043,7 +1069,7 @@ class Form057Tests(TestCase):
             self.assertEqual(response.status_code, 400, response.data)
         self.assertEqual(save("duplicate-posts",
             [position("post_tooth", teeth=(21,)), position("post_tooth", teeth=(21,))]).status_code, 400)
-        api.force_authenticate(self.owner)
+        api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(save("delivery-role-denied", pieces).status_code, 403)
         api.force_authenticate(self.doctor)
         saved = save("prosthetic-deliveries-confirmed", pieces)
@@ -1088,10 +1114,12 @@ class Form057Tests(TestCase):
         self.assertEqual(document("pdf", draft_id=old_save.data["id"]).content, old_pdf)
         self.assertEqual(document("pdf", draft_id=new.data["id"]).content, pdf.content)
         self.assignment.branches.remove(self.first)
+        import_employee_fixtures()
         self.assertEqual(document("pdf", draft_id=new.data["id"]).status_code, 403)
 
     def test_surgery_counts_finalized_positions_teeth_and_implant_units(self):
         RolePermission.objects.create(business_role=self.role, resource="medical_documents", action="create", scope="own")
+        import_employee_fixtures()
         api = APIClient()
         api.force_authenticate(self.doctor)
         scope = {"business_id": self.business.pk, "patient_id": self.patient.pk}
@@ -1180,6 +1208,7 @@ class Form057Tests(TestCase):
         self.assertEqual(draft("pdf", draft_id=draft_id).content, original.content)
         self.assertEqual(self.request(**period, branch_id=self.second.pk).status_code, 403)
         self.assignment.branches.clear()
+        import_employee_fixtures()
         self.assertEqual(draft("pdf", draft_id=draft_id).status_code, 403)
 
     def test_head_sees_legacy_actual_visit_gap_only_in_accessible_branches(self):
@@ -1221,13 +1250,17 @@ class Form057Tests(TestCase):
         self.assertEqual(self.request(actor=head, business_id=foreign.pk).status_code, 403)
 
         assignment.branches.add(self.second)
+        import_employee_fixtures()
         self.assertEqual(self.request(actor=head).json()["branch_unverified_visits"], 2)
         assignment.branches.remove(self.second)
+        import_employee_fixtures()
         permission.scope = "own"
         permission.save(update_fields=["scope"])
+        import_employee_fixtures()
         self.assertNotIn("branch_unverified_visits", self.request(actor=head).json())
         permission.scope = "business"
         permission.save(update_fields=["scope"])
+        import_employee_fixtures()
 
         encounter = MedicalEncounter.objects.create(business=self.business, patient=self.patient, record=self.record,
             appointment=self.appointment, branch=self.first, primary_clinician=self.member, state="finalized",
@@ -1241,6 +1274,7 @@ class Form057Tests(TestCase):
         head, head_member, _ = self.create_medical_head()
         grant = MedicalRoleAssignment.objects.get(member=head_member)
         grant.branches.add(self.second)
+        import_employee_fixtures()
         api = APIClient()
 
         def post(action, body, actor=head):
@@ -1256,6 +1290,7 @@ class Form057Tests(TestCase):
         self.assertEqual(post("save", request).status_code, 403)
         create = RolePermission.objects.create(business_role=grant.business_role, resource="medical_documents",
             action="create", scope="business")
+        import_employee_fixtures()
         with patch("apps.medical.form_057_versions.encrypt_medical_value", side_effect=MedicalKeyUnavailable):
             self.assertEqual(post("save", request).status_code, 503)
             self.assertFalse(Form057Draft.objects.exists())
@@ -1280,22 +1315,26 @@ class Form057Tests(TestCase):
         self.assertCountEqual(AuditLog.objects.filter(entity_type="Form057Draft", entity_id=draft.pk)
             .values_list("action", flat=True), ["create", "download"])
         create.delete()
+        import_employee_fixtures()
         self.assertEqual(post("save", request).status_code, 403)
         self.assertEqual(post("pdf", file).content, pdf.content)
 
         foreign = Business.objects.create(owner=self.owner, name="Foreign 057", slug="foreign-057")
         self.assertEqual(post("pdf", {**file, "business_id": foreign.pk}).status_code, 403)
         self.assertEqual(post("pdf", file, actor=self.doctor).status_code, 403)
-        self.assertEqual(post("pdf", file, actor=self.owner).status_code, 403)
+        self.assertEqual(post("pdf", file, actor=ungranted_employee(self.business)).status_code, 403)
         grant.branches.remove(self.second)
+        import_employee_fixtures()
         self.assertEqual(post("drafts", scope).json()["results"], [])
         self.assertEqual(post("pdf", file).status_code, 403)
         grant.branches.add(self.second)
+        import_employee_fixtures()
         draft.branches.remove(self.second)
         self.assertEqual(post("pdf", file).status_code, 403)
 
     def test_pdf_layout_revision_creates_a_new_draft_without_replacing_previous_bytes(self):
         RolePermission.objects.create(business_role=self.role, resource="medical_documents", action="create", scope="own")
+        import_employee_fixtures()
         api = APIClient()
         api.force_authenticate(self.doctor)
         period = {"business_id": self.business.pk, "date_from": "2026-11-26", "date_to": "2026-11-26"}
@@ -1329,6 +1368,7 @@ class Form057Tests(TestCase):
 
     def test_cannot_save_a_stale_snapshot_and_saved_bytes_do_not_change(self):
         RolePermission.objects.create(business_role=self.role, resource="medical_documents", action="create", scope="own")
+        import_employee_fixtures()
         version, _ = open_primary_encounter(actor=self.doctor, business_id=self.business.pk,
             patient_id=self.patient.pk, record_id=self.record.pk, appointment_id=self.appointment.pk,
             expected_patient_revision=1, expected_appointment_updated_at=self.appointment.updated_at,
@@ -1363,9 +1403,11 @@ class Form057Tests(TestCase):
         member = BusinessMember.objects.create(user=head, business=self.business, role="specialist")
         role = BusinessRole.objects.create(business=self.business, name="Synthetic head for 057")
         grant = MedicalRoleAssignment.objects.create(member=member, business_role=role, kind="head", granted_by=self.owner)
+        import_employee_fixtures()
         grant.branches.add(self.first)
         BranchAccess.objects.create(member=member, all_branches=True)
         permission = RolePermission.objects.create(business_role=role, resource="medical_documents", action="view", scope="business")
+        import_employee_fixtures()
         return head, member, permission
 
     def test_head_can_select_historical_clinician_only_within_granted_branches(self):
@@ -1396,6 +1438,7 @@ class Form057Tests(TestCase):
         self.assertEqual(self.request(actor=head, doctor_id=self.member.pk, business_id=foreign.pk).status_code, 403)
         permission.scope = "own"
         permission.save(update_fields=["scope"])
+        import_employee_fixtures()
         self.assertEqual(self.request(actor=head, doctor_id=self.member.pk).status_code, 403)
 
     def test_head_counts_children_and_age_gaps_for_a_control_month(self):
@@ -1498,6 +1541,7 @@ class Form057Tests(TestCase):
 
     def _assert_graph_7(self, descriptions, expected):
         RolePermission.objects.create(business_role=self.role, resource="medical_documents", action="create", scope="own")
+        import_employee_fixtures()
         version, _ = open_primary_encounter(
             actor=self.doctor, business_id=self.business.pk, patient_id=self.patient.pk,
             record_id=self.record.pk, appointment_id=self.appointment.pk, expected_patient_revision=1,
@@ -1538,14 +1582,17 @@ class Form057Tests(TestCase):
 
     def test_fillings_pin_catalogue_across_edits_and_report_each_performed_position(self):
         head, head_member, permission = self.create_medical_head()
-        head_member.business_role = permission.business_role
-        head_member.save(update_fields=["business_role"])
+        head_member.refresh_from_db(fields=["crm_access"])
+        head_member.crm_access.update(clinic_services={"update": "business"}, appointments={"view": "business"},
+                                      clients={"view": "business"})
+        head_member.save(update_fields=["crm_access"])
         grant = MedicalRoleAssignment.objects.get(member=head_member)
         grant.branches.add(*self.business.branches.all())
         for resource, action in (("clinic_services", "update"), ("medical_records", "view"),
                                  ("appointments", "view"), ("medical_documents", "create"), ("clients", "view")):
             RolePermission.objects.create(business_role=permission.business_role, resource=resource,
                                           action=action, scope="business")
+            import_employee_fixtures()
         api = APIClient()
 
         def post(action, body, actor=head):
@@ -1592,8 +1639,10 @@ class Form057Tests(TestCase):
         self.assertNotEqual(old_id, new_id)
         self.assertEqual(post("catalog", mapping).status_code, 409)
         grant.branches.remove(self.second)
+        import_employee_fixtures()
         self.assertEqual(post("catalog", service).status_code, 403)
         grant.branches.add(self.second)
+        import_employee_fixtures()
 
         first.encounter.revision = 2
         first.encounter.save(update_fields=["revision"])
@@ -1635,12 +1684,12 @@ class Form057Tests(TestCase):
         with_sources = post("preview", period).json()
         self.assertEqual([row["version_id"] for row in with_sources["filling_sources"]], [current.pk, next_visit.pk])
         self.assertEqual(with_sources["snapshot"], report.json()["snapshot"])
-        client_access = RolePermission.objects.get(business_role=permission.business_role, resource="clients", action="view")
-        client_access.is_allowed = False
-        client_access.save(update_fields=["is_allowed"])
+        head_member.refresh_from_db(fields=["crm_access"])
+        head_member.crm_access.pop("clients")
+        head_member.save(update_fields=["crm_access"])
         self.assertNotIn("filling_sources", post("preview", period).json())
-        client_access.is_allowed = True
-        client_access.save(update_fields=["is_allowed"])
+        head_member.crm_access["clients"] = {"view": "business"}
+        head_member.save(update_fields=["crm_access"])
         draft = post("save", {**period, "snapshot": with_sources["snapshot"]})
         self.assertEqual(draft.status_code, 201, draft.data)
         pdf = post("pdf", {"draft_id": draft.json()["id"]})

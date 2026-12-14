@@ -4,6 +4,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import RolePermission
 from apps.core.models import FileAttachment
 from . import tests_access_basis_combinations as fixtures
@@ -19,11 +20,13 @@ class MedicalFileAccessTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         fixtures.AccessBasisCombinationTests.setUpTestData.__func__(cls)
-        cls.head_member.crm_access = {"clients": {"view": "business"}}
+        cls.head_member.refresh_from_db(fields=["crm_access"])
+        cls.head_member.crm_access |= {"clients": {"view": "business"}}
         cls.head_member.save(update_fields=["crm_access"])
         for action in ("view", "create", "export"):
             RolePermission.objects.create(business_role=cls.role, resource="medical_files", action=action,
                                           scope="business", is_allowed=True)
+            import_employee_fixtures()
 
     def setUp(self):
         fixtures.AccessBasisCombinationTests.setUp(self)
@@ -61,21 +64,23 @@ class MedicalFileAccessTests(TestCase):
         with self.assertRaises(PermissionDenied):
             self.context("head", actor=self.doctor)
 
-    def test_owner_read_does_not_extend_to_upload_and_wrong_role_is_denied(self):
+    def test_director_can_read_and_upload_and_wrong_role_is_denied(self):
         self.assertCountEqual(self.context(actor=self.owner).files(), self.files)
-        with self.assertRaises(PermissionDenied):
-            self.context(actor=self.owner, action="create")
+        self.assertTrue(self.context(actor=self.owner, action="create").role.director)
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(kind="reception")
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.context()
 
     def test_missing_file_permission_and_role_revocation_close_all_doctor_bases(self):
         RolePermission.objects.filter(business_role=self.role, resource="medical_files", action="view").update(is_allowed=False)
+        import_employee_fixtures()
         for basis in ("appointment", "participation", "correction"):
             with self.subTest(basis=basis), self.assertRaises(PermissionDenied):
                 self.context(basis)
         RolePermission.objects.filter(business_role=self.role, resource="medical_files", action="view").update(is_allowed=True)
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         for basis in ("appointment", "participation", "correction"):
             with self.subTest(basis=basis), self.assertRaises(PermissionDenied):
                 self.context(basis)

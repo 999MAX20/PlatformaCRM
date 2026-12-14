@@ -1,3 +1,4 @@
+import { FormyList } from "./FormyList";
 import { Link } from "react-router";
 import { formatMoney } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
@@ -40,7 +41,7 @@ export function FormyWorkspaceCard({ result, timeZone, onOpenSource }: {
       </div>)}
     </dl> : null}
     {finance ? <>
-      {finance.source ? <p className="break-words">{finance.source.name}</p> : null}
+      {finance.source ? <p className="break-words">{t("voice.list.finance")}</p> : null}
       {finance.state === "unavailable" ? <p role="status">{t("voice.office.financeUnavailable")}</p> : <>
         {finance.state === "stale" ? <p role="status">{t("voice.office.financeStale")}</p> : null}
         <dl className="space-y-1">
@@ -52,9 +53,9 @@ export function FormyWorkspaceCard({ result, timeZone, onOpenSource }: {
         </dl>
       </>}
     </> : null}
-    {result.rows.length > 0 ? <ul className="divide-y divide-platforma-border">
+    {result.rows.length > 0 ? <FormyList>
       {result.rows.map(row => <li key={row.id} className="break-words py-1">
-        {row.href && result.kind !== "followUpStatus" ? <Link className="underline platforma-focus-ring" to={row.href} onClick={onOpenSource}>{row.name}</Link>
+        {row.href && result.kind !== "followUpStatus" ? <Link className="underline platforma-focus-ring" to={row.href} onClick={onOpenSource}>{row.name ?? (row.label && t(row.label))}</Link>
           : row.name ?? (row.label && t(row.label))}
         {row.revision !== undefined ? ` · ${t("medical.templates.version", { revision: row.revision })}` : ""}
         {row.detail ? ` · ${t(row.detail)}` : ""}
@@ -66,10 +67,10 @@ export function FormyWorkspaceCard({ result, timeZone, onOpenSource }: {
         {row.stats?.length ? <dl className="space-y-1 text-platforma-subtle">{row.stats.map(({ label, value }) =>
           <div className="flex justify-between gap-3" key={label}><dt>{t(label)}</dt><dd className="tabular-nums">{value}</dd></div>)}</dl> : null}
       </li>)}
-    </ul> : null}
+    </FormyList> : null}
     {result.partial ? <p>{t("voice.office.partial")}</p> : null}
-    <Link className="underline platforma-focus-ring inline-flex min-h-8 items-center" to={result.path} onClick={onOpenSource}>
+    {result.path && <Link className="underline platforma-focus-ring inline-flex min-h-8 items-center" to={result.path} onClick={onOpenSource}>
       {t(result.kind === "financeBrief" ? "voice.office.openFinance" : "voice.office.openSource")}
-    </Link>
+    </Link>}
   </section>;
 }

@@ -9,6 +9,7 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business, BusinessCapability, RolePermission
 from apps.core.domain_errors import InvalidTransition, ScheduleConflict
 from apps.core.idempotency import CRMCommandConflict
@@ -37,6 +38,7 @@ class ClinicalPlanBookingTests(TestCase):
         cls.first.uses_business_defaults = True; cls.first.save(update_fields=["uses_business_defaults"])
         cls.service.price_from = Decimal("100.00"); cls.service.duration_minutes = 30
         cls.service.save(update_fields=["price_from", "duration_minutes"])
+        cls.member.refresh_from_db(fields=["crm_access"])
         cls.member.crm_access["appointments"]["create"] = "own"
         cls.member.save(update_fields=["crm_access"])
         for weekday in range(7):
@@ -82,6 +84,7 @@ class ClinicalPlanBookingTests(TestCase):
         self.assertEqual(planned["results"][0]["steps"][0]["status"], "created")
         RolePermission.objects.create(business_role=self.role, resource="medical_records",
             action="create", scope="own", is_allowed=True)
+        import_employee_fixtures()
         version, _ = open_primary_encounter(**scope, appointment_id=appointment.pk,
             record_id=self.encounter_record.record_id, expected_patient_revision=self.patient.revision,
             expected_appointment_updated_at=appointment.updated_at, idempotency_key="next-visit")
@@ -151,13 +154,16 @@ class ClinicalPlanBookingTests(TestCase):
 
     def test_current_crm_and_medical_revocation_each_block_replay(self):
         self.book()
+        self.member.refresh_from_db(fields=["crm_access"])
         del self.member.crm_access["appointments"]["create"]
         self.member.save(update_fields=["crm_access"])
         with self.assertRaises(PermissionDenied):
             self.book()
+        self.member.refresh_from_db(fields=["crm_access"])
         self.member.crm_access["appointments"]["create"] = "own"
         self.member.save(update_fields=["crm_access"])
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.book()
         self.assertEqual(Appointment.objects.count(), 2)

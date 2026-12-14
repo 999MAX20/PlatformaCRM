@@ -53,6 +53,13 @@ IS_PRODUCTION_LIKE_ENVIRONMENT = ENVIRONMENT in {"production", "staging"}
 MEDICAL_SYNTHETIC_SIGNING_ENABLED = env.bool("MEDICAL_SYNTHETIC_SIGNING_ENABLED", default=False)
 MEDICAL_SYNTHETIC_SIGNING_BUSINESS_ID = env.int("MEDICAL_SYNTHETIC_SIGNING_BUSINESS_ID", default=0)
 MEDICAL_PATIENT_SMS_PILOT_ENABLED = env.bool("MEDICAL_PATIENT_SMS_PILOT_ENABLED", default=False)
+MEDICAL_EGOV_PILOT_BUSINESS_ID = env.int("MEDICAL_EGOV_PILOT_BUSINESS_ID", default=0)
+MEDICAL_EGOV_PILOT_GATEWAY_URL = env("MEDICAL_EGOV_PILOT_GATEWAY_URL", default="")
+MEDICAL_EGOV_PILOT_GATEWAY_TOKEN = env("MEDICAL_EGOV_PILOT_GATEWAY_TOKEN", default="")
+NCA_IDENTITY_JAVA_PATH = env("NCA_IDENTITY_JAVA_PATH", default="")
+NCA_IDENTITY_CLASSPATH = env("NCA_IDENTITY_CLASSPATH", default="")
+NCA_IDENTITY_POLICY_PATH = env("NCA_IDENTITY_POLICY_PATH", default="")
+NCA_IDENTITY_POLICY_SHA256 = env("NCA_IDENTITY_POLICY_SHA256", default="")
 MEDICAL_SMSC_API_KEY = env("MEDICAL_SMSC_API_KEY", default="")
 MEDICAL_SMSC_SENDER = env("MEDICAL_SMSC_SENDER", default="")
 MEDICAL_SYNTHETIC_ISSUANCE_ENABLED = env.bool("MEDICAL_SYNTHETIC_ISSUANCE_ENABLED", default=False)
@@ -325,6 +332,8 @@ REST_FRAMEWORK = {
         "integration_webhook": env("INTEGRATION_WEBHOOK_RATE", default="300/min"),
         "ai_assistant": env("AI_ASSISTANT_RATE", default="30/min") if AI_USAGE_LIMITS_ENABLED else None,
         "medical_patient_lookup": env("MEDICAL_PATIENT_LOOKUP_RATE", default="60/min"),
+        "medical_patient_egov": "60/min",
+        "medical_patient_sms": "60/min",
     },
 }
 
@@ -492,6 +501,8 @@ CELERY_BEAT_SCHEDULE = {
         "options": {"queue": "default"},
     },
 }
+if MEDICAL_EGOV_PILOT_BUSINESS_ID > 0 and ENVIRONMENT in {"development", "local", "test"}:
+    CELERY_BEAT_SCHEDULE["medical-egov-signatures"] = {"task": "medical.refresh_egov_signatures", "schedule": 10.0}
 CELERY_BEAT_SCHEDULE.update(
     {
         "service-status-observations": {

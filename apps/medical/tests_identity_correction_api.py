@@ -4,6 +4,7 @@ from django.db import DatabaseError
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business, RolePermission
 from apps.clients.models import Client
 from .models import MedicalAuditEvent, PatientIdentityCorrection
@@ -19,6 +20,7 @@ class IdentityCorrectionAPITests(TestCase):
         correction_fixtures.IINCorrectionTests.setUpTestData.__func__(cls)
         for role in (cls.assignment.business_role, cls.head_assignment.business_role):
             RolePermission.objects.get_or_create(business_role=role, resource="medical_patients", action="view", defaults={"scope": "business"})
+            import_employee_fixtures()
 
     def setUp(self):
         correction_fixtures.IINCorrectionTests.setUp(self)
@@ -62,15 +64,17 @@ class IdentityCorrectionAPITests(TestCase):
         self.assertEqual(MedicalAuditEvent.objects.filter(identity_correction_id=correction_id,
             action="identity_correction_applied").count(), 1)
 
-    def test_reception_owner_and_revoked_head_cannot_approve(self):
+    def test_reception_ungranted_employee_and_revoked_head_cannot_approve(self):
         correction_id = self.request_correction()
-        for actor in (self.reception, self.owner):
+        for actor in (self.reception, ungranted_employee(self.business)):
             self.api.force_authenticate(actor)
             response = self.decision(correction_id)
             self.assertEqual(response.status_code, 403)
             self.assertIn("no-store", response["Cache-Control"])
-        self.head_assignment.business_role.is_active = False
-        self.head_assignment.business_role.save(update_fields=["is_active"])
+        reviewer = self.head_assignment.member
+        reviewer.refresh_from_db(fields=["crm_access"])
+        reviewer.crm_access["medical_patients"].pop("approve")
+        reviewer.save(update_fields=["crm_access"])
         self.api.force_authenticate(self.head)
         self.assertEqual(self.decision(correction_id).status_code, 403)
         self.assertEqual(PatientIdentityCorrection.objects.get(pk=correction_id).state, "pending")
@@ -86,9 +90,11 @@ class IdentityCorrectionAPITests(TestCase):
         self.request_correction()
         self.api.force_authenticate(self.head)
         RolePermission.objects.filter(business_role=self.head_assignment.business_role, action="view").update(is_allowed=False)
+        import_employee_fixtures()
         self.assertEqual(self.listing().status_code, 403)
         self.api.force_authenticate(self.reception)
         self.assignment.branches.clear()
+        import_employee_fixtures()
         self.assertEqual(self.listing().status_code, 403)
 
     def test_list_audit_failure_and_denial_audit_failure_return_503(self):

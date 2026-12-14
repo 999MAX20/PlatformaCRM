@@ -61,7 +61,20 @@ test("dental staff titles use the clinic position and keep other meanings separa
   assert.equal(staffLabelKey({ role: "employee", suggested_staff_position: "doctor" }, true), "settings.table.position.doctor");
   assert.equal(staffLabelKey({ role: "employee", staff_position: "assistant", suggested_staff_position: "doctor" }, true), "settings.table.position.assistant");
   assert.equal(staffLabelKey({ role: "employee" }, true), "settings.table.unclassified");
+  assert.equal(staffLabelKey({ role: "employee", staff_position: "accountant" }, true), "settings.table.position.accountant");
   assert.equal(staffLabelKey({ role: "employee", staff_position: "doctor" }, false), "settings.redesign.employee");
+});
+
+test("dental denials point to the director and Employees while preserving the action and resource", () => {
+  for (const [language, employeeLabel] of [["ru", "Сотрудники"], ["kk", "Қызметкерлер"], ["en", "Employees"]]) {
+    const detailed = patientTemplate("permissions.forbidden", "{resource} {action}", language);
+    const general = patientTemplate("routeError.forbidden", "Denied", language);
+    assert.deepEqual(detailed.match(/\{[^}]+\}/g)?.sort(), ["{action}", "{resource}"]);
+    for (const value of [general, detailed]) {
+      assert.match(value, /директор|director/i);
+      assert.ok(value.includes(employeeLabel));
+    }
+  }
 });
 
 test("dental appointment labels distinguish visits from medical records and booking", () => {

@@ -4,6 +4,7 @@ from rest_framework.test import APIClient
 
 from . import tests_patient_services as crypto_fixtures
 from . import tests_correction_access as fixtures
+from apps.medical.employee_test_data import import_employee_fixtures
 from .models import MedicalCorrectionAccess
 
 
@@ -59,6 +60,7 @@ class CorrectionAccessAPITests(TestCase):
         self.assertEqual(response.data["results"][0]["encounter_id"], self.encounter_record.pk)
         self.assertNotIn("clinical", str(response.data))
         self.assignment.branches.clear()
+        import_employee_fixtures()
         response = self.api.get(self.url + "targets/", scope)
         self.assertEqual(response.status_code, 403, response.data)
 

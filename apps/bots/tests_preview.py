@@ -6,6 +6,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.businesses.tests_crm_scopes import grant_fixture_access
 from apps.accounts.models import User
 from apps.ai_core.ai_client import AIClientError, AIClientResult
 from apps.ai_core.models import AgentProfile, AIRequestLog, BusinessKnowledgeItem
@@ -77,7 +78,7 @@ class AgentPreviewTests(TestCase):
         staff = User.objects.create_user(username="preview-branch-reader")
         role = BusinessRole.objects.create(business=self.business, name="Agent reader")
         RolePermission.objects.create(business_role=role, resource="ai_automation", action="view", scope="business")
-        member = BusinessMember.objects.create(business=self.business, user=staff, role="staff", business_role=role)
+        member = grant_fixture_access(BusinessMember.objects.create(business=self.business, user=staff, role="staff", business_role=role))
         grant = BranchAccess.objects.create(member=member)
         grant.branches.add(second)
         self.api.force_authenticate(staff)
@@ -106,6 +107,8 @@ class AgentPreviewTests(TestCase):
 
     @override_settings(MEDICAL_DATA_KEYS={"test": key(7)}, MEDICAL_DATA_ACTIVE_KEY_ID="test")
     def test_preview_price_and_booking_confirmation_without_crm_writes(self):
+        self.business.ai_booking_responsible_user = self.owner
+        self.business.save(update_fields=["ai_booking_responsible_user"])
         self.service.name = "Консультация"
         self.service.price_from = 8000
         self.service.save()
@@ -428,7 +431,7 @@ class AgentPreviewTests(TestCase):
         self.assertEqual(self.api.post(f"/api/bots/{self.bot.id}/activate/").status_code, 409)
 
     def test_profile_required_and_message_input_bounded_before_provider_call(self):
-        invalid = [[], [{"direction": "outbound", "text": "Hi"}], [{"direction": "inbound", "text": "x" * 2001}], [{"direction": "inbound", "text": "x"}] * 17]
+        invalid = [[], [{"direction": "outbound", "text": "Hi"}], [{"direction": "inbound", "text": "x" * 8001}], [{"direction": "inbound", "text": "x"}] * 17]
         with patch("apps.ai_core.services.generate_text") as generate:
             for messages in invalid:
                 response = self.api.post(self.url, {"messages": messages}, format="json")
@@ -615,7 +618,7 @@ class AgentPreviewTests(TestCase):
     def test_other_owner_cannot_continue_a_signed_test_session(self):
         session = self.post("Hello").data["session_token"]
         other = User.objects.create_user(username="preview-session-owner")
-        BusinessMember.objects.create(business=self.business, user=other, role="owner")
+        grant_fixture_access(BusinessMember.objects.create(business=self.business, user=other, role="owner"), ai_automation={"view": "business", "manage": "business"}, ai_assistant={"suggest": "business", "view": "business"})
         self.api.force_authenticate(other)
         with patch("apps.ai_core.services.generate_text") as generate:
             self.assertEqual(self.post(session_token=session).status_code, 400)
@@ -691,7 +694,7 @@ class AgentPreviewTests(TestCase):
         role = BusinessRole.objects.create(business=self.business, name="AI setup manager")
         for action in ("view", "manage"):
             RolePermission.objects.create(business_role=role, resource="ai_automation", action=action, scope="business")
-        BusinessMember.objects.create(business=self.business, user=manager, role="staff", business_role=role)
+        grant_fixture_access(BusinessMember.objects.create(business=self.business, user=manager, role="staff", business_role=role))
         self.api.force_authenticate(manager)
         with patch("apps.ai_core.services.generate_text") as generate:
             self.assertEqual(self.post().status_code, 403)

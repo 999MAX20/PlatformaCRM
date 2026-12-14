@@ -136,6 +136,21 @@ class CustomerGroundingTests(TestCase):
         self.assertEqual(decision.reply_message.text, "Консультация — от 6 500 тенге.")
         self.assertFalse(self.conversation.handoff_required)
 
+    def test_price_correction_and_duration_reuse_only_the_explicit_service(self):
+        from apps.bots.customer_facts import _price_facts
+        from apps.bots.customer_intent import public_topics, neutral_reply
+        catalog = {"currency": "KZT", "services": [
+            {"id": 1, "name": "Удаление зуба", "price_from": 30000},
+            {"id": 2, "name": "Чистка", "price_from": 5000},
+        ]}
+        prices, sources, missing = _price_facts("Нет, я имел в виду Чистка", "Сколько стоит удаление зуба?",
+                                               catalog, "ru")
+        self.assertFalse(missing)
+        self.assertEqual([row["id"] for row in sources], [2])
+        self.assertEqual(prices, ["Чистка — от 5 000 тенге."])
+        self.assertEqual(public_topics("А сколько это по времени?"), {"service_duration"})
+        self.assertEqual(neutral_reply("Мне не нужен администратор"), ("handoff_declined", "ru"))
+
     def test_currency_format_removes_only_empty_fractions_and_preserves_real_amounts(self):
         from apps.bots.customer_facts import format_tenge_mentions
 

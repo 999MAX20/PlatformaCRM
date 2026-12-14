@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import type { Client, Lead, Pipeline, PipelineStage } from "../../src/types";
+import type { Client, Lead, Pipeline, PipelineStage, TeamMember } from "../../src/types";
 
 const api = process.env.E2E_API_BASE_URL || "http://127.0.0.1:8000";
 
@@ -40,6 +40,13 @@ export async function crmSession(page: Page, email = "business_owner@example.com
       return response.json();
     },
   };
+}
+
+export async function grantCrmAccess(owner: Awaited<ReturnType<typeof crmSession>>, email: string, cells: NonNullable<TeamMember["access_cells"]>) {
+  const members = await owner.list<TeamMember>("team/members");
+  const member = members.find(item => item.business === owner.business && item.user.email === email);
+  if (!member) throw new Error(`Missing test membership for ${email}`);
+  await owner.action(`team/members/${member.id}/individual-access`, { expected_updated_at: member.updated_at, cells });
 }
 
 export async function representativeWorkspace(page: Page) {

@@ -6,6 +6,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business, RolePermission
 from apps.clients.models import Client
 from apps.core.domain_errors import InvalidTransition
@@ -29,6 +30,7 @@ class DentalRecordOpeningTests(TestCase):
         cls.patient.refresh_from_db()
         RolePermission.objects.create(business_role=cls.role, resource="medical_records",
             action="create", scope="own", is_allowed=True)
+        import_employee_fixtures()
 
     def open(self, **overrides):
         return open_dental_record(**(dict(actor=self.doctor, business_id=self.business.pk,
@@ -81,11 +83,14 @@ class DentalRecordOpeningTests(TestCase):
     def test_revoked_role_and_branch_deny_replay(self):
         self.open()
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.open()
         self.assignment.branches.add(self.first)
+        import_employee_fixtures()
         self.assignment.revoked_at = timezone.now()
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.open()
 

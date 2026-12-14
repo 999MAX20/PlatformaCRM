@@ -7,6 +7,7 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business
 from . import tests_tooth_services as fixtures
 from .tests_patient_services import key
@@ -86,9 +87,10 @@ class ToothSurfaceOptionsTests(TestCase):
         foreign = Business.objects.create(owner=self.owner, name="Foreign", slug="surface-options-foreign")
         with self.assertRaises(PermissionDenied): self.read(business_id=foreign.pk)
 
-    def test_revoked_or_owner_role_denied(self):
-        with self.assertRaises(PermissionDenied): self.read(actor=self.owner)
+    def test_revoked_or_ungranted_employee_role_denied(self):
+        with self.assertRaises(PermissionDenied): self.read(actor=ungranted_employee(self.business))
         type(self.assignment).objects.filter(pk=self.assignment.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied): self.read()
         self.assertFalse(MedicalAuditEvent.objects.exists())
 

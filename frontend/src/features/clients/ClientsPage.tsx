@@ -15,6 +15,7 @@ import {
   tagsApi,
 } from "../../api/activities";
 import { CrmEntityDrawer } from "../../components/crm/CrmEntityDrawer";
+import { CrmListWorkspace } from "../../components/crm/CrmListWorkspace";
 import { CrmPagination } from "../../components/crm/CrmPagination";
 import { useActionConfirm } from "../../components/actions/ActionConfirmProvider";
 import { useUndoToast } from "../../components/actions/UndoToastProvider";
@@ -290,13 +291,17 @@ export function ClientsPage() {
   if (!business) return <ErrorState message={t("clients.noBusiness")} />;
   if (pageLoading) return <LoadingState scope="page" />;
 
+  const showMobilePayments = !isEmptyWorkspace && hasPermission(user, business.id, "payments");
+  const showMedicalSearch = user?.capabilities?.[String(business.id)]?.modules?.medical_records === true;
   return (
     <>
-      <div ref={listRef} tabIndex={-1} className="flex min-h-[calc(100dvh-var(--app-header-height)-8.5rem)] flex-col gap-4 pt-2 sm:min-h-[calc(100dvh-var(--app-header-height)-9rem)] lg:min-h-[calc(100dvh-var(--app-header-height)-2rem)]" data-testid="clients-workspace-ready" aria-label={t("clients.tableAriaLabel")} aria-busy={filtersPending || filteredClients.isFetching}>
-        {!isEmptyWorkspace && hasPermission(user, business.id, "payments") && <div className="flex justify-end lg:hidden">
-          <Button variant="secondary" onClick={openPayments} data-focus-return-id="clients-payments">{t("payments.title")}</Button>
-        </div>}
-        {user?.capabilities?.[String(business.id)]?.modules?.medical_records === true ? <PatientSearchEntry key={`medical-search:${business.id}:${user.id}`} businessId={Number(business.id)} userId={Number(user.id)} /> : null}
+      <CrmListWorkspace ref={listRef} title={t("clients.title")} testId="clients-workspace-ready"
+        ariaLabel={t("clients.tableAriaLabel")} busy={filtersPending || filteredClients.isFetching}
+        headingClassName={showMobilePayments ? "lg:sr-only" : undefined}
+        actions={showMobilePayments && <Button className="min-h-11 lg:hidden" variant="secondary"
+          onClick={openPayments} data-focus-return-id="clients-payments">{t("payments.title")}</Button>}>
+        {showMedicalSearch && <PatientSearchEntry key={`medical-search:${business.id}:${user.id}`}
+          businessId={Number(business.id)} userId={Number(user.id)} />}
         {!isEmptyWorkspace && <ClientsFilters key={`${business.id}:${user?.id}`}
             filters={clientFilters}
             tagOptions={tagOptions} sourceOptions={sourceOptions}
@@ -309,13 +314,13 @@ export function ClientsPage() {
         {!filteredClients.isError && <ClientsTable rows={rows} ordering={ordering} onOrderingChange={setOrdering}
           onOpenClient={id => { if (!filtersPending) openClientCard(id); }}
           hasFilters={hasClientFilters} onResetFilters={clearAllFilters} onCreateClient={canCreate ? openCreateClient : undefined}
-          visibleColumns={visibleClientColumns} customColumns={[...medicalList.columns, ...customTable.columns]} t={t} />}
-        {!filteredClients.isError && totalClients > 0 && <fieldset disabled={filtersPending} className="min-w-0">
-          <CrmPagination compact shown={rows.length} total={totalClients}
-            page={page} pageSize={pageSize} onPageChange={goToPage} onPageSizeChange={setPageSize}
-            previousLabel={t("pagination.previous")} nextLabel={t("pagination.next")} />
-        </fieldset>}
-      </div>
+          visibleColumns={visibleClientColumns} customColumns={[...medicalList.columns, ...customTable.columns]} t={t}
+          footer={totalClients > 0 && <fieldset disabled={filtersPending} className="min-w-0">
+            <CrmPagination compact shown={rows.length} total={totalClients}
+              page={page} pageSize={pageSize} onPageChange={goToPage} onPageSizeChange={setPageSize}
+              previousLabel={t("pagination.previous")} nextLabel={t("pagination.next")} />
+          </fieldset>} />}
+      </CrmListWorkspace>
 
       <ClientsModals
         protectDrafts={drawerEntity?.type === "client"}

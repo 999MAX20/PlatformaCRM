@@ -6,6 +6,7 @@ from django.db import DatabaseError
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business
 from apps.clients.models import Client
 
@@ -87,11 +88,12 @@ class ClinicalOverviewTests(TestCase):
         participation.save(update_fields=["state", "closed_at", "closed_by"])
         self.assertEqual(self.read(appointment_id=None, participation_id=participation.pk).status_code, 403)
 
-    def test_owner_and_revoked_branch_cannot_read_demographics(self):
-        self.api.force_authenticate(self.owner)
+    def test_ungranted_employee_and_revoked_branch_cannot_read_demographics(self):
+        self.api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(self.read().status_code, 403)
         self.api.force_authenticate(self.doctor)
         self.assignment.branches.clear()
+        import_employee_fixtures()
         self.assertEqual(self.read().status_code, 403)
         self.assertFalse(MedicalAuditEvent.objects.exists())
 

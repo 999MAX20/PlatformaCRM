@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from django.db.models import Case, F, Q, When
 
-from apps.analytics.manual_finance import ACCRUAL_KINDS, ACCRUAL_REVERSAL
+from apps.analytics.manual_finance import ACCRUAL_KINDS, ACCRUAL_REDUCTIONS, ACCRUAL_REVERSAL
 from apps.scheduling.models import Appointment
 
 from .models import FinancialEvent, Payment, PlanAllocation, PlanCreditTransfer, PlanRemainderDecision
@@ -66,7 +66,7 @@ def _debt_rows(events, business, cutoff, branch):
         if kind in ACCRUAL_KINDS:
             row = charges.setdefault(visit, (Balance(visit, location, day.isoformat(), pk, original_day.isoformat()), kind))[0]
             row.principal += amount
-        elif kind == ACCRUAL_REVERSAL:
+        elif kind in ACCRUAL_REDUCTIONS:
             reversals[visit] += amount
         elif kind in (Kinds.ALLOCATION, Kinds.ALLOCATION_REVERSED):
             allocations[allocated_visit] += amount if kind == Kinds.ALLOCATION else -amount
@@ -161,6 +161,7 @@ def confirmed_balances(business, *, day, branch, register, client=None, plan=Non
         When(kind=Kinds.BOOKED_CHARGE, then=F("booking_basis__appointment_id")),
         When(kind=Kinds.PLAN_CHARGE, then=F("encounter_version__encounter__appointment_id")),
         When(kind=ACCRUAL_REVERSAL, then=F("reverses_charge__encounter_version__encounter__appointment_id")),
+        When(kind=Kinds.VISIT_PRICE_REDUCTION, then=F("visit_price_correction__calculation__appointment_id")),
     ))
     if register == "advances":
         query = _advance_facts(query, business, client, plan)

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { medicalDocumentsApi as api, type DocumentReadScope, type DocumentReview as Review } from "../../../api/medicalDocuments";
+import { medicalDocumentsApi as api, type DocumentReadScope, type DocumentReview as Review, type PatientSignature } from "../../../api/medicalDocuments";
 import { getApiErrorMessage } from "../../../api/client";
 import { Button } from "../../../components/ui/Button";
 import { Textarea } from "../../../components/ui/Textarea";
@@ -12,10 +12,11 @@ import { medicalRoleDenied } from "../roles/useMedicalRolePage";
 import { DocumentSigning } from "./DocumentSigning";
 import { DocumentHeadReview } from "./DocumentHeadReview";
 
-export function DocumentReview({ scope, versionId, control, onState, headRequired, documentText, onCorrected }: {
+export function DocumentReview({ scope, versionId, control, onState, onSignature, headRequired, documentText, onCorrected, separateFinalizedPreview }: {
   scope: DocumentReadScope; versionId: number; control: RoleFormControl; onState: (state: string) => void;
   documentText?: string; onCorrected?: (versionId: number) => void;
-  headRequired: boolean;
+  headRequired: boolean; separateFinalizedPreview?: boolean;
+  onSignature?: (versionId: number, status?: PatientSignature | null) => void;
 }) {
   const { t, language } = useI18n();
   const [review, setReview] = useState<Review | null>(null);
@@ -55,7 +56,9 @@ export function DocumentReview({ scope, versionId, control, onState, headRequire
         control={{ ...control, onSaved: () => { control.onSaved(); setReview(null); void load(); } }} /> : null}
     {headRequired && review && !error ? <DocumentHeadReview key={`head-${review.state_revision}`} scope={scope} versionId={versionId}
       control={{ ...control, onSaved: () => { control.onSaved(); void load(); } }} /> : null}
-    {review && !correcting && ["reviewed", "finalized"].includes(review.document_state) && !error ? <DocumentSigning key={`signing-${review.state_revision}`} scope={scope} versionId={versionId} control={{ ...control, onSaved: () => { control.onSaved(); void load(); } }} /> : null}
+    {review && !correcting && !error && (review.document_state === "reviewed" || review.document_state === "finalized" && !separateFinalizedPreview)
+      ? <DocumentSigning key={`signing-${review.state_revision}`} scope={scope} versionId={versionId} onSignature={onSignature}
+        control={{ ...control, onSaved: () => { control.onSaved(); void load(); } }} /> : null}
     <Button type="button" size="lg" variant="secondary" aria-expanded={open} onClick={() => setOpen(value => !value)}>{t("medical.documents.reviewHistory")}</Button>
     {open && review ? <div className="space-y-3">
       {!review.results.length && !pending && !error ? <p className="text-sm text-platforma-subtle">{t("medical.documents.reviewEmpty")}</p> : null}

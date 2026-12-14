@@ -6,6 +6,7 @@ from django.db import DatabaseError, IntegrityError, transaction
 from django.test import TestCase, override_settings
 from rest_framework.exceptions import PermissionDenied
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.branches.models import BranchAccess
 from apps.businesses.models import BusinessMember, RolePermission
 from apps.core.domain_errors import InvalidTransition
@@ -32,8 +33,10 @@ class CorrectionAccessTests(TestCase):
         cls.head_assignment = MedicalRoleAssignment.objects.create(member=cls.head_member, business_role=cls.role,
             kind="head", granted_by=cls.owner)
         cls.head_assignment.branches.add(cls.first)
+        import_employee_fixtures()
         BranchAccess.objects.create(member=cls.head_member, all_branches=True)
         RolePermission.objects.create(business_role=cls.role, resource="medical_records", action="manage", scope="business")
+        import_employee_fixtures()
 
     def request(self, **overrides):
         return request_correction_access(**(dict(actor=self.doctor, business_id=self.business.pk,
@@ -78,17 +81,19 @@ class CorrectionAccessTests(TestCase):
     def test_current_role_and_branch_override_active_access_and_replay(self):
         item = self.review(self.request()[0])[0]
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.allowed(item)
         with self.assertRaises(PermissionDenied):
             self.request()
 
-    def test_doctor_owner_self_review_and_other_target_denied(self):
+    def test_doctor_ungranted_employee_self_review_and_other_target_denied(self):
         item = self.request()[0]
-        for actor in (self.doctor, self.owner):
+        for actor in (self.doctor, ungranted_employee(self.business)):
             with self.subTest(actor=actor.pk), self.assertRaises(PermissionDenied):
                 self.review(item, actor=actor)
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(kind="head")
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.review(item, actor=self.doctor)
         self.review(item)
@@ -190,10 +195,12 @@ class CorrectionAccessTests(TestCase):
         role = BusinessRole.objects.create(business=other, name="Other medical role")
         for action in ("view", "update", "manage"):
             RolePermission.objects.create(business_role=role, resource="medical_records", action=action, scope="business")
+            import_employee_fixtures()
         for actor, kind in ((self.doctor, "doctor"), (self.head, "head")):
             member = BusinessMember.objects.create(business=other, user=actor, role="admin")
             assignment = MedicalRoleAssignment.objects.create(member=member, business_role=role, kind=kind, granted_by=self.owner)
             assignment.branches.add(branch)
+            import_employee_fixtures()
             BranchAccess.objects.create(member=member, all_branches=True)
         item = self.request()[0]
         with self.assertRaises(PermissionDenied):

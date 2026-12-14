@@ -132,13 +132,23 @@ def filter_resource_slots(business, service, branch, slots, duration, *, exclude
         and (options is None or any(room.permits(start, start + delta) for room in rooms))]
 
 
+def reschedule_resources(business, service, branch, appointment):
+    """Only the primary room is replaceable. Keep reserved equipment and mandatory resources."""
+    fixed = {item.pk: item for item in required_resources(business, service, branch, appointment=appointment)
+             if item.resource_type != Resource.ResourceTypes.ROOM}
+    fixed.update({item.pk: item for item in required_resources(business, service, branch)})
+    return list(fixed.values()), room_options(service, branch)
+
+
 def validate_resource_availability(business, service, branch, start, end, *, exclude_appointment=None,
                                    preserve_snapshot=True, unavailable_ids=(), room_id=None):
     resources = required_resources(business, service, branch, appointment=exclude_appointment if preserve_snapshot else None)
     options = room_options(service, branch, appointment=exclude_appointment if preserve_snapshot else None)
     if room_id is not None:
+        if exclude_appointment and service is not None and business.business_type == business.BusinessTypes.DENTISTRY:
+            resources, options = reschedule_resources(business, service, branch, exclude_appointment)
         room = Resource.objects.filter(pk=room_id, business=business, branch=branch, resource_type=Resource.ResourceTypes.ROOM,
-            is_active=True, retired_at__isnull=True).first()
+            is_active=True, retired_at__isnull=True, archived_at__isnull=True).first()
         if (room is None or (options is not None and room not in options)
                 or any(item.resource_type == Resource.ResourceTypes.ROOM and item != room for item in resources)):
             raise ScheduleConflict(errors={"start_at": "The selected room is unavailable for this service."})

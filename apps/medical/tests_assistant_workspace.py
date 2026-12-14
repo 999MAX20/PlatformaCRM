@@ -2,6 +2,7 @@ from unittest.mock import patch
 
 from django.test import TestCase, override_settings
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business, RolePermission
 from .assistant_invitations import invite_appointment_assistant, revoke_appointment_assistant
 from .models import MedicalDocumentTemplate
@@ -71,6 +72,7 @@ class AssistantWorkspaceTests(TestCase):
         self.assertEqual(self.read(f"{self.invitation.pk}/workspace/", business_id=foreign.pk).status_code, 403)
         RolePermission.objects.filter(business_role=self.assistant_role.business_role,
             resource="medical_documents", action="update").update(is_allowed=False)
+        import_employee_fixtures()
         self.assertFalse(self.read(f"{self.invitation.pk}/workspace/").data["actions"]["update"])
         self.assertEqual(self.read(f"{self.invitation.pk}/drafts/").status_code, 403)
         revoke_appointment_assistant(actor=self.doctor, business_id=self.business.pk,

@@ -1,6 +1,7 @@
 import { calendarText } from "../../components/ui/calendarText";
 import { CalendarDays, RotateCcw, Search } from "lucide-react";
 import { categoryConfig } from "../../components/crm/drawers/timelineHelpers";
+import { CrmListToolbar } from "../../components/crm/CrmListWorkspace";
 import { Button } from "../../components/ui/Button";
 import { DatePickerPanel, isCalendarDate, type DateRangeValue } from "../../components/ui/DateRangePicker";
 import { dateInTimeZone } from "../../lib/format";
@@ -44,12 +45,9 @@ export function TimelineToolbar({
       filters.date_to,
   );
   return (
-    <div
-      className="flex shrink-0 flex-wrap items-center gap-2"
-      data-testid="timeline-toolbar"
-    >
+    <CrmListToolbar testId="timeline-toolbar">
       {filters.entity_id ? <p className="w-full text-sm text-platforma-subtle">{t("timeline.object")} #{filters.entity_id}</p> : null}
-      <div className="flex max-w-full items-center gap-2 [&>label]:min-w-0">
+      <div className="flex max-w-full items-center gap-2 [&>label]:min-w-0 max-lg:w-full max-lg:[&>label]:grow">
         <Input
           pageSearch className="lg:h-10 lg:min-h-10" aria-label={t("timeline.search")}
           placeholder={t("timeline.searchPlaceholder")}
@@ -95,6 +93,6 @@ export function TimelineToolbar({
       </div>
       </div>
       {!expanded && active && <Button type="button" variant="ghost" className="lg:hidden" onClick={onReset}>{t("timeline.reset")}</Button>}
-    </div>
+    </CrmListToolbar>
   );
 }

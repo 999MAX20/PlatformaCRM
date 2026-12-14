@@ -1,8 +1,10 @@
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.db import transaction
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.branches.access import assert_branch_access
@@ -10,6 +12,7 @@ from apps.businesses.access import Actions, Resources, assert_can, can, can_view
 from apps.businesses.models import Business
 from apps.core.audit import write_actor_audit_log
 from apps.core.domain_errors import InvalidTransition
+from apps.core.idempotency import CRMCommandResult, run_idempotent_crm_command
 from apps.core.models import AuditLog
 from apps.clients.models import Client
 from apps.medical.audit import write_patient_audit
@@ -17,8 +20,10 @@ from apps.medical.encounter_content import read_encounter_revision
 from apps.medical.models import MedicalEncounterRevision
 from apps.scheduling.models import Appointment, VisitPlanStep
 from apps.services.models import Service
-from .financial_events import current_booking_price, record_recognized_visit_event
-from .models import FinancialEvent, Payment, VisitCalculation
+from .financial_events import current_booking_price, record_recognized_visit_event, record_visit_price_reduction_event
+from .models import FinancialEvent, Payment, VisitCalculation, VisitPriceCorrection
+from .period_models import FinancialPeriod
+from .posted_facts import posted_facts_until
 from .selectors import payment_business, payment_queryset, payment_totals, visible_entities
 
 
@@ -92,14 +97,24 @@ def _money_payload(actor, business, visit, currency, total):
     totals = payment_totals(scoped) if full_balance_visible else []
     net = totals[0]["received"] - totals[0]["refunded"] if totals else Decimal("0.00")
     return {"currency": currency, "total": str(total),
-            "paid": str(net) if full_balance_visible else None,
-            "remaining": str(max(Decimal("0.00"), total - net)) if full_balance_visible else None,
-            "overpaid": str(max(Decimal("0.00"), net - total)) if full_balance_visible else None}
+            "paid": format(net, ".2f") if full_balance_visible else None,
+            "remaining": format(max(Decimal("0.00"), total - net), ".2f") if full_balance_visible else None,
+            "overpaid": format(max(Decimal("0.00"), net - total), ".2f") if full_balance_visible else None}
+
+
+def _latest_price_correction(calculation):
+    return calculation.price_corrections.filter(financialevent__isnull=False).order_by("-pk").first()
 
 
 def _confirmed_payload(actor, business, visit, calculation):
-    return {"state": "confirmed", "source_version": calculation.source_id, "lines": calculation.lines,
-            **_money_payload(actor, business, visit, calculation.currency, calculation.total)}
+    correction = _latest_price_correction(calculation)
+    total = correction.new_total if correction else calculation.total
+    result = {"state": "confirmed", "source_version": calculation.source_id, "lines": calculation.lines,
+              **_money_payload(actor, business, visit, calculation.currency, total)}
+    if correction:
+        result["price_correction"] = {"id": correction.pk, "original_total": format(calculation.total, ".2f"),
+                                      "change": format(total - calculation.total, ".2f")}
+    return result
 
 
 def visit_debt(actor, business_id, appointment_id):
@@ -110,7 +125,11 @@ def visit_debt(actor, business_id, appointment_id):
     calculation = VisitCalculation.objects.filter(appointment=visit).first() or _booked_charge(visit)
     if calculation is None or calculation.currency != business.currency:
         return None
-    total = calculation.total if isinstance(calculation, VisitCalculation) else calculation.amount
+    if isinstance(calculation, VisitCalculation):
+        correction = _latest_price_correction(calculation)
+        total = correction.new_total if correction else calculation.total
+    else:
+        total = calculation.amount
     balance = _money_payload(actor, business, visit, calculation.currency, total)
     return balance["remaining"]
 
@@ -186,3 +205,69 @@ def confirm_visit_calculation(*, actor, business_id, appointment_id, source_vers
     write_actor_audit_log(actor=actor, action=AuditLog.Actions.CREATE, instance=calculation,
                           business=business, metadata=metadata)
     return _confirmed_payload(actor, business, visit, calculation)
+
+
+def _correction_total(value, field):
+    try:
+        amount = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        raise ValidationError({field: "Enter a valid amount."}) from None
+    if (not amount.is_finite() or not Decimal("0.00") <= amount <= Decimal("999999999999.99")
+            or amount != amount.quantize(Decimal("0.01"))):
+        raise ValidationError({field: "Enter a nonnegative amount with at most two decimal places."})
+    return amount.quantize(Decimal("0.01"))
+
+
+@transaction.atomic
+def correct_visit_price(*, actor, business_id, appointment_id, source_version, expected_total, new_total, reason,
+                        idempotency_key):
+    payment_business(actor, business_id, Actions.MANAGE)
+    Business.objects.select_for_update().only("pk").get(pk=business_id)
+    business, visit, candidate = _scope(actor, business_id, appointment_id)
+    assert_can(actor, business, Resources.PAYMENTS, Actions.MANAGE, obj=candidate)
+    if (not settings.DENTAL_FINANCIAL_EVENTS_ENABLED or business.financial_source_mode != "manual"
+            or business.currency != "KZT" or not _eligible_visit(visit)):
+        raise InvalidTransition("Select a completed standalone visit in manual dental finances in KZT.")
+    calculation = VisitCalculation.objects.filter(appointment=visit, currency="KZT").first()
+    if calculation is None or calculation.source_id != source_version:
+        raise InvalidTransition("The confirmed calculation changed. Review it before correcting the price.")
+    if _money_payload(actor, business, visit, calculation.currency, calculation.total)["paid"] is None:
+        raise PermissionDenied("Access to all payments of the visit is required.")
+    reason = reason.strip()
+    if not reason or len(reason) > 500:
+        raise ValidationError({"reason": "Provide a reason of up to 500 characters."})
+    if not str(idempotency_key or "").strip():
+        raise ValidationError({"idempotency_key": "Idempotency-Key is required."})
+    expected_total = _correction_total(expected_total, "expected_total")
+    new_total = _correction_total(new_total, "new_total")
+
+    def correct():
+        now = timezone.now()
+        day = timezone.localdate(now, ZoneInfo(business.timezone))
+        original = posted_facts_until(business, day).filter(calculation=calculation, kind=FinancialEvent.Kinds.CHARGE,
+            amount=calculation.total, branch_id=visit.branch_id).first()
+        if original is None:
+            raise InvalidTransition("The original recognized charge is unavailable.")
+        closed = FinancialPeriod.objects.filter(business=business, closed_at__isnull=False)
+        if any(closed.filter(start__lte=date, end__gt=date).exists() for date in {original.effective_date, day}):
+            raise InvalidTransition("Price corrections in this workflow require an open financial period.")
+        latest = _latest_price_correction(calculation)
+        current_total = latest.new_total if latest else calculation.total
+        if current_total != expected_total:
+            raise InvalidTransition("The visit price changed. Review the current calculation.")
+        if new_total >= current_total:
+            raise ValidationError({"new_total": "Enter a price below the current visit total."})
+        correction = VisitPriceCorrection.objects.create(
+            calculation=calculation, previous_total=current_total, new_total=new_total, reason=reason, actor=actor,
+            created_at=now,
+        )
+        fact = record_visit_price_reduction_event(correction, original)
+        write_actor_audit_log(actor=actor, business=business, action=AuditLog.Actions.CREATE, instance=correction,
+            metadata={"kind": "visit_price_reduced", "appointment_id": visit.pk, "source_fact": original.pk,
+                      "financial_fact": fact.pk, "risk_level": "high"})
+        result = _confirmed_payload(actor, business, visit, calculation)
+        return CRMCommandResult(result, status_code=201, resource=correction)
+
+    return run_idempotent_crm_command(business=business, actor=actor, action="payment.correct_visit_price",
+        idempotency_key=idempotency_key, payload={"appointment": visit.pk, "source_version": source_version,
+            "expected_total": expected_total, "new_total": new_total, "reason": reason}, operation=correct)

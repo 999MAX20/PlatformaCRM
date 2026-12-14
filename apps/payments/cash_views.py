@@ -16,21 +16,23 @@ from apps.core.models import AuditLog
 from apps.procurement.views import StrictSerializer
 
 from . import cash_shifts
+from .accounting_reports import FIELDS as ACCOUNTING_REPORTS, accounting_snapshot
+from .accounting_exports import accounting_export
 from .cash_models import CashShift
-from .cash_shift_exports import shift_history_export
+from .cash_shift_exports import cash_accounting_export, shift_history_export
+from .journal_report import SOURCES
+from .models import Payment
 
 
 class CashScope(StrictSerializer):
     business = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
 
 
-class CashHistoryScope(CashScope):
+class CashDateScope(CashScope):
     branch_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
     register_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
-    state = serializers.ChoiceField(CashShift.States.values, required=False)
     opened_from = serializers.DateField(required=False)
     opened_to = serializers.DateField(required=False)
-    opened_by_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
 
     def validate(self, data):
         start, end = data.get("opened_from"), data.get("opened_to")
@@ -39,6 +41,48 @@ class CashHistoryScope(CashScope):
                 raise ValidationError({field: "Use a year between 0002 and 9998."})
         if start and end and start > end:
             raise ValidationError({"opened_to": "Choose an end date on or after the start."})
+        return data
+
+
+class CashHistoryScope(CashDateScope):
+    state = serializers.ChoiceField(CashShift.States.values, required=False)
+    opened_by_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
+
+
+class AccountingFileScope(CashScope):
+    revision = serializers.RegexField(r"^[0-9a-f]{64}$", required=False)
+    export_format = serializers.ChoiceField(("csv", "xlsx", "pdf"), required=False)
+    export_language = serializers.ChoiceField(("ru", "kk", "en"), required=False)
+
+    def validate(self, data):
+        data = super().validate(data)
+        if ("revision" in data) != ("export_format" in data) or ("export_language" in data and "export_format" not in data):
+            raise ValidationError({"revision": "Choose a format and use the current report revision to download."})
+        return data
+
+
+class CashAccountingScope(AccountingFileScope, CashDateScope):
+    shift_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
+
+
+class AccountingRegisterScope(AccountingFileScope):
+    report = serializers.ChoiceField(tuple(ACCOUNTING_REPORTS))
+    branch_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
+    start = serializers.DateField(required=False)
+    end = serializers.DateField()
+    method = serializers.ChoiceField(Payment.Methods.values, required=False)
+    kind = serializers.ChoiceField(tuple(SOURCES), required=False)
+    client = serializers.IntegerField(min_value=1, max_value=9223372036854775807, required=False)
+
+    def validate(self, data):
+        data = super().validate(data)
+        report = data["report"]
+        period = report in ("cashflow", "journal")
+        if period != ("start" in data):
+            raise ValidationError({"start": "Use a date range only for cash flow and the journal."})
+        permitted = {"cashflow": "method", "journal": "kind"}.get(report, "client")
+        if data.keys() & ({"method", "kind", "client"} - {permitted}):
+            raise ValidationError({"report": "Choose filters for the selected register."})
         return data
 
 
@@ -168,6 +212,30 @@ class CashShiftViewSet(viewsets.GenericViewSet):
         write_audit_log(request, AuditLog.Actions.CREATE, business, business=business,
                         metadata={"kind": "export", "entity_type": "cash_shift_history", "count": len(rows),
                                   "format": export_format})
+        return response
+
+    @action(detail=False, methods=["get"], url_path="accounting-report")
+    def accounting_report(self, request):
+        register = "report" in request.query_params
+        form = (AccountingRegisterScope if register else CashAccountingScope)(data=request.query_params)
+        form.is_valid(raise_exception=True)
+        filters = dict(form.validated_data)
+        business = cash_shifts.cash_accounting_business(request.user, filters.pop("business"))
+        revision = filters.pop("revision", None)
+        export_format = filters.pop("export_format", None)
+        language = filters.pop("export_language", "ru")
+        report = accounting_snapshot(business, filters) if register else cash_shifts.cash_accounting_snapshot(business, filters)
+        if not export_format:
+            return Response(report, headers={"Cache-Control": "private, no-store"})
+        if report.get("revision") != revision:
+            raise cash_shifts.ShiftHistoryChanged()
+        export = accounting_export if register else cash_accounting_export
+        response = export(report, export_format, language)
+        write_audit_log(request, AuditLog.Actions.CREATE, business, business=business,
+                        metadata={"kind": "export", "entity_type": "cash_accounting_report", "format": export_format,
+                                  "revision": revision, "count": report["count"], **{
+                                      key: filters[key] for key in ("shift_id", "branch_id", "register_id", "report") if key in filters
+                                  }})
         return response
 
     def retrieve(self, request, pk=None):

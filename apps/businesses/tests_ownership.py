@@ -39,7 +39,7 @@ class OwnershipFixture:
         self.api.force_authenticate(self.admin)
         self.url = f"/api/platform/merchants/{self.business.pk}/ownership/"
         self.payload = {"new_owner_id": self.recipient.pk, "expected_owner_id": self.owner.pk,
-            "previous_owner_business_role_id": self.employee_role.pk, "support_case_id": self.case.pk,
+            "previous_owner_business_role_id": None, "support_case_id": self.case.pk,
             "reason": "Confirmed transfer of business ownership"}
 
     def prepare(self, **changes):
@@ -74,8 +74,9 @@ class OwnershipTests(OwnershipFixture, TestCase):
         self.assertIn("no-store", result["Cache-Control"])
         self.business.refresh_from_db(); self.old_member.refresh_from_db(); self.new_member.refresh_from_db()
         self.assertEqual(self.business.owner_id, self.recipient.pk)
-        self.assertEqual((self.old_member.role, self.old_member.business_role_id, self.old_member.is_active), ("specialist", self.employee_role.pk, True))
-        self.assertEqual((self.new_member.role, self.new_member.business_role_id), ("owner", self.owner_role.pk))
+        self.assertEqual((self.old_member.role, self.old_member.business_role_id, self.old_member.is_active), ("specialist", None, False))
+        self.assertEqual(self.old_member.crm_access, {})
+        self.assertEqual((self.new_member.role, self.new_member.business_role_id), ("owner", None))
         self.owner.refresh_from_db(); self.recipient.refresh_from_db(); other.refresh_from_db(); other_member.refresh_from_db()
         self.assertEqual((self.owner.role, self.recipient.role), ("business_owner", "staff"))
         self.assertEqual(other.owner_id, self.owner.pk)
@@ -187,7 +188,7 @@ class OwnershipTests(OwnershipFixture, TestCase):
         foreign = Business.objects.create(owner=self.stranger, name="Foreign", slug="foreign")
         case = SupportCase.objects.create(business=foreign, created_by=self.stranger, requester=self.stranger, subject="Foreign", source="clinic")
         role = BusinessRole.objects.create(business=foreign, name="Foreign", preset_key="admin")
-        for changes, status in [({"support_case_id": case.pk}, 404), ({"previous_owner_business_role_id": role.pk}, 404),
+        for changes, status in [({"support_case_id": case.pk}, 404), ({"previous_owner_business_role_id": role.pk}, 400),
                                 ({"previous_owner_business_role_id": self.owner_role.pk}, 400),
                                 ({"new_owner_id": self.stranger.pk}, 400), ({"new_owner_id": self.owner.pk}, 400),
                                 ({"expected_owner_id": self.stranger.pk}, 409), ({"reason": " "}, 400), ({"owner": self.stranger.pk}, 400)]:
@@ -213,7 +214,8 @@ class OwnershipTests(OwnershipFixture, TestCase):
         for _ in range(2):
             self.assertEqual(self.confirm(transfer_id, self.owner).status_code, 200)
         self.assertEqual(AuditLog.objects.filter(metadata__event="previous_owner_confirmed").count(), 1)
-        self.employee_role.name = "Different profile"; self.employee_role.save()
+        self.new_member.crm_access = {"clients": {"view": "own"}}
+        self.new_member.save(update_fields=["crm_access", "updated_at"])
         self.assertEqual(self.confirm(transfer_id, self.recipient).status_code, 409)
 
     def test_changed_membership_and_epoch_invalidate_completion(self):
@@ -263,7 +265,7 @@ class OwnershipTests(OwnershipFixture, TestCase):
 
 @skipUnless(connection.vendor == "postgresql", "Real row-lock concurrency requires PostgreSQL")
 class OwnershipConcurrencyTests(OwnershipFixture, TransactionTestCase):
-    def test_role_change_committing_during_transfer_invalidates_consent(self):
+    def test_access_change_committing_during_transfer_invalidates_consent(self):
         transfer_id = self.ready()
         started = Event()
         def execute():
@@ -276,11 +278,11 @@ class OwnershipConcurrencyTests(OwnershipFixture, TransactionTestCase):
                 connections.close_all()
         with ThreadPoolExecutor(max_workers=1) as pool:
             with transaction.atomic():
-                role = BusinessRole.objects.select_for_update().get(pk=self.employee_role.pk)
+                member = BusinessMember.objects.select_for_update().get(pk=self.new_member.pk)
                 future = pool.submit(execute)
                 self.assertTrue(started.wait(timeout=10))
-                role.name = "Changed during transfer"
-                role.save(update_fields=["name", "updated_at"])
+                member.crm_access = {"clients": {"view": "own"}}
+                member.save(update_fields=["crm_access", "updated_at"])
             self.assertEqual(future.result(timeout=10), 409)
         self.business.refresh_from_db()
         self.assertEqual(self.business.owner_id, self.owner.pk)

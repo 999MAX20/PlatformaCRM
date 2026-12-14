@@ -46,7 +46,7 @@ def read_completed_encounter_scope(*, actor, business_id, appointment_id, requir
     role = assert_medical_branch_permission(actor, business, "medical_records", "view", branch=branch)
     if require_document_access:
         assert_medical_branch_permission(actor, business, "medical_documents", "view", branch=branch)
-    if role.kind != "doctor" or role.member_id != encounter.primary_clinician_id:
+    if role.kind not in ("doctor", "head") or role.member_id != encounter.primary_clinician_id:
         raise PermissionDenied()
     participation_id = active_treatment_participations(actor=actor, business=business).filter(
         patient=patient, branch=branch, member_id=role.member_id,

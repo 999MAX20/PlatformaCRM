@@ -66,7 +66,7 @@ class DirectCRMAccessTests(TestCase):
         self.assertEqual(peer.crm_access["clients"]["view"], "own")
         self.member.refresh_from_db()
         payload["expected_updated_at"] = self.member.updated_at.isoformat()
-        payload["cells"][0]["resource"] = "medical_records"
+        payload["cells"][0].update(resource="medical_records", scope="own")
         self.assertEqual(api.post(url, payload, format="json").status_code, 400)
         self.assertEqual(api.patch(f"/api/team/members/{self.member.pk}/", {"role": "admin"}, format="json").status_code, 400)
         self.assertEqual(api.get("/api/team/roles/").status_code, 404)
@@ -136,7 +136,7 @@ class DirectCRMAccessTests(TestCase):
         self.assertEqual(api.post(edit_url, change, format="json").status_code, 409)
         self.assertFalse(MedicalRoleAssignment.objects.filter(member=member).exists())
 
-    def test_dental_position_in_account_is_local_to_the_clinic_and_cosmetic(self):
+    def test_dental_position_is_local_to_the_clinic_and_independent_of_archived_roles(self):
         api = APIClient()
         api.force_authenticate(self.employee)
         BusinessMember.objects.create(business=self.other, user=self.employee, staff_position="doctor")
@@ -150,6 +150,9 @@ class DirectCRMAccessTests(TestCase):
             self.assertEqual(response.status_code, 200)
             return {row["business"]: row for row in response.data["memberships"]}
 
+        self.assertEqual(memberships()[self.clinic.pk]["staff_position"], "")
+        self.member.staff_position = "administrator"
+        self.member.save(update_fields=["staff_position"])
         rows = memberships()
         self.assertEqual(rows[self.clinic.pk]["staff_position"], "administrator")
         self.assertEqual(rows[self.clinic.pk]["role"], "employee")
@@ -158,7 +161,7 @@ class DirectCRMAccessTests(TestCase):
 
         assignment.revoked_at = timezone.now()
         assignment.save(update_fields=["revoked_at"])
-        self.assertEqual(memberships()[self.clinic.pk]["staff_position"], "")
+        self.assertEqual(memberships()[self.clinic.pk]["staff_position"], "administrator")
         self.member.staff_position = "assistant"
         self.member.save(update_fields=["staff_position"])
         self.assertEqual(memberships()[self.clinic.pk]["staff_position"], "assistant")
@@ -179,8 +182,13 @@ class DirectCRMAccessTests(TestCase):
         )
         assignment.branches.add(self.first)
         RolePermission.objects.create(business_role=clinical, resource="medical_records", action="view", scope="own")
-        self.assertEqual(assert_medical_role_permission(self.employee, self.clinic, "medical_records", "view").assignment_id,
-                         assignment.pk)
+        with self.assertRaises(PermissionDenied):
+            assert_medical_role_permission(self.employee, self.clinic, "medical_records", "view")
+        self.member.staff_position = "doctor"
+        self.member.crm_access["medical_records"] = {"view": "own"}
+        self.member.save(update_fields=["staff_position", "crm_access"])
+        self.assertEqual(assert_medical_role_permission(self.employee, self.clinic, "medical_records", "view").member_id,
+                         self.member.pk)
         api = APIClient()
         api.force_authenticate(self.owner)
         member_url = f"/api/team/members/{self.member.pk}/"
@@ -196,7 +204,7 @@ class DirectCRMAccessTests(TestCase):
 class CRMAccessMigrationTests(TransactionTestCase):
     def test_legacy_scopes_pending_invitation_and_clinical_assignment_survive(self):
         before = ("businesses", "0018_business_company_contacts")
-        after = ("businesses", "0021_colleague_access")
+        after = ("businesses", "0022_dental_employee_permissions")
         executor = MigrationExecutor(connection)
         self.addCleanup(lambda: MigrationExecutor(connection).migrate(executor.loader.graph.leaf_nodes()))
         executor.migrate([before])
@@ -243,7 +251,8 @@ class CRMAccessMigrationTests(TransactionTestCase):
         self.assertFalse(can(doctor, clinic, "appointments", "delete").allowed)
         self.assertTrue(can(doctor, clinic, "clinic_schedule", "view").allowed)
         self.assertFalse(can(doctor, clinic, "clients", "view_notes").allowed)
-        self.assertEqual(assert_medical_role_permission(doctor, clinic, "medical_records", "view").assignment_id, assignment.pk)
+        self.assertEqual(assert_medical_role_permission(doctor, clinic, "medical_records", "view").member_id, old_member.pk)
+        self.assertTrue(MedicalRoleAssignment.objects.filter(pk=assignment.pk).exists())
         self.assertEqual(list(grant.branches.values_list("pk", flat=True)), [branch.pk])
         field.refresh_from_db()
         self.assertTrue(custom_field_role_allowed(field, doctor, "view"))
@@ -254,7 +263,7 @@ class CRMAccessMigrationTests(TransactionTestCase):
         api.force_authenticate(owner)
         listed = api.get(f"/api/team/members/?business={clinic.pk}").data
         rows = listed.get("results") if isinstance(listed, dict) else listed
-        self.assertEqual(next(row for row in rows if row["id"] == old_member.pk)["suggested_staff_position"], "doctor")
+        self.assertEqual(next(row for row in rows if row["id"] == old_member.pk)["staff_position"], "doctor")
         api.force_authenticate(recipient)
         response = api.post("/api/team/invitations/accept/", {"token": str(invitation.token)}, format="json")
         self.assertEqual(response.status_code, 200, response.data)

@@ -14,6 +14,7 @@ from .payment_documents import read_payment_document
 from .selectors import appointment_payments, filter_payments, payment_business, payment_options, payment_queryset, payment_totals
 from .serializers import MixedReceiptSerializer, PaymentOptionQuerySerializer, PaymentQuerySerializer, PaymentSerializer, PaymentWriteSerializer
 from .serializers import VisitCalculationConfirmSerializer, VisitCalculationQuerySerializer
+from .serializers import PatientReconciliationQuerySerializer, PreliminaryReceiptQuerySerializer
 from .services import record_payment
 from .visit_calculations import confirm_visit_calculation, read_visit_calculation, visit_debt
 
@@ -51,21 +52,59 @@ class PaymentViewSet(GenericViewSet):
     def retrieve(self, request, pk=None):
         return Response(self.get_serializer(get_object_or_404(self.get_queryset(), pk=pk)).data)
 
+    @action(detail=False, methods=["get"], url_path="preliminary-receipt")
+    def preliminary_receipt(self, request):
+        from .booking_printable_pdf import render_preliminary_receipt
+        from .booking_printables import read_preliminary_receipt
+
+        serializer = PreliminaryReceiptQuerySerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        fields = serializer.validated_data
+        business = payment_business(request.user, fields["business_id"])
+        visit, data = read_preliminary_receipt(request.user, business, fields["appointment_id"])
+        content = render_preliminary_receipt(data, fields["language"])
+        write_audit_log(request, AuditLog.Actions.DOWNLOAD, visit, business,
+                        {"kind": "file_download", "document_type": "preliminary_receipt"})
+        return self._printable_response(content, f"preliminary-receipt-{visit.pk}.pdf")
+
+    @action(detail=False, methods=["get"], url_path="patient-reconciliation")
+    def patient_reconciliation(self, request):
+        from .booking_printable_pdf import render_patient_reconciliation
+        from .booking_printables import read_patient_reconciliation
+
+        serializer = PatientReconciliationQuerySerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        fields = serializer.validated_data
+        business = payment_business(request.user, fields["business_id"])
+        client, data = read_patient_reconciliation(request.user, business, fields["client_id"], fields["start"], fields["end"])
+        content = render_patient_reconciliation(business, client, data, fields["language"])
+        write_audit_log(request, AuditLog.Actions.DOWNLOAD, client, business,
+                        {"kind": "file_download", "document_type": "patient_reconciliation",
+                         "start": fields["start"].isoformat(), "end": fields["end"].isoformat()})
+        return self._printable_response(content, f"patient-reconciliation-{client.pk}.pdf")
+
+    @staticmethod
+    def _printable_response(content, filename):
+        return HttpResponse(content, content_type="application/pdf", headers={
+            "Cache-Control": "private, no-store", "Content-Disposition": f'attachment; filename="{filename}"',
+        })
+
     @action(detail=True, methods=["get"], url_path="document")
     def document(self, request, pk=None):
-        from .payment_document_pdf import LABELS, render_payment_document
+        from .payment_document_pdf import LABELS, LAYOUTS, render_payment_document
 
         business = payment_business(request.user, request.query_params.get("business"))
         language = request.query_params.get("language", "ru")
         if language not in LABELS:
             raise ValidationError({"language": "Unsupported document language."})
+        layout = request.query_params.get("layout", "standard")
+        if layout not in LAYOUTS:
+            raise ValidationError({"layout": "Unsupported payment document layout."})
         payment, details = read_payment_document(request.user, business, pk)
-        content = render_payment_document(payment, details, language)
+        content = render_payment_document(payment, details, language, layout)
         write_audit_log(request, AuditLog.Actions.DOWNLOAD, payment, business,
-                        {"kind": "file_download", "document_type": "payment_statement"})
-        return HttpResponse(content, content_type="application/pdf", headers={
-            "Cache-Control": "private, no-store", "Content-Disposition": f'attachment; filename="payment-{payment.pk}.pdf"',
-        })
+                        {"kind": "file_download", "document_type": "payment_statement", "layout": layout})
+        return self._printable_response(content, f"payment-{payment.pk}.pdf")
 
     def create(self, request):
         serializer = PaymentWriteSerializer(data=request.data)

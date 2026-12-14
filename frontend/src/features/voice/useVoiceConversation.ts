@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { aiConversationsApi, type AgentTurn, type FormyChoice, type VoiceCardReference } from "../../api/aiConversations";
 import type { Id } from "../../types";
+import { apiClient } from "../../api/client";
+import { isAxiosError } from "axios";
 
 export function useVoiceConversation(userId: Id, businessId: Id, initialConversation?: string) {
   const storageKey = `voice-thread:v2:${userId}:${businessId}`;
@@ -14,12 +16,49 @@ export function useVoiceConversation(userId: Id, businessId: Id, initialConversa
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const client = useQueryClient();
+  const [accessRevision, setAccessRevision] = useState(0);
+  useEffect(() => {
+    // Only exchange an invalidation signal between tabs. Never broadcast data or tokens.
+    const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel(storageKey) : undefined;
+    let listening = true;
+    function purge() {
+      if (!listening) return;
+      setAccessRevision(value => value + 1);
+      for (const name of ["voice-conversation", "voice-history"]) {
+        const filter = { queryKey: [name, userId, businessId] };
+        void client.cancelQueries(filter);
+        void client.resetQueries(filter);
+      }
+    }
+    if (channel) channel.onmessage = event => { if (event.data === "invalidate") purge(); };
+    const intercept = apiClient.interceptors.response.use(undefined, (error: unknown) => {
+      const url = isAxiosError(error) && error.config?.url;
+      if (listening && url && isAxiosError(error) && [403, 404].includes(error.response?.status ?? 0)
+          && /^\/api\/(inbox|clients|appointments|tasks|crm|leads|deals|payments|procurement|medical|ai\/conversations)\//.test(url)
+          // The independent allergy-test panel can be forbidden on an otherwise
+          // accessible completed visit. It isn't a Formy data source.
+          && !/^\/api\/medical\/patients\/allergy-probes\/(?:\?|$)/.test(url)
+          && !/^\/api\/ai\/conversations\/(?:[^/?]+\/)?(?:\?|$)/.test(url)) {
+        purge();
+        channel?.postMessage("invalidate");
+      }
+      return Promise.reject(error);
+    });
+    return () => { listening = false; channel?.close(); apiClient.interceptors.response.eject(intercept); };
+  }, [businessId, userId, client, storageKey]);
   const history = useQuery({ queryKey: ["voice-conversation", userId, businessId, selected], enabled: Boolean(selected), retry: false,
-    queryFn: async () => {
-      const page = await aiConversationsApi.get(selected);
+    refetchOnWindowFocus: "always", refetchOnReconnect: "always",
+    queryFn: async ({ signal }) => {
+      const page = await aiConversationsApi.get(selected, undefined, signal);
       if (page.conversation.business !== businessId || page.conversation.kind !== "voice" || page.conversation.agent !== null) throw new Error("voice_context_unavailable");
       return page;
-    }, refetchInterval: query => ["preparing", "executing"].includes(query.state.data?.turns.at(-1)?.status || "") ? 1200 : false });
+    }, refetchInterval: query => {
+      const rows = query.state.data?.turns;
+      if (["preparing", "executing"].includes(rows?.at(-1)?.status || "")) return 1200;
+      // Re-authorize displayed sources even if the stream is unavailable.
+      return rows?.some(turn => !turn.redacted && (turn.sources.length || turn.actions.length ||
+        turn.callback_workflow || turn.shift_handoff || turn.schedule || turn.visit_report)) ? 5000 : false;
+    } });
   const turns = history.isError ? [] : history.data?.turns || [];
   const latest = turns.at(-1);
   const refreshedTurn = useRef<string>("");
@@ -72,7 +111,7 @@ export function useVoiceConversation(userId: Id, businessId: Id, initialConversa
     retryKeys.current.delete(variables.turn.id);
     await Promise.all(["clients", "tasks", "appointments", "calendar", "records", "visit-plans", "voice-history", "activity-events", "notifications"].map(name => client.invalidateQueries({ queryKey: [name] })));
   }, onSettled: refresh });
-  return { history, turns, latest, send, action, selected,
+  return { history, turns, latest, send, action, selected, accessRevision,
     busy: send.isPending || action.isPending || ["preparing", "executing"].includes(latest?.status || ""),
     newConversation: () => { select(""); request.current = null; send.reset(); action.reset(); } };
 }

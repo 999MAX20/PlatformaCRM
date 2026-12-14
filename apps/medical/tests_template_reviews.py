@@ -7,6 +7,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business, BusinessCapability, BusinessMember, BusinessRole, RolePermission
 from apps.core.domain_errors import InvalidTransition, ModuleDisabled
 from apps.core.idempotency import CRMCommandConflict
@@ -31,9 +32,11 @@ class TemplateReviewTests(TestCase):
         cls.head_role = BusinessRole.objects.create(business=cls.business, name="Template reviewer")
         cls.head_assignment = MedicalRoleAssignment.objects.create(member=cls.head_member,
             business_role=cls.head_role, kind="head", granted_by=cls.owner)
+        import_employee_fixtures()
         for action in ("approve", "view"):
             RolePermission.objects.create(business_role=cls.head_role, resource="medical_documents",
                 action=action, scope="business", is_allowed=True)
+            import_employee_fixtures()
 
     def setUp(self):
         self.version, _ = save_personal_template_draft(actor=self.doctor, business_id=self.business.pk,
@@ -139,7 +142,8 @@ class TemplateReviewTests(TestCase):
         self.submit()
         RolePermission.objects.create(business_role=self.role, resource="medical_documents",
             action="approve", scope="business", is_allowed=True)
-        for actor in (self.doctor, self.owner):
+        import_employee_fixtures()
+        for actor in (self.doctor, ungranted_employee(self.business)):
             with self.assertRaises(PermissionDenied):
                 self.decide(actor=actor)
         self.assertEqual(MedicalTemplateReview.objects.get().state, "pending")
@@ -151,12 +155,15 @@ class TemplateReviewTests(TestCase):
             for scope in ("own", "team"):
                 permission.scope = scope
                 permission.save(update_fields=["scope"])
+                import_employee_fixtures()
                 with self.assertRaises(PermissionDenied):
                     self.decide()
             permission.scope = "business"
             permission.save(update_fields=["scope"])
+            import_employee_fixtures()
         self.head_assignment.revoked_at = timezone.now()
         self.head_assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.decide()
 
@@ -252,7 +259,7 @@ class TemplateReviewTests(TestCase):
         self.assertEqual(queue()["results"], [])
         self.submit()
         self.assertEqual(queue()["results"][0]["version_id"], self.version.pk)
-        for actor in (self.doctor, self.owner):
+        for actor in (self.doctor, ungranted_employee(self.business)):
             with self.assertRaises(PermissionDenied):
                 queue(actor)
         self.next_version()
@@ -282,5 +289,6 @@ class TemplateReviewTests(TestCase):
                 list_pending_template_reviews(actor=self.head, business_id=self.business.pk)
         self.head_assignment.revoked_at = timezone.now()
         self.head_assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             list_pending_template_reviews(actor=self.head, business_id=self.business.pk)

@@ -11,6 +11,7 @@ from scripts.browser_test_runtime import configure_browser_runtime
 configure_browser_runtime()
 import django
 django.setup()
+from apps.medical.employee_test_data import import_employee_fixtures
 from django.conf import settings
 keys = json.loads((Path(settings.DATABASES["default"]["NAME"]).parent / "medical-browser-keys.json").read_text(encoding="ascii"))
 settings.MEDICAL_DATA_KEYS = {"browser": keys[0]}
@@ -29,6 +30,7 @@ with transaction.atomic():
     result = prepare_completion(actual=True)
     if "--primary-head" in sys.argv:
         MedicalRoleAssignment.objects.filter(member__user__email=result["email"]).update(kind="head")
+        import_employee_fixtures()
     appointment = Appointment.objects.select_related("business", "client").get(pk=result["appointment_id"])
     suffix = uuid4().hex[:12]
     owner = get_user_model().objects.create_user(username=f"page-owner-{suffix}", email=f"page-owner-{suffix}@example.test",
@@ -49,9 +51,15 @@ with transaction.atomic():
         Client.objects.filter(pk=appointment.client_id).update(phone="+77000000024", notes="Предпочитает утренние приёмы. Синтетическая карточка для проверки интерфейса.")
         encounter = MedicalEncounter.objects.get(appointment_id=appointment.pk)
         doctor = get_user_model().objects.get(email=result["email"])
-        role = BusinessMember.objects.get(business_id=appointment.business_id, user=doctor).business_role
+        member = BusinessMember.objects.get(business_id=appointment.business_id, user=doctor)
+        # The dental CRM reads employee cells. The assignment owns the clinical role.
+        member.crm_access["clients"]["update"] = "business"
+        member.crm_access["payments"] = {"view": "business"}
+        member.save(update_fields=["crm_access"])
+        role = MedicalRoleAssignment.objects.get(member=member).business_role
         RolePermission.objects.create(business_role=role, resource="clients", action="update", scope="all", is_allowed=True)
         RolePermission.objects.create(business_role=role, resource="payments", action="view", scope="all", is_allowed=True)
+        import_employee_fixtures()
         save_primary_encounter_draft(actor=doctor, business_id=appointment.business_id, patient_id=patient.pk,
             encounter_id=encounter.pk, expected_revision=encounter.revision,
             content={"allergies": "Пенициллин (тестовые данные)", "diagnosis": "Тестовое заключение", "plan": "Контрольный осмотр"}, idempotency_key=f"reference-{suffix}")
@@ -65,12 +73,14 @@ with transaction.atomic():
         actor = get_user_model().objects.create_user(username=f"page-{kind}-{suffix}", email=f"page-{kind}-{suffix}@example.test",
             password=os.environ["E2E_PASSWORD"], full_name=f"Synthetic {kind}")
         role = BusinessRole.objects.create(business_id=appointment.business_id, name=f"Synthetic {kind}")
-        member = BusinessMember.objects.create(business_id=appointment.business_id, user=actor, role="specialist", business_role=role)
+        member = BusinessMember.objects.create(business_id=appointment.business_id, user=actor, role="specialist",
+            business_role=role, crm_access={"appointments": {"view": "business"}, "clients": {"view": "business"}})
         BranchAccess.objects.create(member=member, all_branches=True)
         assignment = MedicalRoleAssignment.objects.create(member=member, business_role=role, kind=kind, granted_by=owner)
         assignment.branches.add(appointment.branch)
         for resource in ("appointments", "clients"):
             RolePermission.objects.create(business_role=role, resource=resource, action="view", scope="all", is_allowed=True)
         RolePermission.objects.create(business_role=role, resource="medical_records", action="view", scope="business" if kind == "head" else "team", is_allowed=True)
+        import_employee_fixtures()
         actors[kind + "_email"] = actor.email
     print(json.dumps(result | actors | {"owner_email": owner.email, "client_id": appointment.client_id, "business_id": appointment.business_id}))

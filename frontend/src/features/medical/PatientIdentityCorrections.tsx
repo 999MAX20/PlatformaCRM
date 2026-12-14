@@ -10,7 +10,10 @@ import { ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { useI18n } from "../../lib/i18n";
 import { MedicalRoleCommand, type RoleDraftState, type RoleFormControl } from "./roles/MedicalRoleCommand";
 
-export function PatientIdentityCorrections({ scope, clientId, onDenied }: { scope: PatientScope; clientId: number; onDenied: () => void }) {
+export function PatientIdentityCorrections({ scope, clientId, onDenied, standalone, onDraftChange }: {
+  scope: PatientScope; clientId: number; onDenied: () => void; standalone?: boolean;
+  onDraftChange: (dirty: boolean, pending: boolean) => void;
+}) {
   const confirmCrm = useCrmConfirm();
   const { t, language } = useI18n();
   const [data, setData] = useState<IdentityCorrectionsPage | null>(null);
@@ -21,7 +24,10 @@ export function PatientIdentityCorrections({ scope, clientId, onDenied }: { scop
   const [offset, setOffset] = useState(0);
   const guard = useRef<RoleDraftState>({ dirty: false, pending: false });
   const admitted = useRef(false);
-  const onDraft = useCallback((state: RoleDraftState) => { guard.current = state; }, []);
+  const onDraft = useCallback((state: RoleDraftState) => {
+    guard.current = state;
+    onDraftChange(state.dirty || state.pending, state.pending);
+  }, [onDraftChange]);
   const denied = useCallback(() => { setData(null); setEditing(null); onDenied(); }, [onDenied]);
   useEffect(() => {
     const controller = new AbortController(); setError(null); setLoading(true);
@@ -32,7 +38,8 @@ export function PatientIdentityCorrections({ scope, clientId, onDenied }: { scop
       setData(previous => ({ ...value, results: offset ? [...(previous?.results ?? []), ...value.results] : value.results }));
     }).catch(cause => {
       if (controller.signal.aborted) return;
-      if (axios.isAxiosError(cause) && [401, 403, 404].includes(cause.response?.status ?? 0) && admitted.current) denied();
+      if (axios.isAxiosError(cause) && ([401, 403].includes(cause.response?.status ?? 0) ||
+        (cause.response?.status === 404 && admitted.current))) denied();
       else setError(cause);
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
@@ -42,13 +49,14 @@ export function PatientIdentityCorrections({ scope, clientId, onDenied }: { scop
     if (guard.current.pending || (guard.current.dirty && !(await confirmCrm(t("medical.clinical.discard"))))) return;
     guard.current = { dirty: false, pending: false }; setEditing(null);
   }
-  if (!admitted.current && axios.isAxiosError(error) && [403, 404].includes(error.response?.status ?? 0)) return null;
+  if (!admitted.current && axios.isAxiosError(error) && error.response?.status === 404)
+    return standalone ? <p role="status">{t("medical.correction.empty")}</p> : null;
   return <section className="space-y-4" aria-label={t("medical.correction.title")} data-testid="identity-corrections">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="text-base font-semibold">{t("medical.correction.title")}</h3>
       <Button variant="secondary" disabled={loading} onClick={reload}>{t("medical.clinical.reload")}</Button>
     </div>
-    {error ? <ErrorState message={getApiErrorMessage(error)} action={<Button variant="secondary" onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</Button>} /> : null}
+    {error ? <ErrorState inFlow error={error} message={getApiErrorMessage(error)} action={<Button variant="secondary" onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</Button>} /> : null}
     {loading ? <LoadingState /> : null}
     {data ? <>
       {data.results.length ? <ul className="divide-y divide-platforma-border">

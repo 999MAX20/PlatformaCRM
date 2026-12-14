@@ -111,6 +111,37 @@ class TimelineWorkspaceTests(TestCase):
         Appointment.objects.filter(pk=appointment.pk).update(service=foreign_service)
         self.assertEqual(timeline_objects([event], self.owner)[key], "")
 
+    def test_appointment_without_service_keeps_history_row_and_neighbor_events(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from apps.scheduling.models import Appointment
+
+        start = timezone.now()
+        appointment = Appointment.objects.create(
+            business=self.business, client=self.crm_client, service=None,
+            start_at=start, end_at=start + timedelta(minutes=30),
+        )
+        event = ActivityEvent.objects.create(
+            business=self.business, client=self.crm_client, actor=self.owner,
+            category=ActivityEvent.Categories.APPOINTMENT, event_type="appointment_created",
+            entity_type="Appointment", entity_id=str(appointment.pk),
+        )
+
+        response = self.get()
+        self.assertEqual(response.status_code, 200)
+        rows = {row["id"]: row for row in response.data["results"]}
+        self.assertEqual(rows.keys(), {event.pk, self.event.pk})
+        self.assertEqual(rows[self.event.pk]["entity_name"], self.crm_client.full_name)
+        detail = self.get(f"{event.pk}/")
+        self.assertEqual(detail.status_code, 200)
+        for row in (rows[event.pk], detail.data):
+            self.assertEqual(row["entity_id"], str(appointment.pk))
+            self.assertTrue(row["entity_available"])
+            self.assertEqual(row["entity_name"], "")
+            self.assertEqual(row["client_name"], self.crm_client.full_name)
+
     def test_assignment_names_never_resolve_foreign_users(self):
         from apps.tasks.models import Task
         task = Task.objects.create(business=self.business, title="Assignment history")

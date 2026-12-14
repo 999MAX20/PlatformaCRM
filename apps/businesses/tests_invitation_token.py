@@ -7,7 +7,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
-from apps.businesses.models import Business, BusinessInvitation, BusinessMember, BusinessRole, RolePermission
+from apps.businesses.models import Business, BusinessInvitation, BusinessMember
 from apps.businesses.serializers import BusinessInvitationSerializer
 
 
@@ -17,11 +17,9 @@ class InvitationTokenBoundaryTests(TestCase):
         self.owner = User.objects.create_user(username="token-owner", email="token-owner@example.invalid")
         self.viewer = User.objects.create_user(username="token-viewer", email="token-viewer@example.invalid")
         self.business = Business.objects.create(owner=self.owner, name="Invitation boundary", slug="invitation-boundary")
-        self.role = BusinessRole.objects.create(business=self.business, name="Team read only")
-        RolePermission.objects.create(business_role=self.role, resource="team", action="view", scope="business")
-        RolePermission.objects.create(business_role=self.role, resource="team", action="manage", scope="none", is_allowed=False)
         self.member = BusinessMember.objects.create(
-            business=self.business, user=self.viewer, role=BusinessMember.Roles.OPERATOR, business_role=self.role,
+            business=self.business, user=self.viewer, role=BusinessMember.Roles.OPERATOR,
+            crm_access={"team": {"view": "business"}},
         )
         self.invitation = self.make_invitation("new-admin@example.invalid")
         self.url = f"/api/team/invitations/{self.invitation.pk}/"
@@ -90,17 +88,15 @@ class InvitationTokenBoundaryTests(TestCase):
         self.assertEqual(rows[other.pk]["invite_path"], f"/invite/{other.token}")
 
     def test_team_manage_can_read_share_create_and_revoke(self):
-        permission = self.role.permissions.get(resource="team", action="manage")
-        permission.is_allowed = True
-        permission.scope = "business"
-        permission.save()
+        self.member.crm_access["team"]["manage"] = "business"
+        self.member.save(update_fields=["crm_access"])
         self.api.force_authenticate(self.viewer)
         detail = self.api.get(self.url)
         self.assertEqual(detail.status_code, 200)
         self.assertEqual(detail.data["token"], str(self.invitation.token))
         self.assertEqual(detail.data["invite_path"], f"/invite/{self.invitation.token}")
         created = self.api.post("/api/team/invitations/", {
-            "business": self.business.pk, "email": "managed-new@example.invalid", "role": "specialist",
+            "business": self.business.pk, "email": "managed-new@example.invalid", "access_cells": [],
             "delivery_channel": "manual",
         }, format="json")
         self.assertEqual(created.status_code, 201)
@@ -112,14 +108,12 @@ class InvitationTokenBoundaryTests(TestCase):
         self.assertEqual(len(mail.outbox), 0)
 
     def test_demoted_manager_gets_no_secret_on_next_request(self):
-        permission = self.role.permissions.get(resource="team", action="manage")
-        permission.is_allowed = True
-        permission.scope = "business"
-        permission.save()
+        self.member.crm_access["team"]["manage"] = "business"
+        self.member.save(update_fields=["crm_access"])
         self.api.force_authenticate(self.viewer)
         self.assertEqual(self.api.get(self.url).data["token"], str(self.invitation.token))
-        permission.is_allowed = False
-        permission.save()
+        self.member.crm_access["team"].pop("manage")
+        self.member.save(update_fields=["crm_access"])
         self.assert_masked(self.api.get(self.url).data)
 
     def test_owner_can_create_each_delivery_channel_and_recipient_can_accept(self):
@@ -128,7 +122,7 @@ class InvitationTokenBoundaryTests(TestCase):
             with self.subTest(channel=channel):
                 response = self.api.post("/api/team/invitations/", {
                     "business": self.business.pk, "email": f"recipient-{channel}@example.invalid",
-                    "role": "specialist", "delivery_channel": channel,
+                    "access_cells": [], "delivery_channel": channel,
                     "phone": "+77015550000", "telegram": "synthetic-recipient",
                 }, format="json")
                 self.assertEqual(response.status_code, 201)
@@ -146,7 +140,7 @@ class InvitationTokenBoundaryTests(TestCase):
     def test_read_only_actor_cannot_create_or_revoke(self):
         self.api.force_authenticate(self.viewer)
         self.assertEqual(self.api.post("/api/team/invitations/", {
-            "business": self.business.pk, "email": "denied@example.invalid", "role": "admin",
+            "business": self.business.pk, "email": "denied@example.invalid", "access_cells": [],
         }, format="json").status_code, 403)
         self.assertEqual(self.api.post(f"{self.url}revoke/").status_code, 403)
         self.invitation.refresh_from_db()

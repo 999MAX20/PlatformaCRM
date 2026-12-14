@@ -14,8 +14,9 @@ from .identity_crypto import MedicalDataUnavailable, medical_request_digest
 from .models import MedicalDocumentTemplate, MedicalDocumentTemplateRevision, MedicalRoleAssignment
 from .role_access import assert_medical_role_permission
 from .template_audit import write_template_audit
+from .template_library import validate_library_source
 from .template_metadata import capture_template_metadata
-from .template_search import template_search_filters, search_template_page
+from .template_search import catalog_template_page, catalog_versions, template_search_filters, search_template_page
 
 
 def _identifier(value):
@@ -37,6 +38,10 @@ def _context(actor, business_id, action):
 @transaction.atomic
 def personal_template_workspace_access(*, actor, business_id):
     business, context = _context(actor, business_id, "view")
+    return _workspace_permissions(actor, business, context)
+
+
+def _workspace_permissions(actor, business, context):
     actions = {"view": True}
     for action in ("create", "update"):
         try:
@@ -71,10 +76,11 @@ def template_service_options(*, actor, business_id, before_id=None, limit=20, q=
 
 
 def save_personal_template_draft(*, actor, business_id, title, text, idempotency_key,
-                                 template_id=None, expected_revision=None, reason="", metadata=None):
+                                 template_id=None, expected_revision=None, reason="", metadata=None, library_source=None,
+                                 layout=None):
     return _save_template_draft(actor=actor, business_id=business_id, title=title, text=text,
         idempotency_key=idempotency_key, template_id=template_id, expected_revision=expected_revision, reason=reason,
-        metadata=metadata)
+        metadata=metadata, library_source=library_source, layout=layout)
 
 
 def assert_common_template_context(actor, business, context):
@@ -85,7 +91,8 @@ def assert_common_template_context(actor, business, context):
 
 @transaction.atomic
 def _save_template_draft(*, actor, business_id, title, text, idempotency_key,
-                         template_id=None, expected_revision=None, reason="", common=False, metadata=None):
+                         template_id=None, expected_revision=None, reason="", common=False, metadata=None,
+                         library_source=None, layout=None):
     if template_id is not None:
         _identifier(template_id)
         _identifier(expected_revision)
@@ -100,6 +107,13 @@ def _save_template_draft(*, actor, business_id, title, text, idempotency_key,
     business, context = _context(actor, business_id, action)
     if common:
         assert_common_template_context(actor, business, context)
+    if library_source is not None:
+        assert_medical_role_permission(actor, business, "medical_documents", "view")
+        library_source = validate_library_source(library_source)
+        if not text.strip():
+            raise ValidationError({"text": "Provide the content for this library draft."})
+        if template_id is not None or not isinstance(metadata, dict) or metadata.get("language") != library_source["language"]:
+            raise ValidationError({"library_source": "Use the source language for a new draft only."})
     owner_id = None if common else context.member_id
     template = None
     if template_id is not None:
@@ -112,15 +126,25 @@ def _save_template_draft(*, actor, business_id, title, text, idempotency_key,
         if template is not None and template.revision != expected_revision:
             raise InvalidTransition("The template changed; reload its current revision.")
         classification = capture_template_metadata(metadata, business_id=business_id) if metadata is not None else None
-        if metadata is None and template is not None:
+        origin = library_source
+        structure = layout
+        if template is not None:
             previous = MedicalDocumentTemplateRevision.objects.filter(template=template, revision=template.revision).first()
             if previous is None:
                 raise MedicalDataUnavailable()
-            classification = read_template_revision(previous).get("metadata")
+            snapshot = read_template_revision(previous)
+            origin = snapshot.get("library_source")
+            # A client that only knows text can change metadata, but cannot silently flatten a table.
+            if structure is None and "layout" in snapshot:
+                if text != snapshot["template"]["text"]:
+                    raise ValidationError({"layout": "Reopen the template in the visual editor."})
+                structure = snapshot["layout"]
+            if metadata is None:
+                classification = snapshot.get("metadata")
         draft = template or MedicalDocumentTemplate.objects.create(business=business,
             owner_member_id=owner_id, code=("common_" if common else "personal_") + uuid.uuid4().hex)
         version = append_template_revision(template=draft, author=actor, title=title, text=text, reason=reason,
-                                           metadata=classification)
+                                           metadata=classification, library_source=origin, layout=structure)
         write_template_audit(actor=actor, business=business, version=version,
             action="template_draft_created" if template is None else "template_draft_saved")
         return CRMCommandResult(data={}, status_code=201 if template is None else 200, resource=version)
@@ -130,6 +154,8 @@ def _save_template_draft(*, actor, business_id, title, text, idempotency_key,
         idempotency_key=medical_request_digest({"key": idempotency_key}, business_id=business_id),
         payload={"template": template_id, "revision": expected_revision,
             "content_digest": medical_request_digest({"title": title, "text": text, "reason": reason,
+                **({"layout": layout} if layout is not None else {}),
+                **({"library_source": library_source} if library_source is not None else {}),
                 **({"metadata": metadata} if metadata is not None else {})}, business_id=business_id)},
         operation=operation)
     version = MedicalDocumentTemplateRevision.objects.get(template__business=business,
@@ -168,16 +194,21 @@ def read_template_version_payload(*, actor, business, version):
 
 @transaction.atomic
 def list_personal_template_drafts(*, actor, business_id, before_id=None, limit=20,
-                                  q="", language="", category="", specialty="", service_id=None):
+                                  q="", language="", category="", specialty="", service_id=None, review_state=None,
+                                  branch_id=None):
     if before_id is not None:
         _identifier(before_id)
     if type(limit) is not int or not 1 <= limit <= 50:
         raise ValidationError({"limit": "Select a page size from 1 to 50."})
     business, context = _context(actor, business_id, "view")
     filters = template_search_filters(q=q, language=language, category=category, specialty=specialty, service_id=service_id)
-    if any(filters.values()):
+    if review_state is not None or branch_id is not None or any(filters.values()):
         versions = MedicalDocumentTemplateRevision.objects.select_related("template").filter(
             template__business=business, template__owner_member_id=context.member_id, revision=F("template__revision"))
+        if review_state is not None or branch_id is not None:
+            versions = catalog_versions(versions, review_state if review_state is not None else "all")
+            return catalog_template_page(actor=actor, business=business, context=context, versions=versions,
+                filters=filters, before_id=before_id, limit=limit, branch_id=branch_id)
         return search_template_page(actor=actor, business=business, versions=versions, filters=filters,
                                     before_id=before_id, limit=limit)
     templates = MedicalDocumentTemplate.objects.filter(business=business, owner_member_id=context.member_id,

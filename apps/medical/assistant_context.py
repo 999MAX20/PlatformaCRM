@@ -4,6 +4,7 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from apps.businesses.models import Business, BusinessMember
 from apps.scheduling.models import Appointment, Resource
 from .models import MedicalEncounter, PatientProfile
+from .appointment_access import appointment_service_scope
 from .role_access import assert_medical_branch_permission
 
 
@@ -18,8 +19,11 @@ def assistant_management_context(*, actor, business_id, patient_id, appointment_
     business = Business.objects.select_for_update().filter(pk=business_id).first()
     if actor is None or business is None:
         raise PermissionDenied()
-    appointment = Appointment.objects.select_for_update().select_related("branch", "resource").filter(
-        pk=appointment_id, business=business, branch__business=business, service__business=business,
+    # An appointment may carry a reason without a service. PostgreSQL cannot
+    # lock the nullable side of the service join.
+    appointment = Appointment.objects.select_for_update(of=("self", "branch", "resource")).select_related(
+        "branch", "resource").filter(
+        appointment_service_scope(business.pk), pk=appointment_id, business=business, branch__business=business,
         client__business=business, resource__business=business, resource__resource_type=Resource.ResourceTypes.STAFF,
         is_archived=False, status__in=["created", "confirmed", "rescheduled"]).first()
     if appointment is None or appointment.end_at <= appointment.start_at:

@@ -2,6 +2,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.branches.models import Branch, BranchAccess
 from apps.businesses.models import Business, RolePermission
 from apps.core.models import AuditLog
@@ -55,18 +56,23 @@ class ReceptionHandoverReadTests(TestCase):
         branch = Branch.objects.create(business=other, name="Synthetic foreign")
         reception_member(other, self.owner, branch, "foreign-handover")
         self.colleague_assignment.branches.clear()
+        import_employee_fixtures()
         self.assertEqual(self.read("recipients").data["results"], [])
         self.colleague_assignment.branches.add(self.first)
+        import_employee_fixtures()
         BranchAccess.objects.filter(member=self.colleague_member).update(all_branches=False)
         self.assertEqual(self.read("recipients").data["results"], [])
         BranchAccess.objects.filter(member=self.colleague_member).update(all_branches=True)
-        RolePermission.objects.filter(business_role=self.colleague_member.business_role,
-            resource="clients", action="view").update(scope="own")
+        self.colleague_member.refresh_from_db(fields=["crm_access"])
+        self.colleague_member.crm_access["clients"]["view"] = "own"
+        self.colleague_member.save(update_fields=["crm_access"])
         self.assertEqual(self.read("recipients").data["results"], [])
-        RolePermission.objects.filter(business_role=self.colleague_member.business_role,
-            resource="clients", action="view").update(scope="business")
+        self.colleague_member.refresh_from_db(fields=["crm_access"])
+        self.colleague_member.crm_access["clients"]["view"] = "business"
+        self.colleague_member.save(update_fields=["crm_access"])
         self.colleague_assignment.revoked_at = timezone.now()
         self.colleague_assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         self.assertEqual(self.read("recipients").data["results"], [])
 
     def test_current_caller_scope_and_strict_query(self):
@@ -81,6 +87,7 @@ class ReceptionHandoverReadTests(TestCase):
         for path in ("recipients", "history"):
             self.assertEqual(self.read(path, business_id=other.pk).status_code, 403)
         self.reception_assignment.branches.clear()
+        import_employee_fixtures()
         for path in ("recipients", "history"):
             response = self.read(path)
             self.assertEqual(response.status_code, 403)
@@ -100,13 +107,15 @@ class ReceptionHandoverReadTests(TestCase):
         self.assertEqual(self.read("history", unknown="x").status_code, 400)
         RolePermission.objects.filter(business_role=self.reception_member.business_role,
             resource="medical_patients", action="update").update(is_allowed=False)
+        import_employee_fixtures()
         self.assertEqual(self.read("history").status_code, 200)
         self.assertEqual(self.read("recipients").status_code, 403)
         queue = self.api.get("/api/reception/booking-requests/", self.scope | {"branch_id": self.first.pk})
         self.assertEqual(queue.status_code, 200, queue.data)
         self.assertFalse(queue.data["results"][0]["actions"]["transfer"])
-        RolePermission.objects.filter(business_role=self.reception_member.business_role,
-            resource="clients", action="view").update(scope="own")
+        self.reception_member.refresh_from_db(fields=["crm_access"])
+        self.reception_member.crm_access["clients"]["view"] = "own"
+        self.reception_member.save(update_fields=["crm_access"])
         self.assertEqual(self.read("history").status_code, 403)
 
     def test_history_whitelist_pagination_and_current_read_access(self):
@@ -133,4 +142,5 @@ class ReceptionHandoverReadTests(TestCase):
         self.assertEqual(self.read("history").status_code, 200)
         self.colleague_assignment.revoked_at = timezone.now()
         self.colleague_assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         self.assertEqual(self.read("history").status_code, 403)

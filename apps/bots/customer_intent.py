@@ -11,7 +11,7 @@ PUBLIC_TOPICS = {
     "receipt": re.compile(r"\b(?:чек[аиуые]?|квитанци\w*|receipt\w*|түбіртек\w*)\b"),
     "parking": re.compile(r"\b(?:парков\w*|паркинг\w*|parking|тұрақ\w*)\b"),
     "hours": re.compile(r"(?:график работы|режим работы|до скольки.{0,18}работ|во сколько.{0,18}(?:откры|закры)|opening hours|жұмыс уақыты)"),
-    "address": re.compile(r"(?:\bадрес\b|где вы находитесь|как (?:доехать|добраться|найти вас)|\baddress\b|мекенжай)"),
+    "address": re.compile(r"(?:\bадрес\b|где вы находитесь|как (?:доехать|добраться|проехать|найти вас)|\baddress\b|мекенжай)"),
     "specialists": re.compile(r"(?:какие у вас (?:врачи|специалисты)|кто (?:у вас )?принимает|кто работает у вас|which (?:doctors|specialists)|қандай дәрігерлер)"),
     "service_catalog": re.compile(
         r"^\s*(?:(?:подскажите|скажите),?\s+)?(?:какие (?:у вас )?услуги"
@@ -21,6 +21,7 @@ PUBLIC_TOPICS = {
     ),
     "service_duration": re.compile(
         r"(?:\bсколько (?:времени )?(?:длится|занимает|продолжается)\b|\bкак долго (?:длится|ид[её]т)\b"
+        r"|\bсколько (?:это |она |он )?по времени\b"
         r"|\bдлительность (?:услуги|процедуры|при[её]ма)\b|\bhow long (?:does|is)\b"
         r"|\bқанша уақыт (?:алады|созылады)\b)"
     ),
@@ -72,6 +73,8 @@ UNRELATED_QUESTION = re.compile(
 
 def customer_message_signal(text, earlier=(), *, conversation=None):
     """Only obvious signals bypass the classifier. Mixed clinic messages stay in scope."""
+    if re.fullmatch(r"(?:\s|[.…]|👍[🏻-🏿]?\ufe0f?)+", text or ""):
+        return "ignored_noise"
     current = QUOTED_TEXT.sub("", _normalized(text))
     in_clinic_context = bool(CLINIC_CONTEXT.search(current) or public_topics(current) - {"service_duration"})
     if in_clinic_context and CLINIC_COMPLAINT.search(current) and not re.search(r"\bне\s+жалуюсь\b", current):
@@ -108,7 +111,11 @@ def neutral_reply(text):
     language = greeting_language(text)
     if language:
         return "greeting", language
-    normalized = _normalized(text).strip(" .?!…")
+    normalized = _normalized(text).strip(" .?!…👍")
+    if re.fullmatch(r"(?:мне )?не нужен (?:администратор|менеджер|оператор|сотрудник)", normalized):
+        return "handoff_declined", "ru"
+    if re.fullmatch(r"(?:спасибо(?: вам)? большое|большое спасибо|спасибо вам)", normalized):
+        return "thanks", "ru"
     opening, *remainder = re.split(r"[,.!?…\n]+", normalized, maxsplit=1)
     if remainder and greeting_language(opening):
         normalized = remainder[0].strip()
@@ -181,6 +188,13 @@ def resolve_customer_intent(conversation, qualification, texts, *, recover_booki
         return qualification, "clarify_request"
 
     latest = _normalized(texts[-1]).strip()
+    if (qualification.request_kind == "business" and not qualification.is_fallback
+            and not qualification.directed_abuse and not qualification.requires_human_review
+            and qualification.intent == "appointment_request"
+            and (DIRECT_PRICE_QUESTION.fullmatch(latest) or REFERENTIAL_PRICE.fullmatch(latest)
+                 or (PRICE_QUESTION.search(latest) and public_topics(latest)))
+            and not NEW_BOOKING_REQUEST.search(latest)):
+        return _reply_only(qualification, intent="price_question"), "public_information"
     if (recover_booking and qualification.request_kind == "business" and qualification.intent == "appointment_request"
             and not qualification.is_fallback and not qualification.directed_abuse
             and (qualification.requires_human_review or qualification.confidence < 0.7)

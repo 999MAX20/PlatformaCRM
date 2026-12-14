@@ -11,6 +11,7 @@ from .audit import MedicalAuditUnavailable
 from .common_template_services import read_approved_template_version, read_common_template_version
 from .document_artifact_services import DocumentPDFUnavailable
 from .document_docx import render_draft_docx
+from .document_layout import build_document_layout
 from .document_pdf import DraftPrintData, DocumentRenderUnavailable
 from .document_rule_content import read_rule_revision
 from .identity_crypto import MedicalDataUnavailable
@@ -35,7 +36,10 @@ def _visible_version(*, actor, business_id, version_id, action):
     else:
         raise PermissionDenied()
     payload = reader(actor=actor, business_id=business_id, version_id=version_id)
-    return business, version, payload["template"]
+    content = dict(payload["template"])
+    if "layout" in payload:
+        content.update(layout=payload["layout"], language=payload.get("metadata", {}).get("language", ""))
+    return business, version, content
 
 
 def _export_context(**scope):
@@ -74,8 +78,10 @@ def download_template_docx(*, actor, business_id, version_id, language):
     with transaction.atomic():
         _, version, rules, content = _export_context(**scope)
     try:
+        layout = (build_document_layout(content["layout"], content["text"], content["text"],
+            language=content["language"]) if "layout" in content else None)
         body = render_draft_docx(DraftPrintData(title=content["title"], text=content["text"],
-            clinic_lines=(), identity_lines=(), created_at=version.created_at, language=language))
+            clinic_lines=(), identity_lines=(), created_at=version.created_at, language=language, layout=layout))
         digest = hashlib.sha256(body).hexdigest()
         verdict = scan_stream(BytesIO(body))
         if not verdict.clean or verdict.sha256 != digest or verdict.size != len(body):
@@ -92,7 +98,7 @@ def download_template_docx(*, actor, business_id, version_id, language):
                 entity_type="medical_template_version", entity_id=str(version.pk),
                 metadata={"template_id": version.template_id, "revision": version.revision,
                     "rule_version_id": rules.pk, "format": "docx", "language": language,
-                    "renderer": "draft-docx-v1", "sha256": digest, "size": len(body)})
+                    "renderer": "draft-docx-v2" if layout else "draft-docx-v1", "sha256": digest, "size": len(body)})
             if event is None or event.pk is None:
                 raise MedicalAuditUnavailable()
         except DatabaseError:

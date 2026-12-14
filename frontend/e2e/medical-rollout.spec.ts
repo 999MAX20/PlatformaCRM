@@ -24,11 +24,11 @@ for (const width of [1440, 390]) {
       const access = await page.request.get(`${process.env.E2E_API_BASE_URL}/api/medical/document-templates/workspace-access/?business_id=1`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-      expect(access.status()).toBe(role === "doctor" ? 200 : 403);
+      expect(access.status()).toBe(role === "other-industry" ? 403 : 200);
       await page.goto("/app/settings#medical-templates");
       await expect(page.getByTestId("settings-workspace-ready")).toBeVisible();
       const workspace = page.getByTestId("medical-template-workspace");
-      if (role === "doctor") {
+      if (role !== "other-industry") {
         await expect(workspace).toBeVisible();
         const create = workspace.getByRole("button", { name: ru["medical.templates.create"], exact: true });
         await create.click();

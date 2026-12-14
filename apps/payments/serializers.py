@@ -102,6 +102,18 @@ class VisitCalculationQuerySerializer(serializers.Serializer):
     appointment = serializers.IntegerField(min_value=1, source="appointment_id")
 
 
+class PreliminaryReceiptQuerySerializer(VisitCalculationQuerySerializer):
+    language = serializers.ChoiceField(choices=("ru", "kk", "en"), default="ru")
+
+
+class PatientReconciliationQuerySerializer(serializers.Serializer):
+    business = serializers.IntegerField(min_value=1, source="business_id")
+    client = serializers.IntegerField(min_value=1, source="client_id")
+    start = serializers.DateField()
+    end = serializers.DateField()
+    language = serializers.ChoiceField(choices=("ru", "kk", "en"), default="ru")
+
+
 class VisitCalculationAmountSerializer(serializers.Serializer):
     procedure_id = serializers.UUIDField()
     amount = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.00"))

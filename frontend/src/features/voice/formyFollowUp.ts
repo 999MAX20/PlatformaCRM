@@ -2,7 +2,7 @@ import { normalizeAppError } from "../../api/appError";
 import { medicalPatientsApi } from "../../api/medicalPatients";
 import { medicalReceptionApi, type FollowUpPlanStep, type FollowUpScope } from "../../api/medicalReception";
 import { dateInTimeZone } from "../../lib/format";
-import { receptionPath } from "../medical/useReceptionAccess";
+import { clinicHomePath } from "../medical/clinicHomePath";
 
 export type FormyFollowUpDraft = {
   scope: FollowUpScope;
@@ -38,7 +38,7 @@ export async function openFormyReceptionQueue(business: number, branch: number |
     const { branches } = await medicalPatientsApi.searchAccess(business, signal);
     if (!branches.length) return denied;
     const selected = branches.find(item => item.id === branch) ?? (branches.length === 1 ? branches[0] : undefined);
-    return { path: selected ? `${receptionPath}?branch=${selected.id}` : receptionPath };
+    return { path: clinicHomePath("reception", selected ? { branch: String(selected.id) } : undefined) };
   } catch (error) {
     if ([401, 403, 404].includes(normalizeAppError(error).status ?? 0)) return denied;
     throw error;

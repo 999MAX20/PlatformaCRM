@@ -5,6 +5,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business, RolePermission
 from apps.core.domain_errors import InvalidTransition
 from apps.core.idempotency import CRMCommandConflict
@@ -59,11 +60,13 @@ class ReceptionCreationTests(TestCase):
             self.request(actor=self.owner)
         self.assignment.kind = "assistant"
         self.assignment.save(update_fields=["kind"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.request()
         self.assignment.kind = "doctor"
         self.assignment.save(update_fields=["kind"])
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.request()
         self.assertFalse(ReceptionBookingRequest.objects.exists())
@@ -83,6 +86,7 @@ class ReceptionCreationTests(TestCase):
         self.request()
         self.assignment.revoked_at = timezone.now()
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.request()
 
@@ -113,6 +117,7 @@ class ReceptionCreationTests(TestCase):
         with self.assertRaises(PermissionDenied):
             self.request()
         self.assignment.branches.add(self.second)
+        import_employee_fixtures()
         now = timezone.now()
         participation = TreatmentParticipation.objects.create(patient=self.patient, member=self.member,
             branch=self.second, proposed_by=self.owner, state="active", proposed_at=now, accepted_at=now)

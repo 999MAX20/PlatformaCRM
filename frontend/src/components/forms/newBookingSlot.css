@@ -1,0 +1,76 @@
+.platforma-dialog-surface.bk-slot-dialog {
+  --pad: 20px;
+  --control: 36px;
+  max-width: min(510px, calc(100vw - 34px));
+  max-height: calc(100dvh - 24px);
+  border-radius: 16px;
+  font-size: 14px;
+  line-height: 20px;
+}
+.bk-slot-dialog > header, .bk-slot-dialog > footer {
+  padding: 6px var(--pad);
+  height: auto;
+  min-height: 48px;
+}
+.bk-slot-dialog > header h2 { font-size: 16px; font-weight: 700; line-height: 24px; }
+.bk-slot-dialog > header button { width: var(--control); min-height: var(--control); height: var(--control); }
+.bk-slot-dialog > footer { min-height: 52px; display: grid; align-items: center; }
+.bk-slot-dialog .bk-slot-body {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 13px;
+  padding: 18px var(--pad);
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.bk-slot-dialog small { color: var(--color-platforma-subtle); font-size: 12px; line-height: 17px; }
+.bk-slot-times, .bk-slot-pair {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 8px;
+}
+.bk-slot-times { grid-template-columns: minmax(0,1.15fr) repeat(2,minmax(0,1fr)); align-items: end; }
+.bk-slot-times [data-calendar-trigger] { width: 100%; }
+.bk-slot-dialog :is(.bk-slot-times,.bk-slot-pair) > * { min-width: 0; }
+.bk-slot-dialog :is(input:not([type=checkbox]), button.rounded-control, [role=combobox]) {
+  min-width: 0;
+  min-height: var(--control);
+  padding-block: 5px;
+}
+.bk-slot-dialog .bk-slot-times input { padding-inline: 6px; font-size: 13px; }
+.bk-slot-dialog [role=combobox] { padding-inline: 10px; gap: 6px; font-weight: 400; }
+.bk-slot-dialog .bk-slot-body > label:has(input[type=checkbox]) { min-height: 29px; }
+.bk-slot-dialog input[type=checkbox] { width: 15px; height: 15px; }
+.bk-slot-dialog .bk-slot-pair .mb-2:first-child,
+.bk-slot-dialog .bk-slot-times > div > span:first-child,
+.bk-slot-dialog .bk-slot-body label > span:first-child:not(:only-child) {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  margin-bottom: 4px;
+  color: var(--color-text-secondary);
+}
+.bk-slot-dialog :focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 1px; }
+@media (min-width:1200px) {
+  .bk-slot-dialog .bk-slot-body :is(input[type=time], [data-calendar-trigger], [role=combobox]) { min-height: 34px; }
+}
+@media (max-width:1199px) {
+  .platforma-dialog-surface.bk-slot-dialog { --pad: 16px; --control: 40px; }
+}
+@media (max-width:767px) {
+  .platforma-dialog-surface.bk-slot-dialog { --pad: 12px; --control: 44px; }
+  .bk-slot-dialog > header { align-items: flex-start; padding: 8px 5px 8px 12px; }
+  .bk-slot-dialog > header h2 { font-size: 15px; }
+  .bk-slot-dialog > footer { min-height: 60px; padding-bottom: max(6px, env(safe-area-inset-bottom)); }
+  .bk-slot-dialog > footer button.rounded-control { padding-inline: 10px; font-size: 13px; }
+  .bk-slot-dialog .bk-slot-body { padding-block: 12px; }
+  .bk-slot-times { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .bk-slot-times > :first-child { grid-column: 1 / -1; }
+  .bk-slot-dialog .bk-slot-times input { font-size: 14px; line-height: 18px; }
+  .bk-slot-dialog [role=combobox] { font-size: 16px; padding-inline: 8px; }
+  .bk-slot-dialog .bk-slot-body > label:has(input[type=checkbox]) { min-height: 44px; }
+}
+@media (max-width:379px) {
+  .bk-slot-pair { grid-template-columns: minmax(0,1fr); }
+  .bk-slot-dialog > footer button.rounded-control { padding-inline: 6px; }
+}

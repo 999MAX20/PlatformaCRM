@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 from django.test import TestCase, override_settings
 from rest_framework.exceptions import PermissionDenied
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.core.domain_errors import InvalidTransition
 from apps.scheduling.models import WorkingHours
 from .tests_patient_services import key
@@ -35,6 +36,7 @@ class ReceptionContactTests(TestCase):
         # The role must already exist when this fixed historical contact cycle starts.
         self.reception_assignment.granted_at = self.friday - timedelta(days=1)
         self.reception_assignment.save(update_fields=["granted_at"])
+        import_employee_fixtures()
         with patch("django.utils.timezone.now", return_value=self.friday):
             self.item, _ = self.contact()
         self.assertEqual(self.item.contact_due_at, datetime(2026, 11, 30, 18, tzinfo=timezone.utc))
@@ -65,14 +67,17 @@ class ReceptionContactTests(TestCase):
 
     def test_role_branch_revocation_and_audit_rollback(self):
         self.reception_assignment.branches.set([self.second])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied): self.contact()
         self.reception_assignment.branches.set([self.first])
+        import_employee_fixtures()
         with patch("apps.medical.reception_contacts.write_actor_audit_log", side_effect=RuntimeError("audit unavailable")):
             with self.assertRaises(RuntimeError): self.contact()
         self.assertEqual(ReceptionContactAttempt.objects.count(), 0)
         self.item.refresh_from_db(); self.assertEqual(self.item.revision, 2)
         self.reception_assignment.revoked_at = self.reception_assignment.granted_at + timedelta(seconds=1)
         self.reception_assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied): self.contact()
 
     def test_missing_schedule_and_successful_contact_never_fake_no_answer(self):
@@ -96,6 +101,7 @@ class ReceptionContactTests(TestCase):
         history = api.get(url.replace("contact/", "history/"), {"business_id": self.business.pk}).data["results"]
         self.assertEqual((history[0]["outcome"], history[0]["cycle"]), ("no_answer", 1))
         self.reception_assignment.branches.set([self.second])
+        import_employee_fixtures()
         self.assertEqual(api.post(url, payload, format="json", HTTP_IDEMPOTENCY_KEY="http-attempt").status_code, 403)
         api.force_authenticate(None)
         self.assertEqual(api.post(url, payload, format="json").status_code, 401)

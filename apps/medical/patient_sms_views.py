@@ -7,6 +7,7 @@ from rest_framework.views import APIView
 
 from apps.accounts.csrf import AuthCookieCsrfMixin
 from .file_audit import record_denied_file_access
+from .egov_signing import patient_egov_signing
 from .issuance_views import PrivateResponseMixin
 from .patient_sms_signing import confirm_patient_code, invite_patient, read_patient_invite, request_patient_sms, send_patient_link
 from .serializers import StrictSerializer
@@ -59,6 +60,7 @@ class PatientSmsSendLinkView(PrivateResponseMixin, APIView):
 
 
 class PatientSmsView(PrivateResponseMixin, AuthCookieCsrfMixin, APIView):
+    throttle_scope = "medical_patient_sms"
     authentication_classes = []
     permission_classes = [AllowAny]
 
@@ -85,5 +87,26 @@ class PatientSmsView(PrivateResponseMixin, AuthCookieCsrfMixin, APIView):
         response = HttpResponse(result, content_type="application/pdf")
         disposition = "attachment" if action == "download" else "inline"
         response["Content-Disposition"] = f'{disposition}; filename="document.pdf"'
+        response["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        return response
+
+
+class PatientEgovSigningView(PrivateResponseMixin, AuthCookieCsrfMixin, APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_scope = "medical_patient_egov"
+
+    def post(self, request, action):
+        if action not in {"status", "preview", "start"}:
+            raise NotFound()
+        serializer = PatientSmsIdentitySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        result = patient_egov_signing(**serializer.validated_data, action=action)
+        if result is None:
+            raise ValidationError({"iin": "The IIN does not match."})
+        if action != "preview":
+            return Response(result)
+        response = HttpResponse(result, content_type="application/pdf")
+        response["Content-Disposition"] = 'inline; filename="document.pdf"'
         response["Content-Security-Policy"] = "default-src 'none'; sandbox"
         return response

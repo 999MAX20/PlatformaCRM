@@ -10,6 +10,7 @@ from django.utils import timezone
 
 @transaction.atomic
 def prepare_completion(*, actual=False, follow_up=False, open_encounter=True):
+    from apps.medical.employee_test_data import import_employee_fixtures
     from apps.branches.models import Branch, BranchAccess
     from apps.businesses.models import Business, BusinessMember, BusinessCapability, BusinessRole, RolePermission
     from apps.clients.models import Client
@@ -30,7 +31,9 @@ def prepare_completion(*, actual=False, follow_up=False, open_encounter=True):
     for key in ("medical_records", "clients", "appointments"):
         BusinessCapability.objects.create(business=business, module_key=key, is_enabled=True)
     branch = Branch.objects.create(business=business, name="Synthetic completion branch", uses_business_defaults=actual)
-    member = BusinessMember.objects.create(business=business, user=doctor, role="specialist")
+    member = BusinessMember.objects.create(business=business, user=doctor, staff_position="doctor",
+        crm_access={"clients": {"view": "business"}, "appointments": dict.fromkeys(
+            ("view", "create", "update") if actual else ("view", "update"), "own")})
     BranchAccess.objects.create(member=member, all_branches=True)
     role = BusinessRole.objects.create(business=business, name="Synthetic clinician")
     assignment = MedicalRoleAssignment.objects.create(member=member, business_role=role, kind="doctor", granted_by=source.owner)
@@ -39,14 +42,9 @@ def prepare_completion(*, actual=False, follow_up=False, open_encounter=True):
         for action in ("view", "create", "update"):
             RolePermission.objects.create(business_role=role, resource=resource, action=action, scope="own", is_allowed=True)
     if actual:
-        booking_role = BusinessRole.objects.create(business=business, name="Synthetic actual visit creator")
-        member.business_role = booking_role
-        member.save(update_fields=["business_role"])
-        for resource, action, scope in [("clients", "view", "all"), ("appointments", "view", "own"),
-                ("appointments", "create", "own"), ("appointments", "update", "own")]:
-            RolePermission.objects.create(business_role=booking_role, resource=resource, action=action, scope=scope, is_allowed=True)
         for day in range(7):
             WorkingHours.objects.create(business=business, weekday=day, start_time=time(0), end_time=time(23, 59))
+    import_employee_fixtures()
     client = Client.objects.create(business=business, full_name=f"Synthetic completion patient {suffix}")
     patient = PatientProfile.objects.create(business=business, client=client, created_by=source.owner,
         identity_status="verified", verified_at=timezone.now(), verified_by=source.owner,

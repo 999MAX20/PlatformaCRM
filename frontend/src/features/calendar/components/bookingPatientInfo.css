@@ -1,0 +1,42 @@
+.bk-patient-info {
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.bk-patient-info > section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 9px;
+}
+.bk-info-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--edge);
+}
+.bk-info-item > div { min-width: 0; flex: 1 1 146px; }
+.bk-info-item > svg { flex: none; stroke-width: 1.8; color: var(--muted); }
+.bk-info-item strong { font-weight: 650; }
+.bk-info-item small { margin-top: 3px; }
+.bk-patient-info .bk-empty { padding-block: 15px; }
+.bk-patient-info dl > div {
+  display: flex;
+  gap: 20px;
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--edge);
+}
+.bk-patient-info dt { color: var(--muted); }
+.bk-patient-info dd { text-align: right; font-weight: 600; }
+.booking-dialog .bk-scroll .bk-patient-info > section > button.rounded-control {
+  justify-self: start;
+  border-radius: 10px;
+  padding-inline: 13px;
+  line-height: 1.35;
+}
+@media (max-width: 767px) {
+  .bk-info-item { gap: 6px; }
+  .booking-dialog .bk-scroll .bk-patient-info > section > button.rounded-control { padding-inline: 10px; }
+}

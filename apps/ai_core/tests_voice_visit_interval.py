@@ -11,7 +11,6 @@ from apps.branches.models import Branch, BranchAccess
 from apps.businesses.models import BusinessMember, BusinessRole
 from apps.businesses.profiles import create_profiled_business
 from apps.clients.models import Client
-from apps.medical.models import MedicalRoleAssignment
 from apps.scheduling.models import Appointment
 from apps.services.models import Service
 
@@ -28,13 +27,11 @@ class VoiceVisitIntervalTests(TestCase):
         self.reception = User.objects.create_user(username="interval-reception", email="interval-reception@example.test",
                                                  role=User.Roles.BUSINESS_OPERATOR)
         role = BusinessRole.objects.create(business=self.business, name="Reception")
-        member = BusinessMember.objects.create(business=self.business, user=self.reception, role="operator", business_role=role,
+        member = BusinessMember.objects.create(business=self.business, user=self.reception, role="operator", staff_position="administrator", business_role=role,
             crm_access={"ai_assistant": {"suggest": "business"}, "appointments": {"view": "business", "create": "business"},
                         "clients": {"view": "business"}})
         self.access = BranchAccess.objects.create(member=member)
         self.access.branches.add(self.branch)
-        assignment = MedicalRoleAssignment.objects.create(member=member, business_role=role, kind="reception", granted_by=owner)
-        assignment.branches.add(self.branch)
         self.thread = create_voice_conversation(business=self.business, user=self.reception)
         self.api = APIClient()
         self.api.force_authenticate(self.reception)

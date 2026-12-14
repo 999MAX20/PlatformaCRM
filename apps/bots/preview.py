@@ -8,12 +8,11 @@ from rest_framework.exceptions import APIException, PermissionDenied, Validation
 from apps.ai_core.ai_client import AIClientError
 from apps.bots.ai import suggest_bot_reply
 from apps.bots.automation_policy import verify_automatic_creation_consent
-from apps.bots.customer_facts import catalog_price_reply, priced_service
 from apps.bots.customer_handoff_offer import OFFER_CODES, medical_boundary, offer_response
-from apps.bots.customer_intent import customer_message_signal, neutral_reply, preceding_customer_text
-from apps.bots.customer_language import customer_reply_language
+from apps.bots.customer_intent import customer_message_signal, neutral_reply
 from apps.bots.customer_safety import admission_outcome
 from apps.bots.handoff_notice import handoff_notice_text
+from apps.bots.runtime_configuration import agent_runtime_fingerprint
 from apps.bots.lifecycle import get_bot_readiness
 from apps.bots.models import Bot, BotConversation, BotMessage
 from apps.bots.preview_booking import continue_preview_booking, create_preview_offer, read_preview_offer
@@ -74,7 +73,9 @@ def preview_agent_dialogue(*, bot, user, messages, booking_offer_token="", sessi
 
 def _evaluate(conversation, user, config, state, booking_token):
     if state.handoff:
-        return {"outcome": "paused", "decision": "skipped_handoff", "reason": "handoff", "handoff_required": True}
+        urgent = medical_boundary(conversation._preview_messages[-1]["text"]) == "medical_urgent"
+        return {"outcome": "paused", "decision": "skipped_handoff",
+                "reason": "medical_urgent" if urgent else "handoff", "handoff_required": True}
 
     processing = config.enabled and config.mode != "off"
     draft_sample = not processing and conversation.bot.status == Bot.Statuses.DRAFT
@@ -108,8 +109,15 @@ def _evaluate(conversation, user, config, state, booking_token):
         if consent == "handoff_declined":
             return _fixed_reply(conversation, config, consent, reason=consent)
         if consent:
-            return _handoff(conversation, config, "safety_handoff", consent)
+            return {**_handoff(conversation, config, "safety_handoff", consent), "source_reason": code}
 
+    from apps.conversations.booking_reply import interrupt_offer
+    offer = read_preview_offer(conversation, user, booking_token) if booking_token else None
+    interruption = interrupt_offer(latest, pending=bool(offer))
+    if interruption and (not booking_token or offer and offer.get("configuration") == agent_runtime_fingerprint(conversation)):
+        reason = "booking_declined" if interruption == "declined" else "booking_changed"
+        return {"decision": "intake_cancelled", "outcome": "booking_selection", "reason": reason,
+                "reply": safety_text(conversation, reason), "automatic_reply_enabled": config.auto_send_reply}
     if neutral := neutral_reply(latest):
         code, language = neutral
         return _fixed_reply(conversation, config, code, reason="social_reply", language=language)
@@ -117,7 +125,6 @@ def _evaluate(conversation, user, config, state, booking_token):
     is_whatsapp = conversation.channel == BotConversation.Channels.WHATSAPP
     # The signed booking token can represent new-booking intake. An existing
     # visit requires a verified Inbox identity, which this test customer has not supplied.
-    offer = read_preview_offer(conversation, user, booking_token) if booking_token else None
     collecting = bool(offer and offer.get("selected_slot"))
     if resource_is_enabled(conversation.business, Resources.APPOINTMENTS) and (
         appointment_request_kind(latest, allow_short=is_whatsapp and not collecting)
@@ -197,10 +204,7 @@ def _evaluate(conversation, user, config, state, booking_token):
                                       provider_state="unavailable") if failure.fixed_reply_code else None
         return {**(recovered or _failure(conversation, config, failure, stage="reply")), "simulated_actions": actions}
 
-    scheduling = reply_log.input_json.get("scheduling_context") or {}
-    previous_text = preceding_customer_text(message_context)
-    price = priced_service(latest, scheduling, previous_text=previous_text) if (reply_log.input_json.get("public_fact_selection")
-        and reply == catalog_price_reply(latest, scheduling, customer_reply_language(conversation), previous_text=previous_text)) else None
+    price = next((source for source in sources if source.get("fact") == "price"), None)
     missing_data = reply == safety_text(conversation, "missing_public_fact")
     offer = create_preview_offer(conversation, user, config, slots, reply) if slots and user and automatic else None
     return {
@@ -208,7 +212,7 @@ def _evaluate(conversation, user, config, state, booking_token):
         "outcome": "booking_offer" if offer else "missing_data" if missing_data else "reply",
         "decision": decision.status, "reason": decision.reason, "summary": decision.qualification.summary,
         "automatic_reply_enabled": automatic, "sources": sources, "simulated_actions": actions,
-        "price_source": {"id": price["id"], "label": price["name"]} if price and not missing_data else None,
+        "price_source": {"id": price["id"], "label": price["label"]} if price and not missing_data else None,
         "booking_offer": offer,
         "_handoff_offer": "missing_public_fact" if missing_data else None,
     }

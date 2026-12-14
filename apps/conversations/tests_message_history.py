@@ -4,6 +4,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.businesses.tests_crm_scopes import grant_fixture_access, sync_fixture_role
 from apps.accounts.models import User
 from apps.bots.models import Bot, BotConversation, BotMessage
 from apps.businesses.models import Business, BusinessMember, BusinessRole, RolePermission, Team, TeamMember
@@ -25,7 +26,7 @@ class MessageHistoryBoundaryTests(TestCase):
         for action, scope in (("view", "business"), ("create", "business"), ("update", "own")):
             RolePermission.objects.create(business_role=cls.role, resource="conversations", action=action, scope=scope)
         for user in (cls.actor, cls.peer):
-            BusinessMember.objects.create(business=cls.business, user=user, role="operator", business_role=cls.role)
+            grant_fixture_access(BusinessMember.objects.create(business=cls.business, user=user, role="operator", business_role=cls.role))
         cls.bot = Bot.objects.create(business=cls.business, name="Inbox")
         cls.own = BotConversation.objects.create(business=cls.business, bot=cls.bot, channel="website", assigned_to=cls.actor)
         cls.other = BotConversation.objects.create(business=cls.business, bot=cls.bot, channel="website", assigned_to=cls.peer)
@@ -57,6 +58,7 @@ class MessageHistoryBoundaryTests(TestCase):
 
     def test_own_message_reads_follow_conversation_scope(self):
         RolePermission.objects.filter(business_role=self.role, action="view").update(scope="own")
+        sync_fixture_role(self.role)
         self.api.force_authenticate(self.actor)
         response = self.api.get("/api/bot-messages/")
         self.assertEqual(response.status_code, 200, response.data)
@@ -114,14 +116,17 @@ class MessageHistoryBoundaryTests(TestCase):
             permission = RolePermission.objects.get(business_role=self.role, action=action)
             permission.is_allowed = False
             permission.save()
+            sync_fixture_role(self.role)
             response = self.api.post("/api/bot-messages/", payload, format="json")
             self.assertEqual(response.status_code, 403, response.data)
             permission.is_allowed = True
             permission.save()
+            sync_fixture_role(self.role)
         self.assertFalse(BotMessage.objects.filter(text="Denied").exists())
 
     def test_team_scope_uses_parent_for_list_detail_and_create(self):
         RolePermission.objects.filter(business_role=self.role, action__in=("view", "update")).update(scope="team")
+        sync_fixture_role(self.role)
         team = Team.objects.create(business=self.business, name="Team")
         for user in (self.actor, self.peer):
             TeamMember.objects.create(team=team, member=BusinessMember.objects.get(business=self.business, user=user))

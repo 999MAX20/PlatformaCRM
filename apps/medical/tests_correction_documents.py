@@ -4,6 +4,7 @@ from django.db import DatabaseError
 from django.test import TestCase, override_settings
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.branches.models import BranchAccess
 from apps.businesses.models import RolePermission
 from . import tests_document_template_source as fixtures
@@ -24,10 +25,12 @@ class CorrectionDocumentTests(TestCase):
         fixtures.DocumentTemplateSourceTests.setUpTestData.__func__(cls)
         head_assignment = MedicalRoleAssignment.objects.get(member__user=cls.head)
         head_assignment.branches.add(cls.first)
+        import_employee_fixtures()
         BranchAccess.objects.create(member=head_assignment.member, all_branches=True)
         for action in ("manage", "view"):
             RolePermission.objects.create(business_role=head_assignment.business_role, resource="medical_records",
                 action=action, scope="business")
+            import_employee_fixtures()
 
     def setUp(self):
         fixtures.DocumentTemplateSourceTests.setUp(self)
@@ -70,5 +73,6 @@ class CorrectionDocumentTests(TestCase):
             self.save()
         self.assertEqual(MedicalDocumentRevision.objects.count(), 1)
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.save()

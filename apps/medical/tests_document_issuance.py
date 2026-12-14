@@ -8,6 +8,7 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, Throttled
 from pypdf import PdfReader
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business, RolePermission
 from apps.core.domain_errors import InvalidTransition
 from apps.core.file_scanning import FileQuarantined
@@ -40,6 +41,7 @@ class DocumentIssuanceTests(TestCase):
     def setUp(self):
         fixtures.DocumentFinalizationTests.setUp(self)
         RolePermission.objects.create(business_role=self.role, resource="medical_documents", action="issue", scope="own")
+        import_employee_fixtures()
 
     def create(self, **changes):
         return create_document_grant(**(dict(actor=self.doctor, business_id=self.business.pk, patient_id=self.patient.pk,
@@ -146,11 +148,12 @@ class DocumentIssuanceTests(TestCase):
 
     def test_role_branch_tenant_and_disabled_real_use(self):
         other = Business.objects.create(owner=self.owner, name="Independent issuance clinic")
-        for changes in ({"actor": self.owner}, {"business_id": other.pk}, {"branch_id": self.second.pk}):
+        for changes in ({"actor": ungranted_employee(self.business)}, {"business_id": other.pk}, {"branch_id": self.second.pk}):
             with self.assertRaises(PermissionDenied): self.create(**changes)
         with override_settings(ENVIRONMENT="production"):
             with self.assertRaises(PermissionDenied): self.create()
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="issue").update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied): self.create()
 
     def test_activation_audit_failure_rolls_back_and_future_correction_stays_private(self):
@@ -286,6 +289,7 @@ class DocumentIssuanceTests(TestCase):
         assignment = MedicalRoleAssignment.objects.get(member__user=self.doctor, member__business=self.business)
         assignment.kind = "reception"; assignment.save(update_fields=["kind"])
         RolePermission.objects.filter(business_role=self.role).exclude(resource="medical_documents", action="issue").update(is_allowed=False)
+        import_employee_fixtures()
         staff = APIClient(); staff.force_authenticate(self.doctor)
         scope = dict(business_id=self.business.pk, branch_id=self.first.pk, client_id=self.patient.client_id)
         response = staff.get("/api/medical/document-grants/by-client/", scope)
@@ -301,6 +305,7 @@ class DocumentIssuanceTests(TestCase):
         self.assertEqual(len(first["grants"]), 20); self.assertEqual(len(second["grants"]), 2)
         self.assertFalse({row["id"] for row in first["grants"]} & {row["id"] for row in second["grants"]})
         RolePermission.objects.filter(business_role=self.role, action="issue").update(is_allowed=False)
+        import_employee_fixtures()
         self.assertEqual(staff.get("/api/medical/document-grants/by-client/", scope).status_code, 403)
 
     def test_pack_waits_for_every_exact_version_and_reissue_rollback_preserves_old(self):

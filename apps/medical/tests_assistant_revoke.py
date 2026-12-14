@@ -4,6 +4,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.core.domain_errors import InvalidTransition
 from apps.core.models import AuditLog
 from .assistant_invitations import revoke_appointment_assistant
@@ -41,19 +42,21 @@ class AssistantRevokeTests(TestCase):
     def test_head_revokes_accepted_without_erasing_acceptance(self):
         accepted, _ = self.accept()
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(kind="head")
+        import_employee_fixtures()
         item, _ = self.revoke(expected_revision=2)
         self.assertEqual(item.accepted_at, accepted.accepted_at)
         self.assertEqual(item.state, "revoked")
         with self.assertRaises(PermissionDenied):
             self.accept()
 
-    def test_owner_assistant_foreign_business_and_branch_are_denied(self):
-        for actor in (self.owner, self.assistant):
+    def test_ungranted_employee_assistant_foreign_business_and_branch_are_denied(self):
+        for actor in (ungranted_employee(self.business), self.assistant):
             with self.subTest(actor=actor.pk), self.assertRaises(PermissionDenied):
                 self.revoke(actor=actor)
         with self.assertRaises(PermissionDenied):
             self.revoke(business_id=self.business.pk + 1000)
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.revoke()
 
@@ -69,5 +72,6 @@ class AssistantRevokeTests(TestCase):
     def test_replay_rechecks_inviter_role(self):
         self.revoke()
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.revoke()

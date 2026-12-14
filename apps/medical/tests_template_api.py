@@ -5,6 +5,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business, BusinessMember, BusinessCapability, RolePermission
 from . import tests_template_services as fixtures
 from . import tests_patient_services as crypto_fixtures
@@ -48,10 +49,11 @@ class PersonalTemplateAPITests(TestCase):
         self.assertEqual(self.api.get(url, self.scope | {"patient_id": 1}).status_code, 400)
         other = Business.objects.create(owner=self.owner, name="Other", slug="fields-other")
         self.assertEqual(self.api.get(url, {"business_id": other.pk}).status_code, 403)
-        self.api.force_authenticate(self.owner)
+        self.api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(self.api.get(url, self.scope).status_code, 403)
         self.api.force_authenticate(self.doctor)
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="view").update(is_allowed=False)
+        import_employee_fixtures()
         denied = self.api.get(url, self.scope)
         self.assertEqual(denied.status_code, 403)
         self.private(denied)
@@ -70,16 +72,19 @@ class PersonalTemplateAPITests(TestCase):
         self.private(response)
         self.assertEqual(MedicalAuditEvent.objects.count(), audit_count)
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="update").delete()
+        import_employee_fixtures()
         self.assertFalse(self.api.get(url, self.scope).data["actions"]["update"])
         self.assignment.kind = "head"
         self.assignment.save(update_fields=["kind"])
+        import_employee_fixtures()
         self.assertEqual(self.api.get(url, self.scope).data["kind"], "head")
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="view").delete()
+        import_employee_fixtures()
         self.assertEqual(self.api.get(url, self.scope).status_code, 403)
 
-    def test_workspace_denies_owner_foreign_business_revocation_and_disabled_module(self):
+    def test_workspace_denies_ungranted_employee_foreign_business_revocation_and_disabled_module(self):
         url = self.url + "workspace-access/"
-        self.api.force_authenticate(self.owner)
+        self.api.force_authenticate(ungranted_employee(self.business))
         denied = self.api.get(url, self.scope)
         self.assertEqual(denied.status_code, 403)
         self.private(denied)
@@ -88,9 +93,11 @@ class PersonalTemplateAPITests(TestCase):
         self.assertEqual(self.api.get(url, {"business_id": other.pk}).status_code, 403)
         self.assignment.revoked_at = timezone.now()
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         self.assertEqual(self.api.get(url, self.scope).status_code, 403)
         self.assignment.revoked_at = None
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         BusinessCapability.objects.update_or_create(business=self.business,
             module_key="medical_records", defaults={"is_enabled": False})
         self.assertEqual(self.api.get(url, self.scope).status_code, 403)
@@ -157,6 +164,7 @@ class PersonalTemplateAPITests(TestCase):
         self.api.force_authenticate(self.doctor)
         self.assignment.revoked_at = timezone.now()
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         self.assertEqual(self.create().status_code, 403)
         self.assertEqual(self.api.get(self.url, self.scope).status_code, 403)
 

@@ -10,6 +10,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.accounts.mfa import issue_step_up_token
+from apps.branches.models import Branch, BranchAccess
 from apps.accounts.models import MfaDevice, User
 from apps.businesses.models import Business, BusinessMember, BusinessInvitation, BusinessRole, EmployeeAccessRepair
 from apps.core.models import AuditLog
@@ -142,6 +143,39 @@ class EmployeeAccessTests(EmployeeAccessFixture, TestCase):
         self.assertEqual(self.execute(id).status_code, 200)
         self.member.refresh_from_db(); self.assertTrue(self.member.is_active)
         self.assertEqual(self.member.business_role_id, self.role.pk)
+
+    def test_restore_needs_new_consent_after_position_or_colleague_change(self):
+        self.member.is_active = False
+        self.member.save()
+        for change in ({"staff_position": "doctor"}, {"colleague_access": [{"member_id": self.owner_member.pk, "appointments": True}]}):
+            with self.subTest(change=change):
+                request_id = self.prepare("restore").data["id"]
+                self.assertEqual(self.confirm(request_id).status_code, 200)
+                BusinessMember.objects.filter(pk=self.member.pk).update(**change)
+                self.assertEqual(self.execute(request_id).status_code, 409)
+                self.member.refresh_from_db()
+                self.assertFalse(self.member.is_active)
+
+    def test_restore_needs_new_consent_after_changing_assigned_branches(self):
+        self.member.is_active = False
+        self.member.save()
+        grant = BranchAccess.objects.create(member=self.member, all_branches=False)
+        grant.branches.add(Branch.objects.create(business=self.business, name="North"))
+        request_id = self.prepare("restore").data["id"]
+        self.assertEqual(self.confirm(request_id).status_code, 200)
+        grant.branches.add(Branch.objects.create(business=self.business, name="South"))
+        self.assertEqual(self.execute(request_id).status_code, 409)
+        self.member.refresh_from_db()
+        self.assertFalse(self.member.is_active)
+
+    def test_invitation_reissue_needs_new_consent_after_branch_change(self):
+        old = self.invitation.token
+        request_id = self.prepare("reissue").data["id"]
+        self.assertEqual(self.confirm(request_id).status_code, 200)
+        BusinessInvitation.objects.filter(pk=self.invitation.pk).update(branch_access={"all_branches": True, "branch_ids": []})
+        self.assertEqual(self.execute(request_id).status_code, 409)
+        self.invitation.refresh_from_db()
+        self.assertEqual(self.invitation.token, old)
 
     def test_support_cannot_prepare_an_obsolete_role_change(self):
         role = BusinessRole.objects.create(business=self.business, name="Manager", preset_key="manager")

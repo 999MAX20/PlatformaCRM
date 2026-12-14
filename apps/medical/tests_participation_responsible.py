@@ -6,6 +6,7 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business, BusinessMember, RolePermission
 from apps.core.domain_errors import InvalidTransition
 from . import tests_participation_closure as fixtures
@@ -34,6 +35,7 @@ class ParticipationResponsibleTests(TestCase):
     def test_active_member_selection_matches_closure_and_does_not_require_medical_role(self):
         item = self.active()
         MedicalRoleAssignment.objects.filter(pk=self.target_role.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         before = MedicalAuditEvent.objects.count()
         page = self.read(item)
         self.assertIn(self.target.pk, [row["member_id"] for row in page["results"]])
@@ -56,16 +58,18 @@ class ParticipationResponsibleTests(TestCase):
             type(self.recipient).objects.filter(pk=self.recipient.pk).update(**changes)
             self.assertNotIn(self.target.pk, [row["member_id"] for row in self.read(item)["results"]])
 
-    def test_owner_doctor_wrong_branch_and_revoked_head_are_denied(self):
+    def test_ungranted_employee_doctor_wrong_branch_and_revoked_head_are_denied(self):
         item = self.active()
-        for actor in (self.owner, self.recipient):
+        for actor in (ungranted_employee(self.business), self.recipient):
             with self.subTest(actor=actor.pk), self.assertRaises(PermissionDenied):
                 self.read(item, actor=actor)
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.read(item)
         self.assignment.branches.add(self.first)
         RolePermission.objects.filter(business_role=self.role, resource="medical_participation", action="manage").update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.read(item)
 

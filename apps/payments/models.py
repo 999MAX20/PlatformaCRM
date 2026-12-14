@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 from .bank_tariff_models import BankTariff, BankTariffDraft  # noqa: F401 — register tariff models
 from .cash_models import CashRegister, CashShift, CashShiftPayment  # noqa: F401 — register cash models
@@ -102,6 +103,23 @@ class VisitCalculation(models.Model):
         constraints = [models.CheckConstraint(condition=models.Q(total__gte=0), name="visit_calculation_total_nonnegative")]
 
 
+class VisitPriceCorrection(models.Model):
+    calculation = models.ForeignKey(VisitCalculation, on_delete=models.PROTECT, related_name="price_corrections")
+    previous_total = models.DecimalField(max_digits=14, decimal_places=2)
+    new_total = models.DecimalField(max_digits=14, decimal_places=2)
+    reason = models.CharField(max_length=500)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(new_total__gte=0, new_total__lt=models.F("previous_total")) & ~models.Q(reason=""),
+                name="visit_price_correction_reduces_total",
+            ),
+        ]
+
+
 class BookingPriceBasis(models.Model):
     appointment = models.OneToOneField("scheduling.Appointment", on_delete=models.PROTECT)
     service = models.ForeignKey("services.Service", on_delete=models.PROTECT)
@@ -122,6 +140,7 @@ class FinancialEvent(models.Model):
         BOOKED_CHARGE = "booked_charge", "Recognized booked visit price"
         PLAN_CHARGE = "plan_charge", "Recognized plan visit charge"
         PLAN_CHARGE_REVERSED = "plan_charge_reversal", "Reversed plan visit charge"
+        VISIT_PRICE_REDUCTION = "visit_price_reduction", "Reduced standalone visit charge"
         ALLOCATION = "allocation", "Applied advance"
         ALLOCATION_REVERSED = "allocation_reversal", "Reversed applied advance"
 
@@ -136,6 +155,7 @@ class FinancialEvent(models.Model):
     plan_terms = models.ForeignKey(PlanTerms, null=True, on_delete=models.PROTECT)
     encounter_version = models.ForeignKey("medical.MedicalEncounterRevision", null=True, on_delete=models.PROTECT)
     completion_correction = models.OneToOneField("PlanCompletionCorrection", null=True, on_delete=models.PROTECT)
+    visit_price_correction = models.OneToOneField(VisitPriceCorrection, null=True, on_delete=models.PROTECT)
     reverses_charge = models.OneToOneField("self", null=True, on_delete=models.PROTECT)
     kind = models.CharField(max_length=24, choices=Kinds.choices)
     amount = models.DecimalField(max_digits=14, decimal_places=2)
@@ -171,12 +191,19 @@ class FinancialEvent(models.Model):
                 | models.Q(kind="plan_charge_reversal", payment__isnull=True, calculation__isnull=True,
                            allocation__isnull=True, plan_step__isnull=True, completion_correction__isnull=False,
                            service_ended_at__isnull=False, amount__gte=0)
+                | models.Q(kind="visit_price_reduction", payment__isnull=True, calculation__isnull=True,
+                           allocation__isnull=True, plan_step__isnull=True, completion_correction__isnull=True,
+                           service_ended_at__isnull=False, amount__gt=0)
                 | models.Q(kind="expense", expense__isnull=False, branch__isnull=False, payment__isnull=True,
                            calculation__isnull=True, allocation__isnull=True, plan_step__isnull=True,
                            completion_correction__isnull=True, service_ended_at__isnull=True, amount__gt=0)
             )),
             models.CheckConstraint(name="finance_expense_matches_kind", condition=(
                 models.Q(kind="expense", expense__isnull=False) | (~models.Q(kind="expense") & models.Q(expense__isnull=True))
+            )),
+            models.CheckConstraint(name="finance_visit_reduction_matches_kind", condition=(
+                models.Q(kind="visit_price_reduction", visit_price_correction__isnull=False)
+                | (~models.Q(kind="visit_price_reduction") & models.Q(visit_price_correction__isnull=True))
             )),
             models.CheckConstraint(name="finance_plan_charge_details_match_kind", condition=(
                 models.Q(kind="plan_charge", plan_terms__isnull=False,

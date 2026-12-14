@@ -19,7 +19,8 @@ type VisitProps = { business: Id; appointment: Id; timezone?: string };
 type DraftState = { onDirtyChange: (dirty: boolean) => void; onPendingChange: (pending: boolean) => void };
 export type PickedStock = { material: StockMaterial; quantity: string; confirmedLot?: VisitReceiptLot }[];
 
-export function VisitStockPanel({ business, appointment, timezone, onDirtyChange, onPendingChange, showUnavailable = false, preparation, discardPreparation, onPreparationUsed }: VisitProps & DraftState & {
+export function VisitStockPanel({ business, appointment, timezone, onDirtyChange, onPendingChange, showUnavailable = false, hideEmpty, preparation, discardPreparation, onPreparationUsed }: VisitProps & DraftState & {
+  hideEmpty?: boolean;
   showUnavailable?: boolean; preparation?: { token: string; available: boolean; items: PickedStock; kit?: StockKitIdentity };
   discardPreparation?: ReactNode; onPreparationUsed?: () => void;
 }) {
@@ -32,6 +33,8 @@ export function VisitStockPanel({ business, appointment, timezone, onDirtyChange
   const status = query.error && normalizeAppError(query.error).status;
   if (status === 403 || status === 404) return showUnavailable
     ? <ErrorState inFlow error={query.error} onReadRetry={() => query.refetch()} /> : null;
+  if (hideEmpty && !query.error && query.data && !query.data.can_consume && !query.data.items.length &&
+    !preparation && !editor && !returning && cursors.length === 1) return null;
   return <section className="entity-page-section space-y-3">
     <header className="flex flex-wrap items-center justify-between gap-2"><h2>{t("stock.used")}</h2>
       {query.data?.can_consume && <div className="flex flex-wrap gap-2">
@@ -99,7 +102,7 @@ export function VisitStockPicker({ business, scope, picked, onChange, disabled =
   const query = useQuery({ queryKey: ["stock", "visit-picker", business, scope, search, cursor], retry: false,
     queryFn: ({ signal }) => "appointment" in scope ? stockApi.available(business, scope.appointment, search, cursor, signal)
       : stockApi.list(business, scope.branch, search, "", cursor, signal) });
-  return <>
+  const catalog = <>
     <Input label={t("stock.search")} maxLength={128} value={term} disabled={disabled} onChange={event => { setTerm(event.target.value); setCursors([0]); }} />
     {query.isPending ? <LoadingState /> : query.error ? <ErrorState error={query.error} onReadRetry={() => query.refetch()} /> : <>
       <div className="max-h-48 space-y-1 overflow-auto">
@@ -112,6 +115,8 @@ export function VisitStockPicker({ business, scope, picked, onChange, disabled =
       {!query.data?.items.length && <p className="text-sm text-platforma-subtle">{t("stock.noAvailable")}</p>}
       <CursorButtons cursors={cursors} next={query.data?.next ?? null} previousPage={() => setCursors(current => current.slice(0, -1))} nextPage={cursor => setCursors(current => [...current, cursor])} />
     </>}
+  </>;
+  const lines = <>
     {picked.map(({ material, quantity, confirmedLot }) => <div key={material.id} className="flex items-end gap-2">
       <div className="min-w-0 flex-1 space-y-2">
         {material.requires_receipt_lot && "appointment" in scope && <VisitReceiptLotPicker
@@ -125,9 +130,16 @@ export function VisitStockPicker({ business, scope, picked, onChange, disabled =
       <Button type="button" variant="ghost" disabled={disabled} aria-label={`${t("stock.removeLine")} · ${material.name}`} onClick={() => onChange(picked.filter(item => item.material.id !== material.id))}><X size={18} aria-hidden /></Button>
     </div>)}
   </>;
+  if ("appointment" in scope) return <>{catalog}{lines}</>;
+  return <div className="bk-dual bk-stock">
+    <section className="space-y-2"><h3>{t("booking.materialsCatalog")}</h3>{catalog}</section>
+    <section className="space-y-2"><h3>{t("booking.selectedMaterials")} · {picked.length}</h3>
+      {picked.length ? lines : <p className="bk-empty">{t("booking.noMaterials")}</p>}
+    </section>
+  </div>;
 }
 
-function VisitReceiptLotPicker({ business, appointment, material, selection, disabled, select }: {
+export function VisitReceiptLotPicker({ business, appointment, material, selection, disabled, select }: {
   business: Id; appointment: Id; material: StockMaterial; selection?: VisitReceiptLot; disabled: boolean;
   select: (lot: VisitReceiptLot | undefined) => void;
 }) {

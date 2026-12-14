@@ -130,7 +130,7 @@ def _prepare_document_draft(*, actor, business_id, patient_id, version_id, langu
                 except (DocumentRenderUnavailable, DocumentLogoUnavailable):
                     raise DocumentPDFUnavailable() from None
                 item = store_document_artifact(context.version, actor=actor, body=body, format=format,
-                    language=language, renderer=f"{rendition}-{format}-v1", logo=logo,
+                    language=language, renderer=f"{rendition}-{format}-v{2 if data.layout else 1}", logo=logo,
                     rendition=rendition, stored=stored)
             write_patient_audit(actor=actor, business=context.business, patient=context.patient, action="read",
                 document_version=context.version, correction_access=context.correction)
@@ -188,8 +188,8 @@ def _read_document_draft(*, actor, business_id, patient_id, version_id, language
     try:
         with transaction.atomic(durable=True):
             action = "view" if purpose == "preview" else "export"
-            if purpose == "print" and not signed:
-                action = "print"
+            if purpose == "print":
+                action = "print_final" if signed else "print"
             context = document_artifact_access(actor=actor, business_id=business_id, patient_id=patient_id,
                 version_id=version_id, action=action, **basis)
             if format == "docx":

@@ -6,6 +6,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business, BusinessMember, BusinessRole, RolePermission
 from apps.core.idempotency import CRMCommandConflict
 from apps.core.domain_errors import InvalidTransition
@@ -35,9 +36,11 @@ class DocumentTemplateSourceTests(TestCase):
         )
         role = BusinessRole.objects.create(business=cls.business, name="Source reviewer")
         MedicalRoleAssignment.objects.create(member=member, business_role=role, kind="head", granted_by=cls.owner)
+        import_employee_fixtures()
         for action in ("view", "create", "update", "approve"):
             RolePermission.objects.create(business_role=role, resource="medical_documents", action=action,
                                           scope="business", is_allowed=True)
+            import_employee_fixtures()
 
     def setUp(self):
         fixtures.DocumentServiceTests.setUp(self)
@@ -232,6 +235,7 @@ class DocumentTemplateSourceTests(TestCase):
             self.save(actor=self.owner)
         self.save()
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.save()
 

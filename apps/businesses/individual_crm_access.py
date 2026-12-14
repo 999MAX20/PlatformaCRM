@@ -12,6 +12,9 @@ from apps.core.domain_errors import InvalidTransition
 from apps.core.models import AuditLog
 from .access import CLINIC_SETTINGS_RESOURCES, DENTAL_DETAIL_PARENTS, PERMISSION_CATALOG
 from .colleague_access import ColleagueAccessField, validate_colleague_access
+from .dental_access import (
+    BRANCH_LIMIT, CLINICAL_ACTIONS, can_read_colleague_charts, position_for, validate_dental_grants, without_position_grants,
+)
 from .models import Business, BusinessMember, RolePermission, StaffPosition
 
 
@@ -24,7 +27,8 @@ class EmployeeAccessCell(serializers.Serializer):
 def validate_access_cells(cells):
     pairs = {(cell["resource"], cell["action"]) for cell in cells}
     if len(pairs) != len(cells) or any(
-        action not in PERMISSION_CATALOG.get(resource, ()) and (resource, action) not in DENTAL_DETAIL_PARENTS
+        action not in PERMISSION_CATALOG.get(resource, ()) and action not in CLINICAL_ACTIONS.get(resource, ())
+        and (resource, action) not in DENTAL_DETAIL_PARENTS
         for resource, action in pairs
     ):
         raise serializers.ValidationError("Use distinct actions from the CRM permission catalog.")
@@ -53,7 +57,7 @@ def with_access_cells(current, cells):
 
 
 def access_cells(grants):
-    for resource, actions in PERMISSION_CATALOG.items():
+    for resource, actions in {**PERMISSION_CATALOG, **CLINICAL_ACTIONS}.items():
         for action in actions:
             if scope := grants.get(resource, {}).get(action):
                 yield {"resource": resource, "action": action, "scope": scope}
@@ -67,18 +71,20 @@ class EmployeeAccessChange(serializers.Serializer):
     cells = EmployeeAccessCell(many=True, max_length=200, default=list)
     staff_position = serializers.ChoiceField(choices=StaffPosition.choices, required=False, allow_blank=True)
     colleague_access = ColleagueAccessField(required=False)
+    use_employee_branches = serializers.BooleanField(required=False, default=False)
 
     def validate_cells(self, cells):
         return validate_access_cells(cells)
 
     def validate(self, attrs):
-        if not attrs["cells"] and not {"staff_position", "colleague_access"}.intersection(attrs):
+        if not attrs["cells"] and not attrs["use_employee_branches"] and not {"staff_position", "colleague_access"}.intersection(attrs):
             raise serializers.ValidationError("Supply permissions or a staff position.")
         return attrs
 
 
 @transaction.atomic
-def change_employee_access(request, member, *, expected_updated_at, cells, staff_position=None, colleague_access=None):
+def change_employee_access(request, member, *, expected_updated_at, cells, staff_position=None,
+                           colleague_access=None, use_employee_branches=False):
     business = Business.objects.select_for_update().get(pk=member.business_id)
     member = BusinessMember.objects.select_for_update().get(pk=member.pk, business=business)
     if (business.owner_id != request.user.pk or request.user.is_platform_user
@@ -86,10 +92,29 @@ def change_employee_access(request, member, *, expected_updated_at, cells, staff
         raise PermissionDenied()
     if member.updated_at != expected_updated_at:
         raise InvalidTransition("Employee access has changed. Reload it before saving.")
-    grants = with_access_cells(member.crm_access, cells)
-    position = member.staff_position if staff_position is None else staff_position
+    old_position = position_for(member)
+    position = old_position if staff_position is None else staff_position
+    base = member.crm_access if old_position == position else without_position_grants(member.crm_access)
+    if position == StaffPosition.ACCOUNTANT and business.business_type == Business.BusinessTypes.DENTISTRY:
+        base = {k: v for k, v in base.items() if k in {BRANCH_LIMIT, "cash_accounting_reports"}}
+        if colleague_access is None:
+            colleague_access = []
+    grants = with_access_cells(base, cells)
+    if use_employee_branches:
+        grants.pop(BRANCH_LIMIT, None)
+    validate_dental_grants(business, position, grants, colleague_access, previous=base,
+                           previous_colleagues=member.colleague_access if position == old_position else ())
+    cleared = [cell for cell in access_cells(member.crm_access) if cell["action"] not in base.get(cell["resource"], {})]
     if colleague_access is not None:
         validate_colleague_access(business, colleague_access, employee_id=member.pk)
+    elif member.colleague_access and (position != old_position or
+            can_read_colleague_charts(position, grants) != can_read_colleague_charts(old_position, member.crm_access)):
+        # Changing the job or the base permission must never activate a dormant chart selection.
+        # Other colleague sections are independent. Keep existing selections even for inactive colleagues.
+        colleague_access = [
+            dict(row, medical_records=False) if row.get("medical_records") else row
+            for row in member.colleague_access if row.get("appointments") or row.get("payments")
+        ]
     colleagues_changed = colleague_access is not None and colleague_access != member.colleague_access
     if grants == member.crm_access and position == member.staff_position and not colleagues_changed:
         return member
@@ -105,6 +130,8 @@ def change_employee_access(request, member, *, expected_updated_at, cells, staff
     write_audit_log(request, AuditLog.Actions.UPDATE, member, business=business, metadata={
         "operation": "employee_access",
         "cells": cells,
+        **({"cleared_on_position_change": cleared} if cleared else {}),
+        **({"use_employee_branches": True} if use_employee_branches else {}),
         **({"colleague_access": colleague_access} if colleagues_changed else {}),
         **({"staff_position": {"from": previous_position, "to": position}} if position != previous_position else {}),
     })

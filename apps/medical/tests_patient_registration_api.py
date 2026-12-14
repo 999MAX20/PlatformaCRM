@@ -4,6 +4,7 @@ from django.db import DatabaseError
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.clients.models import Client
 from apps.medical.models import MedicalAuditEvent, PatientProfile
 from . import tests_patient_registration as registration_fixtures
@@ -59,21 +60,23 @@ class PatientRegistrationAPITests(TestCase):
         self.assertFalse(PatientRepresentative.objects.filter(patient=patient).exists())
         self.assertNotIn(details["mother_phone"], str(response.data))
 
-    def test_demo_head_can_register_only_with_targeted_local_grant(self):
+    def test_demo_target_cannot_grant_reception_workflow_to_supervising_doctor(self):
         self.assignment.kind = "head"
         self.assignment.save(update_fields=["kind"])
+        import_employee_fixtures()
         with self.settings(DEV_FULL_ACCESS_BUSINESS=self.business.slug, DEV_FULL_ACCESS_MEMBER_ID=0):
             self.assertEqual(self.register().status_code, 403)
         with self.settings(DEV_FULL_ACCESS_BUSINESS=self.business.slug, DEV_FULL_ACCESS_MEMBER_ID=self.member.pk):
             response = self.register()
-            self.assertEqual(response.status_code, 201, response.data)
+            self.assertEqual(response.status_code, 403, response.data)
 
     def test_medical_and_core_role_denial_record_no_person_data(self):
-        self.api.force_authenticate(self.owner)
+        self.api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(self.register().status_code, 403)
-        self.assertTrue(MedicalAuditEvent.objects.filter(actor=self.owner, patient__isnull=True, action="access_denied").exists())
+        self.assertTrue(MedicalAuditEvent.objects.filter(actor=ungranted_employee(self.business), patient__isnull=True, action="access_denied").exists())
         self.api.force_authenticate(self.reception)
-        self.member.crm_access = {"clients": {"view": "business"}}
+        self.member.refresh_from_db(fields=["crm_access"])
+        self.member.crm_access |= {"clients": {"view": "business"}}
         self.member.save(update_fields=["crm_access"])
         self.assertEqual(self.register().status_code, 403)
 

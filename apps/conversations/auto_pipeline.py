@@ -74,6 +74,7 @@ class AutoPipelineDecision:
     booking: BookingResult | None = None
     runtime_fingerprint: str = ""
     fixed_reply_code: str = ""
+    source_reason: str = ""
     provider_failure: dict[str, str] | None = None
 
 
@@ -125,6 +126,17 @@ def _evaluate_auto_pipeline(*, conversation: BotConversation, message: BotMessag
     contact_intake_enabled = contact_intake_is_enabled(conversation, config)
     state_decision = _guard_conversation_state(conversation)
     if state_decision is not None:
+        if state_decision.status in {"skipped_handoff", "skipped_bot_paused"}:
+            # A paused conversation can alert staff, but cannot send an AI notice.
+            from apps.bots.customer_handoff_offer import medical_boundary
+            from apps.bots.customer_safety import safety_handoff
+            envelope = (message.payload_json or {}).get("booking_contact_encrypted")
+            current_text = open_intake_message(conversation, envelope) if envelope and contact_pending else message.text
+            if medical_boundary(current_text) == "medical_urgent":
+                if contact_pending:
+                    _discard_contact_intake(conversation)
+                safety_handoff(conversation, "medical_urgent")
+                state_decision.reason = "medical_urgent"
         state_decision.confirmation_policy = _confirmation_policy(config)
         _save_auto_pipeline_decision(conversation, message, config, state_decision)
         _write_decision_event(conversation, state_decision)
@@ -135,7 +147,7 @@ def _evaluate_auto_pipeline(*, conversation: BotConversation, message: BotMessag
     from apps.bots.customer_intent import customer_message_signal, neutral_reply, turn_messages
     from apps.bots.safety_content import obvious_risk
     envelope = (message.payload_json or {}).get("booking_contact_encrypted")
-    if envelope and contact_pending and contact_intake_enabled:
+    if envelope and contact_pending:
         message = copy(message)
         message.text = open_intake_message(conversation, envelope)
     turns = turn_messages(conversation, message)
@@ -163,9 +175,16 @@ def _evaluate_auto_pipeline(*, conversation: BotConversation, message: BotMessag
     safety_reason, ignored = admission_outcome(safety_reason, [signal for _, _, signal in signals])
     if medical == "medical_urgent":
         safety_reason, ignored = medical, ""
+        if envelope:
+            # The private inbound stored in Inbox is a placeholder. Keep only its language.
+            from apps.bots.customer_language import language_signal, remember_customer_language
+            remember_customer_language(conversation, [{"direction": "inbound", "id": message.pk, "text": message.text}],
+                                       language_signal(message.text))
     if ignored:
         return _ignore_customer_message(conversation, message, config, ignored, off_topic_ids=off_topic_ids)
     if safety_reason:
+        if contact_pending and safety_reason != "duplicate_text":
+            _discard_contact_intake(conversation)
         decision = AutoPipelineDecision(status="skipped_duplicate_text" if safety_reason == "duplicate_text" else "safety_handoff", reason=safety_reason)
         if safety_reason != "duplicate_text":
             safety_handoff(conversation, safety_reason)
@@ -173,14 +192,36 @@ def _evaluate_auto_pipeline(*, conversation: BotConversation, message: BotMessag
         return decision
     if off_topic_ids:
         _note_off_topic_messages(conversation, off_topic_ids)
-    consent = preceding_offer_response(conversation, message, fingerprint=fingerprint) if len(texts) == 1 else ""
+    consent, offered = preceding_offer_response(conversation, message, fingerprint=fingerprint) if len(texts) == 1 else ("", "")
     if medical or consent:
         decision = AutoPipelineDecision(status="qualified_only", reason=medical or consent, runtime_fingerprint=fingerprint)
         if consent in OFFER_CONSENT.values():
             decision.status = "safety_handoff"
-            safety_handoff(conversation, consent)
+            decision.source_reason = offered
+            safety_handoff(conversation, consent, source=offered)
         else:
             _send_fixed_customer_reply(conversation, message, config, decision, decision.reason)
+        _save_auto_pipeline_decision(conversation, message, config, decision)
+        _write_decision_event(conversation, decision)
+        return decision
+    from apps.conversations.booking_reply import interrupt_offer
+    offer = (conversation.metadata_json or {}).get("auto_booking") or {}
+    has_offer = bool(offer.get("offered_slots") and offer.get("runtime_fingerprint") == fingerprint)
+    interruption = interrupt_offer(message.text, pending=contact_pending or has_offer)
+    stale = bool(contact_pending or envelope) and (
+        not contact_pending or not contact_intake_enabled or offer.get("runtime_fingerprint") != fingerprint
+    )
+    if stale or interruption:
+        if contact_pending or offer.get("offered_slots"):
+            _discard_contact_intake(conversation)
+        reason = "booking_expired" if stale else "booking_declined" if interruption == "declined" else "booking_changed"
+        decision = AutoPipelineDecision(status="selection_expired" if stale else "intake_cancelled",
+                                        reason=reason, runtime_fingerprint=fingerprint)
+        if config.auto_send_reply:
+            _send_fixed_customer_reply(conversation, message, config, decision, reason)
+        if stale and not decision.reply_message:
+            decision.status = "needs_review"
+            handoff_conversation(conversation, reason=APPOINTMENT_CONFIRM_STAFF)
         _save_auto_pipeline_decision(conversation, message, config, decision)
         _write_decision_event(conversation, decision)
         return decision
@@ -211,10 +252,6 @@ def _evaluate_auto_pipeline(*, conversation: BotConversation, message: BotMessag
         _save_auto_pipeline_decision(conversation, message, config, decision)
         _write_decision_event(conversation, decision)
         return decision
-    if (contact_pending or envelope) and (not contact_pending or not contact_intake_enabled):
-        if contact_pending:
-            _discard_contact_intake(conversation)
-        return AutoPipelineDecision(status="skipped_configuration_changed", reason="Booking intake is no longer enabled.")
     selected_offer = config.mode == "customer_actions" and config.create_appointment and _select_offered_slot(
         conversation=conversation, text=message.text,
     )
@@ -474,6 +511,8 @@ def _discard_contact_intake(conversation):
     metadata = dict(conversation.metadata_json or {})
     booking = dict(metadata.get("auto_booking") or {})
     booking.update(status="intake_stopped", offered_slots=[])
+    for field in ("selected_slot", "runtime_fingerprint", "offer_message_id", "offered_at"):
+        booking.pop(field, None)
     metadata["auto_booking"] = booking
     conversation.metadata_json = metadata
     conversation.save(update_fields=["metadata_json", "updated_at"])
@@ -606,6 +645,12 @@ def resolve_qualified_turn(conversation, config, qualification, log, texts):
     )
     boundary = boundary or qualification_boundary(qualification)
     log_id = log.id if log else None
+    from apps.bots.readiness import automatic_booking_unavailable
+    if (config.mode == "customer_actions" and boundary in (None, "", "booking_availability")
+            and qualification.request_kind == "business" and qualification.intent == "appointment_request"
+            and (not config.create_appointment or automatic_booking_unavailable(conversation, config))):
+        return AutoPipelineDecision(status="qualified_only", reason="booking_staff_offer", qualification=qualification,
+                                    ai_log_id=log_id, fixed_reply_code="booking_staff_offer")
     if boundary:
         fixed = {"clarify_request": "clarify_request", "social_reply": "greeting", "medical_offer": "medical_offer"}.get(boundary, "")
         status = "qualified_only" if fixed or boundary in REPLY_ONLY_REASONS | {
@@ -613,10 +658,6 @@ def resolve_qualified_turn(conversation, config, qualification, log, texts):
         } else "safety_handoff"
         return AutoPipelineDecision(status=status, reason=boundary, qualification=qualification,
                                     ai_log_id=log_id, fixed_reply_code=fixed)
-    if (config.mode == "customer_actions" and not config.create_appointment
-            and qualification.request_kind == "business" and qualification.intent == "appointment_request"):
-        return AutoPipelineDecision(status="qualified_only", reason="booking_staff_offer", qualification=qualification,
-                                    ai_log_id=log_id, fixed_reply_code="booking_staff_offer")
     decision = decide_qualified_pipeline(config=config, qualification=qualification, ai_log_id=log_id)
     decision.confirmation_policy = _confirmation_policy(config)
     if decision.status in {"needs_review", "blocked_low_confidence", "blocked_risky_intent", "blocked_fallback"}:
@@ -703,6 +744,7 @@ def _save_auto_pipeline_decision(conversation: BotConversation, message: BotMess
     metadata[AUTO_PIPELINE_META_KEY] = {
         "status": decision.status,
         "reason": decision.reason,
+        **({"source_reason": decision.source_reason} if decision.source_reason else {}),
         "mode": config.mode,
         "confirmation_policy": decision.confirmation_policy or _confirmation_policy(config),
         "message_id": message.id,
@@ -729,6 +771,7 @@ def _write_decision_event(conversation: BotConversation, decision: AutoPipelineD
             "conversation_id": conversation.id,
             "status": decision.status,
             "reason": decision.reason,
+            **({"source_reason": decision.source_reason} if decision.source_reason else {}),
             "confirmation_policy": decision.confirmation_policy,
             "qualification": decision.qualification.to_dict() if decision.qualification else None,
             "ai_log_id": decision.ai_log_id,
@@ -806,7 +849,7 @@ def _send_auto_reply(*, conversation: BotConversation, config: AutoPipelineConfi
             decision.reply_error = "Automatic reply stopped because agent configuration changed."
             return
         conversation.refresh_from_db()
-        result, log, _message_context, _sources = suggest_bot_reply(conversation=conversation, user=None, auto_mode=True, qualification=decision.qualification)
+        result, log, _message_context, sources = suggest_bot_reply(conversation=conversation, user=None, auto_mode=True, qualification=decision.qualification)
         if conversation_ai_block_reason(conversation) or not is_current_inbound(conversation):
             decision.reply_error = "Automatic reply stopped because AI is no longer eligible."
             return
@@ -822,6 +865,12 @@ def _send_auto_reply(*, conversation: BotConversation, config: AutoPipelineConfi
         message = _send_customer_reply(conversation, text, fingerprint=fingerprint,
                                        inbound_id=binding["message_id"] if binding else None, code=code)
         payload = dict(message.payload_json or {})
+        facts = [source for source in sources if source.get("fact")]
+        if facts:
+            payload["fact_sources"] = facts
+            price = next((item for item in facts if item["fact"] == "price"), None)
+            if price:
+                payload["price_source"] = {"id": price["id"], "label": price["label"]}
         payload.update(
             {
                 "auto_crm_pipeline": True,

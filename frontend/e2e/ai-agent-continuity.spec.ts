@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { crmSession } from "./support/crm-workspace";
+import { cleanupCreatedAgents, crmSession, setAgentLanguage } from "./support/agent-session";
 import type { Bot } from "../src/types";
 
 test.beforeEach(() => {
@@ -26,7 +26,7 @@ test("conversation persists, failed send preserves its key, reset and archive re
     else { acceptedKey = key; await route.continue(); }
   });
   await panel.getByRole("button", { name: "Отправить", exact: true }).click();
-  await expect(panel.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Не удалось получить ответ" })).toBeVisible();
   await expect(input).toHaveValue("Какие задачи доступны сейчас?");
   await panel.getByRole("button", { name: "Повторить", exact: true }).click();
   await expect(input).toHaveValue("");
@@ -48,7 +48,7 @@ test("conversation persists, failed send preserves its key, reset and archive re
   await page.getByRole("dialog", { name: "Восстановить", exact: true }).getByRole("button", { name: "Подтвердить", exact: true }).click();
   await expect(input).toBeVisible();
   for (const [locale, label] of [["ru", "Диалог с агентом"], ["kk", "Агентпен диалог"], ["en", "Agent conversation"]]) {
-    await page.evaluate(value => localStorage.setItem("ai_smb_language", value), locale);
+    await setAgentLanguage(page, session, locale);
     await page.reload();
     const current = page.getByRole("region", { name: label, exact: true });
     await expect(current.getByRole("textbox")).toBeVisible();
@@ -100,3 +100,5 @@ test("reviewed action UI supports explicit confirmation, interrupted progress an
   expect(confirmations).toBe(1); expect(retries).toBe(1);
   await page.screenshot({ path: info.outputPath("action-progress.png"), fullPage: true });
 });
+
+cleanupCreatedAgents();

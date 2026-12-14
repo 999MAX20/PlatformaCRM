@@ -4,6 +4,7 @@ from django.test import TestCase, override_settings
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business, RolePermission
 from apps.core.domain_errors import InvalidTransition
 from apps.core.models import FileAttachment
@@ -42,6 +43,7 @@ class SigningSessionTests(TestCase):
         FileAttachment.objects.filter(pk=self.artifact.attachment_id).update(scan_status="clean", scan_sha256=self.artifact.sha256)
         RolePermission.objects.create(business_role=self.head_assignment.business_role, resource="medical_documents",
             action="sign", scope="business", is_allowed=True)
+        import_employee_fixtures()
 
     def start(self, **changes):
         return start_synthetic_signing(**(dict(actor=self.doctor, business_id=self.business.pk,
@@ -85,6 +87,7 @@ class SigningSessionTests(TestCase):
         with self.assertRaises((PermissionDenied, NotFound)):
             self.advance(session, business_id=other.pk)
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="sign").update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.advance(session)
         self.assertEqual(session.events.count(), 1)
@@ -158,6 +161,13 @@ class SigningSessionTests(TestCase):
         self.assertEqual(response.data["revision"], 2)
         self.assertEqual(api.post(root + "advance-signing/", scope | {"session_id": "bad", "expected_revision": 2, "action": "sign"}, format="json").status_code, 400)
         api.force_authenticate(self.owner)
+        self.assertEqual(api.get(root + "signing/", scope | {"language": "ru"}).status_code, 200)
+        signed_view = api.get(root + "signing-pdf/", scope | {"artifact_id": self.artifact.pk})
+        self.assertEqual(signed_view.status_code, 200)
+        self.assertEqual(hashlib.sha256(signed_view.content).hexdigest(), self.artifact.sha256)
+        api.force_authenticate(self.doctor)
+        from apps.businesses.models import BusinessMember
+        BusinessMember.objects.filter(pk=self.member.pk).update(crm_access={})
         self.assertEqual(api.get(root + "signing/", scope | {"language": "ru"}).status_code, 403)
         self.assertEqual(api.get(root + "signing-pdf/", scope | {"artifact_id": self.artifact.pk}).status_code, 403)
 

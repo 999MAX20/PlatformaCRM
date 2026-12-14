@@ -43,6 +43,46 @@ class InboundBatchTests(TestCase):
     def due(self):
         InboundMessageBatch.objects.filter(conversation=self.conversation).update(due_at=timezone.now() - timedelta(seconds=1))
 
+    def interrupted_turn(self):
+        inbound = self.enqueue("Booking question")
+        self.due()
+        with patch("apps.conversations.auto_pipeline._run_auto_pipeline", side_effect=SystemExit(23)):
+            with self.assertRaises(SystemExit):
+                process_batch(self.conversation.pk)
+        self.assertFalse(InboundMessageBatch.objects.get(conversation=self.conversation).pending)
+        AgentTurn.objects.update(updated_at=timezone.now() - timedelta(hours=1))
+        return inbound
+
+    def test_interrupt_without_pending_batch_is_handed_off_once(self):
+        from apps.notifications.models import Notification
+
+        self.interrupted_turn()
+        for _ in range(2):
+            process_due_batches()
+            self.conversation.refresh_from_db()
+            self.assertTrue(self.conversation.handoff_required)
+            self.assertFalse(self.conversation.bot_enabled)
+            self.assertEqual(AgentTurn.objects.get().error_code, "inbox_recovery_required")
+            self.assertEqual(Notification.objects.filter(business=self.business).count(), 1)
+            self.assertFalse(self.conversation.messages.filter(direction="outbound").exists())
+
+    def test_recovery_respects_staff_reply_after_interrupt(self):
+        self.interrupted_turn()
+        BotMessage.objects.create(conversation=self.conversation, direction="outbound", sender_type="manager",
+                                  text="Received", status="sent")
+        process_due_batches()
+        self.conversation.refresh_from_db()
+        self.assertFalse(self.conversation.handoff_required)
+        self.assertEqual(AgentTurn.objects.get().error_code, "inbox_already_answered")
+
+    def test_recovery_does_not_pause_a_newer_inquiry(self):
+        self.interrupted_turn()
+        self.message("New request")
+        process_due_batches()
+        self.conversation.refresh_from_db()
+        self.assertFalse(self.conversation.handoff_required)
+        self.assertEqual(AgentTurn.objects.get().error_code, "inbox_superseded")
+
     def test_burst_runs_once_with_combined_context_and_preserved_raw_history(self):
         first = self.enqueue("How much")
         last = self.enqueue("is a consultation?")

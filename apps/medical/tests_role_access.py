@@ -36,18 +36,23 @@ class MedicalRoleAccessTests(TestCase):
         cls.second = Branch.objects.create(business=cls.business, name="Second")
         cls.assignment.branches.add(cls.first)
         cls.crm_grant = BranchAccess.objects.create(member=cls.member, all_branches=True)
+        cls.member.staff_position = "doctor"
+        cls.member.crm_access = {"medical_records": {"view": "own"}, "_clinical_limit": {"branches": [cls.first.pk]}}
+        cls.member.save(update_fields=["staff_position", "crm_access"])
+
+    def apply(self, **changes):
+        BusinessMember.objects.filter(pk=self.member.pk).update(**changes)
 
     def check(self, user=None, resource="medical_records", action="view"):
         return assert_medical_role_permission(user or self.doctor, self.business, resource, action)
 
-    def test_explicit_medical_assignment_is_separate_from_crm_membership_role(self):
+    def test_employee_cells_work_without_a_business_role(self):
         result = self.check()
-        self.assertEqual((result.assignment_id, result.kind, result.scope), (self.assignment.pk, "doctor", "own"))
+        self.assertEqual((result.member_id, result.kind, result.scope), (self.member.pk, "doctor", "own"))
         self.assertIsNone(self.member.business_role_id)
 
-    def test_owner_and_platform_admin_have_no_implicit_medical_role(self):
-        with self.assertRaises(PermissionDenied):
-            self.check(self.owner)
+    def test_director_has_default_access_and_platform_users_do_not(self):
+        self.assertTrue(self.check(self.owner).director)
         get_user_model().objects.filter(pk=self.doctor.pk).update(is_superuser=True)
         with self.assertRaises(PermissionDenied):
             self.check()
@@ -64,7 +69,7 @@ class MedicalRoleAccessTests(TestCase):
             workspace = response.data["capabilities"][str(self.business.pk)]["medical_workspace"]
             expected = {"record_registry": True, "patient_data": actor == self.owner, "form_057": False}
             if actor == self.owner:
-                expected["owner_read_only"] = True
+                expected.update(director=True, print_ready=True, form_057=True, booking_printables=True)
             self.assertEqual(workspace, expected)
 
     def test_anonymous_and_unknown_actions_fail_closed(self):
@@ -85,31 +90,27 @@ class MedicalRoleAccessTests(TestCase):
         with self.assertRaises(PermissionDenied):
             self.check()
 
-    def test_assignment_and_role_revocation_are_immediate(self):
-        self.check()
+    def test_retired_role_and_assignment_can_neither_grant_nor_revoke(self):
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(revoked_at=timezone.now())
-        with self.assertRaises(PermissionDenied):
-            self.check()
-        MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(revoked_at=None)
         BusinessRole.objects.filter(pk=self.role.pk).update(is_active=False)
+        self.assertEqual(self.check().scope, "own")
+        self.apply(crm_access={})
+        MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(revoked_at=None)
+        BusinessRole.objects.filter(pk=self.role.pk).update(is_active=True)
         with self.assertRaises(PermissionDenied):
             self.check()
 
     def test_exact_rule_required_without_manage_or_wildcard_fallback(self):
-        RolePermission.objects.filter(pk=self.permission.pk).delete()
-        RolePermission.objects.create(business_role=self.role, resource="medical_records", action="manage")
-        RolePermission.objects.create(business_role=self.role, resource="*", action="view")
+        self.apply(crm_access={"medical_records": {"manage": "business"}, "*": {"view": "business"}})
         with self.assertRaises(PermissionDenied):
             self.check()
 
     def test_permission_revocation_and_none_scope_are_observed(self):
         self.check()
-        RolePermission.objects.filter(pk=self.permission.pk).update(is_allowed=False)
-        with self.assertRaises(PermissionDenied):
-            self.check()
-        RolePermission.objects.filter(pk=self.permission.pk).update(is_allowed=True, scope="none")
-        with self.assertRaises(PermissionDenied):
-            self.check()
+        for cells in ({}, {"medical_records": {"view": "none"}}):
+            self.apply(crm_access=cells)
+            with self.assertRaises(PermissionDenied):
+                self.check()
 
     def test_disabled_capability_rejects_explicit_grants(self):
         self.check()
@@ -123,6 +124,7 @@ class MedicalRoleAccessTests(TestCase):
         RolePermission.objects.create(business_role=foreign_role, resource="medical_records", action="view")
         with self.assertRaises(PermissionDenied):
             assert_medical_role_permission(self.doctor, foreign, "medical_records", "view")
+        self.apply(crm_access={})
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(business_role=foreign_role)
         with self.assertRaises(PermissionDenied):
             self.check()
@@ -137,7 +139,7 @@ class MedicalRoleAccessTests(TestCase):
         self.crm_grant.branches.add(self.second)
         with self.assertRaises(PermissionDenied):
             check(self.first)
-        MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(all_branches=True)
+        self.apply(crm_access={"medical_records": {"view": "own"}})
         check(self.second)
         with self.assertRaises(PermissionDenied):
             check(self.first)
@@ -150,16 +152,16 @@ class MedicalRoleAccessTests(TestCase):
                                         branch=self.first, require_active=False)
 
     def test_assistant_cannot_sign_issue_export_or_manage_participation_even_with_rule(self):
-        MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(kind="assistant")
+        self.apply(staff_position="assistant")
         self.assertEqual(self.check().kind, "assistant")
         for resource, action in (("medical_documents", "sign"), ("medical_documents", "issue"),
                                  ("medical_files", "export"), ("medical_participation", "manage")):
-            RolePermission.objects.create(business_role=self.role, resource=resource, action=action)
+            self.apply(crm_access={resource: {action: "business"}})
             with self.subTest(action=action), self.assertRaises(PermissionDenied):
                 self.check(resource=resource, action=action)
 
     def test_reception_cannot_read_clinical_record_even_with_rule(self):
-        MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(kind="reception")
+        self.apply(staff_position="administrator")
         with self.assertRaises(PermissionDenied):
             self.check()
 
@@ -204,37 +206,39 @@ class MedicalRoleAccessTests(TestCase):
         with self.assertRaises(PermissionDenied):
             self.check()
 
-    def test_http_permission_writer_cannot_add_medical_privileges(self):
+    def test_director_can_grant_an_exact_cell_without_mutating_the_old_template(self):
         api = APIClient()
         api.force_authenticate(self.owner)
         for resource, action in (("medical_documents", "sign"), ("medical_records", "view")):
+            self.member.refresh_from_db()
             response = api.post(f"/api/team/members/{self.member.pk}/individual-access/", {
                 "expected_updated_at": self.member.updated_at.isoformat(),
                 "cells": [{"resource": resource, "action": action, "scope": "business"}],
             }, format="json")
-            self.assertEqual(response.status_code, 400, response.data)
+            self.assertEqual(response.status_code, 200, response.data)
+            self.assertEqual(self.check(resource=resource, action=action).scope, "business")
         self.permission.refresh_from_db()
         self.assertEqual(self.permission.scope, "own")
 
     def test_self_granted_medical_authority_is_rejected(self):
+        self.apply(crm_access={})
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(granted_by=self.doctor)
         with self.assertRaises(PermissionDenied):
             self.check()
 
-    def test_explicit_owner_medical_assignment_does_not_bypass_its_branch_scope(self):
+    def test_director_is_not_restricted_by_retired_assignment(self):
         member = BusinessMember.objects.create(business=self.business, user=self.owner, role="owner")
         assignment = MedicalRoleAssignment.objects.create(member=member, business_role=self.role,
             kind="head", granted_by=self.doctor)
         assignment.branches.add(self.first)
-        self.assertEqual(self.check(self.owner).assignment_id, assignment.pk)
+        self.assertEqual(self.check(self.owner).member_id, member.pk)
         assert_medical_branch_permission(self.owner, self.business, "medical_records", "view", branch=self.first)
-        with self.assertRaises(PermissionDenied):
-            assert_medical_branch_permission(self.owner, self.business, "medical_records", "view", branch=self.second)
+        assert_medical_branch_permission(self.owner, self.business, "medical_records", "view", branch=self.second)
 
     def test_all_branches_does_not_include_foreign_business(self):
         foreign = Business.objects.create(owner=self.owner, name="Foreign", slug="medical-branch-foreign")
         branch = Branch.objects.create(business=foreign, name="Foreign branch")
-        MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(all_branches=True)
+        self.apply(crm_access={"medical_records": {"view": "own"}})
         with self.assertRaises(PermissionDenied):
             assert_medical_branch_permission(self.doctor, self.business, "medical_records", "view", branch=branch)
 

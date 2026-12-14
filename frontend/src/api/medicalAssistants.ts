@@ -24,6 +24,13 @@ export type AssistantPreparation = {
   day: string; has_more: boolean;
   results: { invitation_id: number; start_at: string; branch_name: string; clinician_name: string; rooms: string[] }[];
 };
+type AssistantSchedule = {
+  day: string;
+  results: {
+    invitation_id: number; start_at: string; end_at: string; branch_name: string; clinician_name: string;
+    status: "created" | "confirmed" | "rescheduled"; rooms: { id: number; name: string }[];
+  }[];
+};
 export type AssistantDraftRow = {
   id: number; version_id: number; revision: number; title: string; created_at: string;
   prepared_by: DocumentVersion["snapshot"]["prepared_by"]; state: "draft";
@@ -51,6 +58,8 @@ export const medicalAssistantsApi = {
   mine: (scope: AssistantPageScope, signal?: AbortSignal) => read<AssistantPage<AssistantInvitation>>("mine/", scope, signal),
   preparation: (businessId: number, period: "today" | "tomorrow", signal?: AbortSignal) =>
     read<AssistantPreparation>("preparation/", { business_id: businessId, period }, signal),
+  schedule: (businessId: number, day: string, signal?: AbortSignal) =>
+    read<AssistantSchedule>("schedule/", { business_id: businessId, day }, signal),
   invite: (payload: { business_id: number; patient_id: number; appointment_id: number; target_member_id: number; expected_updated_at: string }, key: string, signal?: AbortSignal) =>
     command<AssistantCommandResult>("", payload, key, signal),
   accept: (id: number, payload: { business_id: number; expected_revision: number }, key: string, signal?: AbortSignal) =>

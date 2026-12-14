@@ -11,35 +11,41 @@ export function formyStarters(
   const patients = allowed("clients");
   const tasks = allowed("tasks");
   const messages = allowed("conversations");
+  const medical = user?.capabilities?.[String(business)]?.modules?.medical_records === true;
+  const options = (keys: (string | false | undefined)[]) => {
+    const choices = keys.filter((key): key is string => Boolean(key));
+    // No extra CRM authority is required to describe the currently visible page.
+    return choices.length ? choices : ["voice.starter.overview"];
+  };
   const myTasks = tasks && "voice.starter.myTasks";
 
   if (medicalRole === "doctor") {
-    return [
+    return options([
       appointments && "voice.starter.myTodayVisits",
       appointments && "voice.starter.lastCompletedVisit",
-      appointments && onAppointment && medicalRole === "doctor" ? "voice.starter.previsit" : myTasks,
-    ].filter(Boolean) as string[];
+      medical && appointments && onAppointment ? "voice.starter.previsit" : myTasks,
+    ]);
   }
   if (medicalRole === "reception") {
-    return [
+    return options([
       dentalBooking && appointments && patients && "voice.starter.waitlist",
       messages && "voice.starter.attention",
-      dentalBooking && appointments && "voice.starter.shift" || myTasks,
-    ].filter(Boolean) as string[];
+      dentalBooking && appointments ? "voice.starter.shift" : myTasks,
+    ]);
   }
   if (medicalRole === "head") {
-    return [
-      appointments && patients && allowed("medical_documents", "approve") && "voice.starter.documentGaps",
+    return options([
+      medical && appointments && patients && allowed("medical_documents", "approve") && "voice.starter.documentGaps",
       appointments && "voice.starter.todayVisits",
       myTasks,
-    ].filter(Boolean) as string[];
+    ]);
   }
   if (medicalRole === "assistant") {
-    return ["voice.starter.preparation", myTasks].filter(Boolean) as string[];
+    return options([medical && "voice.starter.preparation", myTasks]);
   }
-  return [
+  return options([
     appointments && "voice.starter.todayVisits",
     messages && "voice.starter.attention",
     myTasks,
-  ].filter(Boolean) as string[];
+  ]);
 }

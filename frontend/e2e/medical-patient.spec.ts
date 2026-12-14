@@ -7,6 +7,11 @@ import { execFileSync } from "node:child_process";
 import AxeBuilder from "@axe-core/playwright";
 
 requireIsolatedEnvironment();
+
+function localDateTime(date: Date) {
+  const pair = (n: number) => String(n).padStart(2, "0");
+  return `${pair(date.getDate())}.${pair(date.getMonth() + 1)}.${date.getFullYear()} ${pair(date.getHours())}:${pair(date.getMinutes())}`;
+}
 const dictionaries = { ru, kk, en };
 for (const language of ["ru", "kk", "en"] as const) {
   for (const viewport of ["desktop", "mobile"] as const) {
@@ -30,7 +35,10 @@ for (const language of ["ru", "kk", "en"] as const) {
         data: { business_id: 1, branch_id: 1, client_id: client.id, demographics: {}, iin: null },
       });
       expect(created.status()).toBe(201);
-      await page.goto(`/app/clients/${client.id}`);
+      expect((await page.request.patch(process.env.E2E_API_BASE_URL + "/api/auth/me/", {
+        headers, data: { preferences: { language } },
+      })).status()).toBe(200);
+      await page.goto(`/app/patients/${client.id}/patient-data?section=reps`);
       const panel = page.getByTestId("patient-representatives");
       const checkRecovery = language === "ru" && viewport === "desktop";
       const opener = panel.getByRole("button", { name: t["medical.repAdd"], exact: true });
@@ -52,7 +60,7 @@ for (const language of ["ru", "kk", "en"] as const) {
       await expect(dialog.getByRole("button", { name: t["medical.repVerify"], exact: true })).toBeDisabled();
       await dialog.getByRole("checkbox", { name: permission, exact: true }).check();
       const tomorrow = new Date(Date.now() + 86400000);
-      const end = new Date(tomorrow.getTime() - tomorrow.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+      const end = localDateTime(tomorrow);
       await dialog.getByLabel(t["medical.repUntil"], { exact: true }).fill(end);
       await expect(dialog.getByRole("button", { name: t["medical.repVerify"], exact: true })).toBeEnabled();
       await dialog.screenshot({ path: info.outputPath("representative-form.png") });
@@ -135,35 +143,50 @@ for (const language of ["ru", "kk", "en"] as const) {
       const clients = await clientsResponse.json();
       const client = (clients.results ?? clients).find((item: { full_name: string }) => item.full_name === `Synthetic ${language} ${viewport}`);
       expect(client).toBeTruthy();
+      const headers = { Authorization: `Bearer ${token}` };
+      expect((await page.request.patch(process.env.E2E_API_BASE_URL + "/api/auth/me/", {
+        headers, data: { preferences: { language } },
+      })).status()).toBe(200);
       await page.goto(`/app/clients/${client.id}`);
+      await page.locator(".patient-acts .dropdown >button").click();
+      await page.locator(".patient-acts .options").getByRole("button", { name: t["dental.page.profileIdentity"], exact: true }).click();
       const panel = page.getByTestId("patient-administration");
-      await expect(panel.getByRole("button", { name: t["medical.create"], exact: true })).toBeVisible();
-      await panel.getByRole("button", { name: t["medical.create"], exact: true }).click();
-      let dialog = page.getByRole("dialog");
-      await dialog.getByRole("textbox", { name: t["medical.address"], exact: true }).fill(`Synthetic address ${language} ${viewport}`);
-      await dialog.getByRole("textbox", { name: t["medical.sex"], exact: true }).fill("Synthetic unspecified");
-      await dialog.screenshot({ path: info.outputPath("create.png") });
+      await expect(panel.locator("#patient-field-full_name")).toHaveValue(client.full_name);
+      await panel.locator("select#patient-field-sex").selectOption("custom");
+      await panel.locator("input#patient-field-sex").fill("Synthetic unspecified");
+      if (viewport === "mobile") await panel.getByRole("combobox", { name: t["dental.page.profileSection"] }).selectOption("address");
+      else await panel.getByRole("button", { name: t["dental.page.profileAddress"], exact: true }).click();
+      const address = panel.locator("#patient-field-address");
+      await address.fill(`Synthetic address ${language} ${viewport}`);
+      await panel.screenshot({ path: info.outputPath("create.png") });
+
       const created = page.waitForResponse(r => r.url().endsWith("/api/medical/patients/") && r.request().method() === "POST");
-      await dialog.getByRole("button", { name: t["common.save"], exact: true }).click();
+      await page.getByRole("button", { name: t["dental.page.saveProfile"], exact: true }).click();
       expect((await created).status()).toBe(201);
-      await expect(panel.getByText(t["medical.unverified"], { exact: true })).toBeVisible();
-      await panel.getByRole("button", { name: t["medical.edit"], exact: true }).click();
-      dialog = page.getByRole("dialog");
-      await dialog.getByRole("textbox", { name: t["medical.address"], exact: true }).fill("Corrected synthetic address");
-      await dialog.getByRole("textbox", { name: t["medical.reason"], exact: true }).fill("Synthetic preliminary correction");
+      await expect(panel.getByText(t["dental.page.verifyNeeded"], { exact: true })).toBeVisible();
+      await expect(address).toHaveValue(`Synthetic address ${language} ${viewport}`);
+      await address.fill("Corrected synthetic address");
+      await panel.getByRole("textbox", { name: t["medical.reason"], exact: true }).fill("Synthetic preliminary correction");
+
       const updated = page.waitForResponse(r => r.url().endsWith("/preliminary/") && r.request().method() === "POST");
-      await dialog.getByRole("button", { name: t["common.save"], exact: true }).click();
+      await page.getByRole("button", { name: t["dental.page.saveProfile"], exact: true }).click();
       expect((await updated).status()).toBe(200);
-      await expect(panel.getByText("Corrected synthetic address", { exact: true })).toBeVisible();
-      await panel.getByRole("button", { name: t["medical.verify"], exact: true }).click();
-      dialog = page.getByRole("dialog");
+      await expect(address).toHaveValue("Corrected synthetic address");
+      await page.locator(".patient-acts").getByRole("button", { name: t["medical.verify"], exact: true }).click();
+      let dialog = page.getByRole("dialog");
+
       const basis = { ru: "Учебное основание", kk: "Оқу негіздемесі", en: "Synthetic basis" }[language];
       await dialog.getByRole("textbox", { name: basis, exact: true }).fill("Synthetic verification evidence");
       await dialog.screenshot({ path: info.outputPath("verify.png") });
+      // A failed read of IIN requests must not cover the buttons of the separate correction dialog.
+      const partial = language === "ru" && viewport === "mobile";
+      if (partial) await page.route("**/api/medical/patients/identity-corrections/?**", route =>
+        route.fulfill({ status: 503, json: { code: "temporary_service_failure", retryable: true } }), { times: 1 });
       const verified = page.waitForResponse(r => r.url().endsWith("/verify/") && r.request().method() === "POST");
       await dialog.getByRole("button", { name: t["medical.verify"], exact: true }).click();
       expect((await verified).status()).toBe(200);
-      await expect(panel.getByText(t["medical.verified"], { exact: true })).toBeVisible();
+      await expect(panel.getByText(t["dental.page.verified"], { exact: true })).toBeVisible();
+      if (partial) await expect(panel.getByTestId("inline-fallback")).toBeVisible();
       await panel.getByRole("button", { name: t["medical.correct"], exact: true }).click();
       dialog = page.getByRole("dialog");
       const correctedName = `Corrected synthetic ${language} ${viewport}`;
@@ -173,7 +196,11 @@ for (const language of ["ru", "kk", "en"] as const) {
       const corrected = page.waitForResponse(r => r.url().endsWith("/correct/") && r.request().method() === "POST");
       await dialog.getByRole("button", { name: t["common.save"], exact: true }).click();
       expect((await corrected).status()).toBe(200);
-      await expect(panel.getByText(correctedName, { exact: true })).toBeVisible();
+      await page.reload();
+      await expect(address).toHaveValue("Corrected synthetic address");
+      if (viewport === "mobile") await panel.getByRole("combobox", { name: t["dental.page.profileSection"] }).selectOption("main");
+      else await panel.getByRole("button", { name: t["dental.page.profileMain"], exact: true }).click();
+      await expect(panel.locator("#patient-field-full_name")).toHaveValue(correctedName);
       await expect(page.getByRole("heading", { name: correctedName, exact: true })).toBeVisible();
       await panel.screenshot({ path: info.outputPath("profile.png") });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -378,7 +405,7 @@ test("representative boundaries mobile: protocol recovery, invalid authority and
   await dialog.getByRole("checkbox", { name: "Получение документов", exact: true }).check();
   const localDate = (offset: number) => {
     const date = new Date(Date.now() + offset);
-    return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    return localDateTime(date);
   };
   await dialog.getByLabel(ru["medical.repUntil"], { exact: true }).fill(localDate(-86400000));
   const invalid = page.waitForResponse(r => r.url().endsWith("/representatives/") && r.request().method() === "POST");

@@ -9,6 +9,40 @@ import { ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { useI18n } from "../../lib/i18n";
 import { MedicalRoleCommand, type RoleFormControl } from "./roles/MedicalRoleCommand";
 import { medicalRoleDenied } from "./roles/useMedicalRolePage";
+import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
+import { Dialog } from "../../components/ui/Overlay";
+import { useAuth } from "../auth/AuthProvider";
+
+export function ReceptionDutyAction({ businessId, onDraft }: {
+  businessId: number; onDraft: RoleFormControl["onDraft"];
+}) {
+  const { user } = useAuth();
+  const { t } = useI18n();
+  const confirm = useCrmConfirm();
+  const [open, setOpen] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [denied, setDenied] = useState(false);
+  const guard = useRef({ dirty: false, pending: false });
+  if (!user?.capabilities?.[String(businessId)]?.medical_workspace?.director) return null;
+  const close = async () => {
+    if (guard.current.pending) return;
+    if (guard.current.dirty && !await confirm(t("medical.clinical.discard"))) return;
+    if (!guard.current.pending) setOpen(false);
+  };
+  const title = t("medical.reception.duty");
+  return <>
+    <Button id="employee-duty-trigger" variant="secondary" type="button"
+      onClick={() => { setDenied(false); setOpen(true); }}>{title}</Button>
+    {open && <Dialog open title={title} mobileFullScreen focusReturnId="employee-duty-trigger"
+      onClose={() => void close()}>
+      {denied ? <ErrorState inFlow message={t("medical.denied")} /> :
+        <ReceptionDutyForm key={revision} businessId={businessId} control={{
+          guard, onDraft, inlineErrors: true, onSaved: () => setOpen(false),
+          onDenied: () => setDenied(true), onConflictReload: () => setRevision(value => value + 1),
+        }} />}
+    </Dialog>}
+  </>;
+}
 
 const localTime = (value: string) => { const date = new Date(value); return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 export function ReceptionDutyForm({ businessId, control }: { businessId: number; control: RoleFormControl }) {
@@ -43,7 +77,7 @@ export function ReceptionDutyForm({ businessId, control }: { businessId: number;
   }
   useEffect(() => { void load(branch ? "members" : "branches"); return () => controller.current?.abort(); }, [businessId, branch]);
   const changed = () => setDirty(true);
-  const ready = !loading && !error && branch && lead && start && end && new Date(end) > new Date(start) && reason.trim();
+  const ready = !loading && !error && branch && lead && deputy !== lead && start && end && new Date(end) > new Date(start) && reason.trim();
   const payload = ready ? { business_id: businessId, branch_id: Number(branch), lead_id: Number(lead), deputy_id: deputy ? Number(deputy) : null,
     lead_available: available, starts_at: new Date(start).toISOString(), ends_at: new Date(end).toISOString(), expected_revision: members.duty?.revision ?? 0, reason } : null;
   return <div data-testid="reception-duty"><MedicalRoleCommand payload={payload} dirty={dirty} submit={api.save} label={t("medical.reception.dutySave")} control={control}>

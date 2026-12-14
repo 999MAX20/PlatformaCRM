@@ -7,6 +7,7 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.core.domain_errors import InvalidTransition
 from apps.notifications.models import Notification
 from apps.notifications.module_sources import source_projection
@@ -38,6 +39,7 @@ class ReceptionDutyTests(TestCase):
         self.assertFalse(escalate_reception_request(self.item.pk))
         self.assertEqual(ReceptionNotice.objects.filter(kind="escalated", recipient=self.reception).count(), 1)
         self.reception_assignment.branches.clear()
+        import_employee_fixtures()
         self.assertTrue(escalate_reception_request(self.item.pk))
         self.assertEqual(ReceptionNotice.objects.filter(kind="escalated", recipient=self.colleague).count(), 1)
         ReceptionDuty.objects.update(ends_at=timezone.now())
@@ -71,6 +73,7 @@ class ReceptionDutyTests(TestCase):
         ids = list(notices.values_list("pk", flat=True))
         self.assertEqual(ReceptionNotificationSource.filter_ids(actor=self.reception, business=self.business, notification_ids=ids)[1], {notice.pk})
         self.reception_assignment.branches.clear()
+        import_employee_fixtures()
         self.assertFalse(ReceptionNotificationSource.filter_ids(actor=self.reception, business=self.business, notification_ids=ids)[1])
         self.assertFalse(ReceptionNotificationSource.filter_ids(actor=self.owner, business=self.business, notification_ids=ids)[1])
 
@@ -92,7 +95,7 @@ class ReceptionDutyTests(TestCase):
 
     def test_duty_api_options_and_write(self):
         api=APIClient(); api.force_authenticate(self.owner)
-        url="/api/medical/role-management/reception-duty/"
+        url="/api/medical/reception-duty/"
         scope={"business_id": self.business.pk}
         self.assertEqual(api.get(url, scope).status_code, 200)
         options=api.get(url, scope | {"kind": "members", "branch_id": self.first.pk})

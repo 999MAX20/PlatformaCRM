@@ -1,4 +1,5 @@
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
@@ -58,7 +59,7 @@ def read_proposal_candidates(*, actor, business_id, patient_id, branch_id,
     open_members = TreatmentParticipation.objects.filter(patient=patient, branch=branch,
         state__in=["pending", "active"]).values("member_id")
     members = BusinessMember.objects.select_related("user").filter(business=business, is_active=True,
-        user__is_active=True, medical_role_assignment__kind__in=["doctor", "head"]).exclude(
+        user__is_active=True).filter(Q(staff_position="doctor") | Q(user_id=business.owner_id)).exclude(
         user_id=actor.pk).exclude(pk__in=open_members)
     if query.strip():
         members = members.filter(user__full_name__icontains=query.strip())

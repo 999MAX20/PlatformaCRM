@@ -5,6 +5,7 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business, RolePermission
 from . import tests_document_artifact_access as fixtures
 from .audit import MedicalAuditUnavailable, write_patient_audit
@@ -41,6 +42,7 @@ class DocumentExportHistoryTests(TestCase):
         second = self.event("document_print_requested", actor=self.head)
         self.event("read")
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="export").update(is_allowed=False)
+        import_employee_fixtures()
         for basis in ("appointment", "participation", "correction", "head"):
             rows = list_document_export_history(**self.scope(basis))["results"]
             self.assertEqual([row["id"] for row in rows], [second.pk, first.pk])
@@ -76,7 +78,7 @@ class DocumentExportHistoryTests(TestCase):
 
     def test_wrong_tenant_branch_version_and_expired_grant_are_denied(self):
         foreign = Business.objects.create(owner=self.owner, name="Other", slug="history-other")
-        for changes in ({"business_id": foreign.pk}, {"version_id": self.version.pk + 100000}, {"actor": self.owner}):
+        for changes in ({"business_id": foreign.pk}, {"version_id": self.version.pk + 100000}, {"actor": ungranted_employee(self.business)}):
             with self.assertRaises(PermissionDenied):
                 list_document_export_history(**(self.scope() | changes))
         with self.assertRaises(PermissionDenied):
@@ -87,6 +89,7 @@ class DocumentExportHistoryTests(TestCase):
 
     def test_revocation_closes_all_bases(self):
         MedicalRoleAssignment.objects.filter(pk__in=[self.assignment.pk, self.head_assignment.pk]).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         for basis in ("appointment", "participation", "correction", "head"):
             with self.assertRaises(PermissionDenied):
                 list_document_export_history(**self.scope(basis))
@@ -101,6 +104,6 @@ class DocumentExportHistoryTests(TestCase):
         self.assertEqual(response["Cache-Control"], "no-store, private")
         self.assertEqual(len(response.data["results"]), 1)
         self.assertEqual(api.get(path, scope | {"action": "export"}).status_code, 400)
-        api.force_authenticate(self.owner)
+        api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(api.get(path, scope).status_code, 403)
-        self.assertTrue(MedicalAuditEvent.objects.filter(action="access_denied", actor=self.owner).exists())
+        self.assertTrue(MedicalAuditEvent.objects.filter(action="access_denied", actor=ungranted_employee(self.business)).exists())

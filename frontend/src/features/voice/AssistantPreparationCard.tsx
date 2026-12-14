@@ -2,6 +2,7 @@ import { Link } from "react-router";
 import type { AssistantPreparation } from "../../api/medicalAssistants";
 import { useI18n } from "../../lib/i18n";
 import { formatFormyDate } from "./formyDates";
+import { clinicHomePath } from "../medical/clinicHomePath";
 
 export function AssistantPreparationCard({ briefing, timeZone, onOpenSource }: {
   briefing: AssistantPreparation; timeZone: string; onOpenSource?: () => void;
@@ -16,10 +17,10 @@ export function AssistantPreparationCard({ briefing, timeZone, onOpenSource }: {
         <p>{row.clinician_name}</p>
         <p className={row.rooms.length ? "" : "text-platforma-warning"}>{row.rooms.length ? row.rooms.join(", ") : t("medical.formy.preparationRoomMissing")}</p>
         <Link className="platforma-focus-ring entity-text-link inline-flex min-h-8 items-center" onClick={onOpenSource}
-          to={`/app/medical/assistants?invitation=${row.invitation_id}`}>{t("medical.formy.preparationOpenVisit")}</Link>
+          to={clinicHomePath("assistant", { invitation: String(row.invitation_id) })}>{t("medical.formy.preparationOpenVisit")}</Link>
       </li>)}
     </ul> : <p role="status">{t("medical.formy.preparationEmpty")}</p>}
-    {briefing.has_more && <Link className="entity-text-link" onClick={onOpenSource} to="/app/medical/assistants">
+    {briefing.has_more && <Link className="entity-text-link" onClick={onOpenSource} to={clinicHomePath("assistant")}>
       {t("medical.formy.openAssistant")}
     </Link>}
   </section>;

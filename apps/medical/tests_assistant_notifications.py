@@ -5,6 +5,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.core.models import AuditLog
 from apps.businesses.models import Business
 from apps.notifications.models import Notification, NotificationPreference
@@ -66,10 +67,13 @@ class AssistantNotificationTests(TestCase):
         self.invite()
         self.assertEqual(self.visible().count(), 1)
         self.assistant_role.branches.clear()
+        import_employee_fixtures()
         self.assertFalse(self.visible().exists())
         self.assistant_role.branches.add(self.first)
+        import_employee_fixtures()
         self.assertEqual(self.visible().count(), 1)
         MedicalRoleAssignment.objects.filter(pk=self.assistant_role.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         self.assertFalse(self.visible().exists())
 
     def test_corrupt_recipient_business_and_route_are_rejected(self):

@@ -13,10 +13,12 @@ import { ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { appErrorNoticeTone, StatusNotice } from "../../components/ui/StatusNotice";
 import { useRecoveryDelay } from "../../components/actions/useRecoveryDelay";
 import { useI18n } from "../../lib/i18n";
-import { canOpenFormy, hasPermission, stockSources } from "../../lib/permissions";
+import { canOpenFormy, hasPermission, patientCardActions, stockSources } from "../../lib/permissions";
 import { useAuth } from "../auth/AuthProvider";
 import { VoiceWaveform } from "./VoiceWaveform";
 import { VoiceTurnResult } from "./VoiceTurnResult";
+import { FormyList, FormyListContext } from "./FormyList";
+import { ScheduleRows } from "./FormySchedule";
 import { FormyMessageTime } from "./FormyMessageTime";
 import { formyRecoveryTopic } from "./formyTurnRecovery";
 import { getRouteTitle, merchantRoutePermission, routeMetadata } from "../../app/routeMetadata";
@@ -35,6 +37,7 @@ import { formyCommand } from "./navigationCommand";
 import { formyWorkspaceCopy, formyWorkspacePath } from "./formyWorkspace";
 import { formyStarters } from "./formyStarters";
 import { runFormyCommand, type FormyCommandResult } from "./formyCommands";
+import { listFollowUp, resolveListFollowUp, type FollowUp } from "./formyListFollowUp";
 import { FormyPrevisitSummary } from "./FormyPrevisitSummary";
 import { AssistantPreparationCard } from "./AssistantPreparationCard";
 import { FormyHeadGaps, FormyHeadQueue } from "./FormyHeadQueue";
@@ -68,6 +71,11 @@ type FloatingControls = {
   onSend: () => void;
   onActivity: (activity: FormyActivity | null) => void;
 };
+function clinicStamp(value: string, timeZone: string) {
+  const [clock, day] = formatFormyDate(value, timeZone).split(" ");
+  return day ? day.split(".").reverse().join("-") + "T" + clock : value;
+}
+
 type LocalAnswer = { topic: LearningTopic } | { result: Exclude<FormyCommandResult, { path: string }> } | { guide: PageGuide };
 type LocalExchange = LocalAnswer & { question: string; afterSequence: number; id: string; sentAt: string };
 type RecordingContext = { scope: string; entity?: VoiceCardReference; branch?: number };
@@ -81,6 +89,8 @@ export function VoicePanel({ userId, status, currentEntity, currentBranch, initi
   const notify = useNotification();
   function openCrm(path: string, kind: string) {
     navigate(path);
+    // On phones the compact composer otherwise stays over the queue's first action.
+    if (kind === "receptionQueue" && window.matchMedia("(max-width: 767px)").matches) floating?.onClose();
     if (kind === "bookPatient") return;
     notify({ message: kind === "calendar" ? workspaceCopy.calendar : kind === "patient" ? workspaceCopy.patient : workspaceCopy.opened, tone: "success" });
   }
@@ -88,6 +98,8 @@ export function VoicePanel({ userId, status, currentEntity, currentBranch, initi
   const patientPath = usePatientRoute();
   const dental = useDentalWorkspace();
   const capability = user?.capabilities?.[String(status.business)];
+  // Until speech status resolves, the widget only knows the business, not the user's role.
+  const resolvingRole = Boolean(floating && status.ready === undefined && !floating.speechStatusFailed);
   const dentalSetup = capability?.business_type === "dentistry" && capability.profile?.key === "dentistry";
   const dentalBooking = dentalSetup && capability.modules.clients === true && capability.modules.appointments === true;
   const { business } = useActiveBusiness();
@@ -97,6 +109,7 @@ export function VoicePanel({ userId, status, currentEntity, currentBranch, initi
   const [liveActive, setLiveActive] = useState(false);
   const [liveFailed, setLiveFailed] = useState(false);
   const chat = useVoiceConversation(userId, status.business, initialConversation);
+  const redactions = chat.turns.filter(turn => turn.redacted).map(turn => turn.id).join(",");
   const widget = Boolean(floating);
   const widgetOpen = floating?.active;
   const callbackNavigation = useRef<{ turn: Id; location: string } | null>(null);
@@ -124,7 +137,14 @@ export function VoicePanel({ userId, status, currentEntity, currentBranch, initi
     function fit() {
       if (!viewport || !content) return;
       viewport.style.setProperty("--formy-replies-height", `${content.offsetHeight}px`);
-      if (followReplies.current) viewport.scrollTop = viewport.scrollHeight;
+      if (followReplies.current) {
+        const last = content.querySelector<HTMLElement>("article:last-child");
+        const tall = last && last.offsetHeight > viewport.clientHeight && !last.hasAttribute("data-pending");
+        if (tall && viewport.clientHeight) {
+          viewport.scrollTop += last.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 8;
+          followReplies.current = false;
+        } else viewport.scrollTop = viewport.scrollHeight;
+      }
     }
     const observer = new ResizeObserver(fit);
     observer.observe(content);
@@ -166,13 +186,15 @@ export function VoicePanel({ userId, status, currentEntity, currentBranch, initi
   const [commandResult, setCommandResult] = useState<{ key: string; result: Exclude<FormyCommandResult, { path: string }> }>();
   const [localExchanges, setLocalExchanges] = useState<LocalExchange[]>([]);
   const [pendingQuestion, setPendingQuestion] = useState<{ message: string; sequence: number; remote: boolean; sentAt: string } | null>(null);
+  const seenAccessRevision = useRef(chat.accessRevision);
+  const [accessNotice, setAccessNotice] = useState(false);
   const visiblePending = pendingQuestion && (!pendingQuestion.remote || !chat.turns.some(turn =>
     !turn.redacted && turn.sequence > pendingQuestion.sequence && turn.message === pendingQuestion.message)) ? pendingQuestion : null;
   const commandRequest = useRef<AbortController | null>(null);
   const backgroundReport = useRef(false);
   const activeLocation = useRef(location.key);
   activeLocation.current = location.key;
-  const finishSend = (sent: { id: string; turnId: Id; presentation?: "visit_report" | null } | undefined) => {
+  const finishSend = (sent: { id: string; turnId: Id; presentation?: "visit_report" | "schedule" | null } | undefined) => {
     if (!sent || activeLocation.current !== location.key) return;
     if (widget) callbackNavigation.current = { turn: sent.turnId, location: location.key };
     if (onConversationSent) onConversationSent(sent.id);
@@ -189,10 +211,17 @@ export function VoicePanel({ userId, status, currentEntity, currentBranch, initi
     setConsentedContext("");
     if (recordingContext.current && recordingContext.current.scope !== contextKey) cancelAudio();
     setCommandBusy(false);
+    setAccessNotice(false);
     setHelpTopic(undefined);
     return () => { activeLocation.current = ""; commandRequest.current?.abort(); commandRequest.current = null; };
   }, [location.key, contextKey]);
   useLayoutEffect(() => {
+    if (seenAccessRevision.current !== chat.accessRevision) {
+      seenAccessRevision.current = chat.accessRevision;
+      // Purge sensitive content even when the denied response races the command.
+      // Keep only a local explanation. Never restore the original query or a stale result.
+      if (commandRequest.current || commandBusy || pendingQuestion || visibleCommandResult) setAccessNotice(true);
+    }
     commandRequest.current?.abort();
     commandRequest.current = null;
     setCommandBusy(false);
@@ -202,7 +231,7 @@ export function VoicePanel({ userId, status, currentEntity, currentBranch, initi
     setGuideTargetMissing(false);
     setLocalExchanges([]);
     setPendingQuestion(null);
-  }, [user, userId, status.business, location.key, contextKey, currentBranch]);
+  }, [user, userId, status.business, location.key, contextKey, currentBranch, chat.accessRevision, redactions]);
   function rememberLocal(question: string, answer: LocalAnswer, sentAt: string) {
     if (!widget) return;
     const exchange = { ...answer, question, sentAt, afterSequence: chat.latest?.sequence ?? 0, id: crypto.randomUUID() };
@@ -258,7 +287,15 @@ export function VoicePanel({ userId, status, currentEntity, currentBranch, initi
   const [voiceStartNotice, setVoiceStartNotice] = useState<"unavailable" | "recordWhenReady" | null>(null);
   useEffect(() => () => { abort.current?.abort(); }, []);
   function cancelAudio() { recordingContext.current = null; audioGeneration.current++; live.cancel(); setLiveActive(false); setLiveFailed(false); recorder.cancel(); abort.current?.abort(); abort.current = null; stopping.current = false; setTranscribing(false); setRecorded(null); setSpeechError(null); }
-  useLayoutEffect(() => { cancelAudio(); }, [location.key, contextKey, currentBranch]);
+  useLayoutEffect(() => { cancelAudio(); }, [location.key, contextKey, currentBranch, chat.accessRevision]);
+  useLayoutEffect(() => {
+    if (chat.accessRevision) {
+      callbackNavigation.current = null;
+      setHelpTopic(undefined);
+      setConsentedContext("");
+      setUnsent(null);
+    }
+  }, [chat.accessRevision]);
   async function startRecording(prepared?: VoiceAudio) {
     const generation = audioGeneration.current;
     if (starting.current === generation) { prepared?.close(); return; }
@@ -296,7 +333,7 @@ export function VoicePanel({ userId, status, currentEntity, currentBranch, initi
     setUnsent(null); setText("");
     finishSend(id);
   }
-  async function submitCommand(command: NonNullable<ReturnType<typeof formyCommand>> | FormyNavigation, message: string, sentAt: string) {
+  async function submitCommand(command: NonNullable<ReturnType<typeof formyCommand>> | FormyNavigation | FollowUp, message: string, sentAt: string) {
     const kind = "destination" in command ? command.destination : command.kind;
     backgroundReport.current = kind === "todayTasks" || kind === "overdueTasks";
     if (kind === "previsit" || kind === "assistantPreparation" ||
@@ -326,10 +363,7 @@ export function VoicePanel({ userId, status, currentEntity, currentBranch, initi
       branch = branchIdFromSearch(location.search);
     }
     try {
-      const result = "destination" in command ? await openFormyDestination(command, {
-        business: status.business, context: currentEntity, patientPath, signal: controller.signal,
-        allowed: (resource, action) => hasPermission(user, status.business, resource, action),
-      }) : await runFormyCommand(command, {
+      const input: Parameters<typeof runFormyCommand>[1] = {
         business: status.business, userId, zone: business?.timezone || "UTC", context: currentEntity,
         branch,
         internalStock: stockSources(user, status.business).internal,
@@ -337,7 +371,14 @@ export function VoicePanel({ userId, status, currentEntity, currentBranch, initi
         allowed: (resource, action) => hasPermission(user, status.business, resource, action),
         patientPath,
         clinicSetupPath: topic => clinicSetupPath(topic, user, status.business),
-      }, controller.signal);
+      };
+      const result = "destination" in command ? await openFormyDestination(command, {
+        business: status.business, context: currentEntity, patientPath, signal: controller.signal,
+        patientAccess: patientCardActions(user, status.business), medical: capability?.modules?.medical_records === true,
+        allowed: (resource, action) => hasPermission(user, status.business, resource, action),
+      }) : command.kind === "listFollowUp"
+        ? await resolveListFollowUp(command, chat.selected, input, controller.signal)
+        : await runFormyCommand(command, input, controller.signal);
       if (controller.signal.aborted || activeLocation.current !== key) return;
       if ("path" in result) {
         setText("");
@@ -429,7 +470,8 @@ export function VoicePanel({ userId, status, currentEntity, currentBranch, initi
     : undefined;
   const speechConversation = status.synthesis_ready ? chat.selected : undefined;
   const [bookingWindowForText, setBookingWindowForText] = useState(false);
-  const result = showResult && <VoiceTurnResult turn={chat.latest!} timeZone={timeZone} busy={chat.action.isPending} canExecute={canExecute} compact={widget}
+  const pendingReview = widget && chat.latest?.status === "awaiting_confirmation" && !chat.send.isPending && !chat.history.isError;
+  const result = (showResult || pendingReview) && <VoiceTurnResult turn={chat.latest!} timeZone={timeZone} busy={chat.action.isPending || chat.busy || audioBusy || commandBusy} canExecute={canExecute} compact={widget}
     speechConversation={speechConversation} speechVisible={widgetOpen !== false}
     recoveryOnly={workspace && chat.latest!.status === "failed"}
     recoveryLink={recoveryLink}
@@ -512,7 +554,21 @@ export function VoicePanel({ userId, status, currentEntity, currentBranch, initi
       }}>{t("voice.learn.show")}</Button>
     </div>;
   }
-  function renderCommand(answer: Exclude<FormyCommandResult, { path: string }>) {
+  function renderCommand(answer: Exclude<FormyCommandResult, { path: string }>): React.ReactNode {
+    if ("repeatList" in answer) return <p role="status">{t("voice.list.choice")}</p>;
+    if ("filteredVisits" in answer) return renderCommand(answer.filteredVisits);
+    if ("filtered" in answer) return answer.filtered.length ? <section className="space-y-2">
+      <p role="status">{t("voice.list.title")} · {answer.filtered.length}</p>
+      <ScheduleRows rows={answer.filtered} total={answer.filtered.length} groupDates />
+    </section> : <p role="status">{t("voice.command.noVisits")}</p>;
+    if ("suggestions" in answer) {
+      if (resolvingRole) return <p role="status">{t("voice.formyThinking")}</p>;
+      const items = formyStarters(user, status, dentalBooking, currentEntity?.entity === "appointments");
+      return <section className="space-y-1"><p className="font-medium">{t(items.length ? "voice.list.commands" : "voice.list.none")}</p>
+        {items.map(key => <Button key={key} variant="ghost" disabled={chat.busy || commandBusy || audioBusy}
+          className="h-auto min-h-9 w-full justify-start whitespace-normal text-start text-brand-700"
+          onClick={() => sendMessage(t(key))}>{t(key)}</Button>)}</section>;
+    }
     return "message" in answer
       ? <p role="status">{t(`voice.command.${answer.message}`)}</p>
       : "previsit" in answer ? <FormyPrevisitSummary brief={answer.previsit} timeZone={timeZone} onOpenSource={floating?.onClose} />
@@ -528,31 +584,28 @@ export function VoicePanel({ userId, status, currentEntity, currentBranch, initi
         {answer.href && answer.label && <Button variant="secondary" onClick={() => openCrm(answer.href!, "help")}>{t(answer.label)}</Button>}
       </section> : "patients" in answer ? <section aria-label={workspaceCopy.choose} className="space-y-2">
         <p role="status">{workspaceCopy.choose}</p>
-        <ul className="space-y-1">{answer.patients.map(patient => <li key={patient.id}>
-          <Button variant="ghost" onClick={() => openCrm(patient.path, "patient")}>{patient.name}</Button>
-        </li>)}</ul>
+        <FormyList>{answer.patients.map(patient => <li key={patient.id}>
+          <Button className="h-auto whitespace-normal text-start" variant="ghost" onClick={() => openCrm(patient.path, "patient")}>{patient.name}</Button>
+        </li>)}</FormyList>
       </section> : "tasks" in answer ? <section className="space-y-2" aria-label={t("tasks.title")}>
         <p role="status">{t(answer.bucket === "today" ? "taskWorkspace.today" : "taskWorkspace.overdue")} · {answer.count}</p>
-        <ul className="space-y-1">{answer.tasks.map(task => <li key={task.id}>
-          <Link className="platforma-focus-ring break-words underline" to={`/app/tasks/${task.id}`}>{task.title}</Link>
-          {task.due_at && <time className="ml-2" dateTime={task.due_at}>{formatFormyDate(task.due_at, timeZone)}</time>}
-        </li>)}</ul>
-        {answer.count > answer.tasks.length && <Link className="underline" to={`/app/tasks?tab=${answer.bucket}`}>{t("tasks.title")}</Link>}
+        <FormyList count={answer.count}>{answer.tasks.map(task => <li key={task.id} className="py-1">
+          <Link className="platforma-focus-ring break-words font-medium text-brand-700 underline underline-offset-4" to={`/app/tasks?task=${task.id}`}>{task.title}</Link>
+          <p className="text-platforma-subtle">{[task.due_at && formatFormyDate(task.due_at, timeZone),
+            t(`taskWorkspace.status.${task.status}`), task.assignee_name].filter(Boolean).join(" · ")}</p>
+        </li>)}</FormyList>
+        {answer.count > answer.tasks.length && <Link className="underline" to={`/app/tasks?tab=${answer.bucket}&assignee=${userId}&status=active`}>{t("tasks.title")}</Link>}
       </section> : <section className="space-y-2" aria-label={t(`voice.command.${answer.heading}`)}>
-        <p role="status">{t(`voice.command.${answer.heading}`)} · {answer.count}</p>
-        <ul className="space-y-1">
-          {answer.visits.map(visit => <li key={visit.id}>
-            <Link className="platforma-focus-ring break-words underline" to={`/app/appointments/${visit.id}`}>
-              {formatFormyDate(visit.start_at, timeZone)}
-              {[visit.client_name, visit.service_name, t(`status.${visit.status}`)].filter(Boolean).map(label => ` · ${label}`).join("")}
-            </Link>
-          </li>)}
-        </ul>
-        {answer.count > answer.visits.length && <Link className="platforma-focus-ring underline"
-          to={answer.heading === "patientVisits" && currentEntity?.entity === "clients"
-            ? dental ? patientSectionPath(patientPath(`/app/clients/${currentEntity.id}`), "visits")
-              : `/app/clients/${currentEntity.id}?tab=appointments`
-            : "/app/calendar"}>{t("voice.command.moreVisits")}</Link>}
+        <p role="status">{answer.own ? t("voice.list.own") : t(`voice.command.${answer.heading}`)} · {answer.count}</p>
+        <ScheduleRows rows={answer.visits.map(visit => ({
+          id: visit.id, start: clinicStamp(visit.start_at, timeZone), end: clinicStamp(visit.end_at, timeZone),
+          specialist: visit.resource_name || "", service: visit.service_name || "", branch: visit.branch_name || "",
+          status: visit.status, patient: visit.client && visit.client_name && hasPermission(user, status.business, "clients", "view")
+            ? { id: visit.client, name: visit.client_name } : null,
+        }))} total={answer.count} groupDates />
+        {answer.count > answer.visits.length && answer.patient && <Link className="platforma-focus-ring underline"
+          to={dental ? patientSectionPath(patientPath(`/app/clients/${answer.patient}`), "visits")
+            : `/app/clients/${answer.patient}?tab=appointments`}>{t("voice.command.moreVisits")}</Link>}
       </section>;
   }
 
@@ -569,12 +622,13 @@ export function VoicePanel({ userId, status, currentEntity, currentBranch, initi
     setGuideTargetMissing(false);
     setText("");
     setUnsent(null);
+    setAccessNotice(false);
     setError(null);
     textInput.current?.focus();
   }
 
   const showChatHeader = floating && (floating.docked || visiblePending || chat.selected || localExchanges.length > 0);
-  const starters = floating?.docked && !localExchanges.length && !waiting && !failed && !audioBusy && !text.trim() && !unsent && !recorded &&
+  const starters = floating?.docked && !resolvingRole && !accessNotice && !localExchanges.length && !waiting && !failed && !audioBusy && !text.trim() && !unsent && !recorded &&
     (!chat.selected || chat.history.isSuccess && chat.turns.length === 0)
     ? formyStarters(user, status, dentalBooking, currentEntity?.entity === "appointments") : [];
   const expandControl = floating && !floating.docked && <Button type="button" size="icon" variant="ghost"
@@ -582,22 +636,34 @@ export function VoicePanel({ userId, status, currentEntity, currentBranch, initi
   function sendMessage(message: string, recording?: RecordingContext, choice?: FormyChoice) {
     if (!message || commandBusy || chat.busy || activeLocation.current !== location.key) return false;
     const spokenCommand = formyCommandText(message);
+    const suggestions = !choice && /^(?:что (?:ты |вы )?уме(?:ешь|ете)|что ты можешь|чем (?:ты )?можешь помочь|какие команды (?:ты )?(?:знаешь|поддерживаешь)|не істей аласың|не істей аласыз|қандай командаларды білесің|what can you do)[.!?]*$/iu.test(spokenCommand);
     const guide = !choice && pageGuideCommand(spokenCommand);
-    const command = !choice && (formyNavigation(spokenCommand, t) ?? formyCommand(spokenCommand, dentalSetup));
+    const match = !choice && (formyNavigation(spokenCommand, t) ?? formyCommand(spokenCommand, dentalSetup)
+      ?? listFollowUp(spokenCommand, localExchanges.at(-1), chat.latest));
+    // The generic day is the entire accessible calendar. "My practice" has its own scope.
+    const command = match && "kind" in match && match.kind === "today" && !chat.history.isError ? undefined : match;
     const help = !choice && formyHelpTopic(spokenCommand, dentalBooking, dentalSetup);
-    if (!command && !help && !guide && chat.history.isError) return false;
+    if (!suggestions && !command && !help && !guide && chat.history.isError) return false;
 
     const sentAt = new Date().toISOString();
     if (widget && !recording) textInput.current?.focus({ preventScroll: true });
     followReplies.current = true;
     if (scrollArea.current) scrollArea.current.scrollTop = scrollArea.current.scrollHeight;
     cancelAudio();
+    setAccessNotice(false);
     setError(null);
     setCommandResult(undefined);
     setHelpTopic(undefined);
     setPageGuide(undefined);
     setGuideTarget(null);
     setGuideTargetMissing(false);
+    if (suggestions) {
+      const result = { suggestions: true } as const;
+      setCommandResult({ key: location.key, result });
+      rememberLocal(message, { result }, sentAt);
+      setText("");
+      return true;
+    }
     if (guide) {
       const answer = inspectFormyPage(guide, getRouteTitle(location.pathname, t));
       setPageGuide(answer);
@@ -691,6 +757,7 @@ export function VoicePanel({ userId, status, currentEntity, currentBranch, initi
       followReplies.current = scrollHeight - scrollTop - clientHeight < 24;
     } : undefined}>
     <div ref={widget ? replies : undefined} className={floating ? "formy-live-result min-w-0 space-y-3" : "min-w-0 flex-1 space-y-4"}>
+    <FormyListContext.Provider value={{ small: Boolean(floating && !floating.docked), conversation: chat.selected }}>
     {starters.length > 0 && <ul aria-label={t("voice.starter.label")} className="space-y-1">
       {starters.map(key => <li key={key}><Button type="button" variant="ghost" size="sm"
         className="h-auto min-h-9 w-full justify-start whitespace-normal px-2 py-1.5 text-start leading-5 [@media(pointer:coarse)]:min-h-11"
@@ -731,6 +798,10 @@ export function VoicePanel({ userId, status, currentEntity, currentBranch, initi
       </div>
       <p role="status" className="text-sm text-platforma-subtle">{t(visiblePending.remote ? "agentChat.status.preparing" : "voice.formyThinking")}</p>
     </article>}
+    {accessNotice && <div role="alert" className="space-y-1 text-sm">
+      <p className="font-semibold">{t("fallback.permission.title")}</p>
+      <p>{t("actions.errorForbidden")}</p>
+    </div>}
     {chat.history.isLoading && <LoadingState />}
     {chat.history.error && !localAnswer && <ErrorState error={chat.history.error} action={<Button onClick={() => chat.history.refetch()}>{t("common.retry")}</Button>} />}
     {!widget && commandBusy && <p role="status">{t("voice.formyThinking")}</p>}
@@ -764,6 +835,7 @@ export function VoicePanel({ userId, status, currentEntity, currentBranch, initi
       {liveFailed && live.partial && editButton(live.partial)}
     </section>}
 
+    </FormyListContext.Provider>
     </div>
     </div>
     <div className={floating ? "formy-live-controls" : "space-y-2 bg-surface-card"}>

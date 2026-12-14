@@ -2,7 +2,6 @@ from datetime import timedelta
 
 from django.test import TestCase
 
-from apps.businesses.models import RolePermission
 from apps.scheduling.models import Appointment, Resource
 from apps.scheduling.tests_record_commands import RecordCommandTests
 
@@ -11,6 +10,8 @@ class RecordWorkspaceTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         RecordCommandTests.setUpTestData.__func__(cls)
+        cls.staff_member.crm_access = {"appointments": {"view": "own", "update": "own"}, "clients": {"view": "own"}}
+        cls.staff_member.save(update_fields=["crm_access"])
 
     def setUp(self):
         RecordCommandTests.setUp(self)
@@ -85,6 +86,45 @@ class RecordWorkspaceTests(TestCase):
         self.api.force_authenticate(other)
         self.assertEqual(self.api.get(url).status_code, 404)
 
+    def test_dental_booking_creator_is_exact_scoped_and_independent_of_timeline_limit(self):
+        from apps.accounts.models import User
+        from apps.activities.models import ActivityEvent
+        from apps.activities.taxonomy import ActivityEvents
+        from apps.core.models import AuditLog
+
+        self.business.business_type = "dentistry"
+        self.business.save(update_fields=["business_type"])
+        self.owner.full_name = "Booking creator"
+        self.owner.save(update_fields=["full_name"])
+        record = self.record()
+        other = self.record()
+        foreign_actor = User.objects.create_user(username="outside-booking-creator", full_name="Outside creator")
+
+        def event(appointment, actor, event_type=ActivityEvents.APPOINTMENT_CREATED):
+            return ActivityEvent(business=self.business, client=self.client_record, entity_type="Appointment",
+                entity_id=str(appointment.pk), event_type=event_type, actor=actor)
+
+        creation, *_ = ActivityEvent.objects.bulk_create([
+            event(record, self.staff), event(other, self.owner),
+            *[event(record, self.staff, ActivityEvents.APPOINTMENT_CONFIRMED) for _ in range(51)],
+        ])
+        AuditLog.objects.bulk_create([
+            AuditLog(business=self.business, entity_type="Appointment", entity_id=str(appointment.pk),
+                     action=AuditLog.Actions.CREATE, actor=actor)
+            for appointment, actor in [(record, self.owner), (record, self.staff), (other, foreign_actor)]
+        ])
+        url = f"/api/appointments/{record.pk}/crm-card/"
+        response = self.api.get(url)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["appointment_creator_name"], "Booking creator")
+        self.assertNotIn(creation.pk, [item["id"] for item in response.data["timeline"]])
+        self.assertEqual(self.api.get(f"/api/appointments/{other.pk}/crm-card/").data["appointment_creator_name"], "")
+        legacy = self.record()
+        event(legacy, self.owner).save()
+        self.assertEqual(self.api.get(f"/api/appointments/{legacy.pk}/crm-card/").data["appointment_creator_name"], "")
+        self.api.force_authenticate(foreign_actor)
+        self.assertEqual(self.api.get(url).status_code, 404)
+
     def test_pagination_and_pipeline_counts_are_not_page_totals(self):
         for _ in range(29):
             self.record()
@@ -139,9 +179,7 @@ class RecordWorkspaceTests(TestCase):
 
     def test_search_cannot_reveal_client_without_client_view(self):
         self.record()
-        role = self.staff.business_memberships.get(business=self.business).business_role
-        RolePermission.objects.update_or_create(business_role=role, resource="appointments", action="view", defaults={"scope": "business", "is_allowed": True})
-        RolePermission.objects.update_or_create(business_role=role, resource="clients", action="view", defaults={"scope": "business", "is_allowed": False})
+        RecordCommandTests.set_staff_access(self, {"appointments": {"view": "business"}})
         self.api.force_authenticate(self.staff)
         self.assertEqual(self.workspace().data["count"], 1)
         response = self.workspace(q=self.client_record.full_name)
@@ -149,9 +187,11 @@ class RecordWorkspaceTests(TestCase):
         self.assertEqual(sum(response.data["summary"].values()), 0)
         self.assertEqual(self.workspace(client=self.client_record.pk).data["count"], 0)
 
-    def test_personal_record_link_controls_read_and_branch_grant_controls_write(self):
+    def test_dental_personal_record_link_checks_branch_on_read_and_write(self):
         from apps.branches.models import Branch, BranchAccess
 
+        self.business.business_type = "dentistry"
+        self.business.save(update_fields=["business_type"])
         branch = Branch.objects.create(business=self.business, name="QA026 Astana")
         other = Branch.objects.create(business=self.business, name="QA026 Other")
         member = self.staff.business_memberships.get(business=self.business)
@@ -164,14 +204,17 @@ class RecordWorkspaceTests(TestCase):
         self.assertEqual(self.api.get(f"/api/appointments/{record.pk}/").status_code, 404)
         self.resource.linked_user = self.staff
         self.resource.save(update_fields=["linked_user"])
-        self.assertEqual([row["id"] for row in self.workspace().data["results"]], [record.pk, other_record.pk])
+        self.assertEqual([row["id"] for row in self.workspace().data["results"]], [record.pk])
+        self.assertEqual(self.api.get(f"/api/appointments/{other_record.pk}/").status_code, 404)
         self.assertEqual(self.api.get(f"/api/appointments/{record.pk}/").status_code, 200)
         from apps.businesses.access import can
         self.assertTrue(can(self.staff, self.business, "appointments", "update", obj=record).allowed)
         self.assertFalse(can(self.staff, self.business, "appointments", "update", obj=other_record).allowed)
+        grant.branches.add(other)
+        self.assertCountEqual([row["id"] for row in self.workspace().data["results"]], [record.pk, other_record.pk])
         grant.branches.clear()
-        self.assertEqual(self.workspace().data["count"], 2)
-        self.assertEqual(self.api.get(f"/api/appointments/{record.pk}/").status_code, 200)
+        self.assertEqual(self.workspace().data["count"], 0)
+        self.assertEqual(self.api.get(f"/api/appointments/{record.pk}/").status_code, 404)
         self.assertFalse(can(self.staff, self.business, "appointments", "update", obj=record).allowed)
 
     def test_pending_results_keep_past_records_and_exclude_future_and_terminal(self):
@@ -234,10 +277,7 @@ class RecordWorkspaceTests(TestCase):
 
     def test_legacy_source_read_does_not_require_or_grant_appointment_or_client_read(self):
         self.record(lead=self.lead)
-        role = self.staff.business_memberships.get(business=self.business).business_role
-        for resource, allowed in (("leads", True), ("appointments", False), ("clients", False)):
-            RolePermission.objects.update_or_create(business_role=role, resource=resource, action="view",
-                defaults={"scope": "business", "is_allowed": allowed})
+        RecordCommandTests.set_staff_access(self, {"leads": {"view": "business"}})
         self.api.force_authenticate(self.staff)
         response = self.api.get("/api/appointments/legacy-links/", {"business": self.business.pk, "kind": "lead", "object_id": self.lead.pk})
         self.assertEqual(response.status_code, 200, response.data)

@@ -18,6 +18,7 @@ from .identity_crypto import encrypt_medical_value, iin_digest, medical_request_
 from .identity_history import retain_identity_revision
 from .models import MedicalAuditEvent, PatientProfile
 from .patient_demographic_fields import PATIENT_DEMOGRAPHIC_LIMITS
+from .record_numbering import numbering_available, reserve_number
 from .role_access import assert_medical_branch_permission
 
 
@@ -79,6 +80,8 @@ def create_patient_profile(*, actor, business_id, client_id, branch_id, demograp
             patient.iin_encrypted = encrypt_medical_value(normalized_iin, business_id=business.pk, subject_id=client.pk, purpose="iin")
         patient.full_clean()
         patient.save(force_insert=True)
+        if numbering_available():
+            reserve_number(patient=patient, actor=actor)
         write_patient_audit(actor=actor, business=business, patient=patient, action=MedicalAuditEvent.Actions.PATIENT_CREATED)
         return CRMCommandResult(data={}, status_code=201, resource=patient)
 

@@ -4,6 +4,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business, BusinessCapability, RolePermission
 from apps.core.domain_errors import InvalidTransition, ModuleDisabled
 from apps.core.idempotency import CRMCommandConflict
@@ -29,6 +30,7 @@ class CommonTemplateTests(TestCase):
         for action in ("create", "update"):
             RolePermission.objects.create(business_role=cls.head_role, resource="medical_documents",
                 action=action, scope="business", is_allowed=True)
+            import_employee_fixtures()
 
     def save(self, **overrides):
         return save_common_template_draft(**(dict(actor=self.head, business_id=self.business.pk,
@@ -69,9 +71,9 @@ class CommonTemplateTests(TestCase):
         self.assertEqual(self.read(version)["review"]["state"], "approved")
         self.assertEqual(self.listing()["results"][0]["version_id"], version.pk)
 
-    def test_doctor_and_owner_cannot_manage_common_drafts(self):
+    def test_doctor_and_ungranted_employee_cannot_manage_common_drafts(self):
         version, _ = self.save()
-        for actor in (self.doctor, self.owner):
+        for actor in (self.doctor, ungranted_employee(self.business)):
             for operation in (
                 lambda: self.save(actor=actor), lambda: self.submit(version, actor=actor),
                 lambda: read_common_template_version(actor=actor, business_id=self.business.pk, version_id=version.pk),
@@ -80,6 +82,7 @@ class CommonTemplateTests(TestCase):
                 with self.assertRaises(PermissionDenied):
                     operation()
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents").update(scope="business")
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.save(actor=self.doctor)
 
@@ -89,10 +92,12 @@ class CommonTemplateTests(TestCase):
             permission = RolePermission.objects.get(business_role=self.head_role, resource="medical_documents", action=action)
             permission.scope = "own"
             permission.save(update_fields=["scope"])
+            import_employee_fixtures()
             with self.assertRaises(PermissionDenied):
                 self.save()
             permission.scope = "business"
             permission.save(update_fields=["scope"])
+            import_employee_fixtures()
         self.assertEqual(set(MedicalDocumentTemplate.objects.values_list("pk", flat=True)), existing)
         self.assertFalse(MedicalDocumentTemplateRevision.objects.exists())
 
@@ -156,6 +161,7 @@ class CommonTemplateTests(TestCase):
             self.save(template_id=version.template_id, expected_revision=1, idempotency_key="stale")
         self.head_assignment.revoked_at = timezone.now()
         self.head_assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.save()
         with self.assertRaises(PermissionDenied):
@@ -211,6 +217,7 @@ class CommonTemplateTests(TestCase):
         self.approve(version)
         self.assignment.revoked_at = timezone.now()
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.read(version)
         BusinessCapability.objects.filter(business=self.business, module_key="medical_records").update(is_enabled=False)

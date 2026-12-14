@@ -7,6 +7,7 @@ import { medicalDocumentsApi, type DocumentHeadGaps, type DocumentHeadQueue } fr
 import { medicalForm057Options } from "../../api/medicalForm057";
 import { medicalRecordRegistry } from "../../api/medicalRecordRegistry";
 import { todayInTimeZone } from "../../lib/format";
+import { clinicHomePath } from "../medical/clinicHomePath";
 import { requestedForm057Period } from "../medical/documents/form057Period";
 import type { runFormyCommand } from "./formyCommands";
 import type { ClinicalCommand } from "./navigationCommand";
@@ -70,7 +71,7 @@ export async function clinicalFormyAnswer(kind: ClinicalCommand, input: Input, s
   try {
     if (kind === "assistantWorkflow") {
       await medicalAssistantsApi.mine({ business_id: business, limit: 1 }, signal);
-      return { clinical: "assistant", href: "/app/medical/assistants", label: "medical.formy.openAssistant" };
+      return { clinical: "assistant", href: clinicHomePath("assistant"), label: "medical.formy.openAssistant" };
     }
     if (kind === "form057") {
       if (!medicalWorkspace?.form_057 || !allowed("clients", "view")) return denied;

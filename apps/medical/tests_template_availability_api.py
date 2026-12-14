@@ -1,3 +1,4 @@
+from apps.medical.employee_test_data import ungranted_employee
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
@@ -48,7 +49,7 @@ class TemplateAvailabilityAPITests(TestCase):
         self.assertTrue(resumed.data["is_active"])
 
     def test_denial_on_command_history_and_management(self):
-        for actor in (self.doctor, self.owner):
+        for actor in (self.doctor, ungranted_employee(self.business)):
             self.client.force_authenticate(actor)
             for result in (self.post(), self.client.get(self.url, {"business_id": self.business.pk}),
                 self.client.get("/api/medical/document-templates/managed/", {"business_id": self.business.pk})):

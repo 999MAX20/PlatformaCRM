@@ -5,7 +5,7 @@ import { analyticsApi } from "../../api/analytics";
 import { Button } from "../../components/ui/Button";
 import { Dialog } from "../../components/ui/Overlay";
 import { Select } from "../../components/ui/Select";
-import { EmptyState, ErrorState, LoadingState } from "../../components/ui/StateViews";
+import { EmptyState, LoadingState } from "../../components/ui/StateViews";
 import { StatusNotice } from "../../components/ui/StatusNotice";
 import { useAuth } from "../auth/AuthProvider";
 import { formatDateTime, formatMoney } from "../../lib/format";
@@ -13,6 +13,7 @@ import { useI18n } from "../../lib/i18n";
 import { canOpenFinanceSettings } from "../../lib/permissions";
 import type { Business, Id } from "../../types";
 import type { CashflowShiftCheck, CashflowShiftScope } from "../../types/analyticsWorkspace";
+import { FinanceReadError } from "./finance/FinanceControls";
 import { CashflowAccountPreview } from "./CashflowAccountPreview";
 
 const amounts = [
@@ -22,12 +23,13 @@ const amounts = [
   ["difference", "cashShifts.difference"],
 ] as const;
 
-export function CashflowShiftDialog(props: { business: Business; userId: Id; filters: CashflowShiftScope }) {
+export function CashflowShiftDialog(props: { business: Business; userId: Id; filters: CashflowShiftScope; trigger?: React.ReactNode }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   return <>
-    <Button variant="secondary" onClick={() => setOpen(true)}>{t("financeCashflow.shiftCheck")}</Button>
-    <Dialog title={t("financeCashflow.shiftCheck")} open={open} onClose={() => setOpen(false)} size="lg">
+    <Button variant={props.trigger ? "ghost" : "secondary"} className={props.trigger ? "fin-jump" : undefined}
+      aria-label={t("financeCashflow.shiftCheck")} onClick={() => setOpen(true)}>{props.trigger ?? t("financeCashflow.shiftCheck")}</Button>
+    <Dialog title={t("financeCashflow.shiftCheck")} backdropBlur={false} open={open} onClose={() => setOpen(false)} size="lg">
       {open && <ShiftCheck {...props} />}
     </Dialog>
   </>;
@@ -46,7 +48,7 @@ function ShiftCheck({ business, userId, filters }: { business: Business; userId:
     queryKey: [...key, shift], queryFn: ({ signal }) => analyticsApi.cashflowShiftCheck(business.id, filters, shift, signal),
     enabled: shift > 0 && !list.error && Boolean(list.data?.shifts.some(item => item.id === shift)), retry: false, gcTime: 0,
   });
-  if (list.error) return <ErrorState error={list.error} onReadRetry={list.refetch} />;
+  if (list.error) return <FinanceReadError query={list} />;
   if (!list.data) return <LoadingState />;
   if (!list.data.shifts.length) return <EmptyState title={t("financeCashflow.shiftEmpty")} />;
 
@@ -59,7 +61,7 @@ function ShiftCheck({ business, userId, filters }: { business: Business; userId:
         value: item.id, label: `${item.register.branch_name} · ${item.register.name} · ${formatTime(item.opened_at)} · #${item.id}`,
       }))]} onChange={event => setShift(Number(event.target.value))} />
     {list.data.more && <p className="text-sm text-platforma-subtle">{t("financeCashflow.shiftLimit")}</p>}
-    {available && (detail.error ? <ErrorState error={detail.error} onReadRetry={detail.refetch} />
+    {available && (detail.error ? <FinanceReadError query={detail} />
       : detail.data ? <ShiftAmounts value={detail.data} countedAt={formatTime(detail.data.counted_at)} /> : <LoadingState />)}
     {available && detail.data && detail.data.state !== "incomplete" && canOpenFinanceSettings(user, business.id) &&
       <CashflowAccountPreview key={shift} business={business.id} shift={shift} userId={userId} />}

@@ -8,6 +8,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business, BusinessMember, RolePermission
 from apps.core.domain_errors import IdempotencyConflict, InvalidTransition
 from apps.core.models import CRMCommandIdempotency
@@ -31,10 +32,12 @@ class ParticipationCommandTests(TestCase):
         cls.target_role = MedicalRoleAssignment.objects.create(member=cls.target, business_role=cls.role,
             kind="doctor", granted_by=cls.owner)
         cls.target_role.branches.add(cls.first)
+        import_employee_fixtures()
         from apps.branches.models import BranchAccess
         BranchAccess.objects.create(member=cls.target, all_branches=True)
         for action in ("create", "approve"):
             RolePermission.objects.create(business_role=cls.role, resource="medical_participation", action=action, scope="own")
+            import_employee_fixtures()
 
     def propose(self, **overrides):
         return propose_treatment_participation(**(dict(actor=self.doctor, business_id=self.business.pk,
@@ -98,6 +101,7 @@ class ParticipationCommandTests(TestCase):
 
     def test_head_may_propose_without_appointment_only_in_its_branch_scope(self):
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(kind="head")
+        import_employee_fixtures()
         self.propose(source_appointment_id=None)
         with self.assertRaises(PermissionDenied):
             self.propose(branch_id=self.second.pk, source_appointment_id=None, idempotency_key="other-branch")
@@ -125,6 +129,7 @@ class ParticipationCommandTests(TestCase):
         item, _ = self.propose()
         self.respond(item)
         MedicalRoleAssignment.objects.filter(pk=self.target_role.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.respond(item)
         with self.assertRaises(PermissionDenied):
@@ -150,6 +155,7 @@ class ParticipationCommandTests(TestCase):
 
     def test_cross_branch_proposal_uses_source_basis_and_recipient_branch_authority(self):
         self.target_role.branches.add(self.second)
+        import_employee_fixtures()
         item, _ = self.propose(branch_id=self.second.pk)
         accepted, _ = self.respond(item)
         self.assertEqual((accepted.branch_id, accepted.state), (self.second.pk, "active"))

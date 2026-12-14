@@ -40,7 +40,7 @@ def _verification_context(*, actor, business_id, patient_id, branch_id, expected
         raise NotFound()
     branch = Branch.objects.filter(pk=branch_id, business=business).first()
     role = assert_medical_branch_permission(actor, business, "medical_patients", "approve", branch=branch)
-    if role.kind != MedicalRoleAssignment.Kinds.RECEPTION:
+    if not role.director and role.kind != MedicalRoleAssignment.Kinds.RECEPTION:
         raise PermissionDenied("Identity verification requires an authorized reception assignment.")
     evidence = verification_evidence(business_id=business.pk, member_id=role.member_id,
         protocol_reference=protocol_reference, method=method, fields=fields)

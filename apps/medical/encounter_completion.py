@@ -4,6 +4,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
+from apps.businesses.access import Actions, Resources, assert_can
 from apps.core.domain_errors import InvalidTransition
 from apps.core.idempotency import CRMCommandResult, run_idempotent_crm_command
 from apps.payments.financial_events import record_booked_visit_event
@@ -31,6 +32,7 @@ def _current_version(encounter):
 def read_encounter_completion(*, actor, business_id, patient_id, encounter_id, participation_id=None):
     business, patient, encounter, _ = primary_draft_context(actor=actor, business_id=business_id,
         patient_id=patient_id, encounter_id=encounter_id, participation_id=participation_id)
+    assert_can(actor, business, Resources.APPOINTMENTS, Actions.UPDATE, obj=encounter.appointment)
     version = _current_version(encounter)
     write_patient_audit(actor=actor, business=business, patient=patient, action="read", encounter_version=version)
     return {**encounter_completion_requirements(version), "revision": encounter.revision,
@@ -51,6 +53,7 @@ def complete_primary_encounter(*, actor, business_id, patient_id, encounter_id, 
         raise ValidationError({"reason": "Provide at most 500 characters."})
     business, patient, encounter, _ = primary_draft_context(actor=actor, business_id=business_id,
         patient_id=patient_id, encounter_id=encounter_id, participation_id=participation_id)
+    assert_can(actor, business, Resources.APPOINTMENTS, Actions.UPDATE, obj=encounter.appointment)
 
     def operation():
         if encounter.state != "draft" or encounter.revision != expected_revision:

@@ -34,6 +34,9 @@ export async function blobResponse(request: Promise<{ data: Blob }>) {
   }
 }
 export const medicalDocumentArtifactsApi = {
+  readyPrints: async (params: { business_id: number; client_id: number; branch_id: number; appointment_id?: number; before_id?: number }, signal: AbortSignal) =>
+    (await apiClient.get<{ results: { version_id: number; title: string; patient_id: number; appointment_id: number; created_at: string }[];
+      next_before_id: number | null }>("/api/medical/documents/ready-prints/", { params, signal })).data,
   requirements: async (scope: DocumentArtifactScope, versionId: number, signal?: AbortSignal) =>
     (await apiClient.get<DocumentFieldRequirements>(`${root}${versionId}/requirements/`, { params: params(scope), signal })).data,
   prepareDocx: async (scope: DocumentArtifactScope, versionId: number, language: string, signal?: AbortSignal) =>

@@ -44,6 +44,16 @@ def _synthetic_enabled(business_id):
         raise PermissionDenied("Synthetic signing is disabled for this business.")
 
 
+def sms_enabled(business_id):
+    if not patient_sms_pilot_enabled():
+        return False
+    try:
+        _synthetic_enabled(business_id)
+    except PermissionDenied:
+        return False
+    return True
+
+
 def patient_sms_pilot_enabled():
     return getattr(settings, "MEDICAL_PATIENT_SMS_PILOT_ENABLED", False) and settings.ENVIRONMENT in {
         "development", "local", "test",
@@ -108,6 +118,9 @@ def read_document_signing(*, actor, business_id, patient_id, version_id, languag
     from .document_artifact_access import document_artifact_can_export
     from .models import MedicalDocumentFinalization
     from .document_finalization_services import finalization_data
+    from .egov_signing import blocks_synthetic_signing, egov_signing_status
+    from .patient_signature_status import patient_signatures
+    from .patient_sms_signing import sms_preparation
     context = document_artifact_access(actor=actor, business_id=business_id, patient_id=patient_id,
         version_id=version_id, **basis)
     prerequisites = document_signing_prerequisites(context.version)
@@ -148,17 +161,28 @@ def read_document_signing(*, actor, business_id, patient_id, version_id, languag
         except PermissionDenied:
             pass
     write_patient_audit(actor=actor, business=context.business, patient=context.patient, action="read", document_version=context.version)
+    egov = egov_signing_status(artifact=artifact, actor=actor, business_id=business_id,
+                               patient_id=patient_id, version_id=version_id, **basis)
+    sms = None
+    if (enabled and primary and patient_sms_pilot_enabled() and not finalized
+            and (patient_step or prerequisites["signers"] == ["patient_or_representative"])
+            and (basis.get("participation_id")
+                 or basis.get("appointment_id") == context.version.document.encounter.appointment_id)):
+        sms = sms_preparation(context)
     return {"version_id": version_id, "state_revision": context.version.document.state_revision,
+        "patient_signature": patient_signatures(business_id, [version_id]).get(version_id), "sms": sms,
         "finalization": finalization_data(finalized) if finalized else None, "can_finalize": can_finalize,
         "can_export_finalized": bool(finalized and document_artifact_can_export(actor=actor, business_id=business_id,
             patient_id=patient_id, version_id=version_id, **basis)),
         "finalize_artifact_id": final_artifact.pk if final_artifact else None,
         "synthetic_enabled": enabled, "prerequisites": prerequisites,
         "artifact": {"id": artifact.pk, "scan_status": artifact.attachment.scan_status, "sha256": artifact.sha256} if artifact else None,
-        "can_prepare": enabled and primary and prerequisites["ready"],
-        "can_start": enabled and primary and prerequisites["ready"] and bool(prerequisites["signers"]) and artifact is not None and artifact.attachment.scan_status == "clean" and (current is None or current.state == "cancelled"),
+        "can_prepare": (enabled and primary and prerequisites["ready"]) or bool(egov and egov["can_start"]),
+        "can_start": enabled and primary and prerequisites["ready"] and bool(prerequisites["signers"]) and artifact is not None and artifact.attachment.scan_status == "clean" and (current is None or current.state == "cancelled")
+        and not blocks_synthetic_signing(submission_id),
         "can_sign": can_sign, "can_invite_patient": can_invite,
         "can_cancel": enabled and primary and current is not None and current.state == "pending",
+        "egov": egov,
         "next_signer": next_signer, "current": signing_session_data(current) if current else None,
         "history": [signing_session_data(item) for item in sessions[:20]]}
 
@@ -230,6 +254,7 @@ def _command(context, actor, action, key, payload, operation):
 
 @_signing_transaction
 def start_synthetic_signing(*, actor, business_id, patient_id, version_id, artifact_id, idempotency_key, **basis):
+    from .egov_signing import blocks_synthetic_signing
     _synthetic_enabled(business_id)
     context, role = _context(actor, business_id, patient_id, version_id, basis)
     if role.member_id != context.version.document.encounter.primary_clinician_id:
@@ -242,6 +267,8 @@ def start_synthetic_signing(*, actor, business_id, patient_id, version_id, artif
     _material(artifact)
 
     def operation():
+        if blocks_synthetic_signing(prerequisites["submission_id"]):
+            raise InvalidTransition("This document review already has an eGov signing session.")
         if MedicalSigningSession.objects.filter(submission_id=prerequisites["submission_id"],
                 state__in=["pending", "completed"]).exists():
             raise InvalidTransition("This document review already has a signing session.")

@@ -32,7 +32,7 @@ task. Cancellation needs the employee's reason; ask when it is missing, never in
 Task detail edits use tasks/update. Change only explicitly requested fields:
 title, description, priority, due_at, reminder_at. Ask for ambiguous dates or targets.
 Use the business timezone and supplied local_now for task dates. Clear a nullable
-date only when explicitly requested. Non-description edits require review.
+date only when explicitly requested. All edits require review.
 In user-facing questions use HH:MM DD.MM.YYYY, or DD.MM.YYYY for a date without a time.
 Deletion, archive/restore, bulk actions, no-show, money, access changes are not
 supported here: explain the boundary and ask for an allowed request. Do not
@@ -82,8 +82,8 @@ def requires_voice_creation_review(tool, payload):
         return True
     if tool == "crm_transition" and payload.get("entity") in {"tasks", "leads"}:
         return True
-    if tool == "crm_update" and payload.get("entity") == "tasks":
-        return set(payload.get("values", {})) != {"description"}
+    if tool == "crm_update":
+        return True
     return tool == "crm_schedule" or (
         payload.get("entity") == "appointments" and tool in {"crm_create", "crm_transition"})
 
@@ -206,6 +206,8 @@ def _explicit_text_content(steps, prefix):
 def validate_voice_proposal(context, tool, payload, *, message=""):
     if context.get("origin") != "voice":
         return
+    from apps.ai_core.voice_consent import check_instruction
+    check_instruction(message, tool, payload)
     entity = payload.get("entity")
     if tool == "crm_schedule" and entity == "appointments":
         from apps.ai_core.voice_schedule_commands import _shape

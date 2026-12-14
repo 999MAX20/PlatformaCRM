@@ -32,8 +32,18 @@ const groups: Group[] = [
 
 export function dentalPermissionGroups(catalog: PermissionCatalog, enabled: (resource: string) => boolean) {
   const available = new Map(catalog.resources.map(({ resource, actions }) => [resource, new Set(actions)]));
+  const clinical = new Map<string, Group>();
+  for (const { resource, action } of catalog.dental_actions || []) {
+    if (!enabled(resource)) continue;
+    const group = clinical.get(resource) ?? { id: resource, actions: [] };
+    group.actions.push({ resource, action });
+    clinical.set(resource, group);
+  }
   const reachable = ({ resource, action }: Row) => enabled(resource) && available.get(resource)?.has(action);
-  return groups.map(group => ({
+  const regular = groups.map(group => ({
     ...group, actions: group.actions.filter(reachable),
   })).filter(group => group.actions.length);
+  const insertAt = regular.findIndex(group => group.id === "payments");
+  regular.splice(insertAt === -1 ? regular.length : insertAt, 0, ...clinical.values());
+  return regular;
 }

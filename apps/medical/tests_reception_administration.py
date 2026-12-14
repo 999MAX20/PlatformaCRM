@@ -4,6 +4,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.test import APIClient
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.core.domain_errors import InvalidTransition
 from apps.core.models import AuditLog
 from apps.scheduling.models import Appointment, Resource
@@ -57,10 +58,11 @@ class ReceptionAdministrationTests(TestCase):
         self.assertEqual(Appointment.objects.count(),2)
 
     def test_current_role_branch_calendar_and_replay_are_required(self):
-        for change in ({"actor":self.owner},{"actor":self.doctor},{"branch_id":self.second.pk},{"business_id":999999},{"client_id":999999}):
+        for change in ({"actor":ungranted_employee(self.business)},{"actor":self.doctor},{"branch_id":self.second.pk},{"business_id":999999},{"client_id":999999}):
             with self.assertRaises(PermissionDenied):self.request(**change)
         self.request()
         self.reception_assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):self.request()
 
     def test_source_change_cancellation_and_audit_rollback(self):
@@ -87,5 +89,5 @@ class ReceptionAdministrationTests(TestCase):
         self.assertEqual(result.status_code,200,result.data)
         self.assertEqual(ReceptionBookingRequest.objects.get(pk=result.data["id"]).created_by_id,self.reception.pk)
         self.assertEqual(api.post(root+"administrative/",payload|{"referring_clinician_id":self.member.pk},format="json",HTTP_IDEMPOTENCY_KEY="forged").status_code,400)
-        api.force_authenticate(self.owner)
+        api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(api.get(root+"administrative-options/",scope|{"kind":"appointments"}).status_code,403)

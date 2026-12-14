@@ -15,7 +15,7 @@ import { MobileNav } from "./MobileNav";
 import { PageHeaderContext, type PageHeaderConfig } from "./PageHeaderContext";
 import { Sidebar } from "./Sidebar";
 import { PurchasePrompt } from "../../features/procurement/PurchasePrompt";
-
+const FinanceLayout = lazy(() => import("../../features/analytics/finance/FinanceWorkspace"));
 const CommandPalette = lazy(() => import("./CommandPalette").then((module) => ({ default: module.CommandPalette })));
 
 const WorkspaceOutlet = memo(function WorkspaceOutlet() {
@@ -102,8 +102,15 @@ function CommandPaletteController() {
 export function AppLayout() {
   const [pageHeader, setPageHeader] = useState<PageHeaderConfig | null>(null);
   const location = useLocation();
-  const usesFinanceTheme = /^\/app\/(?:finance|payments|kpi|loyalty|business\/stock)(?:\/|$)/.test(location.pathname)
-    || (/^\/app\/analytics\/?$/.test(location.pathname) && new URLSearchParams(location.search).get("tab") === "finance");
+  const financeRoute = /^\/app\/(?:finance|kpi|payments)(?:\/|$)/.test(location.pathname);
+  const financeTab = (/^\/app\/analytics\/?$/.test(location.pathname) && new URLSearchParams(location.search).get("tab") === "finance")
+    || (/^\/app\/settings\/?$/.test(location.pathname) && location.hash === "#finance-capabilities");
+  // Keep the rail mounted when entering a shared tab from Finance. When switching
+  // sections inside Settings, keep its parent mounted instead, including unsaved drafts.
+  const [fromFinance, setFromFinance] = useState(financeRoute || financeTab);
+  if (!financeTab && fromFinance !== financeRoute) setFromFinance(financeRoute);
+  const insideFinance = financeRoute || (financeTab && fromFinance);
+  const usesFinanceTheme = insideFinance || financeTab || /^\/app\/(?:loyalty|business\/stock)(?:\/|$)/.test(location.pathname);
   const isInboxWorkspace = /^\/app\/(?:conversations|inbox)(?:\/|$)/.test(location.pathname);
   const isManagementWorkspace = /^\/app\/business(?:\/(?:services|staff|resources|branches|working-hours|shifts|stock))?\/?$/.test(location.pathname);
   const pageHeaderActions = useMemo(() => ({ setPageHeader }), []);
@@ -127,10 +134,12 @@ export function AppLayout() {
             <main
               data-workspace-content
               data-management-route={isManagementWorkspace ? "" : undefined}
-              key={workspaceAnimationKey}
+              key={insideFinance ? "/app/finance" : workspaceAnimationKey}
               className={`animate-fade-in mx-auto w-full flex-1 ${isInboxWorkspace ? "[--inbox-mobile-nav:calc(4.375rem_+_max(0.25rem,env(safe-area-inset-bottom)))] lg:[--inbox-mobile-nav:0px] min-h-0 overflow-hidden pb-[var(--inbox-mobile-nav)] pt-[var(--app-header-height)] max-w-none" : `${usesEdgeToEdgeCrm ? "pt-[var(--app-header-height)]" : `px-4 pb-4 sm:px-6 sm:pb-6 ${isManagementWorkspace ? "lg:px-5" : "lg:px-6"} ${pageHeader?.activeFilters ? "pt-[calc(var(--app-header-height)+2.5rem)]" : "pt-[calc(var(--app-header-height)+0.5rem)]"}`} ${usesWideCrmWorkspace || isManagementWorkspace ? "max-w-none" : "max-w-[1440px]"}`}`}
             >
-              <MeasuredWorkspaceOutlet />
+              {insideFinance ? <Suspense fallback={null}>
+                <FinanceLayout><MeasuredWorkspaceOutlet /></FinanceLayout>
+              </Suspense> : <MeasuredWorkspaceOutlet />}
             </main>
           </div>
         </div>

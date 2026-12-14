@@ -6,6 +6,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.branches.models import BranchAccess
 from apps.businesses.models import Business, BusinessMember, BusinessRole, RolePermission
 from . import tests_encounter_open as fixtures
@@ -26,9 +27,11 @@ class AppointmentClinicalContextTests(TestCase):
         for resource, actions in {"appointments": ("view",), "clients": ("view",), "medical_patients": ("view", "create", "update", "approve")}.items():
             for action in actions:
                 RolePermission.objects.create(business_role=role, resource=resource, action=action, scope="business")
+                import_employee_fixtures()
         cls.reception_assignment = MedicalRoleAssignment.objects.create(member=member, business_role=role,
             kind="reception", granted_by=cls.owner)
         cls.reception_assignment.branches.add(cls.first)
+        import_employee_fixtures()
         branch_access = BranchAccess.objects.create(member=member)
         branch_access.branches.add(cls.first)
 
@@ -51,7 +54,7 @@ class AppointmentClinicalContextTests(TestCase):
         self.assertEqual(response.data["readiness"], "ready")
         self.assertEqual(response.data["appointment"]["updated_at"], self.appointment.updated_at)
         self.assertEqual(response.data["active_record"]["id"], self.record.pk)
-        self.assertEqual(response.data["actions"], {"create_record": False, "open_encounter": True, "save_draft": False})
+        self.assertEqual(response.data["actions"], {"create_record": False, "open_encounter": True, "save_draft": False, "complete": False})
         self.assertEqual(MedicalAuditEvent.objects.get().record_id, self.record.pk)
         self.assertFalse(MedicalEncounter.objects.exists())
 
@@ -61,7 +64,7 @@ class AppointmentClinicalContextTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertIsNone(response.data["active_record"])
         self.assertEqual(response.data["readiness"], "record_required")
-        self.assertEqual(response.data["actions"], {"create_record": True, "open_encounter": False, "save_draft": False})
+        self.assertEqual(response.data["actions"], {"create_record": True, "open_encounter": False, "save_draft": False, "complete": False})
         self.assertIsNone(MedicalAuditEvent.objects.get().record_id)
 
     def test_unverified_identity_keeps_read_but_disables_writes(self):
@@ -75,28 +78,44 @@ class AppointmentClinicalContextTests(TestCase):
     def test_read_permission_does_not_imply_write_permissions(self):
         RolePermission.objects.filter(business_role=self.role, resource="medical_records",
             action__in=["create", "update"]).update(is_allowed=False)
+        import_employee_fixtures()
         response = self.read()
         self.assertEqual(response.status_code, 200, response.data)
         self.assertFalse(any(response.data["actions"].values()))
 
     def test_opened_encounter_exposes_current_version_and_save_action(self):
         version, _ = fixtures.OpenPrimaryEncounterTests.open(self)
+        self.member.refresh_from_db()
+        self.member.crm_access["appointments"] = {"view": "own", "update": "own"}
+        self.member.save(update_fields=["crm_access"])
         response = self.read()
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["encounter"]["version_id"], version.pk)
         self.assertEqual(response.data["readiness"], "in_progress")
-        self.assertEqual(response.data["actions"], {"create_record": False, "open_encounter": False, "save_draft": True})
+        self.assertEqual(response.data["actions"], {"create_record": False, "open_encounter": False, "save_draft": True, "complete": True})
         self.assertNotIn("Private synthetic", response.content.decode())
         self.assertEqual(MedicalAuditEvent.objects.filter(action="read").count(), 2)
+
+    def test_record_editing_without_schedule_editing_does_not_offer_completion(self):
+        fixtures.OpenPrimaryEncounterTests.open(self)
+        self.member.refresh_from_db()
+        self.member.crm_access["appointments"] = {"view": "own"}
+        self.member.save(update_fields=["crm_access"])
+        response = self.read()
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(response.data["actions"]["save_draft"])
+        self.assertFalse(response.data["actions"]["complete"])
 
     def test_visit_sections_require_an_encounter_and_separate_view_permissions(self):
         orders = RolePermission.objects.create(business_role=self.role, resource="medical_prescriptions",
                                               action="view", scope="business")
+        import_employee_fixtures()
         self.assertEqual(self.read().data["sections"], {"orders": False, "files": False})
         fixtures.OpenPrimaryEncounterTests.open(self)
         self.assertEqual(self.read().data["sections"], {"orders": True, "files": False})
         orders.delete()
         RolePermission.objects.create(business_role=self.role, resource="medical_files", action="view", scope="business")
+        import_employee_fixtures()
         self.assertEqual(self.read().data["sections"], {"orders": False, "files": True})
 
     def test_reception_sees_operational_start_in_schedule_and_workspace_only(self):
@@ -157,26 +176,34 @@ class AppointmentClinicalContextTests(TestCase):
         foreign = Business.objects.create(owner=self.owner, name="Foreign", slug="appointment-preparation-foreign")
         self.assertEqual(self.preparation(business_id=foreign.pk).status_code, 403)
         self.reception_assignment.branches.clear()
+        import_employee_fixtures()
         self.assertEqual(self.preparation().status_code, 403)
         self.reception_assignment.branches.add(self.first)
+        import_employee_fixtures()
         self.reception_assignment.revoked_at = timezone.now()
         self.reception_assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         self.assertEqual(self.preparation().status_code, 403)
         self.reception_assignment.revoked_at = None
         self.reception_assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         self.appointment.status = "cancelled"
         self.appointment.save(update_fields=["status"])
         self.assertEqual(self.preparation().status_code, 403)
 
     def test_current_branch_role_and_booking_are_required(self):
         self.assignment.branches.clear()
+        import_employee_fixtures()
         self.assertEqual(self.read().status_code, 403)
         self.assignment.branches.add(self.first)
+        import_employee_fixtures()
         self.assignment.revoked_at = timezone.now()
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         self.assertEqual(self.read().status_code, 403)
         self.assignment.revoked_at = None
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         self.appointment.status = "cancelled"
         self.appointment.save(update_fields=["status"])
         self.assertEqual(self.read().status_code, 403)

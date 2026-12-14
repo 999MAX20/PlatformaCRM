@@ -1,10 +1,10 @@
+import { FinanceScreen, Records } from "../analytics/finance/FinancePanels";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router";
 
 import { normalizeAppError } from "../../api/appError";
 import { financialPeriodsApi, type PeriodCommand, type PeriodDetail, type FinancialPeriod } from "../../api/financialPeriods";
-import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
 import { Surface } from "../../components/ui/Card";
 import { calendarText } from "../../components/ui/calendarText";
@@ -30,7 +30,6 @@ export default function FinancialPeriodsPage() {
 
 function PeriodsWorkspace({ business, user }: { business: Id; user: Id }) {
   const { t } = useI18n();
-  const { setPageHeader } = usePageHeader();
   const cache = useQueryClient();
   const [current, setCurrent] = useState<Id | null>(null);
   const [creating, setCreating] = useState(false);
@@ -39,7 +38,7 @@ function PeriodsWorkspace({ business, user }: { business: Id; user: Id }) {
   const lastSubmission = useRef<{ payload: string; key: string } | null>(null);
   const queryKey = ["financial-periods", user, business];
   const list = useQuery({ queryKey, queryFn: ({ signal }) => financialPeriodsApi.list(business, signal), retry: false });
-  const selected = current ?? list.data?.periods[0]?.id;
+  const selected = current ?? undefined;
   const detail = useQuery({
     queryKey: [...queryKey, selected], enabled: selected !== undefined && !list.error,
     queryFn: ({ signal }) => financialPeriodsApi.detail(business, selected!, signal), retry: false, gcTime: 0,
@@ -55,44 +54,45 @@ function PeriodsWorkspace({ business, user }: { business: Id; user: Id }) {
       if (command.action === "close" && normalizeAppError(error).status === 409) void detail.refetch();
     },
   });
-  useEffect(() => {
-    setPageHeader({ title: t("financePeriods.title") });
-    return () => setPageHeader(null);
-  }, [setPageHeader, t]);
   if (list.isPending) return <LoadingState scope="page" />;
   if (list.error) return <ErrorState error={list.error} onReadRetry={() => list.refetch()} />;
   const data = list.data;
-  return <section className="min-w-0 space-y-4">
-    <h1 className="sr-only">{t("financePeriods.title")}</h1>
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-platforma-border pb-3">
-      <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4" to="/app/analytics?tab=finance">{t("analyticsWorkspace.finance")}</Link>
+  return <FinanceScreen title={t("financePeriods.title")} busy={list.isFetching} actions={<>
       {data.can_manage && <Button onClick={() => { setCreating(true); setStart(""); setEnd(""); submit.reset(); }}>{t("financePeriods.create")}</Button>}
-    </div>
-    {data.periods.length === 0 ? <EmptyState title={t("financePeriods.empty")} description={t("financePeriods.coverage")} /> :
-      <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[minmax(220px,1fr)_minmax(0,2fr)]">
-        <Surface padding="md" as="section" className="min-w-0">
-          <Select label={t("financePeriods.select")} value={String(selected)} onChange={event => {
-            submit.reset();
-            setCurrent(Number(event.target.value));
-          }} options={data.periods.map(period => ({ value: String(period.id),
-            label: `${calendarText(period.start)} – ${calendarText(period.end)} · ${t(period.closed_at ? "financePeriods.closed" : "financePeriods.open")}` }))} />
-        </Surface>
+  </>}>
+    <section className="fin-group">
+      <div className="fin-bar"><h2>{t("fin.periodList")}</h2>
+        <Link className="fin-ctrl" to="/app/finance/reconciliation">{t("financeReconciliation.title")}</Link></div>
+      {data.periods.length === 0 ? <EmptyState title={t("financePeriods.empty")} /> :
+        <Records label={t("fin.periodList")} rows={data.periods} rowKey={row => row.id} columns={[
+          { title: t("analyticsWorkspace.period"), cell: row => <strong>{calendarText(row.start)} – {calendarText(row.end)}</strong> },
+          { title: t("fin.status"), cell: row => <span className={"fin-tag " + (!row.closed_at ? "ok" : "")}>
+            {t(row.closed_at ? "financePeriods.closed" : "financePeriods.open")}</span> },
+          { title: t("fin.details"), cell: row => <button className="fin-ctrl" onClick={() => {
+            submit.reset(); setCurrent(row.id);
+          }}>{t("fin.composition")}</button> },
+        ]} />}
+    </section>
+    <div className="fin-info"><p>{t("financePeriods.coverage")}</p>
+      <Link className="fin-ctrl" to="/app/analytics?tab=finance">{t("analyticsWorkspace.finance")}</Link></div>
+    <Dialog title={t("fin.composition")} open={selected !== undefined && !creating} size="lg" fitVisualViewport backdropBlur={false}
+      onClose={() => { if (!submit.isPending) setCurrent(null); }}>
         {detail.isPending ? <LoadingState /> : detail.error ? <ErrorState error={detail.error} onReadRetry={() => detail.refetch()} /> :
           detail.data && <PeriodReportPanel key={`${detail.data.id}:${detail.data.report.revision}:${detail.data.late_facts.map(fact => fact.id).join(",")}`}
             business={business} user={user} period={detail.data} periods={data.periods} canManage={data.can_manage} busy={submit.isPending}
             error={creating ? null : submit.error} onRefresh={() => { submit.reset(); void detail.refetch(); }}
             submit={command => submit.mutate(command)} />}
-      </div>}
+    </Dialog>
     <Dialog title={t("financePeriods.create")} open={creating}
       onClose={() => { if (!submit.isPending) { submit.reset(); setCreating(false); } }} size="sm">
-      <form className="space-y-4" onSubmit={event => { event.preventDefault(); submit.mutate({ action: "create", start, end }); }}>
+      <form className="fin-editor space-y-4" onSubmit={event => { event.preventDefault(); submit.mutate({ action: "create", start, end }); }}>
         <Input label={t("financePeriods.start")} type="date" required value={start} onChange={event => setStart(event.target.value)} />
         <Input label={t("financePeriods.end")} type="date" required value={end} min={start} onChange={event => setEnd(event.target.value)} />
         {submit.error && <ErrorState error={submit.error} />}
         <Button type="submit" isLoading={submit.isPending} disabled={!start || !end || start >= end}>{t("common.save")}</Button>
       </form>
     </Dialog>
-  </section>;
+  </FinanceScreen>;
 }
 
 function PeriodReportPanel({ business, user, period, periods, canManage, busy, error, onRefresh, submit }: {
@@ -147,7 +147,7 @@ function PeriodReportPanel({ business, user, period, periods, canManage, busy, e
       <h3 className="font-semibold">{t("financePeriods.late")}</h3>
       {!canManage || !targets.length ? <ul className="space-y-1 text-sm">
         {period.late_facts.map(fact => <li key={fact.id}>#{fact.id} · {calendarText(fact.source_date)} · {formatMoney(fact.amount, "KZT", language)}</li>)}
-      </ul> : <form className="space-y-3" onSubmit={event => {
+      </ul> : <form className="fin-editor space-y-3" onSubmit={event => {
         event.preventDefault();
         submit({ action: "post-late", periodId: period.id, target_id: Number(target), event_id: Number(chosen),
           posting_date: postingDate, reason });

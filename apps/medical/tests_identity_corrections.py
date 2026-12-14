@@ -8,6 +8,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import RolePermission
 from apps.clients.models import Client
 from apps.core.domain_errors import IdempotencyConflict, InvalidTransition
@@ -29,6 +30,7 @@ class AdministrativeIdentityCorrectionTests(TestCase):
         verification_fixtures.IdentityVerificationTests.setUpTestData.__func__(cls)
         RolePermission.objects.create(business_role=cls.assignment.business_role, resource="medical_patients",
                                       action="update", scope="business")
+        import_employee_fixtures()
 
     def setUp(self):
         verification_fixtures.IdentityVerificationTests.setUp(self)
@@ -97,6 +99,7 @@ class AdministrativeIdentityCorrectionTests(TestCase):
         with self.assertRaises(PermissionDenied):
             self.correct(actor=self.owner)
         RolePermission.objects.filter(business_role=self.assignment.business_role, action="update").delete()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.correct()
 

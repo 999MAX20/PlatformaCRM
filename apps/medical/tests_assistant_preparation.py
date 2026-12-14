@@ -6,6 +6,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.branches.models import BranchAccess
 from apps.businesses.models import Business, BusinessMember
 from apps.scheduling.availability import business_zone
@@ -22,12 +23,14 @@ def seed_preparation_items(data):
     zone = business_zone(data.business)
     day = timezone.localdate(timezone.now(), zone) + timedelta(days=1)
     data.assignment.branches.add(data.second)
+    import_employee_fixtures()
     south = get_user_model().objects.create_user(username="preparation-south", email="preparation-south@example.test")
     member = BusinessMember.objects.create(business=data.business, user=south, role="specialist")
     BranchAccess.objects.create(member=member).branches.add(data.second)
     assignment = MedicalRoleAssignment.objects.create(member=member, kind="assistant",
         business_role=data.assistant_role.business_role, granted_by=data.owner)
     assignment.branches.add(data.second)
+    import_employee_fixtures()
     scopes = {}
 
     def make_visit(label, branch, target, starts, *, accept=True):
@@ -69,6 +72,46 @@ class AssistantPreparationTests(TestCase):
     def read(self, **params):
         return self.api.get("/api/medical/appointment-assistants/preparation/", {"business_id": self.business.pk, "period": "tomorrow"} | params)
 
+    def schedule(self, **params):
+        return self.api.get("/api/medical/appointment-assistants/schedule/",
+                            {"business_id": self.business.pk, "day": self.day.isoformat()} | params)
+
+    def test_day_schedule_returns_only_open_own_assignments_with_calendar_placement(self):
+        fixed = datetime.combine(self.day, time(9, 30), tzinfo=business_zone(self.business))
+        with patch("apps.medical.assistant_selectors.timezone.now", return_value=fixed):
+            response = self.schedule()
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response["Cache-Control"], "no-store, private")
+        earlier_id = AppointmentAssistant.objects.get(appointment=self.earlier).pk
+        north = self.scopes["north"]
+        self.assertEqual([row["invitation_id"] for row in response.data["results"]], [earlier_id, north["invitation"].pk])
+        self.assertEqual(response.data["results"][-1], {
+            "invitation_id": north["invitation"].pk, "start_at": north["visit"].start_at,
+            "end_at": north["visit"].end_at, "status": north["visit"].status,
+            "branch_name": north["branch"].name, "clinician_name": self.doctor.full_name,
+            "rooms": [{"id": north["room"].pk, "name": north["room"].name}],
+        })
+        self.assertEqual(self.schedule(day=(self.day + timedelta(days=1)).isoformat()).data["results"], [])
+        self.assertTrue(MedicalAuditEvent.objects.filter(actor=self.assistant, action="read", patient=self.patient).exists())
+
+    def test_day_schedule_checks_current_rights_and_rejects_invalid_scope(self):
+        self.assertEqual(self.schedule(day="2026-02-30").status_code, 400)
+        self.assertEqual(self.schedule(day="9999-12-31").status_code, 400)
+        self.assertEqual(self.schedule(assignment_id=self.scopes["south"]["member"].pk).status_code, 400)
+        foreign = Business.objects.create(owner=self.owner, name="Foreign schedule", slug="schedule-foreign")
+        self.assertEqual(self.schedule(business_id=foreign.pk).status_code, 403)
+        north = self.scopes["north"]["invitation"]
+        revoke_appointment_assistant(actor=self.doctor, business_id=self.business.pk, invitation_id=north.pk,
+            expected_revision=2, idempotency_key="schedule-revoke")
+        self.assertNotIn(north.pk, [row["invitation_id"] for row in self.schedule().data["results"]])
+        with patch("apps.medical.assistant_selectors.write_patient_audit", side_effect=MedicalAuditUnavailable()):
+            self.assertEqual(self.schedule().status_code, 503)
+        self.assistant_role.branches.clear()
+        import_employee_fixtures()
+        self.assertEqual(self.schedule().data["results"], [])
+        self.api.force_authenticate(self.doctor)
+        self.assertEqual(self.schedule().status_code, 403)
+
     def test_signed_in_assistants_see_only_their_active_invitation_and_reserved_room(self):
         for key_name, scope in self.scopes.items():
             with self.subTest(branch=key_name):
@@ -104,6 +147,7 @@ class AssistantPreparationTests(TestCase):
             expected_revision=2, idempotency_key="preparation-revoke")
         self.assertEqual(self.read().data["results"], [])
         self.assistant_role.branches.clear()
+        import_employee_fixtures()
         self.assertEqual(self.read().data["results"], [])
         foreign = Business.objects.create(owner=self.owner, name="Foreign business", slug="preparation-foreign")
         self.assertEqual(self.read(business_id=foreign.pk).status_code, 403)

@@ -3,6 +3,7 @@ from unittest.mock import patch
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import RolePermission
 from . import tests_participation_own_end as fixtures
 from . import tests_encounter_completion_requirements as documents
@@ -18,6 +19,7 @@ class ParticipationClosureFlowTests(TestCase):
     def setUpTestData(cls):
         fixtures.OwnParticipationEndTests.setUpTestData.__func__(cls)
         RolePermission.objects.create(business_role=cls.role, resource="medical_participation", action="view", scope="own")
+        import_employee_fixtures()
 
     active = fixtures.OwnParticipationEndTests.active
     propose = fixtures.OwnParticipationEndTests.propose
@@ -51,14 +53,15 @@ class ParticipationClosureFlowTests(TestCase):
         self.assertEqual(result.status_code, 409, result.data)
         self.item.refresh_from_db(); self.assertEqual(self.item.state, "active")
 
-    def test_current_role_branch_owner_and_head_boundaries(self):
-        self.api.force_authenticate(self.owner)
+    def test_current_role_branch_ungranted_employee_and_head_boundaries(self):
+        self.api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(self.api.get(self.root + "closure/", self.scope).status_code, 403)
         self.api.force_authenticate(self.doctor)
         self.assertFalse(self.api.get(self.root + "closure/", self.scope).data["own"])
         self.assertEqual(self.api.post(self.root + "end-own/", self.scope | {"expected_revision": 2}, format="json", HTTP_IDEMPOTENCY_KEY="other").status_code, 403)
         self.api.force_authenticate(self.recipient)
         self.target_role.branches.clear()
+        import_employee_fixtures()
         self.assertEqual(self.api.get(self.root + "closure/", self.scope).status_code, 403)
 
     def test_strict_pagination_and_audit_failure(self):
@@ -76,6 +79,7 @@ class ParticipationClosureFlowTests(TestCase):
         self.api.force_authenticate(self.doctor)
         self.assertEqual(self.api.get(self.root + "closure/", self.scope | {"as_head": True}).status_code, 200)
         RolePermission.objects.filter(business_role=self.role, resource="medical_participation", action="manage").update(is_allowed=False)
+        import_employee_fixtures()
         self.assertEqual(self.api.get(self.root + "closure/", self.scope | {"as_head": True}).status_code, 403)
         self.api.force_authenticate(self.recipient)
         self.assertIn(self.api.get(self.root + "closure/", self.scope | {"business_id": self.business.pk + 999}).status_code, (403, 404))

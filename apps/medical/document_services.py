@@ -97,6 +97,7 @@ def save_primary_document_draft(*, actor, business_id, patient_id, encounter_id,
             raise PermissionDenied()
     assert_verified_clinical_identity(patient)
     template_source = None
+    structure = {}
     if template_version_id is not None:
         if assistant_invitation_id is not None:
             from .assistant_templates import read_assistant_template_source
@@ -104,6 +105,9 @@ def save_primary_document_draft(*, actor, business_id, patient_id, encounter_id,
         else:
             approved = read_approved_template_version(actor=actor, business_id=business_id, version_id=template_version_id)
         template = approved["template"]
+        if "layout" in approved:
+            structure = {"template_layout": approved["layout"],
+                         "template_language": approved.get("metadata", {}).get("language", "")}
         review = MedicalTemplateReview.objects.get(version_id=template_version_id, state="approved")
         template_source = {"template_id": approved["template_id"], "version_id": template_version_id,
             "revision": approved["revision"], "review_id": review.pk,
@@ -138,7 +142,8 @@ def save_primary_document_draft(*, actor, business_id, patient_id, encounter_id,
             consume_booking_preparation(actor=actor, appointment=encounter.appointment, token=preparation_token,
                                         kind=Kind.TEMPLATE, template_version=template_version_id)
         if expected_source_digest is not None:
-            current_source = document_source_context(business=business, encounter=encounter, source=source)
+            current_source = document_source_context(business=business, encounter=encounter, source=source,
+                                                     actor=actor, template_text=template["text"])
             actual_digest = document_source_digest(context=current_source, business_id=business_id,
                 encounter_id=encounter_id, template_version_id=template_version_id, actor_id=actor.pk)
             if not hmac.compare_digest(actual_digest, expected_source_digest):
@@ -147,7 +152,7 @@ def save_primary_document_draft(*, actor, business_id, patient_id, encounter_id,
                                                             template_code=template["code"])
         version = append_document_revision(document=draft, source_version=source, author=actor,
                                            template=template, reason=reason,
-                                           template_source=template_source, document_text=document_text)
+                                           template_source=template_source, document_text=document_text, **structure)
         if expected_source_digest is not None:
             retained = document_snapshot_context(read_document_revision(version))
             retained_digest = document_source_digest(context=retained, business_id=business_id,
@@ -161,7 +166,7 @@ def save_primary_document_draft(*, actor, business_id, patient_id, encounter_id,
 
     content = {"template": template, "reason": reason}
     if template_source is not None:
-        content.update(template_source=template_source, document_text=document_text)
+        content.update(template_source=template_source, document_text=document_text, **structure)
     if expected_source_digest is not None:
         content["expected_source_digest"] = expected_source_digest
     if preparation_token:
@@ -194,7 +199,10 @@ def read_document_for_treating_clinician(*, actor, business_id, patient_id, vers
     version = versions.first()
     if version is None or (head_branch_id is not None and version.document.encounter.branch_id != head_branch_id):
         raise PermissionDenied()
-    return document_version_payload(actor=actor, business=business, patient=patient, version=version)
+    from .patient_signature_status import patient_signatures
+    payload = document_version_payload(actor=actor, business=business, patient=patient, version=version)
+    payload["patient_signature"] = patient_signatures(business.pk, [version.pk]).get(version.pk)
+    return payload
 
 
 def document_read_context(*, actor, business_id, patient_id, appointment_id=None, participation_id=None, head_branch_id=None):

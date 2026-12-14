@@ -16,7 +16,13 @@ for (const [locale, dict] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
     await page.evaluate(language => localStorage.setItem("ai_smb_language", language), locale);
     await page.goto("/app/tasks");
     await expect(page.getByTestId("task-inspector")).toHaveCount(0);
+    const searched = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return response.request().method() === "GET" && url.pathname === "/api/tasks/" && url.searchParams.get("search") === title;
+    });
     await page.getByRole("textbox", { name: dict["taskWorkspace.search"], exact: true }).fill(title);
+    expect((await searched).ok()).toBeTruthy();
+    await expect(page.getByTestId("tasks-results")).toHaveAttribute("aria-busy", "false");
     const row = page.getByTestId("task-row").filter({ hasText: title });
     await expect(row).toBeVisible();
     await row.focus();
@@ -39,10 +45,11 @@ for (const [locale, dict] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
     await editor.getByLabel(dict["taskWorkspace.name"], { exact: true }).fill(title + " edited");
     await page.route(`**/api/tasks/${task.id}/update-details/`, route => route.fulfill({ status: 503, json: { detail: "Retry" } }), { times: 1 });
     await editor.getByRole("button", { name: dict["taskWorkspace.save"], exact: true }).click();
-    await expect(editor.getByRole("alert")).toBeVisible();
+    await expect(editor.locator("footer").getByTestId("task-save-error")).toBeVisible();
     await expect(editor.getByLabel(dict["taskWorkspace.name"], { exact: true })).toHaveValue(title + " edited");
     await editor.getByRole("button", { name: dict["taskWorkspace.save"], exact: true }).click();
     await expect(editor).toBeHidden();
+    await expect.poll(async () => (await session.read(`tasks/${task.id}`)).title).toBe(title + " edited");
     await inspector.getByRole("textbox", { name: dict["taskWorkspace.comment"], exact: true }).fill("Draft comment");
     await inspector.getByRole("button", { name: dict["common.close"], exact: true }).click();
     await page.getByRole("button", { name: dict["taskWorkspace.keepEditing"], exact: true }).click();

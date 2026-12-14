@@ -400,14 +400,14 @@ export const routeActionRegistry = [
     primaryActions: ["view_medical_queue"], controls: ["list"], automatedTests: ["e2e/medical-participation.spec.ts"],
   }),
   merchantRoute({
-    id: "DENTAL-ASSISTANTS", route: "/app/medical/assistants", aliases: [],
-    routerPaths: ["medical/assistants"], page: "AssistantAppointmentsPage",
-    primaryActions: ["view_medical_queue"], controls: ["list"], automatedTests: [],
+    id: "DENTAL-ASSISTANTS", route: "/app/dashboard?workspace=assistant", aliases: ["/app/medical/assistants"],
+    routerPaths: ["medical/assistants"], page: "ClinicHome / AssistantAppointments",
+    primaryActions: ["view_medical_queue"], controls: ["list"], automatedTests: ["e2e/medical-documents.spec.ts"],
   }),
   merchantRoute({
-    id: "DENTAL-RECEPTION", route: "/app/medical/reception", aliases: [],
-    routerPaths: ["medical/reception"], page: "ReceptionQueuePage",
-    primaryActions: ["view_medical_queue"], controls: ["list"], automatedTests: ["e2e/medical-reception.spec.ts"],
+    id: "DENTAL-RECEPTION", route: "/app/dashboard?workspace=reception", aliases: ["/app/medical/reception"],
+    routerPaths: ["medical/reception"], page: "ClinicHome / ReceptionQueue",
+    primaryActions: ["view_medical_queue"], controls: ["list"], automatedTests: ["e2e/medical-reception.spec.ts", "e2e/state-behavior.spec.ts"],
   }),
   merchantRoute({
     id: "OPS-PAYMENTS", route: "/app/payments", aliases: [], routerPaths: ["payments"],

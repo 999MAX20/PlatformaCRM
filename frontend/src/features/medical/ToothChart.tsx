@@ -4,7 +4,12 @@ import { CalendarClock, ChevronLeft, ChevronRight } from "lucide-react";
 import { CalendarPopover } from "../../components/ui/CalendarPopover";
 import { DateRangePicker } from "../../components/ui/DateRangePicker";
 import { historyScopeKey } from "./clinicalHistoryNavigation";
-import { useImperativeHandle, type Ref, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useContext, useImperativeHandle, type Ref, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { History } from "lucide-react";
+import { VisitScope } from "../dentalWorkspace/VisitScope";
+import { VisitTeeth } from "../dentalWorkspace/VisitTeeth";
+import { Field } from "../dentalWorkspace/controls";
+import { Head, LinkBtn, Sheet } from "../dentalWorkspace/elements";
 import axios from "axios";
 import type { AppointmentClinicalContext, ClinicalReadScope } from "../../api/medicalClinical";
 import { medicalToothApi, toothStatuses, type ToothObservation, type ToothHistory, type ToothSnapshot } from "../../api/medicalTooth";
@@ -61,6 +66,8 @@ function ToothChartRead({ scope, context, onDenied, onFiles, compact = false, pa
   onFiles?: (tooth: number) => void;
 }) {
   const { t, language } = useI18n();
+  const page = useContext(VisitScope);
+  const dental = page && compact && context;
   const { data: businesses } = useBusinesses();
   const zone = businesses?.find(business => Number(business.id) === scope.business_id)?.timezone || "UTC";
   const [navigation, setNavigation] = useToothNavigation(scope, initialAsOf);
@@ -88,26 +95,43 @@ function ToothChartRead({ scope, context, onDenied, onFiles, compact = false, pa
       setInvalidHistoryTime(true);
     }
   }
+  function toggleHistory() {
+    const localDay = todayInTimeZone(zone);
+    const selected = asOf ? taskDateInput(asOf, zone) : date;
+    setHistoryToday(localDay);
+    setInvalidHistoryTime(false);
+    setHistoryDate(selected.slice(0, 10) || localDay); setHistoryTime(selected.slice(11, 16) || "12:00"); setHistoryOpen(value => !value);
+  }
   const timeControls = <div className="appointment-history-time">
         <Select label={t("medical.page.hours")} value={historyTime.slice(0, 2)} options={Array.from({ length: 24 }, (_, i) => ({ value: String(i).padStart(2, "0"), label: String(i).padStart(2, "0") }))} onChange={event => setHistoryTime(`${event.target.value}:${historyTime.slice(3)}`)} />
         <Select label={t("medical.page.minuteLabel")} value={historyTime.slice(3)} options={Array.from({ length: 60 }, (_, i) => ({ value: String(i).padStart(2, "0"), label: String(i).padStart(2, "0") }))} onChange={event => setHistoryTime(`${historyTime.slice(0, 2)}:${event.target.value}`)} />
       </div>;
-  return <section className={compact ? "appointment-odontogram space-y-4" : "space-y-4"} data-testid="tooth-chart">
-    {compact && <div className="appointment-chart-toolbar">
-      <h2>{t("medical.tooth.title")}</h2>
+  return <section className={dental ? "block-ui exam-chart" : compact ? "appointment-odontogram space-y-4" : "space-y-4"} data-testid="tooth-chart">
+    {dental ? <>
+      <Head title={t("dental.page.teeth")}>
+        <div className="flex"><Field label={t("dental.page.toothType")} hide value={navigation.mode}
+          options={["permanent", "primary", "mixed"].map(key => [key, t(`medical.tooth.${key}`)])}
+          onChange={async mode => {
+            if (!(await chartNavigation.current?.beforeLeave())) return;
+            setNavigation({ ...navigation, mode, focusedTooth: undefined });
+          }} />
+          <button className="act icon" ref={historyButton} type="button" aria-haspopup="dialog" aria-expanded={historyOpen}
+            title={t("dental.page.anotherExam")} aria-label={t("dental.page.anotherExam")} onClick={toggleHistory}>
+            <History size={17} aria-hidden />
+          </button>
+        </div>
+      </Head>
+      {asOf && <div className="spread"><small>{formatDateTime(asOf, zone, true, localeByLanguage[language])}</small>
+        <LinkBtn onClick={() => setNavigation({ ...navigation, date: "", asOf: undefined })}>{t("medical.tooth.current")}</LinkBtn></div>}
+    </> : compact && <div className="appointment-chart-toolbar">
+      <h2>{t(completedOnly ? "medical.history.chart" : "medical.tooth.title")}</h2>
       <Select aria-label={t("medical.tooth.title")} value={navigation.mode} onChange={async event => {
         const mode = event.target.value;
         if (!(await chartNavigation.current?.beforeLeave())) return;
         setNavigation({ ...navigation, mode, focusedTooth: undefined });
       }} options={["permanent", "primary", "mixed"].map(value => ({ value, label: t(`medical.tooth.${value}`) }))} />
       {showHistory && <>
-      <Button ref={historyButton} variant="secondary" aria-haspopup="dialog" aria-expanded={historyOpen} onClick={() => {
-        const localDay = todayInTimeZone(zone);
-        const selected = asOf ? taskDateInput(asOf, zone) : date;
-        setHistoryToday(localDay);
-        setInvalidHistoryTime(false);
-        setHistoryDate(selected.slice(0, 10) || localDay); setHistoryTime(selected.slice(11, 16) || "12:00"); setHistoryOpen(value => !value);
-      }}><CalendarClock size={17} />{asOf ? formatDateTime(asOf, zone, false, localeByLanguage[language]) : t(patientView ? "records.chooseDate" : "medical.page.chartDate")}</Button>
+      <Button ref={historyButton} variant="secondary" aria-haspopup="dialog" aria-expanded={historyOpen} onClick={toggleHistory}><CalendarClock size={17} />{asOf ? formatDateTime(asOf, zone, false, localeByLanguage[language]) : t(patientView ? "records.chooseDate" : "medical.page.chartDate")}</Button>
       {asOf && <Button variant="ghost" onClick={async () => {
         if (!(await chartNavigation.current?.beforeLeave())) return;
         setNavigation({ ...navigation, date: "", asOf: undefined });
@@ -117,6 +141,7 @@ function ToothChartRead({ scope, context, onDenied, onFiles, compact = false, pa
     {showHistory && historyOpen && <CalendarPopover anchor={historyButton} testId={patientView ? "patient-tooth-calendar" : "appointment-tooth-calendar"} label={t("medical.page.chartDate")} onClose={restore => {
       setHistoryOpen(false); if (restore !== false) historyButton.current?.focus();
     }}>
+      {dental && <Button variant="ghost" onClick={() => { setHistoryOpen(false); page.select("history"); }}>{t("dental.page.anotherExam")}</Button>}
       <DateRangePicker inline range={false} allowClear={false} label={t("medical.page.chartDate")} today={historyToday} value={{ from: historyDate, to: historyDate }} onChange={value => setHistoryDate(value.from)} />
       {patientView ? <details className="patient-chart-time">
         <summary className="platforma-focus-ring">{t("medical.tooth.asOf")} · {historyTime}</summary>{timeControls}
@@ -142,6 +167,7 @@ function ChartData({ lastSnapshot, onSnapshot, scope, context, asOf, completedOn
   onFiles?: (tooth: number) => void;
 }) {
   const { t } = useI18n();
+  const dental = !!useContext(VisitScope) && compact && context;
   const [rows, setRows] = useState<ToothSnapshot["observations"] | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [accessDenied, setAccessDenied] = useState(false);
@@ -167,6 +193,7 @@ function ChartData({ lastSnapshot, onSnapshot, scope, context, asOf, completedOn
   const filesDestination = useRef<number | null>(null);
   const finish = () => {
     const tooth = filesDestination.current; filesDestination.current = null;
+    if (dental && tooth === null && !leaveRequest.current) focusAfterReload.current = selected;
     setConfirmClose(false); setSelected(null);
     if (selected === null) setInlineEpoch(value => value + 1);
     setInlineDirty(false);
@@ -229,10 +256,10 @@ function ChartData({ lastSnapshot, onSnapshot, scope, context, asOf, completedOn
     return () => controller.abort();
   }, [scope, asOf, attempt, refresh, onDenied, onSnapshot, completedOnly]);
   useLayoutEffect(() => {
-    if (!rows || focusAfterReload.current === null) return;
+    if (!rows || selected !== null || focusAfterReload.current === null) return;
     const button = chartRef.current?.querySelector<HTMLButtonElement>(`[data-focus-return-id="tooth-${focusAfterReload.current}"]`);
     if (button) { button.focus({ preventScroll: true }); focusAfterReload.current = null; }
-  }, [rows]);
+  }, [rows, selected]);
   if (accessDenied) return null;
   if (error && !rows) return <ErrorState message={getApiErrorMessage(error)} action={<Button size="lg" variant="secondary" onClick={() => { setError(null); setAttempt(x => x + 1); }}>{t("common.retry")}</Button>} />;
   const quadrants = [1, 2, 4, 3];
@@ -286,6 +313,7 @@ function ChartData({ lastSnapshot, onSnapshot, scope, context, asOf, completedOn
         </div>
       </section>)}
     </div>;
+  if (dental && !rows) return <p role="status">{t("medical.tooth.loading")}</p>;
   if (!rows) return <>
     <p role="status" className="text-sm text-platforma-subtle">
       {t(previousRows ? "medical.tooth.loadingNew" : "medical.tooth.loading")}
@@ -303,6 +331,37 @@ function ChartData({ lastSnapshot, onSnapshot, scope, context, asOf, completedOn
         </div>
       </div>
   );
+  if (dental && context) {
+    const perTooth = rows.filter(row => row.tooth === selected);
+    const whole = perTooth.find(row => !row.surface);
+    const stay = () => {
+      if (closePending.current) return;
+      filesDestination.current = null;
+      setConfirmClose(false);
+      leaveRequest.current?.(false); leaveRequest.current = null;
+    };
+    return <>
+      {error && <div className="pv-native"><ErrorState message={getApiErrorMessage(error)}
+        action={<Button variant="secondary" onClick={() => setRefresh(value => value + 1)}>{t("common.retry")}</Button>} /></div>}
+      <VisitTeeth chart={chartRef} mode={mode === "primary" || mode === "mixed" ? mode : "permanent"}
+        rows={rows} select={tooth => void selectTooth(tooth)} asOf={asOf} focused={navigation.focusedTooth}
+        selected={selected} sequence={sequence} close={close}
+        files={onFiles && !asOf && selected !== null ? () => {
+          if (closePending.current || editor.current?.isPending()) return;
+          filesDestination.current = selected; close();
+        } : undefined}
+        links={selected !== null && <ToothPlanSteps key={selected} scope={scope} tooth={selected} asOf={asOf} onDenied={onDenied} />}
+        history={perTooth.length ? perTooth.map(row => <Observation key={row.history_id} row={row} scope={scope} onDenied={onDenied} />)
+          : <p>{t("dental.page.toothNothing")}</p>}
+        editor={selected !== null && !asOf && context.actions.save_draft ? footer =>
+          <ToothEditor key={selected} tooth={selected} context={context} initial={whole} drawer={{ rows: perTooth, footer }}
+            revisions={new Map(perTooth.map(row => [row.surface, row.current_revision]))}
+            control={editor} onSaved={reload} onReload={reload} onDenied={onDenied} /> : undefined}
+        guard={confirmClose && <Sheet title={t("medical.clinical.unsavedTitle")} onClose={stay} pending={closing}>
+          <div className="pv-native" data-testid="tooth-unsaved">{closeConfirmation}</div>
+        </Sheet>} />
+    </>;
+  }
   return <div ref={chartRef} className={compact ? "appointment-chart-data space-y-2" : "space-y-4"}>
     {!compact && <Select label={t("medical.tooth.title")} aria-label={t("medical.tooth.title")} value={mode} onChange={event => { onNavigation({ ...navigation, mode: event.target.value, focusedTooth: undefined }); setSelected(null); }}
       options={["permanent", "primary", "mixed"].map(value => ({ value, label: t(`medical.tooth.${value}`) }))} />}
@@ -359,7 +418,7 @@ function ChartData({ lastSnapshot, onSnapshot, scope, context, asOf, completedOn
   </div>;
 }
 
-function Observation({ row, scope, onDenied }: { row: ToothObservation; scope: ClinicalReadScope; onDenied: Denied }) {
+export function Observation({ row, scope, onDenied }: { row: ToothObservation; scope: ClinicalReadScope; onDenied: Denied }) {
   const { t, language } = useI18n();
   const [history, setHistory] = useState<ToothHistory | null>(null);
   const [selectedId, setSelectedId] = useState(row.history_id);

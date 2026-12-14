@@ -9,7 +9,7 @@ import { useCrmConfirm } from "../../../components/actions/useCrmConfirm";
 
 export type RoleDraftState = { dirty: boolean; pending: boolean };
 export type RoleFormControl = { guard: { current: RoleDraftState }; onDraft: (state: RoleDraftState) => void;
-  onSaved: () => void; onDenied: (cause: unknown) => void; onConflictReload?: () => void };
+  onSaved: () => void; onDenied: (cause: unknown) => void; onConflictReload?: () => void; inlineErrors?: boolean };
 
 export function MedicalRoleCommand<T extends object>({ payload, dirty, submit, label, control, children }: {
   payload: T | null; dirty: boolean; submit: (payload: T, key: string) => Promise<unknown>; label: string;
@@ -41,7 +41,7 @@ export function MedicalRoleCommand<T extends object>({ payload, dirty, submit, l
   }
   return <form onSubmit={event => void save(event)} className="space-y-4" data-testid="medical-role-command">
     <fieldset disabled={pending || conflict} className="min-w-0 space-y-4">{children}</fieldset>
-    {error ? <ErrorState message={conflict ? t("medical.clinical.conflict") : getApiErrorMessage(error)} /> : null}
+    {error ? <ErrorState inFlow={control.inlineErrors} message={conflict ? t("medical.clinical.conflict") : getApiErrorMessage(error)} /> : null}
     <div className="flex flex-wrap gap-2">
       {conflict ? <Button type="button" variant="secondary" onClick={async () => {
         if ((await confirm(t("medical.clinical.discard"))) && !control.guard.current.pending) (control.onConflictReload ?? control.onSaved)();

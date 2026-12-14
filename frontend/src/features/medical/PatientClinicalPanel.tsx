@@ -1,7 +1,12 @@
+import { PatientOrderList, TreatmentPlan } from "../dentalWorkspace/PatientTreatment";
+import { ChartView, NoChart } from "../dentalWorkspace/ChartView";
+import { ExamBrowser } from "../dentalWorkspace/ReadExams";
+import { usePatientPage } from "../dentalWorkspace/PatientScope";
+import { Tabs as PageTabs, useWidth } from "../dentalWorkspace/elements";
 import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery, type InfiniteData, type QueryKey } from "@tanstack/react-query";
-import { Link } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { medicalClinicalApi, type AppointmentClinicalContext, type ClinicalContent, type ClinicalReadScope, type EncounterSummary, type EncounterVersion } from "../../api/medicalClinical";
 import { medicalOrdersApi, type OrderScope, type OrderVersion } from "../../api/medicalOrders";
 import { normalizeAppError } from "../../api/appError";
@@ -13,6 +18,7 @@ import { useI18n } from "../../lib/i18n";
 import { formatDateTime } from "../../lib/format";
 import { PatientToothChart } from "./ToothChart";
 import { HistoryPage } from "./ClinicalHistory";
+import type { HistoryMemory } from "./clinicalHistoryNavigation";
 import { OrderContentView, OrderHistory } from "./orders/OrderWorkspace";
 import { Select } from "../../components/ui/Select";
 import { Textarea } from "../../components/ui/Textarea";
@@ -35,17 +41,34 @@ export function PatientClinicalPanel(props: PatientClinicalPanelProps) {
 
 function PatientClinicalTabs({ scope, onFiles, returnTo, onEditor }: PatientClinicalPanelProps) {
   const { t } = useI18n();
-  const [tab, setTab] = useState("teeth");
+  const location = useLocation();
+  const navigate = useNavigate();
+  const patientPage = location.pathname.startsWith("/app/patients/");
+  const params = new URLSearchParams(location.search);
+  const historyMemory = useRef<HistoryMemory["current"]>(new Map());
+  const [localTab, setLocalTab] = useState("teeth");
   const [error, setError] = useState<unknown>(null);
   const prefix = useId();
   const options = [
     { value: "teeth", label: t("medical.tooth.title") },
+    ...(patientPage ? [{ value: "history", label: t("medical.history.patientTitle") }] : []),
     { value: "plan", label: t("medical.page.plan") },
     { value: "orders", label: t("medical.orders.title") },
-    { value: "history", label: t("medical.history.title") },
+    ...(!patientPage ? [{ value: "history", label: t("medical.history.title") }] : []),
   ];
+  const requestedTab = params.get("clinical");
+  const tab = patientPage ? options.find(option => option.value === requestedTab)?.value ?? "teeth" : localTab;
+  function selectTab(next: string) {
+    if (!patientPage) { setLocalTab(next); return; }
+    if (next === tab) return;
+    for (const key of ["exam", "visit", "asOf", "snapshot", "version", "dentition", "tooth", "planSource"]) params.delete(key);
+    if (next === "teeth") params.delete("clinical");
+    else params.set("clinical", next);
+    navigate({ search: params.toString() }, { state: location.state });
+  }
+  if (patientPage) return <PatientChartSections {...{ scope, returnTo, onFiles, onEditor, historyMemory, options, tab, selectTab }} />;
   return <>
-    <Tabs value={tab} onChange={setTab} options={options} className="patient-subtabs" idPrefix={prefix} ariaLabel={t("medical.clinical.title")} />
+    <Tabs value={tab} onChange={selectTab} options={options} className="patient-subtabs" idPrefix={prefix} ariaLabel={t("medical.clinical.title")} />
     {options.map(option => <div key={option.value} hidden={tab !== option.value} role="tabpanel"
       id={`${prefix}-panel-${option.value}`} aria-labelledby={`${prefix}-tab-${option.value}`} className="patient-clinical-content">
       {tab === option.value && (tab === "teeth"
@@ -53,8 +76,32 @@ function PatientClinicalTabs({ scope, onFiles, returnTo, onEditor }: PatientClin
           <div className="appointment-exam-card patient-chart-card"><PatientToothChart scope={scope} onDenied={setError} onFiles={onFiles} /></div>
         : tab === "plan" ? <PatientTreatmentPlan scope={scope} returnTo={returnTo} onEditor={onEditor} />
           : tab === "orders" ? <PatientOrders scope={scope} returnTo={returnTo} onEditor={onEditor} />
-            : <HistoryPage scope={scope} onDenied={setError} returnTo={returnTo} />)}
+            : <HistoryPage scope={scope} onDenied={setError} memory={historyMemory} patientPage={patientPage} />)}
     </div>)}
+  </>;
+}
+
+function PatientChartSections({ scope, returnTo, onEditor, onFiles, historyMemory, options, tab, selectTab }: PatientClinicalPanelProps & {
+  options: { label: string; value: string }[]; tab: string; selectTab: (key: string) => void; historyMemory: HistoryMemory;
+}) {
+  const { t } = useI18n();
+  const { summary, zone, tabs } = usePatientPage();
+  const width = useWidth();
+  const [error, setError] = useState<unknown>(null);
+  return <>
+    <PageTabs title={t("dental.page.chartTabs")} sub cap={width < 610 ? 2 : 5}
+      list={options.map(item => item.value === "teeth" ? { ...item, label: t("dental.page.teeth") } : item)}
+      active={tab} choose={selectTab} />
+    {summary.error || error ? <div className="pv-native"><ReadError error={error || summary.error}
+      retry={() => { setError(null); void summary.refetch(); }} /></div> :
+      summary.isPending ? <LoadingState /> :
+      !summary.data?.overview.active_record ? <NoChart /> :
+      tab === "teeth" ? <ChartView scope={scope} onDenied={setError} onFiles={onFiles} /> :
+      tab === "history" ? <ExamBrowser scope={scope} onDenied={setError} zone={zone} onFiles={onFiles}
+        canOpen={tabs.some(tab => tab.value === "visits")} memory={historyMemory} /> :
+      tab === "plan" ? <TreatmentPlan scope={scope} onEditor={onEditor}
+        editor={(initial, version, context, onClose, onSaved) => <PatientPlanStepEditor {...{ initial, version, context, onClose, onSaved }} />} /> :
+      <PatientOrders patientPage {...{ scope, returnTo, onEditor }} />}
   </>;
 }
 
@@ -226,7 +273,7 @@ function useEditorNavigationLock(open: boolean, onEditor: (open: boolean) => voi
 type PatientOrderRow = { order: OrderVersion; appointmentId: number; date: string };
 type PatientOrderPage = { rows: PatientOrderRow[]; next?: number; encounters: EncounterSummary[] };
 
-function PatientOrders({ scope, returnTo, onEditor }: ClinicalViewProps) {
+function PatientOrders({ scope, returnTo, onEditor, patientPage }: ClinicalViewProps & { patientPage?: boolean }) {
   const { t, language } = useI18n();
   const [selected, setSelected] = useState<PatientOrderRow>();
   const [history, setHistory] = useState(false);
@@ -275,6 +322,15 @@ function PatientOrders({ scope, returnTo, onEditor }: ClinicalViewProps) {
   const hasReadError = query.error && (!query.data || [401, 403, 404].includes(normalizeAppError(query.error).status ?? 0));
   useEditorNavigationLock(creating && !hasReadError, onEditor);
   return <section aria-label={t("medical.orders.title")}>
+    {patientPage ? <>
+      {accessError && !hasReadError && <div className="pv-native"><ReadError error={accessError} retry={() => void retryAccess()} /></div>}
+      {query.isPending ? <LoadingState /> : hasReadError ?
+        <div className="pv-native"><ReadError error={query.error} retry={() => void query.refetch()} /></div> :
+        <PatientOrderList {...{ rows, encounters }} pending={query.isFetchingNextPage} more={query.hasNextPage}
+          failure={query.isFetchNextPageError} load={() => void query.fetchNextPage()}
+          show={row => { setSelected(row); setHistory(false); setEditorError(null); }}
+          create={!accessError && writableEncounters?.length ? () => { setEncounterId(undefined); setEditorError(null); setCreating(true); } : undefined} />}
+    </> : <>
     <div className="patient-workflow-heading">
       <h2>{t("medical.orders.title")}</h2>
       {!hasReadError && !accessError && !!writableEncounters?.length &&
@@ -294,15 +350,17 @@ function PatientOrders({ scope, returnTo, onEditor }: ClinicalViewProps) {
         </tr>; })}</tbody>
       </table></div> : !query.hasNextPage ? <p className="entity-empty">{t("medical.orders.empty")}</p> : null}
     {query.hasNextPage && <Button variant="secondary" isLoading={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>{t(query.isFetchNextPageError ? "common.retry" : "medical.clinical.older")}</Button>}
+    </>}
     <Modal open={creating && !hasReadError} onClose={async () => { if (await control.canClose()) setCreating(false); }}
       title={t("medical.orders.create")} size="md" closeOnBackdrop={false} focusReturnId="patient-order-create">
       <div className="space-y-4">
         <Select label={t("clients.pageVisits")} value={encounterId ? String(encounterId) : ""}
           options={[{ value: "", label: t("medical.page.chooseVisit") }, ...(writableEncounters ?? []).map(item => ({
             value: String(item.id), label: formatDateTime(item.started_at, undefined, true, localeByLanguage[language]),
-          }))]} onChange={event => {
-            if (!control.canClose()) return;
-            setEditorError(null); setEncounterId(Number(event.target.value) || undefined);
+          }))]} onChange={async event => {
+            const next = Number(event.target.value) || undefined;
+            if (!(await control.canClose())) return;
+            setEditorError(null); setEncounterId(next);
           }} />
         {query.hasNextPage && <Button variant="secondary" isLoading={query.isFetchingNextPage}
           onClick={() => void query.fetchNextPage()}>{t("medical.clinical.older")}</Button>}

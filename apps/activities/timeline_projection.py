@@ -36,7 +36,8 @@ def timeline_objects(events, actor):
         )
         if kind == "appointment":
             for item in queryset.select_related("service"):
-                name = item.service.name if item.service.business_id == business_id else ""
+                service = item.service
+                name = service.name if service is not None and service.business_id == business_id else ""
                 result[(business_id, kind, str(item.pk))] = name
             continue
         # Keep current names separate from historical changes. Do not reconstruct

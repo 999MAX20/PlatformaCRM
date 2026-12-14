@@ -16,7 +16,14 @@ from apps.scheduling.models import Appointment
 
 @override_settings(AI_PROVIDER="mock", AI_ENABLED=True, VOICE_INPUT_ENABLED=True, AI_QUEUE_LIVE_REQUESTS=False)
 class VoiceLocationTests(TestCase):
-    setUp = fixtures.VoiceScheduleConversationTests.setUp
+    def setUp(self):
+        from rest_framework.throttling import ScopedRateThrottle
+        fixtures.VoiceScheduleConversationTests.setUp(self)
+        # TestCase reuses this user ID. The throttle cache isn't rolled back with the DB.
+        key = ScopedRateThrottle.cache_format % {"scope": "ai_assistant", "ident": self.owner.pk}
+        ScopedRateThrottle.cache.delete(key)
+        self.addCleanup(ScopedRateThrottle.cache.delete, key)
+
     visit = fixtures.VoiceScheduleCommandTests.visit
     draft = fixtures.VoiceScheduleConversationTests.draft
     run_turn = fixtures.VoiceScheduleConversationTests.run_turn

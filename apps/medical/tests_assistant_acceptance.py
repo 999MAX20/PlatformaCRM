@@ -4,6 +4,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import BusinessMember
 from apps.core.domain_errors import InvalidTransition
 from apps.scheduling.models import Appointment, Resource
@@ -65,14 +66,17 @@ class AssistantAcceptanceTests(TestCase):
     def test_role_branch_and_membership_revocation_block_replay(self):
         self.accept()
         self.assistant_role.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.accept()
         self.assistant_role.branches.add(self.first)
+        import_employee_fixtures()
         BusinessMember.objects.filter(pk=self.assistant_member.pk).update(is_active=False)
         with self.assertRaises(PermissionDenied):
             self.accept()
         BusinessMember.objects.filter(pk=self.assistant_member.pk).update(is_active=True)
         MedicalRoleAssignment.objects.filter(pk=self.assistant_role.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.accept()
 

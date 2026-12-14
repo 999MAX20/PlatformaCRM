@@ -10,6 +10,8 @@ from .appointment_access import appointment_service_scope
 
 def can_read_medical_as_owner(actor, business):
     return bool(user_is_business_owner(actor, business) and actor.is_active and not actor.is_platform_user
+                and Business.objects.filter(pk=business.pk, owner_id=actor.pk, owner__is_active=True,
+                                            business_type=Business.BusinessTypes.DENTISTRY).exists()
                 and business.business_type == Business.BusinessTypes.DENTISTRY
                 and resource_is_enabled(business, "medical_records"))
 

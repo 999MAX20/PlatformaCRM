@@ -47,13 +47,29 @@ def render_draft_docx(data: DraftPrintData) -> bytes:
             picture = document.add_paragraph().add_run().add_picture(
                 BytesIO(logo), width=Mm(width * scale), height=Mm(height * scale))
             picture._inline.docPr.set("descr", "Clinic logo")
-        for line in data.clinic_lines:
-            document.add_paragraph(line)
-        document.add_paragraph(data.title, style="Title")
-        for line in data.identity_lines:
-            document.add_paragraph(line)
-        for line in data.text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-            document.add_paragraph(line)
+        if data.layout is None:
+            for line in data.clinic_lines:
+                document.add_paragraph(line)
+            document.add_paragraph(data.title, style="Title")
+            for line in data.identity_lines:
+                document.add_paragraph(line)
+            for line in data.text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+                document.add_paragraph(line)
+        else:
+            from .document_layout_docx import append_layout, paragraph
+            details = {"size": 9, "leading": 12, "after": 4.25, "color": "374151"}
+            for line in data.clinic_lines:
+                paragraph(document.add_paragraph(), [line], **details)
+            for border in document.styles["Title"].element.xpath("./w:pPr/w:pBdr/w:bottom"):
+                border.set(qn("w:val"), "nil")
+            title = document.add_paragraph(style="Title")
+            paragraph(title, [data.title], heading=True, style={"align": "center"}, size=15, leading=21, after=14)
+            title.paragraph_format.space_before = Mm(4)
+            for line in data.identity_lines:
+                paragraph(document.add_paragraph(), [line], **details)
+            if data.identity_lines:
+                document.paragraphs[-1].paragraph_format.space_after = Pt(15.5)
+            append_layout(document, data.layout, data.language)
         properties = document.core_properties
         properties.title = "Medical document draft"
         properties.author = properties.last_modified_by = "Platforma CRM"

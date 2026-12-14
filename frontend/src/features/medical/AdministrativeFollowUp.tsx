@@ -13,6 +13,7 @@ import { useI18n } from "../../lib/i18n";
 import { useUnsavedEntryWarning } from "../auth/useUnsavedEntryWarning";
 import { MedicalRoleCommand, type RoleDraftState, type RoleFormControl } from "./roles/MedicalRoleCommand";
 import { medicalRoleDenied } from "./roles/useMedicalRolePage";
+import { clinicHomePath } from "./clinicHomePath";
 
 export function AdministrativeFollowUp({ scope }: { scope: AdministrativeScope }) {
   const confirmCrm = useCrmConfirm();
@@ -34,7 +35,9 @@ export function AdministrativeFollowUp({ scope }: { scope: AdministrativeScope }
   return <div className="space-y-3" data-testid="administrative-follow-up">
     {error ? <ErrorState message={getApiErrorMessage(error)} action={<Button variant="secondary" onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</Button>} /> : null}
     {allowed ? <Button size="lg" variant="secondary" id="medical-administrative-follow-up" onClick={() => setOpen(true)}>{t("medical.reception.administrative")}</Button> : null}
-    {result ? <Button size="lg" variant="secondary" onClick={() => navigate(`/app/medical/reception?branch=${scope.branch_id}&request=${result}`)}>{t("medical.reception.queue")}</Button> : null}
+    {result ? <Button size="lg" variant="secondary" onClick={() => navigate(clinicHomePath("reception", {
+      branch: String(scope.branch_id), request: String(result),
+    }))}>{t("medical.reception.queue")}</Button> : null}
     <Modal open={open} onClose={close} closeOnBackdrop={false} size="lg" title={t("medical.reception.administrative")} focusReturnId="medical-administrative-follow-up"
       className="[&>header]:h-auto [&>header]:min-h-16 [&>header]:py-3 [&>header>h2]:whitespace-normal [&>header>h2]:break-words">
       {open ? <AdministrativeForm scope={scope} onResult={setResult} control={{ guard, onDraft: setDraft, onSaved: () => setOpen(false), onDenied: denied }} /> : null}

@@ -129,6 +129,7 @@ export type BookingProfile = {
 
 export type Appointment = {
   reserved_resources?: { resource: Id; resource_name: string }[];
+  primary_room?: Id | null;
   second_resource?: Id | null;
   second_resource_name?: string | null;
   booking_assistant?: Id | null;

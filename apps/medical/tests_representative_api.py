@@ -5,6 +5,7 @@ from django.db import DatabaseError
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business, RolePermission
 from apps.clients.models import Client
 from .models import PatientProfile
@@ -21,6 +22,7 @@ class RepresentativeAPITests(TestCase):
         fixtures.RepresentativeServiceTests.setUpTestData.__func__(cls)
         RolePermission.objects.create(business_role=cls.assignment.business_role,
             resource="medical_patients", action="view", scope="business")
+        import_employee_fixtures()
 
     def setUp(self):
         fixtures.RepresentativeServiceTests.setUp(self)
@@ -65,14 +67,15 @@ class RepresentativeAPITests(TestCase):
             self.assert_private(result)
         self.assertEqual(self.api.get(self.url, self.scope).data["results"][0]["status"], "revoked")
 
-    def test_owner_and_revoked_role_cannot_read_or_create(self):
+    def test_ungranted_employee_and_revoked_role_cannot_read_or_create(self):
         self.post()
-        self.api.force_authenticate(self.owner)
+        self.api.force_authenticate(ungranted_employee(self.business))
         for response in (self.api.get(self.url, self.scope), self.post()):
             self.assertEqual(response.status_code, 403)
             self.assert_private(response)
         self.api.force_authenticate(self.reception)
         self.assignment.branches.clear()
+        import_employee_fixtures()
         response = self.api.get(self.url, self.scope)
         self.assertEqual(response.status_code, 403)
         self.assert_private(response)
@@ -172,6 +175,7 @@ class RepresentativeAPITests(TestCase):
         policy["permission_labels"] = {code: label for code in policy["permissions"]}
         self.assertEqual(self.post().status_code, 201)
         RolePermission.objects.filter(business_role=self.assignment.business_role, action="approve").delete()
+        import_employee_fixtures()
         with override_settings(MEDICAL_REPRESENTATIVE_POLICIES=""):
             response = self.api.get(self.url, self.scope)
         self.assertEqual(response.status_code, 200)

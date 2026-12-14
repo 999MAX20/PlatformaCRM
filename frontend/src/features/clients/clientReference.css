@@ -123,13 +123,14 @@ main:has(.client-reference-page) { max-width:none; padding-left:32px; padding-ri
   .patient-visit-records thead { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); }
   .patient-visit-records tbody tr {
     display:grid; grid-template-columns:minmax(0,1fr) auto;
-    grid-template-areas:"date status" "service action" "specialist action" "branch action";
+    grid-template-areas:"date status" "reason action" "service action" "specialist action" "branch action";
     align-items:center; gap:4px 12px; padding:12px 14px;
   }
   .patient-visit-records tbody tr + tr { border-top:1px solid var(--platforma-border); }
   .patient-reference-page .patient-visit-records td { height:auto; min-width:0; padding:0; border:0; overflow-wrap:anywhere; }
   .patient-visit-records .patient-visit-date { grid-area:date; font-size:13px; font-weight:600; }
   .patient-visit-records .patient-visit-service { grid-area:service; }
+  .patient-visit-records .patient-visit-reason { grid-area:reason; }
   .patient-visit-records .patient-visit-specialist { grid-area:specialist; font-size:13px; }
   .patient-visit-records .patient-visit-branch { grid-area:branch; font-size:13px; }
   .patient-visit-records .patient-visit-status { grid-area:status; justify-self:end; }
@@ -146,6 +147,12 @@ main:has(.client-reference-page) { max-width:none; padding-left:32px; padding-ri
 .patient-reference-page .entity-next-visit { min-height:68px; padding:12px 16px; gap:14px; }
 .patient-reference-page .client-next-icon { width:40px; height:40px; }
 .patient-reference-page .entity-next-visit h2 { font-size:20px; margin:0; }
+.patient-next-visit-actions { display:flex; align-items:flex-start; justify-content:flex-end; flex-wrap:wrap; gap:6px 12px; margin-inline-start:auto; }
+.patient-next-visit-actions > button { min-height:44px; }
+@media (max-width:560px) {
+  .patient-reference-page .entity-next-visit:has(.patient-next-visit-actions) { flex-wrap:wrap; }
+  .patient-next-visit-actions { width:100%; justify-content:flex-start; margin-inline-start:0; }
+}
 .patient-reference-page .client-recent-section { padding-top:14px; }
 .patient-reference-page .client-recent-table { padding-left:0; }
 .patient-reference-page .client-recent-table td:first-child::before,
@@ -218,6 +225,27 @@ main:has(.client-reference-page) { max-width:none; padding-left:32px; padding-ri
 .patient-route-nav > a { display:inline-flex; flex:none; align-items:center; min-height:38px; padding:0 12px; border-bottom:2px solid transparent; font-size:14px; }
 .patient-route-nav > a[aria-current="page"] { color:var(--platforma-brand-content); border-color:var(--platforma-brand); font-weight:650; }
 .patient-route-nav > a:hover { background:var(--platforma-brand-soft); }
+.patient-document-open { display:inline-flex; min-height:44px; align-items:center; justify-content:center; }
+@media (max-width:767px) {
+  .patient-document-row > .patient-document-open { grid-column:3; grid-row:1 / span 4; }
+}
+.client-overview-columns > .entity-next-visit { grid-area:visit; margin:0; }
+.client-overview-columns > .client-contact-panel { grid-area:contacts; }
+.client-overview-columns > .entity-page-main { grid-area:body; }
+.client-overview-columns > [role="alert"] { grid-column:1 / -1; }
+@media (min-width:768px) {
+  main:has(.patient-reference-page) { padding-left:24px; }
+  .client-overview-columns { grid-template-areas:"visit contacts" "body contacts"; grid-template-rows:auto 1fr; }
+  .client-overview-columns:not(:has(> .entity-next-visit)) { grid-template-areas:"body contacts"; grid-template-rows:auto; }
+}
+@media (max-width:767px) {
+  .client-overview-columns { grid-template-areas:"visit" "body" "contacts"; }
+  .client-overview-columns.patient-overview-priority { grid-template-areas:"visit" "contacts" "body"; }
+  .client-reference-page .patient-route-nav { flex-wrap:wrap; overflow:visible; column-gap:6px; }
+  .patient-route-nav > a { min-height:44px; padding-inline:6px; }
+  .client-reference-page .patient-overview-priority .client-contact-panel { padding:12px; }
+  .patient-overview-priority .client-contact-panel .entity-contact-row { margin:8px 0; }
+}
 .patient-reference-page .patient-data-link { background:var(--platforma-surface); border:1px solid var(--platforma-border); color:var(--platforma-ink); }
 .patient-data-profile { position:relative; margin-inline:auto; }
 .patient-data-sections { display:grid; gap:5px; }

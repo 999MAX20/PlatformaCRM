@@ -69,7 +69,8 @@ test("personally hand code, activate, open exact PDF and revoke", async ({ page,
     headers: receptionHeaders, params: { business_id: appointment.business, appointment_id: entry.appointment_id },
   });
   expect(denied.status()).toBe(403);
-  await page.getByTestId("desktop-sidebar").getByRole("link", { name: ru["medical.reception.queue"], exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/dashboard$/);
+  await page.getByRole("button", { name: ru["medical.home.reception"], exact: true }).click();
   const row = page.getByTestId(`reception-request-${requestId}`);
   await expect(page.getByTestId("reception-queue")).not.toContainText(`Synthetic diagnosis ${entry.appointment_id}`);
   await row.getByRole("button", { name: ru["medical.reception.claim"], exact: true }).click();

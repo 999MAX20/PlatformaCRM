@@ -186,7 +186,8 @@ export function GlobalSearch() {
         <input
           ref={inputRef}
           type="text"
-          role="searchbox"
+          role="combobox"
+              aria-haspopup="dialog"
           enterKeyHint="search"
           aria-expanded={open}
           aria-controls={open ? resultsId : undefined}
@@ -211,7 +212,7 @@ export function GlobalSearch() {
 
       {open ? (
         <div className="absolute left-[-3.6rem] top-full z-[70] mt-2 w-[calc(100vw-1.5rem)] rounded-card border border-platforma-border bg-surface-card p-3 shadow-premium lg:left-1/2 lg:w-[min(560px,calc(100vw-8rem))] lg:-translate-x-1/2">
-          <div id={resultsId} role="region" aria-label={t("search.aria")} className="max-h-[min(62vh,420px)] space-y-1 overflow-auto">
+          <div id={resultsId} role="dialog" aria-label={t("search.aria")} className="max-h-[min(62vh,420px)] space-y-1 overflow-auto">
             {groups.map(({ type, state }) => <section key={type} aria-label={typeLabels[type]}>
             {(results.some(item => item.type === type) || state.loading || state.error) ? <h2 className="px-3 pt-2 text-xs font-semibold text-platforma-subtle">{typeLabels[type]}</h2> : null}
             {results.filter(item => item.type === type).map((item) => {

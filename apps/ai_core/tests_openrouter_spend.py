@@ -6,7 +6,7 @@ from django.test import SimpleTestCase, override_settings
 
 from apps.ai_core.prompt_service import build_prompt
 from apps.ai_core.providers.base import AIProviderError
-from apps.ai_core.providers.openrouter import OpenRouterProvider, _verify_monthly_key_limit
+from apps.ai_core.providers.openrouter import OpenRouterProvider
 from apps.ai_core.speech import transcribe_audio
 from apps.ai_core.tests_speech import audio_bytes
 
@@ -22,10 +22,6 @@ def response(payload):
 class OpenRouterSpendTests(SimpleTestCase):
     budget = {"limit": 20, "limit_remaining": 12.5, "limit_reset": "monthly"}
 
-    def setUp(self):
-        _verify_monthly_key_limit.cache_clear()
-        self.addCleanup(_verify_monthly_key_limit.cache_clear)
-
     def generate(self, prompt="Private request"):
         return OpenRouterProvider().generate_text(prompt, model="unit-test-model", temperature=0.2, timeout_seconds=2)
 
@@ -33,10 +29,11 @@ class OpenRouterSpendTests(SimpleTestCase):
         result = response({"choices": [{"message": {"content": "Reply"}}]})
         prompt = build_prompt("voice_chat", "Private request")
         prompt.provider_options = {"only": ["approved"], "allow_fallbacks": False}
-        with patch("urllib.request.urlopen", side_effect=[response({"data": self.budget}), result, result]) as send:
+        with patch("urllib.request.urlopen", side_effect=[response({"data": self.budget}), result, response({"data": self.budget}), result]) as send:
             self.assertEqual(self.generate(prompt).output_text, "Reply")
             self.generate(prompt)
-        check, first, second = [call.args[0] for call in send.call_args_list]
+        check, first, fresh, second = [call.args[0] for call in send.call_args_list]
+        self.assertIsNone(fresh.data)
         self.assertEqual(check.full_url, "https://openrouter.ai/api/v1/key")
         self.assertEqual(check.get_method(), "GET")
         self.assertIsNone(check.data)
@@ -75,6 +72,22 @@ class OpenRouterSpendTests(SimpleTestCase):
                 self.generate()
         self.assertEqual(caught.exception.code, "budget_limited")
         self.assertFalse(caught.exception.retryable)
+
+    def test_revoked_policy_and_overlapping_attempt_do_not_reuse_the_meter(self):
+        reply = response({"choices": [{"message": {"content": "ok"}}]})
+        ok = response({"data": self.budget})
+        for invalid in ({"limit_reset": "daily"}, {"limit_remaining": 0}, {"limit": 30}):
+            bad = response({"data": {**self.budget, **invalid}})
+            with patch("urllib.request.urlopen", side_effect=[ok, reply, bad, ok, reply]) as send:
+                self.generate()
+                with self.assertRaises(AIProviderError):
+                    self.generate()
+                self.generate()
+                self.assertEqual([c.args[0].get_method() for c in send.call_args_list], ["GET", "POST", "GET", "GET", "POST"])
+        with patch("urllib.request.urlopen", return_value=ok) as send, OpenRouterProvider().dispatch(5):
+            with self.assertRaises(AIProviderError):
+                self.generate()
+            send.assert_called_once()
 
     @override_settings(VOICE_INPUT_ENABLED=True, VOICE_TRANSCRIPTION_PROVIDER="openrouter")
     def test_audio_uses_same_limit_before_sending_binary(self):

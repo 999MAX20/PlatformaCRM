@@ -5,6 +5,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business, RolePermission
 from apps.core.domain_errors import InvalidTransition
 from apps.core.idempotency import CRMCommandConflict
@@ -62,17 +63,20 @@ class DocumentRuleTests(TestCase):
         self.assertEqual(self.template.document_kind_id, first.kind_id)
         self.assertEqual(MedicalAuditEvent.objects.filter(action="document_rules_saved").count(), 2)
 
-    def test_owner_doctor_revoked_head_and_narrow_scope_cannot_change_rules(self):
+    def test_ungranted_employee_doctor_revoked_head_and_narrow_scope_cannot_change_rules(self):
         first, _ = self.save()
-        for actor in (self.owner, self.doctor):
+        for actor in (ungranted_employee(self.business), self.doctor):
             with self.subTest(actor=actor.pk), self.assertRaises(PermissionDenied):
                 self.save(actor=actor)
         RolePermission.objects.filter(business_role=self.head_role, action="approve").update(scope="own")
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.save()
         RolePermission.objects.filter(business_role=self.head_role, action="approve").update(scope="business")
+        import_employee_fixtures()
         self.head_assignment.revoked_at = timezone.now()
         self.head_assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         for operation in (self.save, lambda: self.read(first)):
             with self.assertRaises(PermissionDenied):
                 operation()

@@ -8,6 +8,8 @@ from .serializers import StrictSerializer
 from .document_artifact_services import DOCX_CONTENT_TYPE
 from .template_docx import download_template_docx, template_docx_access
 from .document_rendering import DOCUMENT_FIELDS
+from .template_library import LANGUAGES, catalog_workspace_access, list_template_library
+from .template_search import REVIEW_FILTERS
 from .common_template_services import (
     common_template_workspace_access, list_approved_templates, list_common_template_drafts,
     list_common_template_versions, read_approved_template_version, read_common_template_version,
@@ -30,6 +32,14 @@ class TemplateScopeSerializer(StrictSerializer):
     business_id = serializers.IntegerField(min_value=1)
 
 
+class TemplateReadScopeSerializer(TemplateScopeSerializer):
+    catalog = serializers.BooleanField(required=False, default=False)
+
+
+class TemplateLibrarySerializer(TemplateScopeSerializer):
+    language = serializers.ChoiceField(choices=LANGUAGES, required=False, default="ru")
+
+
 class TemplateDocxSerializer(TemplateScopeSerializer):
     language = serializers.ChoiceField(choices=["ru", "kk", "en"])
 
@@ -46,6 +56,11 @@ class TemplateDraftSerializer(TemplateScopeSerializer):
     text = serializers.CharField(max_length=131072, allow_blank=True, trim_whitespace=False)
     reason = serializers.CharField(max_length=2000, allow_blank=True, required=False, trim_whitespace=False)
     metadata = TemplateMetadataSerializer(required=False)
+    layout = serializers.JSONField(required=False)
+
+
+class TemplateCreateSerializer(TemplateDraftSerializer):
+    library_source = serializers.DictField(required=False)
 
 
 class TemplateUpdateSerializer(TemplateDraftSerializer):
@@ -65,8 +80,19 @@ class TemplateSearchSerializer(TemplateListSerializer):
     service_id = serializers.IntegerField(min_value=1, required=False)
 
 
+class DraftTemplateSearchSerializer(TemplateSearchSerializer):
+    branch_id = serializers.IntegerField(min_value=1, required=False)
+    review_state = serializers.ChoiceField(choices=REVIEW_FILTERS, required=False)
+
+
+class CommonDraftSearchSerializer(DraftTemplateSearchSerializer):
+    activity = serializers.ChoiceField(choices=["all", "active", "inactive"], required=False, default="all")
+
+
 class ApprovedTemplateSearchSerializer(TemplateSearchSerializer):
+    branch_id = serializers.IntegerField(min_value=1, required=False)
     scope = serializers.ChoiceField(choices=["all", "personal", "common"], required=False, default="all")
+    catalog = serializers.BooleanField(required=False, default=False)
 
 
 class ManagedTemplateSearchSerializer(TemplateSearchSerializer):
@@ -101,17 +127,21 @@ class MedicalDocumentTemplateViewSet(viewsets.GenericViewSet):
     http_method_names = ["get", "post", "head", "options"]
 
     def get_serializer_class(self):
+        if self.action == "library":
+            return TemplateLibrarySerializer
+        if self.action in ("workspace_access", "approved_version"):
+            return TemplateReadScopeSerializer
         if self.action == "docx_download":
             return TemplateDocxSerializer
         if self.action == "availability":
             return TemplateAvailabilitySerializer if self.request.method == "POST" else TemplateHistorySerializer
         if self.action == "common":
-            return TemplateDraftSerializer if self.request.method == "POST" else TemplateSearchSerializer
-        return {"create": TemplateDraftSerializer, "draft": TemplateUpdateSerializer,
+            return TemplateCreateSerializer if self.request.method == "POST" else CommonDraftSearchSerializer
+        return {"create": TemplateCreateSerializer, "draft": TemplateUpdateSerializer,
                 "service_options": TemplateServiceOptionsSerializer, "managed": ManagedTemplateSearchSerializer,
                 "common_draft": TemplateUpdateSerializer, "approved": ApprovedTemplateSearchSerializer,
                 "common_revisions": TemplateHistorySerializer,
-                "list": TemplateSearchSerializer, "pending_reviews": TemplateListSerializer,
+                "list": DraftTemplateSearchSerializer, "pending_reviews": TemplateListSerializer,
                 "decide": TemplateDecisionSerializer, "revisions": TemplateHistorySerializer}.get(
                     self.action, TemplateScopeSerializer)
 
@@ -155,8 +185,14 @@ class MedicalDocumentTemplateViewSet(viewsets.GenericViewSet):
     def workspace_access(self, request):
         serializer = self.get_serializer(data=request.query_params)
         serializer.is_valid(raise_exception=True)
-        return Response(personal_template_workspace_access(actor=request.user,
-            **serializer.validated_data))
+        service = catalog_workspace_access if serializer.validated_data["catalog"] else personal_template_workspace_access
+        return Response(service(actor=request.user, business_id=serializer.validated_data["business_id"]))
+
+    @action(detail=False, methods=["get"])
+    def library(self, request):
+        serializer = self.get_serializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        return Response(list_template_library(actor=request.user, **serializer.validated_data))
 
     @action(detail=False, methods=["get"], url_path="field-options")
     def field_options(self, request):

@@ -5,6 +5,7 @@ from django.test import TestCase, override_settings
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.core.domain_errors import IdempotencyConflict
 from apps.core.idempotency import canonical_request_hash
 from apps.core.models import CRMCommandIdempotency
@@ -53,6 +54,7 @@ class ParticipationWorkDirectionTests(TestCase):
     def test_current_role_is_required_for_organizational_data(self):
         self.propose()
         self.target_role.branches.clear()
+        import_employee_fixtures()
         self.assertEqual(read_own_participations(actor=self.recipient, business_id=self.business.pk)["results"], [])
 
     def test_replay_binds_direction_and_keeps_one_invitation(self):

@@ -6,6 +6,7 @@ from django.test import TestCase, override_settings
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business, BusinessCapability
 from apps.clients.models import Client
 from apps.core.domain_errors import InvalidTransition, ModuleDisabled
@@ -130,6 +131,7 @@ class ClinicalPlanLinkTests(TestCase):
     def test_revoked_medical_scope_blocks_replay_and_picker(self):
         self.save()
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.save()
         with self.assertRaises(PermissionDenied):
@@ -145,7 +147,7 @@ class ClinicalPlanLinkTests(TestCase):
             failed = self.api.get(url, self.scope)
         self.assertEqual(failed.status_code, 503)
         self.assertNotIn(self.service.name, failed.content.decode())
-        self.api.force_authenticate(self.owner)
+        self.api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(self.api.get(url, self.scope).status_code, 403)
 
     def test_picker_filters_unavailable_steps_and_validates_basis(self):

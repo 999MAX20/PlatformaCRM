@@ -36,6 +36,7 @@ import { useCalendarCatalog } from "./useCalendarCatalog";
 import { VisitPlansPage } from "./VisitPlansPage";
 import { RecordsEmptyState } from "./RecordsEmptyState";
 import { CalendarAppointmentDialog } from "./components/CalendarAppointmentDialog";
+import { useBookingDocumentReturn } from "./useBookingDocumentReturn";
 
 export function RecordsPage() {
   const [params] = useSearchParams();
@@ -89,6 +90,7 @@ function RecordsListPage() {
     && booking.taskId > 0 && typeof booking.returnTo === "string"
     && (/^\/app\/tasks(?:\?|$)/.test(booking.returnTo) || booking.returnTo === `/app/tasks/${booking.taskId}`)
     ? booking : null;
+  const documentReturn = useBookingDocumentReturn(business?.id, user?.id, dental && !taskBooking && canView);
   const sourceClientQuery = useQuery({
     queryKey: ["clients", "record-source", business?.id, user?.id, sourceClient],
     queryFn: () => clientsApi.get(sourceClient!),
@@ -181,7 +183,7 @@ function RecordsListPage() {
   const scope = `${business.id}:${user?.id}`;
   const dentalReturn = withoutCreateParams(params).toString();
   const savedBooking = savedDentalBooking?.scope === scope && savedDentalBooking.fromCreate === createOpen
-    ? savedDentalBooking.appointment : undefined;
+    ? savedDentalBooking.appointment : documentReturn.appointment;
   const recordReturnTo = `/app/appointments${dentalReturn ? `?${dentalReturn}` : ""}`;
   return <CrmListWorkspace title={t("appointments.title")} testId="records-workspace" busy={records.isFetching}>
     {!isEmptyWorkspace && <RecordsToolbar params={params} setParams={setParams} today={today} dental={dental} filters={filters} summary={records.data?.summary} periodOpen={periodOpen} setPeriodOpen={setPeriodOpen}
@@ -209,8 +211,14 @@ function RecordsListPage() {
         onCreate={() => update("create", "1")} onChooseDate={() => setPeriodOpen(true)} onReset={() => setParams(current => resetRecordFilters(current, today))} />}
     {unifiedBooking && (savedBooking ? canView : createOpen && canCreate) && <CalendarAppointmentDialog key={scope} business={business}
       visit={savedBooking ? { appointment: savedBooking } : { prefill, client: source }}
-      close={createOpen ? closeCreate : () => setSavedDentalBooking(null)}
-      onSaved={appointment => setSavedDentalBooking({ scope, appointment, fromCreate: true })}
+      close={() => {
+        if (createOpen) closeCreate();
+        else {
+          setSavedDentalBooking(null);
+          documentReturn.closeReturn();
+        }
+      }}
+      onSaved={appointment => setSavedDentalBooking({ scope, appointment, fromCreate: createOpen })}
       recordReturnTo={recordReturnTo} />}
     {!unifiedBooking && createOpen && canCreate && (createDirty || create.isPending) && <DraftGuard dirty={createDirty} pending={create.isPending} saved={createSaved} />}
     <Modal open={!unifiedBooking && createOpen && canCreate} onClose={() => { if (!createPending.current) closeCreate(); }} title={t("appointments.create")}>

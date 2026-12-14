@@ -7,7 +7,7 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
 from apps.branches.models import BranchAccess
-from apps.businesses.models import BusinessCapability, BusinessMember, BusinessRole
+from apps.businesses.models import BusinessCapability, BusinessMember
 from apps.core.domain_errors import ModuleDisabled
 from apps.core.models import AuditLog, CRMCommandIdempotency
 from . import tests_correction_access as correction_fixtures
@@ -17,8 +17,10 @@ from .correction_access_reads import read_correction_target
 from .correction_access_services import close_correction_access
 from .encounter_reads import read_encounter_for_treating_clinician
 from .encounter_services import save_primary_encounter_draft
-from .models import MedicalAuditEvent, MedicalEncounterRevision, MedicalRoleAssignment, TreatmentParticipation
-from .role_services import revoke_medical_role
+from .models import MedicalAuditEvent, MedicalEncounterRevision, TreatmentParticipation
+from types import SimpleNamespace
+from apps.businesses.individual_crm_access import change_employee_access
+from apps.core.domain_errors import InvalidTransition
 
 
 @override_settings(MEDICAL_DATA_KEYS={"test": crypto_fixtures.key(7)}, MEDICAL_DATA_ACTIVE_KEY_ID="test",
@@ -123,9 +125,10 @@ class AccessBasisCombinationTests(TestCase):
         mutations = {
             "account": lambda: get_user_model().objects.filter(pk=self.doctor.pk).update(is_active=False),
             "membership": lambda: BusinessMember.objects.filter(pk=self.member.pk).update(is_active=False),
-            "medical_role": lambda: MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(revoked_at=timezone.now()),
-            "role_definition": lambda: BusinessRole.objects.filter(pk=self.role.pk).update(is_active=False),
-            "medical_branch": lambda: self.assignment.branches.clear(),
+            "employee_grant": lambda: BusinessMember.objects.filter(pk=self.member.pk).update(crm_access={}),
+            "position": lambda: BusinessMember.objects.filter(pk=self.member.pk).update(staff_position="administrator"),
+            "imported_branch": lambda: BusinessMember.objects.filter(pk=self.member.pk).update(
+                crm_access={**BusinessMember.objects.get(pk=self.member.pk).crm_access, "_clinical_limit": {"branches": []}}),
             "crm_branch": lambda: BranchAccess.objects.filter(pk=self.crm_grant.pk).update(all_branches=False),
             "module": lambda: BusinessCapability.objects.filter(business=self.business, module_key="medical_records").update(is_enabled=False),
         }
@@ -148,14 +151,14 @@ class AccessBasisCombinationTests(TestCase):
 
     def test_owner_role_revocation_is_not_blocked_by_draft_or_active_treatment(self):
         before = list(MedicalEncounterRevision.objects.values())
-        kwargs = dict(actor=self.owner, business_id=self.business.pk, member_id=self.member.pk,
-            expected_revision=self.assignment.revision, idempotency_key="security-revoke",
-            reason="Synthetic security incident")
-        revoked, replayed = revoke_medical_role(**kwargs)
-        self.assertFalse(replayed)
-        self.assertIsNotNone(revoked.revoked_at)
-        self.assertTrue(revoke_medical_role(**kwargs)[1])
-        self.assertEqual(AuditLog.objects.filter(metadata__kind="medical_role_revoked").count(), 1)
+        self.member.refresh_from_db()
+        request = SimpleNamespace(user=self.owner, META={})
+        kwargs = {"expected_updated_at": self.member.updated_at,
+                  "cells": [{"resource": "medical_records", "action": "view", "scope": "none"}]}
+        change_employee_access(request, self.member, **kwargs)
+        with self.assertRaises(InvalidTransition):
+            change_employee_access(request, self.member, **kwargs)
+        self.assertEqual(AuditLog.objects.filter(metadata__operation="employee_access").count(), 1)
         for basis in ("appointment", "participation", "correction"):
             with self.subTest(basis=basis), self.assertRaises(PermissionDenied):
                 self.read(basis)

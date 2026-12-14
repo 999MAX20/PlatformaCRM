@@ -6,6 +6,7 @@ from django.utils import timezone
 from pypdf import PdfReader
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.core.models import FileAttachment
 from apps.businesses.models import RolePermission
 from . import tests_document_artifact_generation as fixtures
@@ -38,6 +39,7 @@ class DocumentArtifactAPITests(TestCase):
         item = MedicalDocumentArtifact.objects.get(pk=created.data["artifact_id"])
         RolePermission.objects.update_or_create(business_role=self.role, resource="medical_documents", action="export",
             defaults={"scope": "business", "is_allowed": True})
+        import_employee_fixtures()
         for endpoint in ("pdf-download/", "pdf-print/"):
             self.assertEqual(self.api.post(self.path + endpoint, self.scope, format="json").status_code, 423)
         FileAttachment.objects.filter(pk=item.attachment_id).update(scan_status="clean", scan_sha256=item.sha256)
@@ -51,6 +53,7 @@ class DocumentArtifactAPITests(TestCase):
             self.assertTrue(response["Content-Disposition"].startswith(disposition))
             self.assertTrue(MedicalAuditEvent.objects.filter(action=event, document_version=self.version).exists())
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="export").update(is_allowed=False)
+        import_employee_fixtures()
         self.assertFalse(self.prepare().data["can_export"])
         for endpoint in ("pdf-download/", "pdf-print/"):
             self.assertEqual(self.api.post(self.path + endpoint, self.scope, format="json").status_code, 403)
@@ -90,6 +93,7 @@ class DocumentArtifactAPITests(TestCase):
     def test_revoked_role_blocks_generation_and_preview_and_records_denial(self):
         self.assertEqual(self.prepare().status_code, 201)
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         with patch("apps.medical.document_artifact_services.open_clean_attachment", side_effect=AssertionError("No storage read")):
             self.assertEqual(self.prepare().status_code, 403)
             self.assertEqual(self.api.get(self.path + "pdf/", self.scope).status_code, 403)

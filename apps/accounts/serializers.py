@@ -63,7 +63,7 @@ class CurrentUserSerializer(serializers.ModelSerializer):
         ).exists()
 
     def get_memberships(self, obj):
-        from apps.medical.role_access import suggested_staff_position
+        from apps.businesses.dental_access import position_for
 
         result = []
         for business in self._get_businesses(obj):
@@ -84,7 +84,7 @@ class CurrentUserSerializer(serializers.ModelSerializer):
                     "business": business.id,
                     "role": "employee",
                     "is_active": membership.is_active,
-                    **({"staff_position": membership.staff_position or suggested_staff_position(membership)}
+                    **({"staff_position": position_for(membership)}
                        if business.business_type == "dentistry" else {}),
                 }
             )
@@ -118,13 +118,11 @@ class CurrentUserSerializer(serializers.ModelSerializer):
     def _get_businesses(self, obj):
         if hasattr(self, "_cached_businesses"):
             return self._cached_businesses
-        from apps.medical.role_access import with_current_medical_kind
-
         memberships = BusinessMember.objects.filter(user=obj, is_active=True)
         queryset = accessible_businesses(obj).select_related("owner").prefetch_related(
             Prefetch(
                 "members",
-                queryset=with_current_medical_kind(memberships),
+                queryset=memberships,
                 to_attr="_current_user_memberships",
             )
         )

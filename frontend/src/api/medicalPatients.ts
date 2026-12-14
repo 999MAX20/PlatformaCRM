@@ -92,6 +92,12 @@ async function command(
 }
 
 export const medicalPatientsApi = {
+  cardBranches: async (businessId: number, signal?: AbortSignal) => {
+    const { data } = await apiClient.get<{ branches: { id: number; name: string }[] }>(root + "card-branches/", {
+      params: { business_id: businessId }, signal,
+    });
+    return data.branches;
+  },
   listProjection: async (scope: PatientScope, clientIds: number[], signal?: AbortSignal) => {
     const { data } = await apiClient.post<{ results: PatientListStatus[] }>(root + "list-projection/", { ...scope, client_ids: clientIds }, { signal });
     return data.results;

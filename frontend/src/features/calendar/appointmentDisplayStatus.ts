@@ -2,7 +2,7 @@ import type { Appointment } from "../../types";
 
 export const dentalVisitRefreshInterval = 10_000;
 
-export function appointmentDisplayStatus(appointment: Appointment) {
+export function appointmentDisplayStatus(appointment: Pick<Appointment, "status" | "visit_status">) {
   return appointment.visit_status ? `visit_${appointment.visit_status}` : appointment.status;
 }
 

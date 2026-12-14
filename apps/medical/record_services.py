@@ -10,11 +10,12 @@ from .clinical_identity import assert_verified_clinical_identity
 from .identity_crypto import medical_request_digest
 from .models import DentalMedicalRecord, PatientProfile
 from .participation_access import assert_treatment_medical_basis
+from .record_numbering import resolve_number
 from .role_access import assert_medical_role_permission
 
 
 @transaction.atomic
-def open_dental_record(*, actor, business_id, patient_id, number, expected_patient_revision,
+def open_dental_record(*, actor, business_id, patient_id, number=None, expected_patient_revision,
                        idempotency_key, appointment_id=None, participation_id=None):
     if (appointment_id is None) == (participation_id is None):
         raise ValidationError({"basis": "Select one treatment access basis."})
@@ -22,9 +23,10 @@ def open_dental_record(*, actor, business_id, patient_id, number, expected_patie
            appointment_id if appointment_id is not None else participation_id]
     if any(type(value) is not int or value <= 0 for value in ids):
         raise ValidationError({"record": "Provide valid identifiers and revision."})
-    if not isinstance(number, str) or not number.strip() or len(number) > 64:
-        raise ValidationError({"number": "Provide a local record number of at most 64 characters."})
-    number = number.strip()
+    if number is not None:
+        if not isinstance(number, str) or not number.strip() or len(number) > 64:
+            raise ValidationError({"number": "Provide a local record number of at most 64 characters."})
+        number = number.strip()
     if not isinstance(idempotency_key, str) or not idempotency_key.strip() or len(idempotency_key) > 128:
         raise ValidationError({"idempotency_key": "Provide an idempotency key of at most 128 characters."})
     business = Business.objects.select_for_update().filter(pk=business_id).first()
@@ -49,11 +51,15 @@ def open_dental_record(*, actor, business_id, patient_id, number, expected_patie
             raise InvalidTransition("Patient changed; review the current profile.")
         if DentalMedicalRecord.objects.filter(business=business, patient=patient, state="active").exists():
             raise InvalidTransition("This patient already has an active medical record.")
-        if DentalMedicalRecord.objects.filter(business=business, number=number).exists():
+        assigned, reservation = resolve_number(patient=patient, actor=actor, requested=number)
+        if DentalMedicalRecord.objects.filter(business=business, number=assigned).exists():
             raise InvalidTransition("This local medical record number is unavailable.")
-        record = DentalMedicalRecord(business=business, patient=patient, number=number, opened_by=actor)
+        record = DentalMedicalRecord(business=business, patient=patient, number=assigned, opened_by=actor)
         record.full_clean()
         record.save(force_insert=True)
+        if reservation is not None:
+            reservation.record = record
+            reservation.save(update_fields=["record"])
         write_patient_audit(actor=actor, business=business, patient=patient, action="record_opened", record=record)
         return CRMCommandResult(data={}, status_code=201, resource=record)
 

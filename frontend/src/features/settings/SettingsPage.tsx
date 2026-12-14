@@ -53,13 +53,14 @@ function BusinessSettingsPage() {
   if (model.isLoading) return <LoadingState scope="page" />;
   if (!model.business) return <p className="p-5 text-sm text-platforma-subtle">{model.t("settings.redesign.noBusiness")}</p>;
   if (!model.allowedSettingsSections.length) return <ForbiddenState />;
-  return <div data-testid="settings-workspace-ready" className="settings-workspace grid items-start gap-4 lg:grid-cols-[216px_minmax(0,1fr)]">
+  return <div data-testid="settings-workspace-ready" className={model.activeSettingsSection === "finance-capabilities"
+    ? "settings-workspace min-w-0" : "settings-workspace grid items-start gap-4 lg:grid-cols-[216px_minmax(0,1fr)]"}>
     <DraftGuard allowHashNavigation dirty={model.credentialDraftState.dirty || model.profileDraftState.dirty || model.templateDraftState.dirty || model.employeeDraftState.dirty}
       pending={model.credentialDraftState.pending || model.profileDraftState.pending || model.templateDraftState.pending || model.employeeDraftState.pending} />
-    <SettingsNavigation activeSettingsSection={model.activeSettingsSection} navigationTitle={model.t("settings.navigationTitle")}
+    {model.activeSettingsSection !== "finance-capabilities" && <SettingsNavigation activeSettingsSection={model.activeSettingsSection} navigationTitle={model.t("settings.navigationTitle")}
       setActiveSettingsSection={model.setActiveSettingsSection} employeeDraft={model.employeeDraftState}
       translatedSettingsGroups={model.translatedSettingsGroups}
-      translatedSettingsSections={model.translatedSettingsSections} />
+      translatedSettingsSections={model.translatedSettingsSections} />}
     <div className="min-w-0" data-testid="settings-section-content">
       {sections.map(([id, Section]) => {
         if (!model.allowedSettingsSectionIds.has(id)) return null;

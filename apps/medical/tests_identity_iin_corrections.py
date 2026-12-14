@@ -8,6 +8,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.branches.models import BranchAccess
 from apps.businesses.models import BusinessMember, BusinessRole, RolePermission
 from apps.core.domain_errors import IdempotencyConflict, InvalidTransition
@@ -28,13 +29,15 @@ class IINCorrectionTests(TestCase):
     def setUpTestData(cls):
         corrections.AdministrativeIdentityCorrectionTests.setUpTestData.__func__(cls)
         cls.head = get_user_model().objects.create_user(username="iin-head", email="iin-head@example.test")
-        member = BusinessMember.objects.create(business=cls.business, user=cls.head, role="admin")
+        member = BusinessMember.objects.create(business=cls.business, user=cls.head, role="admin",
+            crm_access={"clients": {"view": "business"}})
         BranchAccess.objects.create(member=member, all_branches=True)
         role = BusinessRole.objects.create(business=cls.business, name="Synthetic identity reviewer")
         RolePermission.objects.create(business_role=role, resource="medical_patients", action="approve", scope="business")
         RolePermission.objects.create(business_role=role, resource="medical_patients", action="view", scope="business")
         cls.head_assignment = MedicalRoleAssignment.objects.create(member=member, business_role=role,
             kind="head", all_branches=True, granted_by=cls.owner)
+        import_employee_fixtures()
 
     def setUp(self):
         corrections.AdministrativeIdentityCorrectionTests.setUp(self)
@@ -78,7 +81,7 @@ class IINCorrectionTests(TestCase):
         correction, _ = self.request()
         self.patient.refresh_from_db()
         self.assertEqual((correction.state, self.patient.revision), ("pending", 2))
-        for actor in (self.reception, self.owner):
+        for actor in (self.reception, ungranted_employee(self.business)):
             with self.subTest(actor=actor.pk), self.assertRaises(PermissionDenied):
                 self.decide(correction, actor=actor)
         decided, replayed = self.decide(correction)
@@ -118,6 +121,7 @@ class IINCorrectionTests(TestCase):
         correction, _ = self.request()
         self.assignment.revoked_at = timezone.now()
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.decide(correction)
         self.assertEqual(PatientIdentityCorrection.objects.get(pk=correction.pk).state, "pending")
@@ -151,11 +155,13 @@ class IINCorrectionTests(TestCase):
         self.history(); correction, _ = self.request()
         self.head_assignment.all_branches = False
         self.head_assignment.save(update_fields=["all_branches"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.decide(correction)
         self.head_assignment.all_branches = True
         self.head_assignment.revoked_at = timezone.now()
         self.head_assignment.save(update_fields=["all_branches", "revoked_at"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.decide(correction)
 

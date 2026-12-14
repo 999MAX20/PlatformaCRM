@@ -9,6 +9,7 @@ export function Modal({
   className,
   bodyClassName,
   closeOnBackdrop,
+  closeLabel,
   testId,
   focusReturnId,
   footer,
@@ -24,6 +25,7 @@ export function Modal({
   className?: string;
   bodyClassName?: string;
   closeOnBackdrop?: boolean;
+  closeLabel?: string;
   testId?: string;
   focusReturnId?: string;
   footer?: React.ReactNode;
@@ -41,6 +43,7 @@ export function Modal({
       bodyClassName={bodyClassName}
       closeOnBackdrop={closeOnBackdrop}
       testId={testId}
+      closeLabel={closeLabel}
       focusReturnId={focusReturnId}
       footer={footer}
       headerActions={headerActions}

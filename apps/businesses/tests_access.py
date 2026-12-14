@@ -19,6 +19,18 @@ from apps.tasks.models import Task
 
 
 @override_settings(SUPPORT_REQUIRES_GRANT=False)
+def migrated_member(member):
+    """Model an existing employee at the individual-access transition, once."""
+    from apps.businesses.migrations._crm_access_0019 import snapshot
+
+    role = member.business_role
+    rules = {(r.resource, r.action): r.scope if r.is_allowed else "none"
+             for r in RolePermission.objects.filter(business_role=role)}
+    member.crm_access = snapshot(member.business.business_type, member.role, role, rules)
+    member.save(update_fields=["crm_access"])
+    return member
+
+
 class BusinessMemberPaginationTests(TestCase):
     def test_platform_admin_member_pages_have_stable_primary_key_order(self):
         api = APIClient()
@@ -208,6 +220,8 @@ class TeamAccessTests(TestCase):
             business_role=BusinessRole.objects.get(business=self.business, preset_key=BusinessMember.Roles.MANAGER),
         )
 
+        migrated_member(self.manager_member)
+
     def test_auth_me_returns_memberships_and_effective_permissions(self):
         self.api.force_authenticate(self.owner)
 
@@ -273,14 +287,14 @@ class TeamAccessTests(TestCase):
             {
                 "business": self.business.id,
                 "user_id": self.staff_user.id,
-                "role": BusinessMember.Roles.STAFF,
                 "is_active": True,
             },
             format="json",
         )
 
         self.assertEqual(response.status_code, 201)
-        self.assertTrue(BusinessMember.objects.filter(business=self.business, user=self.staff_user).exists())
+        self.assertEqual(BusinessMember.objects.get(business=self.business, user=self.staff_user).crm_access, {})
+        self.assertEqual(response.data["role"], "employee")
 
     def test_team_collections_can_be_scoped_to_active_business(self):
         second_business = Business.objects.create(
@@ -304,7 +318,7 @@ class TeamAccessTests(TestCase):
         self.api.force_authenticate(self.owner)
 
         endpoints = {
-            "/api/team/roles/": self.business.roles.count(),
+            "/api/team/members/": self.business.members.count(),
             "/api/team/departments/": 1,
             "/api/team/invitations/": 1,
         }
@@ -372,7 +386,7 @@ class TeamAccessTests(TestCase):
                 "email": "invited-manager@example.com",
                 "phone": "+77015550102",
                 "full_name": "Invited Manager",
-                "role": BusinessMember.Roles.MANAGER,
+                "access_cells": [{"resource": "clients", "action": "view", "scope": "team"}],
                 "delivery_channel": BusinessInvitation.DeliveryChannels.WHATSAPP,
             },
             format="json",
@@ -396,8 +410,11 @@ class TeamAccessTests(TestCase):
         user = User.objects.get(email="invited-manager@example.com")
         self.assertTrue(user.check_password("InvitePass123"))
         self.assertEqual(user.phone, "+77015550102")
-        self.assertEqual(user.role, User.Roles.BUSINESS_MANAGER)
-        self.assertTrue(BusinessMember.objects.filter(business=self.business, user=user, role=BusinessMember.Roles.MANAGER, is_active=True).exists())
+        self.assertEqual(user.role, User.Roles.STAFF)
+        member = BusinessMember.objects.get(business=self.business, user=user, is_active=True)
+        self.assertEqual(member.crm_access, {"clients": {"view": "team"}})
+        self.assertIsNone(member.business_role_id)
+        self.assertEqual(can(user, self.business, Resources.CLIENTS, Actions.VIEW).scope, "team")
         invitation.refresh_from_db()
         self.assertEqual(invitation.status, BusinessInvitation.Statuses.ACCEPTED)
 
@@ -409,7 +426,7 @@ class TeamAccessTests(TestCase):
             {
                 "business": self.business.id,
                 "email": "no-access@example.com",
-                "role": BusinessMember.Roles.STAFF,
+                "access_cells": [],
                 "delivery_channel": BusinessInvitation.DeliveryChannels.MANUAL,
             },
             format="json",
@@ -426,7 +443,7 @@ class TeamAccessTests(TestCase):
             {
                 "business": self.business.id,
                 "email": "missing-phone@example.com",
-                "role": BusinessMember.Roles.STAFF,
+                "access_cells": [],
                 "delivery_channel": BusinessInvitation.DeliveryChannels.WHATSAPP,
             },
             format="json",
@@ -442,7 +459,7 @@ class TeamAccessTests(TestCase):
             {
                 "business": self.business.id,
                 "email": "missing-telegram@example.com",
-                "role": BusinessMember.Roles.STAFF,
+                "access_cells": [],
                 "delivery_channel": BusinessInvitation.DeliveryChannels.TELEGRAM,
             },
             format="json",
@@ -503,7 +520,7 @@ class TeamAccessTests(TestCase):
             invited_by=self.owner,
             email=existing_user.email,
             phone="+77015550103",
-            role=BusinessMember.Roles.OPERATOR,
+            crm_access={"appointments": {"view": "own"}},
             delivery_channel=BusinessInvitation.DeliveryChannels.MANUAL,
             expires_at=timezone.now() + timezone.timedelta(days=7),
         )
@@ -523,8 +540,8 @@ class TeamAccessTests(TestCase):
         self.assertFalse(
             BusinessMember.objects.filter(
                 business=self.business,
-                user=existing_user,
-                role=BusinessMember.Roles.OPERATOR,
+                user=existing_user, business_role__isnull=True,
+                crm_access={"appointments": {"view": "own"}},
                 is_active=True,
             ).exists()
         )
@@ -546,7 +563,7 @@ class TeamAccessTests(TestCase):
             email=existing_user.email,
             phone="+77015550103",
             full_name="Attacker Supplied Name",
-            role=BusinessMember.Roles.OPERATOR,
+            crm_access={"appointments": {"view": "own"}},
             delivery_channel=BusinessInvitation.DeliveryChannels.MANUAL,
             expires_at=timezone.now() + timezone.timedelta(days=7),
         )
@@ -568,8 +585,8 @@ class TeamAccessTests(TestCase):
         self.assertTrue(
             BusinessMember.objects.filter(
                 business=self.business,
-                user=existing_user,
-                role=BusinessMember.Roles.OPERATOR,
+                user=existing_user, business_role__isnull=True,
+                crm_access={"appointments": {"view": "own"}},
                 is_active=True,
             ).exists()
         )
@@ -699,26 +716,23 @@ class TeamAccessTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertFalse(User.objects.filter(email="single-use@example.com").exists())
 
-    def test_role_permission_change_is_audit_logged(self):
+    def test_individual_permission_change_is_audit_logged(self):
         self.api.force_authenticate(self.owner)
-        role = BusinessRole.objects.get(business=self.business, preset_key=BusinessMember.Roles.MANAGER)
-        permission = RolePermission.objects.get(business_role=role, resource=Resources.ANALYTICS, action=Actions.VIEW)
-
-        response = self.api.patch(
-            f"/api/team/role-permissions/{permission.id}/",
-            {"is_allowed": False, "scope": RolePermission.Scopes.NONE},
+        self.assertEqual(self.api.get("/api/team/roles/").status_code, 404)
+        self.assertEqual(self.api.get("/api/team/role-permissions/").status_code, 404)
+        self.assertTrue(can(self.manager, self.business, Resources.ANALYTICS, Actions.VIEW).allowed)
+        response = self.api.post(
+            f"/api/team/members/{self.manager_member.pk}/individual-access/",
+            {"expected_updated_at": self.manager_member.updated_at.isoformat(),
+             "cells": [{"resource": Resources.ANALYTICS, "action": Actions.VIEW, "scope": "none"}]},
             format="json",
         )
-
         self.assertEqual(response.status_code, 200)
-        self.assertTrue(
-            AuditLog.objects.filter(
-                business=self.business,
-                actor=self.owner,
-                entity_type="BusinessRole",
-                action=AuditLog.Actions.UPDATE,
-            ).exists()
-        )
+        self.assertFalse(can(self.manager, self.business, Resources.ANALYTICS, Actions.VIEW).allowed)
+        self.assertTrue(AuditLog.objects.filter(
+            business=self.business, actor=self.owner, entity_type="BusinessMember",
+            action=AuditLog.Actions.UPDATE, metadata__operation="employee_access",
+        ).exists())
 
     def test_own_scope_filters_deals_queryset(self):
         own_role = BusinessRole.objects.create(business=self.business, name="Own deals", preset_key="own-deals")
@@ -730,6 +744,7 @@ class TeamAccessTests(TestCase):
         )
         self.manager_member.business_role = own_role
         self.manager_member.save(update_fields=["business_role"])
+        migrated_member(self.manager_member)
         client = Client.objects.create(business=self.business, full_name="Client", phone="+77010000000")
         pipeline = Pipeline.objects.create(business=self.business, name="Sales", slug="sales", is_default=True)
         stage = PipelineStage.objects.create(business=self.business, pipeline=pipeline, name="New", order=1)
@@ -767,6 +782,7 @@ class TeamAccessTests(TestCase):
         )
         self.manager_member.business_role = own_role
         self.manager_member.save(update_fields=["business_role"])
+        migrated_member(self.manager_member)
         pipeline = Pipeline.objects.create(business=self.business, name="Sales", slug="sales", is_default=True)
         stage = PipelineStage.objects.create(business=self.business, pipeline=pipeline, name="New", order=1)
         self.api.force_authenticate(self.manager)
@@ -800,6 +816,7 @@ class TeamAccessTests(TestCase):
         )
         self.manager_member.business_role = team_role
         self.manager_member.save(update_fields=["business_role"])
+        migrated_member(self.manager_member)
         client = Client.objects.create(business=self.business, full_name="Team Client", phone="+77010000001")
         pipeline = Pipeline.objects.create(business=self.business, name="Team Sales", slug="team-sales", is_default=True)
         stage = PipelineStage.objects.create(business=self.business, pipeline=pipeline, name="New", order=1)
@@ -859,6 +876,7 @@ class TeamAccessTests(TestCase):
             role=BusinessMember.Roles.SUPPORT,
             business_role=BusinessRole.objects.get(business=self.business, preset_key=BusinessMember.Roles.SUPPORT),
         )
+        migrated_member(BusinessMember.objects.get(business=self.business, user=support_user))
         client = Client.objects.create(business=self.business, full_name="Sensitive Client", phone="+77010000002")
         pipeline = Pipeline.objects.create(business=self.business, name="Sensitive Sales", slug="sensitive-sales", is_default=True)
         stage = PipelineStage.objects.create(business=self.business, pipeline=pipeline, name="New", order=1)
@@ -1112,7 +1130,7 @@ class CanonicalBusinessRoleTests(TestCase):
                 preset_key=role,
             ),
         )
-        return user, member
+        return user, migrated_member(member)
 
     def test_canonical_profiles_exist_and_new_members_default_to_specialist(self):
         expected = {

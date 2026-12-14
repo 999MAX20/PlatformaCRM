@@ -1,126 +1,174 @@
+"""Resolve clinical permissions from the employee being acted as, on every request.
+
+The workflow kind is derived. It is never a separately managed entitlement.
+Patient, visit, authorship and signature checks remain in the domain services.
+"""
 from dataclasses import dataclass
 
 from django.contrib.auth import get_user_model
-from django.db.models import F, OuterRef, Subquery
-from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
 from apps.branches.access import accessible_branches
 from apps.branches.models import Branch
+from apps.businesses.access import ensure_owner_memberships_for_user
 from apps.businesses.capabilities import assert_resource_enabled
-from apps.businesses.access import has_local_demo_access
-from apps.businesses.models import Business, RolePermission
+from apps.businesses.dental_access import CLINICAL_ACTIONS, allowed_for_position, clinical_branch_ids
+from apps.businesses.models import Business, BusinessMember, StaffPosition
 from apps.core.domain_errors import ModuleDisabled
-from .models import MedicalRoleAssignment
-
-
-MEDICAL_PERMISSION_ACTIONS = {
-    "medical_patients": frozenset({"view", "create", "update", "approve"}),
-    "medical_records": frozenset({"view", "create", "update", "manage"}),
-    "medical_documents": frozenset({"view", "create", "update", "approve", "sign", "issue", "export"}),
-    "medical_prescriptions": frozenset({"view", "create", "update", "sign"}),
-    "medical_files": frozenset({"view", "create", "export"}),
-    "medical_participation": frozenset({"view", "create", "update", "approve", "manage"}),
-}
-
-_ASSISTANT_ACTIONS = {
-    "medical_patients": frozenset({"view"}),
-    "medical_records": frozenset({"view", "create", "update"}),
-    "medical_documents": frozenset({"create", "update"}),
-    "medical_prescriptions": frozenset({"create", "update"}),
-    "medical_files": frozenset({"view", "create"}),
-}
-_RECEPTION_ACTIONS = {
-    "medical_patients": MEDICAL_PERMISSION_ACTIONS["medical_patients"],
-    "medical_documents": frozenset({"issue"}),
-}
-
-def with_current_medical_kind(members):
-    """Display the current assignment for memberships already scoped by the caller."""
-    assignment = MedicalRoleAssignment.objects.filter(
-        member_id=OuterRef("pk"), business_role__business_id=OuterRef("business_id"),
-        business_role__is_active=True, granted_at__lte=timezone.now(), revoked_at__isnull=True,
-    ).exclude(granted_by_id=OuterRef("user_id")).values("kind")[:1]
-    return members.annotate(current_medical_kind=Subquery(assignment))
-
-
-def suggested_staff_position(member):
-    return {"doctor": "doctor", "head": "doctor", "assistant": "assistant",
-            "reception": "administrator"}.get(getattr(member, "current_medical_kind", None), "")
-
-
-def medical_action_allowed(kind, resource, action):
-    if kind not in MedicalRoleAssignment.Kinds.values:
-        return False
-    if resource == "medical_documents" and action == "approve":
-        return kind == MedicalRoleAssignment.Kinds.HEAD
-    limits = {MedicalRoleAssignment.Kinds.ASSISTANT: _ASSISTANT_ACTIONS,
-              MedicalRoleAssignment.Kinds.RECEPTION: _RECEPTION_ACTIONS}.get(kind, MEDICAL_PERMISSION_ACTIONS)
-    return action in limits.get(resource, ())
 
 
 @dataclass(frozen=True)
-class MedicalRoleContext:
-    assignment_id: int
+class ClinicalAccess:
     member_id: int
     business_id: int
     user_id: int
     kind: str
     scope: str
-    all_branches: bool
+    branch_ids: tuple[int, ...] | None
+    director: bool = False
+
+    @property
+    def all_branches(self):
+        # No additional limit from the pre-conversion clinical area.
+        # The shared CRM branch selection always applies.
+        return self.branch_ids is None
+
+
+def clinical_kind(member):
+    if member.staff_position == StaffPosition.DOCTOR:
+        return "head" if member.crm_access.get("medical_records", {}).get("supervise") == "business" else "doctor"
+    return {StaffPosition.ADMINISTRATOR: "reception", StaffPosition.ASSISTANT: "assistant"}.get(member.staff_position)
+
+
+def staff_in_clinical_branch(employees, branch):
+    """Bulk staff lists obey both the CRM branch and any narrower imported limit."""
+    from django.db.models import Q
+    from apps.branches.models import BranchAccess
+
+    grants = BranchAccess.objects.filter(member__business_id=branch.business_id)
+    eligible = grants.filter(Q(all_branches=True) | Q(branches=branch)).values("member_id")
+    members = employees.filter(business_id=branch.business_id)
+    condition = Q(pk__in=eligible) | Q(user_id=branch.business.owner_id)
+    if branch.uses_business_defaults:
+        condition |= ~Q(pk__in=grants.values("member_id"))
+    ids = []
+    for member in members.filter(condition).select_related(None).only("pk", "user_id", "crm_access"):
+        limit = clinical_branch_ids(member.crm_access)
+        if limit is None or branch.pk in limit or member.user_id == branch.business.owner_id:
+            ids.append(member.pk)
+    return members.filter(pk__in=ids)
+
+
+def current_clinical_member(user, business):
+    if not user or not user.is_authenticated or not user.is_active or user.is_platform_user or business is None:
+        raise PermissionDenied()
+    current = Business.objects.filter(pk=business.pk, business_type=Business.BusinessTypes.DENTISTRY).first()
+    if current is None:
+        raise PermissionDenied()
+    members = BusinessMember.objects.select_related("user").filter(
+        business=current, user_id=user.pk, user__is_active=True, is_active=True)
+    member = members.first()
+    director = current.owner_id == user.pk
+    if director and member is None:
+        # Older clinics can predate owner memberships. Use the same locked
+        # ownership reconciliation as /auth/me, never assign a clinical role.
+        account = get_user_model().objects.filter(pk=user.pk, is_active=True).first()
+        if account is None or account.is_platform_user:
+            raise PermissionDenied()
+        assert_resource_enabled(current, "medical_records")
+        ensure_owner_memberships_for_user(account)
+        member = members.filter(business__owner_id=account.pk).first()
+    if member is None or member.user.is_platform_user:
+        raise PermissionDenied()
+    assert_resource_enabled(current, "medical_records")
+    return member, director
+
+
+def permission_for(member, director, resource, action):
+    if action not in CLINICAL_ACTIONS.get(resource, ()):
+        raise PermissionDenied()
+    if director:
+        return ClinicalAccess(member.pk, member.business_id, member.user_id, "head", "business", None, True)
+    if not allowed_for_position(member.staff_position, resource, action):
+        raise PermissionDenied()
+    kind = clinical_kind(member)
+    scope = member.crm_access.get(resource, {}).get(action)
+    if not kind or scope not in ("own", "team", "business"):
+        raise PermissionDenied()
+    if resource == "medical_documents" and action == "approve" and kind != "head":
+        raise PermissionDenied()
+    ids = clinical_branch_ids(member.crm_access)
+    return ClinicalAccess(member.pk, member.business_id, member.user_id, kind, scope,
+                          tuple(ids) if ids is not None else None)
 
 
 def assert_medical_role_permission(user, business, resource, action):
-    """Role prerequisite only: patient/encounter access needs its own basis and audit."""
-    if (not user or not user.is_authenticated or business is None or
-            action not in MEDICAL_PERMISSION_ACTIONS.get(resource, ())):
+    if action not in CLINICAL_ACTIONS.get(resource, ()):
         raise PermissionDenied()
-    assignment = MedicalRoleAssignment.objects.select_related("member__user").filter(
-        member__business_id=business.pk, member__user_id=user.pk, member__is_active=True,
-        member__user__is_active=True, business_role__is_active=True,
-        business_role__business_id=F("member__business_id"), revoked_at__isnull=True,
-        granted_at__lte=timezone.now(), kind__in=MedicalRoleAssignment.Kinds.values,
-    ).first()
-    if (assignment is None or assignment.member.user.is_platform_user or
-            assignment.granted_by_id == assignment.member.user_id):
-        raise PermissionDenied()
-    if has_local_demo_access(user, business):
-        assert_resource_enabled(business, "medical_records")
-        return MedicalRoleContext(assignment.pk, assignment.member_id, business.pk, user.pk,
-                                  assignment.kind, RolePermission.Scopes.BUSINESS, True)
-    if not medical_action_allowed(assignment.kind, resource, action):
-        raise PermissionDenied()
-    assert_resource_enabled(business, "medical_records")
-    permission = RolePermission.objects.filter(
-        business_role_id=assignment.business_role_id, resource=resource, action=action,
-        is_allowed=True, scope__in=(RolePermission.Scopes.OWN, RolePermission.Scopes.TEAM, RolePermission.Scopes.BUSINESS),
-    ).first()
-    if permission is None:
-        raise PermissionDenied()
-    return MedicalRoleContext(assignment.pk, assignment.member_id, business.pk, user.pk,
-                              assignment.kind, permission.scope, assignment.all_branches)
+    return permission_for(*current_clinical_member(user, business), resource, action)
+
+
+def effective_clinical_permissions(user, business):
+    try:
+        member, director = current_clinical_member(user, business)
+    except (PermissionDenied, ModuleDisabled):
+        return []
+    result = []
+    for resource, actions in CLINICAL_ACTIONS.items():
+        for action in actions:
+            try:
+                grant = permission_for(member, director, resource, action)
+            except PermissionDenied:
+                continue
+            result.append({"resource": resource, "action": action, "scope": grant.scope})
+    return result
+
+
+def visible_clinical_kind(user, business):
+    """Compatibility hint for Formy. It cannot authorize any operation."""
+    if not business or business.business_type != Business.BusinessTypes.DENTISTRY:
+        return None
+    try:
+        member, director = current_clinical_member(user, business)
+    except (PermissionDenied, ModuleDisabled):
+        return None
+    for resource in ("medical_patients", "medical_records", "medical_documents"):
+        try:
+            return permission_for(member, director, resource, "view").kind
+        except PermissionDenied:
+            continue
+    return None
 
 
 def medical_workspace_visibility(user, business):
     from .local_appointment_overview import can_read_local_appointment_overview
-    from .owner_reads import can_read_medical_as_owner
+    visibility = {"patient_data": False, "record_registry": False, "form_057": False}
+    try:
+        member, director = current_clinical_member(user, business)
+    except (PermissionDenied, ModuleDisabled):
+        return visibility
 
-    def allows(resource, kinds=None):
+    def allows(resource, action="view"):
         try:
-            context = assert_medical_role_permission(user, business, resource, "view")
-        except (PermissionDenied, ModuleDisabled):
+            permission_for(member, director, resource, action)
+            return True
+        except PermissionDenied:
             return False
-        return kinds is None or context.kind in kinds
 
-    registry_kinds = (MedicalRoleAssignment.Kinds.DOCTOR, MedicalRoleAssignment.Kinds.HEAD)
-    owner_read = can_read_medical_as_owner(user, business)
-    visibility = {
-        "patient_data": owner_read or allows("medical_patients"),
-        "record_registry": owner_read or allows("medical_records", registry_kinds),
-        "form_057": allows("medical_documents", registry_kinds),
-    }
-    if owner_read:
-        visibility["owner_read_only"] = True
+    clinician = director or clinical_kind(member) in ("doctor", "head")
+    visibility.update({
+        # This flag opens the registration form and preparation endpoint. A
+        # clinician can read their own patient's data without reception powers.
+        "patient_data": (director or clinical_kind(member) == "reception") and allows("medical_patients"),
+        "record_registry": clinician and allows("medical_records"),
+        "form_057": clinician and allows("medical_documents"),
+    })
+    if director:
+        visibility["director"] = True
+    if clinician and allows("medical_records") and allows("medical_documents") and allows("medical_documents", "export"):
+        visibility["booking_printables"] = True
+    if allows("medical_documents", "print_ready"):
+        visibility["print_ready"] = True
     if can_read_local_appointment_overview(user, business):
         visibility["local_appointment_overview"] = True
     return visibility
@@ -132,7 +180,7 @@ def assert_medical_branch_permission(user, business, resource, action, *, branch
     if require_active:
         branches = branches.filter(is_active=True, archived_at__isnull=True)
     if not context.all_branches:
-        branches = branches.filter(medical_assignments__pk=context.assignment_id)
+        branches = branches.filter(pk__in=context.branch_ids)
     current_business = Business.objects.get(pk=business.pk)
     current_user = get_user_model().objects.get(pk=context.user_id)
     branches = branches.filter(pk__in=accessible_branches(current_user, current_business).values("pk"))

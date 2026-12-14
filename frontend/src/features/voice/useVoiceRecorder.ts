@@ -77,7 +77,6 @@ export function useVoiceRecorder() {
       const sink = context.createGain(); sink.gain.value = 0;
       const current: Capture = { stream, context, source, sink, node, chunks: [], frames: 0, meterOnly };
       capture.current = current;
-      source.connect(node); node.connect(sink); sink.connect(context.destination);
       let lastUpdate = 0;
       let lastChunk = performance.now();
       let limitReached = false;
@@ -107,6 +106,8 @@ export function useVoiceRecorder() {
       node.onprocessorerror = interrupt;
       stream.getAudioTracks().forEach(track => { track.onended = interrupt; track.onmute = interrupt; });
       context.onstatechange = () => { if (context.state !== "running") interrupt(); };
+      // Install listeners before making the graph live, with the source last.
+      sink.connect(context.destination); node.connect(sink); source.connect(node);
       current.watchdog = window.setInterval(() => {
         if (!current.finish && performance.now() - lastChunk > (current.frames ? 2000 : 5000)) interrupt();
       }, 500);

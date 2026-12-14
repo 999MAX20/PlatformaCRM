@@ -2,6 +2,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business, BusinessMember, RolePermission
 from apps.scheduling.models import Appointment
 from .assistant_access import assert_assistant_appointment_basis
@@ -26,6 +27,13 @@ class AssistantAccessTests(TestCase):
             "patient_id": self.patient.pk, "appointment_id": self.appointment.pk,
             "invitation_id": self.invitation.pk} | changes))
 
+    def test_appointment_with_reason_and_no_preselected_service_still_requires_acceptance(self):
+        type(self.appointment).objects.filter(pk=self.appointment.pk).update(service=None, booking_reason="Осмотр")
+        with self.assertRaises(PermissionDenied):
+            self.basis()
+        self.accept()
+        self.assertEqual(self.basis().member_id, self.assistant_member.pk)
+
     def test_only_accepted_invitation_is_a_basis_for_exact_appointment(self):
         with self.assertRaises(PermissionDenied):
             self.basis()
@@ -43,6 +51,7 @@ class AssistantAccessTests(TestCase):
         with self.assertRaises(PermissionDenied):
             self.basis(business=foreign)
         self.assistant_role.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.basis()
 
@@ -53,16 +62,19 @@ class AssistantAccessTests(TestCase):
             self.basis()
         BusinessMember.objects.filter(pk=self.assistant_member.pk).update(is_active=True)
         RolePermission.objects.filter(business_role=self.assistant_role.business_role).update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.basis()
 
     def test_changed_kind_or_revoked_primary_cannot_keep_assistant_basis(self):
         self.accept()
         MedicalRoleAssignment.objects.filter(pk=self.assistant_role.pk).update(kind="doctor")
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.basis()
         MedicalRoleAssignment.objects.filter(pk=self.assistant_role.pk).update(kind="assistant")
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.basis()
 
@@ -71,6 +83,7 @@ class AssistantAccessTests(TestCase):
         for action in ("sign", "issue", "export", "approve"):
             RolePermission.objects.create(business_role=self.assistant_role.business_role,
                 resource="medical_documents", action=action, scope="business", is_allowed=True)
+            import_employee_fixtures()
             with self.subTest(action=action), self.assertRaises(PermissionDenied):
                 self.basis(resource="medical_documents", action=action)
 

@@ -2,8 +2,12 @@ import { routeMetadata, merchantRoutePermission } from "./routeMetadata";
 import { Navigate } from "react-router";
 import { lazy } from "react";
 const DentalDocumentsPage = lazy(() => import("../features/medical/documents/DentalDocumentsPage"));
+const DocumentViewerPage = lazy(() => import("../features/medical/documents/DocumentViewerPage"));
+const FileViewerPage = lazy(() => import("../features/medical/documents/DocumentViewerPage").then(module => ({ default: module.FileViewerPage })));
+const Form057DocumentViewerPage = lazy(() => import("../features/medical/documents/DocumentViewerPage").then(module => ({ default: module.Form057DocumentViewerPage })));
+const PaymentDocumentViewerPage = lazy(() => import("../features/medical/documents/DocumentViewerPage").then(module => ({ default: module.PaymentDocumentViewerPage })));
+const BookingPrintablePage = lazy(() => import("../features/medical/documents/BookingPrintablePage"));
 const ColleagueDataPage = lazy(() => import("../features/medical/ColleagueDataPage"));
-const DentalCalendarHome = lazy(() => import("../features/calendar/DentalCalendarHome"));
 const WaitlistPage = lazy(() => import("../features/calendar/WaitlistPage"));
 const OutreachWorkspacePage = lazy(() => import("../features/outreach/OutreachWorkspacePage"));
 const AgentTemplateCatalogPage = lazy(() => import("../features/assistant/AgentTemplateCatalogPage"));
@@ -39,12 +43,17 @@ const PersonalKpiPage = lazy(() => import("../features/payments/PersonalKpiPage"
 const TeamKpiPage = lazy(() => import("../features/payments/TeamKpiPage"));
 import { RecordsPage, LegacyRecordsPage, ImportWorkspacePage } from "./routeLoaders";
 
-import { AIAgentsAccessRoute, BusinessHomeRoute, BusinessSettingsAccessRoute, FormyAccessRoute, PageLoader, UserStartRedirect, BusinessRouteRedirect, SettingsAccessRoute, IntegrationsSettingsRedirect, StockAccessRoute } from "./routeGuards";
+import { CashShiftsAccessRoute, AIAgentsAccessRoute, BusinessHomeRoute, BusinessSettingsAccessRoute, FormyAccessRoute, PageLoader, UserStartRedirect, BusinessRouteRedirect, SettingsAccessRoute, IntegrationsSettingsRedirect, StockAccessRoute } from "./routeGuards";
 import { DashboardPage, AccountPage, ClientsPage, PaymentsPage, ClientWorkspacePage, TasksPage, TaskWorkspacePage, CalendarPage, AppointmentWorkspacePage, ConversationsPage, TimelinePage, BotsPage, BotDetailPage, PricingPage, AIAgentsPage, AutomationsPage, ResourcesPage, ServicesPage, BranchesPage, CompanyPage, BusinessPage, AnalyticsPage, SettingsPage, WorkingHoursPage, SupportListPage, SupportDetailPage } from "./routeLoaders";
 export const merchantFeatureRoutes = [
   { path: routeMetadata.colleagueData.segment, element: <PageLoader><ColleagueDataPage /></PageLoader> },
   { path: routeMetadata.outreach.segment, element: <PageLoader><OutreachWorkspacePage /></PageLoader> },
   { path: `${routeMetadata.documents.segment}/:section?`, ...merchantRoutePermission("documents"), element: <PageLoader><DentalDocumentsPage /></PageLoader> },
+  { path: "documents/view/:versionId", element: <PageLoader><DocumentViewerPage /></PageLoader> },
+  { path: "documents/file/:fileId/:versionId", element: <PageLoader><FileViewerPage /></PageLoader> },
+  { path: "documents/form-057/:draftId", element: <PageLoader><Form057DocumentViewerPage /></PageLoader> },
+  { path: "documents/payment/:paymentId", ...merchantRoutePermission("payments"), element: <PageLoader><PaymentDocumentViewerPage /></PageLoader> },
+  { path: "documents/booking/:kind/:sourceId", element: <PageLoader><BookingPrintablePage /></PageLoader> },
   { path: "patients", ...merchantRoutePermission("clients"), element: <PageLoader><ClientsPage /></PageLoader> },
   { path: "patients/:id/:section?", ...merchantRoutePermission("clients"), element: <PageLoader><ClientWorkspacePage /></PageLoader> },
   { path: "integrations/google/callback", resource: "integrations", permissionAction: "manage", element: <PageLoader><GoogleCallback /></PageLoader> },
@@ -61,7 +70,7 @@ export const merchantFeatureRoutes = [
     element: <UserStartRedirect />,
   },
 { path: routeMetadata.dashboard.segment, ...merchantRoutePermission("dashboard"), element: (
-      <BusinessHomeRoute dentalHome={<PageLoader><DentalCalendarHome /></PageLoader>}>
+      <BusinessHomeRoute>
         <PageLoader><DashboardPage /></PageLoader>
       </BusinessHomeRoute>
     ) },
@@ -99,7 +108,7 @@ export const merchantFeatureRoutes = [
     ),
   },
 { path: routeMetadata.payments.segment, ...merchantRoutePermission("payments"), element: <PageLoader><PaymentsPage /></PageLoader> },
-{ path: "finance/shifts", resource: "payments", element: <PageLoader><CashShiftsPage /></PageLoader> },
+{ path: "finance/shifts", element: <CashShiftsAccessRoute><PageLoader><CashShiftsPage /></PageLoader></CashShiftsAccessRoute> },
 { path: "finance/accounts", resource: "payments", element: <PageLoader><FinanceAccountsPage /></PageLoader> },
 { path: "finance/expenses/drafts", resource: "payments", element: <PageLoader><FinanceExpenseDraftsPage /></PageLoader> },
 { path: "finance/transfers/drafts", resource: "payments", element: <PageLoader><FinanceTransferDraftsPage /></PageLoader> },

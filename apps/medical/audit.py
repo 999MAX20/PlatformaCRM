@@ -15,9 +15,12 @@ class MedicalAuditUnavailable(DomainAPIException):
     category = "temporary"
 
 
-def write_patient_audit(*, actor, business, patient, action, representative=None, participation=None, encounter_version=None, record=None, tooth_history=None, document_version=None, identity_correction=None, correction_access=None, order_version=None, file_version=None):
+def write_patient_audit(*, actor, business, patient, action, representative=None, participation=None, encounter_version=None, record=None, tooth_history=None, document_version=None, identity_correction=None, correction_access=None, order_version=None, file_version=None, egov_attempt=None):
     if action not in MedicalAuditEvent.Actions.values or action == MedicalAuditEvent.Actions.ACCESS_DENIED:
         raise ValueError("Select a supported successful patient action.")
+    if egov_attempt is not None and (action != MedicalAuditEvent.Actions.DOCUMENT_SIGNING_CHANGED
+                                    or document_version is None):
+        raise ValueError("Mobile signing audit requires the exact document version.")
     if not patient.pk or not PatientProfile.objects.filter(pk=patient.pk, business_id=business.pk).exists():
         raise ValueError("Audit patient must belong to this business.")
     if action.startswith("correction_access_") and correction_access is None:
@@ -161,10 +164,17 @@ def write_patient_audit(*, actor, business, patient, action, representative=None
                     or not MedicalDocumentFinalization.objects.filter(version=version, actor=actor).exists()):
                 raise ValueError("Finalization audit requires the actor's exact finalized document.")
         if action == MedicalAuditEvent.Actions.DOCUMENT_SIGNING_CHANGED:
-            from django.db.models import F
-            from .models import MedicalSigningEvent
-            if not MedicalSigningEvent.objects.filter(session__artifact__version=version, actor=actor,
-                    revision=F("session__revision")).exists():
+            if egov_attempt is None:
+                from django.db.models import F
+                from .models import MedicalSigningEvent
+                signing_event_exists = MedicalSigningEvent.objects.filter(session__artifact__version=version,
+                    actor=actor, revision=F("session__revision")).exists()
+            else:
+                from .egov_signing_models import MedicalEgovSigningAttempt
+                signing_event_exists = MedicalEgovSigningAttempt.objects.filter(pk=egov_attempt.pk,
+                    artifact__version=version, submission__version=version, created_by=actor,
+                    state=egov_attempt.state).exists()
+            if not signing_event_exists:
                 raise ValueError("Signing audit requires the actor's current exact-version event.")
         if action == MedicalAuditEvent.Actions.DOCUMENT_HEAD_CONFIRMED:
             from .document_head_review import current_review_submission

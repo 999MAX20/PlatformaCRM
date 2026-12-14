@@ -6,6 +6,7 @@ from django.utils import timezone
 from docx import Document
 from rest_framework.exceptions import PermissionDenied
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business, RolePermission
 from apps.core.domain_errors import InvalidTransition
 from apps.core.file_scanning import FileQuarantined
@@ -32,6 +33,7 @@ class DocumentDOCXExportTests(TestCase):
         self.legacy = self.version
         RolePermission.objects.update_or_create(business_role=self.role, resource="medical_documents",
             action="export", defaults={"scope": "business", "is_allowed": True})
+        import_employee_fixtures()
         self.rules = save_document_rules(actor=self.head, business_id=self.business.pk,
             content={"name": "Synthetic export kind", "docx_allowed": True, "default": default_rule(), "services": []},
             template_ids=[self.template.template_id], reason="Synthetic permission", idempotency_key="docx-rules")[0]
@@ -100,20 +102,22 @@ class DocumentDOCXExportTests(TestCase):
             with self.assertRaises(InvalidTransition):
                 operation()
 
-    def test_export_permission_revocation_owner_and_other_business_deny_before_storage(self):
+    def test_export_permission_revocation_ungranted_employee_and_other_business_deny_before_storage(self):
         item, _ = self.prepare()
         self.clean(item)
         other = Business.objects.create(name="Synthetic foreign export", owner=self.owner)
-        for changes in ({"actor": self.owner}, {"business_id": other.pk}):
+        for changes in ({"actor": ungranted_employee(self.business)}, {"business_id": other.pk}):
             with self.assertRaises(PermissionDenied):
                 self.prepare(**changes)
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="export").update(is_allowed=False)
+        import_employee_fixtures()
         with patch("apps.medical.document_artifact_services.open_clean_attachment", side_effect=AssertionError("No storage")):
             for operation in (self.prepare, self.read):
                 with self.assertRaises(PermissionDenied):
                     operation()
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="export").update(is_allowed=True)
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.read()
 
@@ -164,12 +168,14 @@ class DocumentDOCXExportTests(TestCase):
         from apps.branches.models import BranchAccess
         head_assignment = MedicalRoleAssignment.objects.get(member__user=self.head, member__business=self.business)
         head_assignment.branches.add(self.encounter_record.branch)
+        import_employee_fixtures()
         branch_access, _ = BranchAccess.objects.get_or_create(member=head_assignment.member, defaults={"all_branches": False})
         branch_access.branches.add(self.encounter_record.branch)
         head_role = head_assignment.business_role
         for resource, action in (("medical_records", "view"), ("medical_records", "manage"), ("clients", "view")):
             RolePermission.objects.update_or_create(business_role=head_role, resource=resource, action=action,
                 defaults={"scope": "business", "is_allowed": True})
+            import_employee_fixtures()
         requested, _ = request_correction_access(actor=self.doctor, business_id=self.business.pk,
             encounter_id=self.encounter_record.pk, document_id=self.version.document_id,
             expected_patient_revision=self.patient.revision, expected_target_revision=1,

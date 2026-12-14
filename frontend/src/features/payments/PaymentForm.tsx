@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { paymentsApi, type MixedReceiptDraft, type Payment, type PaymentDraft, type PaymentMethod, type PaymentOption } from "../../api/payments";
 import { getApiErrorMessage } from "../../api/client";
 import { normalizeAppError } from "../../api/appError";
@@ -9,10 +9,12 @@ import { Input } from "../../components/ui/Input";
 import { Select } from "../../components/ui/Select";
 import { Textarea } from "../../components/ui/Textarea";
 import { Modal } from "../../components/ui/Modal";
+import { VisitIdentity } from "../../components/forms/BookingVisit";
 import { ErrorState } from "../../components/ui/StateViews";
 import { useActionConfirm } from "../../components/actions/ActionConfirmProvider";
 import { formatMoney } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
+import { formatBookingMoney } from "../calendar/components/BookingPaymentSummary";
 import { PaymentEntityPicker } from "./PaymentEntityPicker";
 import { paymentSubmissionId } from "./paymentSubmissionId";
 import { usePaymentDraftGuard } from "./usePaymentDraftGuard";
@@ -31,15 +33,16 @@ const paymentMethods = ["cash", "card", "transfer", "other"] as const;
 
 export type PaymentPreparation = { amount: string; method: PaymentMethod; note: string; token?: string };
 
-export function PaymentForm({ businessId, currency, initialClient, initialAmount, preparation, fixedAppointment, original, plan, canLinkDeal, canLinkAppointment, allowMixedReceipt = false, inline = false, debtRepayment, advance, onClose, onSaved }: {
+export function PaymentForm({ booking = false, businessId, currency, initialClient, initialAmount, preparation, fixedAppointment, original, plan, canLinkDeal, canLinkAppointment, allowMixedReceipt = false, manualVisit = false, debtRepayment, advance, onClose, onSaved }: {
+  booking?: boolean;
   businessId: number; currency: string; initialClient?: PaymentOption; original?: Payment;
   initialAmount?: string;
   preparation?: PaymentPreparation;
-  fixedAppointment?: PaymentOption;
+  fixedAppointment?: PaymentOption & { branchName?: string | null };
   plan?: { id: number; revision: number; total: string; remaining: string; appointments: PaymentOption[] };
   debtRepayment?: { remaining: string; onRefresh: () => void };
   advance?: { branches: PaymentOption[] };
-  canLinkDeal: boolean; canLinkAppointment: boolean; allowMixedReceipt?: boolean; inline?: boolean; onClose: () => void; onSaved: () => void;
+  canLinkDeal: boolean; canLinkAppointment: boolean; allowMixedReceipt?: boolean; manualVisit?: boolean; onClose: () => void; onSaved: () => void;
 }) {
   const { t, language } = useI18n();
   const confirm = useActionConfirm();
@@ -56,6 +59,8 @@ export function PaymentForm({ businessId, currency, initialClient, initialAmount
   const [reason, setReason] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [uncertain, setUncertain] = useState(false);
+  const bookingForm = useRef<HTMLFormElement>(null);
+  const bookingError = useRef<HTMLParagraphElement>(null);
   const [revision, setRevision] = useState(plan?.revision);
   const [stale, setStale] = useState(false);
   const attempt = useRef<PaymentDraft | MixedReceiptDraft | null>(null);
@@ -71,7 +76,8 @@ export function PaymentForm({ businessId, currency, initialClient, initialAmount
       await Promise.all([cache.invalidateQueries({ queryKey: ["client-payments"] }), cache.invalidateQueries({ queryKey: ["crm-card"] }), cache.invalidateQueries({ queryKey: ["visit-plans"] }),
         cache.invalidateQueries({ queryKey: ["cashflow", businessId] }),
         cache.invalidateQueries({ queryKey: ["finance-cash-status", businessId] }),
-        ...(advance || original?.advance_branch ? [cache.invalidateQueries({ queryKey: ["finance-balance", "advances"] })] : [])]);
+        cache.invalidateQueries({ queryKey: ["finance-balance"] }),
+        cache.invalidateQueries({ queryKey: ["calendar-visit-debt", businessId] })]);
       onSaved();
     },
     onError: (error) => {
@@ -90,8 +96,13 @@ export function PaymentForm({ businessId, currency, initialClient, initialAmount
       }
     },
   });
+  useLayoutEffect(() => {
+    if (!booking || !mutation.error) return;
+    bookingForm.current?.closest(".bk-payment-body")?.scrollTo(0, 0);
+    bookingError.current?.focus({ preventScroll: true });
+  }, [booking, mutation.error, uncertain]);
   const paymentOptions = paymentMethods.map(value => ({
-    value, label: t((inline || debtRepayment || advance) && value === "transfer" ? "financePilot.transfer" : `payments.method.${value}`),
+    value, label: t((manualVisit || debtRepayment || advance) && value === "transfer" ? "financePilot.transfer" : `payments.method.${value}`),
   }));
   const mixed = allowMixedReceipt && currency === "KZT" && (fixedAppointment || plan) && !original && !preparation;
   const rows = [{ amount, method }, ...extraPayments];
@@ -150,16 +161,38 @@ export function PaymentForm({ businessId, currency, initialClient, initialAmount
     submitting.current = true;
     mutation.mutate(draft);
   }
-  const title = t(advance ? "financePilot.acceptAdvance" : debtRepayment ? "financePilot.payDebt" : original ? "payments.refund" : "payments.add");
+  const title = t(advance ? "financePilot.acceptAdvance" : debtRepayment ? "financePilot.payDebt" : original ? "payments.refund"
+    : booking && preparation ? "medical.booking.draft.openPaymentPreparation" : booking && initialAmount ? "calendar.card.payRemaining" : "payments.add");
   const methodSelect = <Select label={t("payments.method")} value={method}
     onChange={event => { setMethod(event.target.value as PaymentMethod); setDirty(true); }} options={paymentOptions} />;
-  const showReference = (inline || debtRepayment || advance) && rows.some(row => row.method === "transfer");
-  const form = <form onSubmit={submit} className="space-y-4" onChange={() => setDirty(true)} onKeyDown={(event) => {
+  const showReference = (manualVisit || debtRepayment || advance) && rows.some(row => row.method === "transfer");
+  const id = useId();
+  const formId = booking ? id : undefined;
+  const unit = original?.currency || currency;
+  const amountError = booking && debtAfter !== null && fieldErrors.amount === t("financePilot.debtLimit")
+    ? undefined : fieldErrors.amount;
+  const money = booking ? formatBookingMoney : formatMoney;
+  const debtSummary = debtBefore !== null && !stale && <dl className="grid grid-cols-2 gap-3 rounded-control bg-surface-muted p-3 text-sm" aria-live="polite">
+    <div className="min-w-0"><dt>{t("financePilot.debtBefore")}</dt><dd className="break-words font-semibold tabular-nums">{money(debtBefore / 100, currency, language)}</dd></div>
+    <div className="min-w-0"><dt>{t("financePilot.debtAfter")}</dt><dd className="break-words font-semibold tabular-nums">{debtAfter === null ? "—" : money(debtAfter / 100, currency, language)}</dd></div>
+  </dl>;
+  const dateField = <Input label={`${t("payments.date")} (${Intl.DateTimeFormat().resolvedOptions().timeZone})`}
+    type="datetime-local" value={date} max={localNow()} error={fieldErrors.date} onChange={e => setDate(e.target.value)} required />;
+  const actions = <div className={booking ? "bk-payment-actions" : "sticky bottom-0 flex flex-wrap justify-end gap-2 bg-surface-card py-1"}>
+    <Button type="button" variant="secondary" disabled={mutation.isPending} onClick={() => void close()}>
+      {t(manualVisit || debtRepayment || advance ? "booking.cancelEntry" : "common.cancel")}
+    </Button>
+    <Button type="submit" form={formId} disabled={stale || obsoletePreparation} variant={original ? "warning" : "primary"} isLoading={mutation.isPending}>
+      {t(uncertain ? "common.retry" : advance ? "financePilot.acceptAdvance" : original ? "payments.recordRefund"
+        : booking && debtRepayment ? "financePilot.payDebt" : "payments.record")}
+    </Button>
+  </div>;
+  const form = <form ref={bookingForm} id={formId} onSubmit={submit} className="space-y-4" onChange={() => setDirty(true)} onKeyDown={(event) => {
       if (event.key === "Escape" && event.target instanceof Element && event.target.closest('[role="listbox"], [role="combobox"][aria-expanded="true"]')) event.stopPropagation();
     }}>
-      {mutation.error && !(debtRepayment && stale) && <ErrorState error={mutation.error} message={obsoletePreparation ? t("medical.booking.saved.preparationChanged") : getApiErrorMessage(mutation.error)} />}
+      {mutation.error && !(debtRepayment && stale) && <ErrorState inFlow={booking} error={mutation.error} message={obsoletePreparation ? t("medical.booking.saved.preparationChanged") : getApiErrorMessage(mutation.error)} />}
       {fieldErrors.form && <p role="alert" className="text-platforma-danger">{fieldErrors.form}</p>}
-      {uncertain && <p role="alert">{t("payments.uncertain")}</p>}
+      {uncertain && <p ref={bookingError} role="alert" tabIndex={booking ? 0 : undefined}>{t("payments.uncertain")}</p>}
       {plan && <p className="text-sm tabular-nums">{t("planMoney.total")}: {plan.total} {currency} · {t("planMoney.remaining")}: {plan.remaining} {currency}</p>}
       {debtRepayment && stale && <>
         <p role="alert">{t("financePilot.debtChanged")}</p>
@@ -173,15 +206,26 @@ export function PaymentForm({ businessId, currency, initialClient, initialAmount
           setRevision(current.revision); setStale(false); mutation.reset();
         } catch { setFieldErrors({ form: t("planMoney.refreshFailed") }); }
       }}>{t("planMoney.refresh")}</Button></>}
-      <fieldset disabled={mutation.isPending || uncertain || stale} className="space-y-4">
+      <fieldset disabled={mutation.isPending || uncertain || stale} className={booking ? "bk-payment-fields" : "space-y-4"}>
         {original ? <p>{original.client_name} · #{original.id} · {t("payments.refundLimit", { amount: original.remaining_amount, currency: original.currency })}</p>
+          : booking && initialClient ? <div className="bk-payment-person">
+              <VisitIdentity name={initialClient.label} cardId={initialClient.id} />
+            </div>
           : initialClient ? <Input label={t("payments.client")} readOnly value={initialClient.label} />
           : <PaymentEntityPicker businessId={businessId} kind="client" value={client} error={fieldErrors.client} showSelectedId={Boolean(advance)}
             onChange={(value) => { setClient(value); setLink(null); setDirty(true); }} />}
+        {booking && advance && <div className="flex flex-wrap justify-between gap-1 font-semibold" aria-live="polite">
+          <span>{t("booking.creditToAccount")}</span>
+          {enteredCents !== null && <strong className="tabular-nums">{money(enteredCents / 100, currency, language)}</strong>}
+        </div>}
         {advance && <Select label={t("branches.branch")} value={advanceBranch} error={fieldErrors.advance_branch}
           options={[{ value: "", label: t("common.select") }, ...advance.branches.map(branch => ({ value: branch.id, label: branch.label }))]}
           onChange={event => setAdvanceBranch(event.target.value)} />}
-        {fixedAppointment && !inline && <Input label={t("payments.appointment")} value={fixedAppointment.label} readOnly error={fieldErrors.link} />}
+        {fixedAppointment && (booking ? <div className="bk-payment-visit">
+          <strong>{t("payments.appointment")} {fixedAppointment.label}</strong>
+          {fixedAppointment.branchName && !original && <small className="mt-1 block text-platforma-subtle">{fixedAppointment.branchName}</small>}
+          {fieldErrors.link && <p role="alert" className="text-platforma-danger">{fieldErrors.link}</p>}
+        </div> : <Input label={t("payments.appointment")} value={fixedAppointment.label} readOnly error={fieldErrors.link} />)}
         {!original && !fixedAppointment && !advance && <>
           <Select label={t(plan ? "planMoney.paymentTarget" : "payments.link")} value={linkKind} onChange={(e) => { setLinkKind(e.target.value); setLink(null); setDirty(true); }} options={[
             { value: "", label: plan ? `${t("plans.plan")} #${plan.id}` : t("payments.standalone") },
@@ -191,21 +235,22 @@ export function PaymentForm({ businessId, currency, initialClient, initialAmount
           {plan && linkKind === "appointment" ? <Select label={t("payments.appointment")} value={link?.id || ""} options={[{ value: "", label: t("planMoney.selectVisit") }, ...plan.appointments.map(item => ({ value: item.id, label: item.label }))]} onChange={event => setLink(plan.appointments.find(item => item.id === Number(event.target.value)) || null)} />
             : client && (linkKind === "deal" || linkKind === "appointment") && <PaymentEntityPicker key={`${client.id}-${linkKind}`} businessId={businessId} kind={linkKind} clientId={client.id} value={link} error={fieldErrors.link} onChange={(value) => { setLink(value); setDirty(true); }} />}
         </>}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Input label={`${t("payments.amount")} (${original?.currency || currency})`} value={amount} inputMode="decimal" maxLength={16} error={fieldErrors.amount} onChange={(e) => setAmount(e.target.value)} required />
-          <Input label={`${t("payments.date")} (${Intl.DateTimeFormat().resolvedOptions().timeZone})`} type="datetime-local" value={date} max={localNow()} error={fieldErrors.date} onChange={(e) => setDate(e.target.value)} required />
-          {(inline || debtRepayment || advance) && methodSelect}
+        {booking && debtSummary}
+        <div className={booking ? "bk-payment-fields" : "grid gap-4 sm:grid-cols-2"}>
+          <Input label={booking ? `${t("payments.amount")}, ${unit === "KZT" ? "₸" : unit}` : `${t("payments.amount")} (${unit})`}
+            placeholder={booking ? language === "en" ? "0.00" : "0,00" : undefined} value={amount}
+            inputMode="decimal" maxLength={16} error={amountError} onChange={(e) => setAmount(e.target.value)} required />
+          {!booking && dateField}
+          {(manualVisit || debtRepayment || advance) && methodSelect}
+          {booking && dateField}
           {showReference && <Input label={t("financePilot.reference")} value={note} maxLength={1000}
             onChange={event => setNote(event.target.value)} error={fieldErrors.note} />}
         </div>
-        {!inline && !debtRepayment && !advance && methodSelect}
-        {debtBefore !== null && !stale && <dl className="grid grid-cols-2 gap-3 rounded-control bg-surface-muted p-3 text-sm" aria-live="polite">
-          <div className="min-w-0"><dt>{t("financePilot.debtBefore")}</dt><dd className="break-words font-semibold tabular-nums">{formatMoney(debtBefore / 100, currency, language)}</dd></div>
-          <div className="min-w-0"><dt>{t("financePilot.debtAfter")}</dt><dd className="break-words font-semibold tabular-nums">{debtAfter === null ? "—" : formatMoney(debtAfter / 100, currency, language)}</dd></div>
-        </dl>}
+        {!manualVisit && !debtRepayment && !advance && methodSelect}
+        {!booking && debtSummary}
         {mixed && <>
           {extraPayments.map((row, index) => <div key={row.key} className="space-y-2 rounded-control border border-platforma-border p-3">
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className={booking ? "grid gap-2 md:grid-cols-2 md:gap-3" : "grid gap-3 sm:grid-cols-2"}>
               <Input label={t("payments.tenderAmount", { number: index + 2, currency })} value={row.amount}
                 inputMode="decimal" maxLength={16} error={fieldErrors[row.key]} required onChange={event => {
                   setExtraPayments(current => current.map(item => item.key === row.key ? { ...item, amount: event.target.value } : item));
@@ -223,26 +268,20 @@ export function PaymentForm({ businessId, currency, initialClient, initialAmount
             setExtraPayments(current => [...current, { key: paymentSubmissionId(), amount: "", method: method === "cash" ? "card" : "cash" }]);
           }}>{t("payments.addTender")}</Button>}
           {mixedTotal !== null && <p className="font-medium tabular-nums" aria-live="polite">
-            {t("payments.tenderTotal", { amount: formatMoney(mixedTotal, currency, language) })}
+            {t("payments.tenderTotal", { amount: money(mixedTotal, currency, language) })}
           </p>}
         </>}
         {original && <Textarea label={t("payments.reason")} value={reason} maxLength={500} required error={fieldErrors.reason} onChange={(e) => setReason(e.target.value)} />}
-        {!showReference && <Textarea label={t("payments.note")} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />}
+        {!showReference && <Textarea label={t(booking ? "crmCard.comment" : "payments.note")} value={note}
+          placeholder={booking ? t("booking.optional") : undefined} maxLength={1000} onChange={(e) => setNote(e.target.value)} />}
         {advance && <p className="text-sm text-platforma-muted">{t("financePilot.advanceUnapplied")}</p>}
         <p className="text-sm text-platforma-muted">{t("payments.manualNotice")}</p>
       </fieldset>
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="secondary" disabled={mutation.isPending} onClick={() => void close()}>{t("common.cancel")}</Button>
-        <Button type="submit" disabled={stale || obsoletePreparation} variant={original ? "warning" : "primary"} isLoading={mutation.isPending}>{t(uncertain ? "common.retry" : advance ? "financePilot.acceptAdvance" : original ? "payments.recordRefund" : "payments.record")}</Button>
-      </div>
+      {!booking && actions}
     </form>;
-  if (inline) {
-    return <section aria-label={title} data-testid="payment-form" className="min-w-0 space-y-4 rounded-card border border-platforma-border bg-surface p-4">
-      <h3 className="font-semibold">{title}</h3>
-      {form}
-    </section>;
-  }
-  return <Modal open title={title} onClose={() => void close()} size="md" closeOnBackdrop={false} testId="payment-form">
+  return <Modal open fitVisualViewport title={title} onClose={() => void close()} size="md" closeOnBackdrop={false} testId="payment-form"
+    footer={booking ? actions : undefined} bodyClassName={booking ? "bk-payment-body" : undefined}
+    className={booking ? "bk-payment-editor" : undefined}>
     {form}
   </Modal>;
 }

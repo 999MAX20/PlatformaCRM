@@ -8,6 +8,7 @@ export type AccessCell = Pick<RolePermission, "resource" | "action" | "scope">;
 export type RoleUsage = { members: { id: Id; name: string }[]; invitations: { id: Id; name: string }[] };
 
 export type PermissionCatalog = {
+  dental_actions?: (Pick<AccessCell, "resource" | "action"> & { positions: StaffPosition[] })[];
   role_presets?: Record<string, Record<string, unknown>>;
   resources: { resource: string; actions: string[] }[];
   scopes: { value: string; label: string }[];
@@ -42,11 +43,12 @@ export const teamApi = {
     const { data } = await apiClient.patch<TeamMember>(`/api/team/members/${id}/`, payload);
     return data;
   },
-  updateIndividualAccess: async ({ id, updatedAt, cells, position, colleagueAccess }: {
-    id: Id; updatedAt: string; cells: AccessCell[]; position?: StaffPosition | ""; colleagueAccess?: ColleagueGrant[];
+  updateIndividualAccess: async ({ id, updatedAt, cells, position, colleagueAccess, useEmployeeBranches }: {
+    id: Id; updatedAt: string; cells: AccessCell[]; position?: StaffPosition | ""; colleagueAccess?: ColleagueGrant[]; useEmployeeBranches?: boolean;
   }) => {
     const { data } = await apiClient.post<TeamMember>(`/api/team/members/${id}/individual-access/`, {
       expected_updated_at: updatedAt, cells, staff_position: position, colleague_access: colleagueAccess,
+      use_employee_branches: useEmployeeBranches,
     });
     return data;
   },

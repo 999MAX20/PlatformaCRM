@@ -4,6 +4,7 @@ from django.db import DatabaseError
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business, RolePermission
 from apps.clients.models import Client
 from .models import MedicalAuditEvent, PatientProfile
@@ -19,6 +20,7 @@ class PatientAdministrationAPITests(TestCase):
         for action in ("view", "update", "approve"):
             RolePermission.objects.create(business_role=cls.assignment.business_role, resource="medical_patients",
                                           action=action, scope="business")
+            import_employee_fixtures()
 
     def setUp(self):
         self.api = APIClient()
@@ -67,6 +69,7 @@ class PatientAdministrationAPITests(TestCase):
         with override_settings(MEDICAL_IDENTITY_VERIFICATION_POLICIES=self.form_policy()):
             RolePermission.objects.filter(business_role=self.assignment.business_role,
                 resource="medical_patients", action="approve").update(is_allowed=False)
+            import_employee_fixtures()
             self.assertEqual(self.api.get(self.collection + "verification-form/", self.scope).status_code, 403)
             self.api.force_authenticate(self.owner)
             self.assertEqual(self.api.get(self.collection + "verification-form/", self.scope).status_code, 403)
@@ -169,12 +172,14 @@ class PatientAdministrationAPITests(TestCase):
         self.assertEqual(response["Cache-Control"], "no-store, private")
         RolePermission.objects.filter(business_role=self.assignment.business_role,
             resource="medical_patients", action="approve").update(is_allowed=False)
+        import_employee_fixtures()
         response = self.api.get(url, self.scope)
         self.assertEqual(response.data["actions"], {
             "view": True, "create": True, "update": True, "approve": False})
         self.assertFalse(MedicalAuditEvent.objects.exists())
         self.assignment.revoked_at = self.patient_client.updated_at
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         self.assertEqual(self.api.get(url, self.scope).status_code, 403)
 
     def test_access_projection_limits_owner_to_read_and_denies_unassigned_doctor(self):
@@ -184,11 +189,12 @@ class PatientAdministrationAPITests(TestCase):
         self.api.force_authenticate(self.owner)
         owner_access = self.api.get(url, self.scope)
         self.assertEqual(owner_access.status_code, 200)
-        self.assertEqual(owner_access.data["actions"], {"view": True, "create": False, "update": False, "approve": False})
+        self.assertEqual(owner_access.data["actions"], {"view": True, "create": True, "update": True, "approve": True})
         self.assertEqual(owner_access["Cache-Control"], "no-store, private")
         self.api.force_authenticate(self.reception)
         self.assignment.kind = "doctor"
         self.assignment.save(update_fields=["kind"])
+        import_employee_fixtures()
         self.assertEqual(self.api.get(url, self.scope).status_code, 403)
 
     def test_missing_idempotency_key_is_rejected(self):
@@ -196,26 +202,22 @@ class PatientAdministrationAPITests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertFalse(PatientProfile.objects.exists())
 
-    def test_local_demo_doctor_can_read_profile_without_identity_approval(self):
+    def test_local_demo_cannot_add_reception_workflow_to_doctor(self):
         self.create_patient()
         self.assignment.kind = "doctor"
         self.assignment.save(update_fields=["kind"])
-        with self.settings(DEV_FULL_ACCESS_BUSINESS=self.business.slug):
-            access = self.api.get(self.collection + "access/", self.scope)
-            self.assertEqual(access.status_code, 200)
-            self.assertTrue(access.data["actions"]["view"])
-            self.assertFalse(access.data["actions"]["approve"])
-            profile = self.api.get(f"{self.collection}by-client/{self.patient_client.pk}/", self.scope)
-            self.assertEqual(profile.status_code, 200)
-            self.assertEqual(profile["Cache-Control"], "no-store, private")
-        with self.settings(DEV_FULL_ACCESS_BUSINESS=""):
-            self.assertEqual(self.api.get(self.collection + "access/", self.scope).status_code, 403)
+        import_employee_fixtures()
+        for demo in (self.business.slug, ""):
+            with self.settings(DEV_FULL_ACCESS_BUSINESS=demo):
+                self.assertEqual(self.api.get(self.collection + "access/", self.scope).status_code, 403)
+                self.assertEqual(self.api.get(f"{self.collection}by-client/{self.patient_client.pk}/", self.scope).status_code, 403)
 
     def test_no_store_on_success_denial_and_validation(self):
         pk = self.create_patient()
         responses = [self.api.get(f"{self.collection}{pk}/", self.scope), self.api.get(f"{self.collection}{pk}/")]
         self.assignment.kind = "doctor"
         self.assignment.save(update_fields=["kind"])
+        import_employee_fixtures()
         responses.append(self.api.get(f"{self.collection}{pk}/", self.scope))
         self.assertEqual([r.status_code for r in responses], [200, 400, 403])
         for response in responses:
@@ -227,6 +229,7 @@ class PatientAdministrationAPITests(TestCase):
         self.assertEqual(self.api.get(f"{self.collection}{pk}/", self.scope).status_code, 200)
         self.assignment.kind = "doctor"
         self.assignment.save(update_fields=["kind"])
+        import_employee_fixtures()
         self.api.force_authenticate(self.reception)
         self.assertEqual(self.api.get(f"{self.collection}{pk}/", self.scope).status_code, 403)
         self.api.force_authenticate(None)
@@ -289,9 +292,11 @@ class PatientAdministrationAPITests(TestCase):
         permission = RolePermission.objects.get(business_role=self.assignment.business_role, action="view")
         permission.is_allowed = False
         permission.save(update_fields=["is_allowed"])
+        import_employee_fixtures()
         self.assertEqual(self.api.get(f"{self.collection}{pk}/", self.scope).status_code, 403)
         permission.is_allowed = True
         permission.save(update_fields=["is_allowed"])
+        import_employee_fixtures()
         self.patient_client.is_archived = True
         self.patient_client.save(update_fields=["is_archived"])
         self.assertEqual(self.api.get(f"{self.collection}{pk}/", self.scope).status_code, 404)

@@ -2,6 +2,7 @@ import { merchantRoutePermission, routeMetadata } from "../../app/routeMetadata"
 import { canPracticePayment, hasPermission } from "../../lib/permissions";
 import type { CurrentUser } from "../../types";
 import { normalizeFormyName } from "./navigationCommand";
+import { clinicHomePath } from "../medical/clinicHomePath";
 
 export const learningTopics = {
   home: { route: "dashboard", target: '[data-testid="dashboard-upcoming"] h2' },
@@ -30,7 +31,7 @@ export type ClinicSetupTopic = "team" | "services" | "hours" | "shifts";
 const clinicSetupResources = { team: "settings", services: "clinic_services", hours: "clinic_schedule", shifts: "clinic_schedule" } as const;
 
 export function learningTopicPath(id: LearningTopic) {
-  if (id === "assistant") return "/app/medical/assistants";
+  if (id === "assistant") return clinicHomePath("assistant");
   if (id === "team") return "/app/business/staff";
   if (id === "shifts") return "/app/business/shifts";
   return routeMetadata[learningTopics[id].route].path;

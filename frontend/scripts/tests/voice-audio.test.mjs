@@ -40,6 +40,19 @@ test("long PCM capture preserves start middle end and silence across buffer boun
   }
   assert.equal(encoded.readInt16LE(44+16000*8*2),0);
 });
+test("silent clock rebase before the first packet preserves all input, then guards the timeline", () => {
+  const w = worklet();
+  w.feed(new Float32Array(128));
+  w.context.currentFrame += 1024;
+  for (let i = 0; i < 7; i++) w.feed(new Float32Array(128).fill(.25));
+  assert.equal(w.messages[0].offset, 0);
+  assert.equal(w.messages[0].samples.length, 1024);
+  assert.ok(w.messages[0].samples.slice(0, 128).every(value => value === 0));
+  assert.ok(w.messages[0].samples.slice(128).every(value => value === .25));
+  w.context.currentFrame += 128;
+  w.feed(new Float32Array(128));
+  assert.equal(w.messages.at(-1).type, "interrupted");
+});
 test("a skipped render block or lost input reports interruption instead of silently splicing audio",()=>{
   for(const kind of ['gap','input']){
     const w=worklet();w.feed(new Float32Array(128).fill(.5));

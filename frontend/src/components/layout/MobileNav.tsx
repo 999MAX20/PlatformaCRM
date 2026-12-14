@@ -1,5 +1,4 @@
-import { receptionPath, useReceptionAccess } from "../../features/medical/useReceptionAccess";
-import { Home, CalendarDays, MessageSquareText, MoreHorizontal, Users, UserCheck, X } from "lucide-react";
+import { Home, CalendarDays, MessageSquareText, MoreHorizontal, Users, X } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { NavLink } from "react-router";
 
@@ -13,7 +12,7 @@ import { useAuth } from "../../features/auth/AuthProvider";
 import { Button } from "../ui/Button";
 import { Drawer } from "../ui/Overlay";
 import { Sidebar } from "./Sidebar";
-import { useDentalWorkspace, usePatientRoute } from "../../features/medical/PatientWorkspaceScope";
+import { usePatientRoute } from "../../features/medical/PatientWorkspaceScope";
 
 export const mobileNavigationDrawerId = "mobile-navigation-drawer";
 
@@ -27,17 +26,9 @@ const bottomItems = [
 export function MobileNav({ open, onOpen, onClose }: { open: boolean; onOpen: () => void; onClose: () => void }) {
   const { t } = useI18n();
   const patientPath = usePatientRoute();
-  const dental = useDentalWorkspace();
   const { user } = useAuth();
   const { business } = useActiveBusiness();
-  const reception = useReceptionAccess();
-  const navigation = reception.allowed && !dental
-    ? [{ to: receptionPath, label: "medical.reception.workspace", icon: UserCheck, resource: undefined }, ...bottomItems.slice(1)]
-    : bottomItems;
-  const visibleBottomItems = navigation.filter((item) => {
-    const resource = dental && item.to === "/app/dashboard" ? "appointments" : item.resource;
-    return !resource || hasPermission(user, business?.id, resource);
-  })
+  const visibleBottomItems = bottomItems.filter(item => !item.resource || hasPermission(user, business?.id, item.resource))
     .map(item => ({ ...item, to: patientPath(item.to) }));
   const inboxSummary = useQuery({
     queryKey: ["inbox-summary", business?.id],

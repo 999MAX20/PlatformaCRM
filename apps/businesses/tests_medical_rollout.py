@@ -160,7 +160,7 @@ class MedicalRolloutTests(TestCase):
 
 @override_settings(DENTAL_MEDICAL_RELEASE_ENABLED=True)
 class MedicalRolloutCreationAPITests(TestCase):
-    def assert_clinical_access_not_granted(self, owner, business):
+    def assert_director_uses_membership(self, owner, business):
         self.assertEqual((business.profile_key, business.profile_version), ("dentistry", 2))
         self.assertTrue(is_module_enabled(business, "medical_records"))
         self.assertFalse(MedicalRoleAssignment.objects.filter(member__business=business).exists())
@@ -169,9 +169,10 @@ class MedicalRolloutCreationAPITests(TestCase):
         api = APIClient()
         api.force_authenticate(owner)
         response = api.get("/api/medical/document-templates/workspace-access/", {"business_id": business.pk})
-        self.assertEqual(response.status_code, 403, response.data)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["actions"], {"view": True, "create": True, "update": True, "approve": True})
 
-    def test_business_creation_api_assigns_v2_without_owner_clinical_access(self):
+    def test_business_creation_api_assigns_v2_with_director_access(self):
         owner = get_user_model().objects.create_user(username="rollout-api", email="rollout-api@example.test")
         api = APIClient()
         api.force_authenticate(owner)
@@ -179,15 +180,15 @@ class MedicalRolloutCreationAPITests(TestCase):
             "name": "Synthetic dental API", "slug": "rollout-api", "business_type": "dentistry"
         }, format="json")
         self.assertEqual(response.status_code, 201, response.data)
-        self.assert_clinical_access_not_granted(owner, Business.objects.get(pk=response.data["id"]))
+        self.assert_director_uses_membership(owner, Business.objects.get(pk=response.data["id"]))
 
-    def test_shared_signup_creation_assigns_v2_without_owner_clinical_access(self):
+    def test_shared_signup_creation_assigns_v2_with_director_access(self):
         owner, business = create_owner_account({
             "email": "rollout-signup@example.test", "password": "Synthetic-test-82!",
             "business_name": "Synthetic dental signup", "business_type": "dentistry"
         })
         self.assertTrue(business.members.filter(user=owner, role="owner").exists())
-        self.assert_clinical_access_not_granted(owner, business)
+        self.assert_director_uses_membership(owner, business)
 
 
 @skipUnless(connection.vendor == "postgresql", "Real row locks require PostgreSQL")

@@ -51,13 +51,32 @@ def selection_from_text(text, branches):
     return None
 
 
+def _requested_location(conversation, branches, text):
+    """An explicit location outside the public scope must not select a default."""
+    selected = selection_from_text(text, branches)
+    if selected is not None:
+        return selected
+    if not text or not branches:
+        return None
+    if re.search(r"\b(?:филиал\w*|branch|location|бөлімше\w*)\s+[^\W\d_]{2,}", text, re.I):
+        return "choose"
+    if (conversation.bot.settings_json or {}).get("branch_ids") is not None or hasattr(conversation, "_preview_actor"):
+        # Use the inaccessible match only as a veto. It never enters model input or the response.
+        excluded = Branch.objects.filter(business_id=conversation.business_id).exclude(
+            pk__in=[branch.pk for branch in branches],
+        ).only("id", "name", "address")
+        if selection_from_text(text, excluded) is not None:
+            return "choose"
+    return None
+
+
 def selected_branch(conversation, branches, messages):
     for text in messages:
-        selected = selection_from_text(text, branches)
+        selected = _requested_location(conversation, branches, text)
         if selected is not None:
             return selected
     remembered = (conversation.metadata_json or {}).get("branch_selection", {}).get("value")
-    if remembered == "any" or remembered in [branch.pk for branch in branches]:
+    if remembered in ("any", "choose") or remembered in [branch.pk for branch in branches]:
         return remembered
     return branches[0].pk if len(branches) == 1 else "choose"
 
@@ -66,7 +85,7 @@ def selected_branch(conversation, branches, messages):
 def remember_branch_reply(conversation, message):
     from apps.bots.models import BotConversation
     branches = list(public_branches(conversation))
-    selected = selection_from_text(message.text, branches)
+    selected = _requested_location(conversation, branches, message.text)
     if selected is None:
         return
     locked = BotConversation.objects.select_for_update().get(pk=conversation.pk)
@@ -99,7 +118,12 @@ def build_branch_context(conversation, *, qualification=None, days=5, slots_per_
     today = timezone.localtime(timezone.now(), zone).date()
     intent = getattr(qualification, "intent", None) == "appointment_request" if qualification else any(
         re.search(r"запис|брон|слот|вариант|жазыл|book|appointment", text.casefold()) for text in messages[:3])
-    offers = booking_offers(selected or branches)
+    compared = []
+    if selection == "choose" and messages and not intent:
+        compared = [branch for branch in branches if selection_from_text(messages[0], [branch]) == branch.pk]
+        if len(compared) < 2:
+            compared = []
+    offers = booking_offers(selected or compared) if selected or compared else []
     service_data = lambda offer: {"id": offer.service_id, "name": offer.service.name,
         "branch_id": offer.branch_id, "branch_name": offer.branch.name,
         "duration_minutes": offer.duration_minutes, "price_from": str(offer.price_from) if offer.price_from is not None else None}
@@ -114,7 +138,8 @@ def build_branch_context(conversation, *, qualification=None, days=5, slots_per_
                                   "profession": item.profession, "description": item.public_description}
     context = {"currency": business.currency, "timezone": business.timezone, "local_date": today.isoformat(),
         "branches": [{"id": branch.pk, "name": branch.name, "address": branch.address, "phone": branch.phone} for branch in branches],
-        "branch_selection": selection, "services": [service_data(offer) for offer in offers],
+        "branch_selection": selection, "compared_branches": [branch.pk for branch in compared],
+        "services": [service_data(offer) for offer in offers],
         "resources": [public_resource(item) for item in resources],
         "matched_service": {"id": matched.pk, "name": matched.name} if matched else None,
         "matched_resource": public_resource(resource) if resource else None,

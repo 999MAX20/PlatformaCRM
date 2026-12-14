@@ -3,6 +3,7 @@ from unittest.mock import patch
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.core.antivirus import ScanUnavailable
 from apps.core.models import AuditLog
 from apps.businesses.models import RolePermission
@@ -51,7 +52,7 @@ class TemplateDocxAPITests(TestCase):
             self.assertEqual(self.post().status_code, 503)
         self.assertFalse(AuditLog.objects.filter(entity_type="medical_template_version").exists())
         with patch("apps.medical.template_docx.scan_stream", side_effect=fixtures.clean) as scanner:
-            for actor in (None, self.owner, self.doctor):
+            for actor in (None, ungranted_employee(self.business), self.doctor):
                 self.api.force_authenticate(actor)
                 self.assertIn(self.post().status_code, (401, 403))
             scanner.assert_not_called()
@@ -68,9 +69,11 @@ class TemplateDocxAPITests(TestCase):
             return response
         self.assertEqual(read().data, {"can_docx": True})
         RolePermission.objects.filter(business_role=self.head_role, action="export").update(is_allowed=False)
+        import_employee_fixtures()
         self.assertEqual(read().data, {"can_docx": False})
         RolePermission.objects.filter(business_role=self.head_role, action="view").update(is_allowed=False)
+        import_employee_fixtures()
         self.assertEqual(read().status_code, 403)
-        self.api.force_authenticate(self.owner)
+        self.api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(read().status_code, 403)
         scanner.assert_not_called()

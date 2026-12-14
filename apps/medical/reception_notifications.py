@@ -59,7 +59,7 @@ def _notify_reception(item, kind, recipients=None, *, event_code=""):
         if kind == "new":
             recipients = [row.user for row in BusinessMember.objects.select_related("user").filter(
                 business_id=item.business_id, is_active=True, user__is_active=True,
-                medical_role_assignment__kind="reception", medical_role_assignment__revoked_at__isnull=True)]
+                staff_position="administrator")]
         else:
             recipients = [item.created_by] + ([item.referring_clinician.user] if item.referring_clinician_id else []) + ([item.assignee.user] if item.assignee_id else [])
     for recipient in {user.pk: user for user in recipients}.values():

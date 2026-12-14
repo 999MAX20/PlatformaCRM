@@ -66,7 +66,7 @@ def read_participation_workspace_access(*, actor, business_id):
     business, role = _context(actor, business_id, None, 20)
     branches = accessible_branches(actor, business)
     if not role.all_branches:
-        branches = branches.filter(medical_assignments__pk=role.assignment_id)
+        branches = branches.filter(pk__in=role.branch_ids)
     result = []
     for branch in branches.order_by("pk"):
         actions = {}
@@ -106,7 +106,7 @@ def read_own_participations(*, actor, business_id, before_id=None, limit=20):
     business, role = _context(actor, business_id, before_id, limit)
     branches = accessible_branches(actor, business)
     if not role.all_branches:
-        branches = branches.filter(medical_assignments__pk=role.assignment_id)
+        branches = branches.filter(pk__in=role.branch_ids)
     rows = _rows(business).filter(member_id=role.member_id, proposed_at__lte=timezone.now(),
         branch_id__in=branches.values("pk"))
     return _page(actor, business, rows, before_id, limit)
@@ -117,7 +117,7 @@ def read_participation_invitations(*, actor, business_id, before_id=None, limit=
     business, role = _context(actor, business_id, before_id, limit)
     branches = accessible_branches(actor, business, active_only=True)
     if not role.all_branches:
-        branches = branches.filter(medical_assignments__pk=role.assignment_id)
+        branches = branches.filter(pk__in=role.branch_ids)
     rows = _rows(business).filter(member_id=role.member_id, state="pending", proposed_at__lte=timezone.now(),
         branch_id__in=branches.values("pk"))
     return _page(actor, business, rows, before_id, limit)

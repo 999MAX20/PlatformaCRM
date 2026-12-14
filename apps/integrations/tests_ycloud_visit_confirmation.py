@@ -81,10 +81,59 @@ class YCloudVisitConfirmationTests(TransactionTestCase):
             "button": {"payload": "visit_confirm:" + str(request.pk), "text": "Подтвердить"},
             **overrides}, signature_valid=signature_valid)
 
+    def test_private_name_replay_after_intake_does_not_reappear_in_event_payload(self):
+        from apps.bots.models import BotConversation, BotMessage
+        from apps.conversations.booking_contact import PRIVATE_MESSAGE
+        from apps.integrations.ycloud.models import YCloudEvent
+
+        conversation = BotConversation.objects.create(business=self.business, bot=self.channel.bot,
+            external_user_id=self.customer.whatsapp_id, channel="whatsapp", metadata_json={"auto_booking": {"status": "booked"}})
+        BotMessage.objects.create(conversation=conversation, direction="inbound", text=PRIVATE_MESSAGE,
+            external_message_id="wamid.private", payload_json={"booking_contact_input": True})
+        for external_id in ("event-one", "event-two"):
+            self.event("whatsapp.inbound_message.received", {
+                "id": external_id, "wamid": "wamid.private", "wabaId": self.binding.waba_id,
+                "from": self.customer.whatsapp_id, "to": self.binding.phone_number,
+                "sendTime": timezone.now().isoformat(), "type": "text",
+                "text": {"body": "Омарова Алия"}, "customerProfile": {"name": "Омарова Алия"},
+            })
+        events = YCloudEvent.objects.filter(connection=self.binding)
+        self.assertEqual(events.count(), 2)
+        for event in events:
+            self.assertNotIn("Омарова", json.dumps(event.payload, ensure_ascii=False))
+        process_due()
+        self.assertEqual(conversation.messages.filter(direction="inbound").count(), 1)
+        self.assert_visits()
+
     def assert_visits(self, first="created", second="created"):
         self.first.refresh_from_db()
         self.second.refresh_from_db()
         self.assertEqual((self.first.status, self.second.status), (first, second))
+
+    def test_inbound_identity_is_scoped_to_verified_connection(self):
+        from apps.bots.models import Bot, BotChannel, BotMessage
+        from apps.integrations.ycloud.models import YCloudEvent
+
+        self.channel.external_id = self.binding.phone_id
+        self.channel.save(update_fields=["external_id"])
+        bot = Bot.objects.create(business=self.other_business, name="Другая организация")
+        channel = BotChannel.objects.create(bot=bot, channel="whatsapp", status="active", external_id="phone-2",
+            config_json={"provider_mode": "ycloud", "setup_revision": "r2", "connection_verified": True})
+        second = YCloudConnection.objects.create(channel=channel, initiated_by=self.other_owner,
+            setup_revision="r2", status="connected", expires_at=timezone.now(), waba_id="waba-2",
+            phone_id="phone-2", phone_number="+77010000002")
+        for connection in (self.binding, second, self.binding, second):
+            self.event_count = 0
+            self.event("whatsapp.inbound_message.received", {
+                "id": "shared-id", "wamid": "shared-wamid", "wabaId": connection.waba_id,
+                "from": self.customer.whatsapp_id, "to": connection.phone_number,
+                "sendTime": timezone.now().isoformat(), "type": "text", "text": {"body": "Здравствуйте"},
+            })
+        self.assertEqual(YCloudEvent.objects.count(), 2)
+        self.assertEqual(YCloudEvent.objects.filter(status="processed").count(), 2)
+        for business in (self.business, self.other_business):
+            self.assertEqual(BotMessage.objects.filter(conversation__business=business, direction="inbound",
+                                                      external_message_id="shared-wamid").count(), 1)
 
     def test_second_visit_button_confirms_only_that_visit_and_replay_is_safe(self):
         first_notice, first_request, _ = self.send(self.first, response={"id": "yc-visit-first"})

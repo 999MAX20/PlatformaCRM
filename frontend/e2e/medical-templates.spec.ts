@@ -5,6 +5,7 @@ import { ru } from "../src/lib/i18n/ru";
 import { kk } from "../src/lib/i18n/kk";
 import { en } from "../src/lib/i18n/en";
 import { requireIsolatedEnvironment } from "./isolated-environment.mjs";
+import { setTemplateLanguage } from "./support/template-language";
 
 requireIsolatedEnvironment();
 test.use({ actionTimeout: 15_000 });
@@ -50,9 +51,34 @@ async function login(page: Page, language: string, email = "medical-role-doctor@
   await page.locator('form button[type="submit"]').click();
   const token = (await (await authentication).json()).access as string;
   await expect(page).toHaveURL(/\/app\//);
+  await setTemplateLanguage(page, token, language);
   await page.goto("/app/settings#medical-templates");
   return token;
 }
+
+test("consent starter prefills a reviewable template draft", async ({ page }) => {
+  await login(page, "ru");
+  const workspace = page.getByTestId("medical-template-workspace");
+  await workspace.getByRole("button", { name: ru["medical.templates.create"], exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText(ru["medical.templateStarters.title"], { exact: true }).click();
+  const title = `${ru["medical.templateStarters.consent"]} — ${ru["medical.templateStarters.whitening"]}`;
+  await dialog.getByRole("button", { name: title, exact: true }).click();
+  await expect(dialog.getByLabel(ru["medical.templates.title"], { exact: true })).toHaveValue(title);
+  await expect(dialog.getByLabel(ru["medical.templates.text"], { exact: true })).toHaveValue(/\{\{patient\.full_name\}\}/);
+  await dialog.getByText(ru["medical.templateStarters.preview"], { exact: true }).click();
+  await expect(dialog.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  await expect(dialog.getByTestId("template-sheet")).toContainText("Пломбы, виниры, коронки");
+  const saving = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/medical/document-templates/"));
+  await dialog.getByRole("button", { name: ru["common.save"], exact: true }).click();
+  const payload = (await saving).request().postDataJSON();
+  expect(payload.library_source).toEqual({ code: "whitening_consent", revision: 2, language: "ru" });
+  expect(payload.layout.blocks).toHaveLength(12);
+  expect(payload.text).toContain("{{clinical.care_plan}}");
+  expect(payload.text).not.toContain(ru["medical.editor.sample.patient"]);
+  await expect(dialog).toHaveCount(0);
+  await expect(workspace.getByText(title, { exact: true })).toBeVisible();
+});
 
 async function classify(page: Page, language: "ru" | "kk" | "en", info: TestInfo) {
   const t = { ru, kk, en }[language];
@@ -146,6 +172,7 @@ for (const [language, t] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
       });
       await reject.click();
       await expect(review.getByRole("alert")).toBeVisible();
+      await expect(review.getByTestId("medical-role-command").getByRole("alert")).toBeVisible();
       await expect(comment).toHaveValue("Synthetic required correction");
       await head.screenshot({ path: info.outputPath("review-retry.png") });
       failDecision = false;

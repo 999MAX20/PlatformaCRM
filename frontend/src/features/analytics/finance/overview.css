@@ -1,0 +1,110 @@
+.fin-chart { padding: 0 var(--fin-pad) 14px; }
+.fin-legend { display: flex; gap: 6px 18px; flex-wrap: wrap; margin: 2px 0 4px; color: var(--fin-sub); font-size: 12px; }
+.fin-legend span { display: flex; align-items: center; gap: 7px; }
+.fin-legend span::before { content: ""; background: var(--fin-green); width: 9px; height: 9px; border-radius: 3px; }
+.fin-legend span + span::before { background: var(--fin-gold); }
+.fin-plot { position: relative; }
+.fin-plot svg { display: block; overflow: visible; }
+.fin-plot svg text { font-family: inherit; font-size: 12px; fill: var(--fin-sub); }
+.fin-hit { position: absolute; inset-block: 0; border-radius: 4px; }
+.fin-hit:is(:focus-visible, :hover) { background: color-mix(in srgb, var(--fin-green) 6%, transparent); }
+.fin-tooltip {
+  position: absolute;
+  top: 14px;
+  display: grid;
+  gap: 5px;
+  padding: 10px 12px;
+  max-width: min(224px, 100%);
+  pointer-events: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  background: var(--fin-card);
+  border: 1px solid var(--fin-rule);
+  border-radius: 10px;
+  box-shadow: var(--platforma-shadow-soft);
+  z-index: 3;
+}
+.fin-shell .fin-empty-chart {
+  min-height: 173px;
+  margin: 0 var(--fin-pad) var(--fin-pad);
+  background: linear-gradient(0deg, var(--fin-soft), transparent);
+  border-radius: 9px;
+}
+.fin-empty-chart b { color: var(--fin-text); font-weight: 650; }
+.fin-accounts > .fin-caption, .fin-today .fin-caption, .fin-accounts > small {
+  display: block;
+  margin: 2px var(--fin-pad) 12px;
+}
+.fin-account, .fin-check, .fin-shifts > a {
+  display: flex;
+  min-height: 51px;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  margin-inline: var(--fin-pad);
+  font-size: 13px;
+}
+.fin-account b, .fin-shifts > a > b { max-width: 49%; margin-left: auto; text-align: right; font-weight: 650; }
+.fin-account svg, .fin-shifts svg, .fin-check > svg:last-child { color: var(--fin-sub); }
+.fin-account svg:first-child { color: var(--fin-brand); }
+.fin-account + .fin-account, .fin-shifts > a + a, .fin-check + .fin-check { border-top: 1px solid var(--fin-rule); }
+.fin-account:hover, .fin-shifts > a:hover, .fin-check:hover { color: var(--fin-brand); }
+.fin-account:last-child, .fin-check:last-child { margin-bottom: 8px; }
+.fin-check { padding: 15px 0; }
+.fin-check > span:first-of-type { margin-right: auto; }
+.fin-check > svg:first-child { background: var(--platforma-warning-soft); color: var(--platforma-warning); width: 33px; height: 33px; padding: 8px; border-radius: 50%; }
+.fin-check small, .fin-shifts small, .fin-tenders small {
+  display: block;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--fin-sub);
+  margin-top: 4px;
+}
+.fin-status, .fin-badge {
+  display: inline-flex;
+  justify-content: center;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--fin-brand);
+  background: var(--fin-tint);
+  font-weight: 700;
+  font-size: 12px;
+}
+.fin-badge, .fin-notice { color: var(--platforma-warning); background: color-mix(in srgb, var(--fin-gold) 12%, var(--fin-card)); }
+.fin-notice { display: flex; gap: 10px; padding: 8px 16px; align-items: center; border-radius: 10px; font-size: 13px; }
+.fin-shell .fin-notice .fin-jump { color: inherit; margin-left: auto; flex-shrink: 0; }
+.fin-notice button:disabled { opacity: .7; }
+.fin-tenders { padding: 4px 0 var(--fin-pad); }
+.fin-tenders button {
+  display: grid;
+  width: 100%;
+  min-height: 48px;
+  grid-template-columns: minmax(90px, 1fr) minmax(0, 3.7fr) minmax(125px, 1.2fr);
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  padding: 8px var(--fin-pad);
+  font-size: 13px;
+}
+.fin-tenders button > span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.fin-tenders button:hover, .fin-tenders button[aria-pressed="true"] { background: var(--fin-soft); }
+.fin-meter { display: flex; border-radius: 99px; height: 8px; background: var(--fin-soft); }
+.fin-meter span { background: var(--fin-green); border-radius: inherit; }
+[data-method="card"] .fin-meter span { background: var(--fin-blue); }
+[data-method="transfer"] .fin-meter span { background: var(--fin-gold); }
+[data-method="other"] .fin-meter span { background: var(--fin-sub); }
+.fin-shifts { max-height: 234px; overflow-y: auto; }
+.fin-shifts > a { min-height: 66px; }
+.fin-day-links { display: none; }
+
+@media (max-width: 760px) {
+  .fin-shell .fin-today { display: none; }
+  .fin-day-links { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 2px 9px; padding: 4px 12px; }
+  .fin-shell .fin-day-links .fin-jump { min-height: 44px; }
+  .fin-legend { font-size: 11px; margin-block: 6px; gap: 6px 12px; }
+  .fin-plot svg { height: 164px; }
+  .fin-plot svg text { font-size: 13px; }
+  .fin-notice-context { display: none; }
+  .fin-notice { padding: 6px 11px; font-size: 12px; gap: 7px; }
+  .fin-tenders button { grid-template-columns: minmax(72px, 1fr) minmax(0, 1fr) minmax(96px, 1fr); padding-inline: 0; gap: 7px; }
+}

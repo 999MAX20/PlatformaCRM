@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import axios from "axios";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { resolveClientClinicalScope } from "../../api/clientMedicalSummary";
 import { Link, useLocation } from "react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -10,8 +11,11 @@ import { clinicalFields, medicalClinicalApi, type AppointmentClinicalContext, ty
   type EncounterHistory, type EncounterVersion, type ClinicalHistoryOptions } from "../../api/medicalClinical";
 import { getApiErrorMessage } from "../../api/client";
 import { Button } from "../../components/ui/Button";
+import { StatusBadge } from "../../components/ui/StatusBadge";
+import { CrmDataTable } from "../../components/crm/CrmDataTable";
 import { ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { useI18n } from "../../lib/i18n";
+import { useActiveBusiness } from "../../hooks/useBusiness";
 import { formatDateTime } from "../../lib/format";
 import { localeByLanguage } from "../calendar/calendarConstants";
 import { ClinicalPlanStepsRead } from "./ClinicalPlanSteps";
@@ -40,8 +44,9 @@ export function ClinicalHistory({ context, onDenied, memory }: { context: Appoin
   return <HistoryPage key={historyScopeKey(scope)} scope={scope} memory={memory} onDenied={onDenied} />;
 }
 
-export function AppointmentExamHistory({ businessId, clientId, appointmentId, userId }: {
+export function AppointmentExamHistory({ businessId, clientId, appointmentId, userId, render }: {
   businessId: number; clientId?: number; appointmentId: number; userId?: number;
+  render?: (scope: ClinicalReadScope, onDenied: Denied) => ReactNode;
 }) {
   const { t } = useI18n();
   const location = useLocation();
@@ -54,9 +59,9 @@ export function AppointmentExamHistory({ businessId, clientId, appointmentId, us
     queryFn: async ({ signal }): Promise<ClinicalReadScope | null> => {
       try {
         const context = await medicalClinicalApi.appointmentContext({ business_id: businessId, appointment_id: appointmentId }, signal);
-        if (clientId === undefined || context.patient.client_id === clientId) {
-          return { business_id: businessId, patient_id: context.patient.id, appointment_id: appointmentId };
-        }
+        if (context.business_id !== businessId || context.appointment.id !== appointmentId ||
+          (clientId !== undefined && context.patient.client_id !== clientId)) return null;
+        return { business_id: businessId, patient_id: context.patient.id, appointment_id: appointmentId };
       } catch (error) {
         if (!axios.isAxiosError(error) || ![403, 404].includes(error.response?.status ?? 0)) throw error;
       }
@@ -74,6 +79,10 @@ export function AppointmentExamHistory({ businessId, clientId, appointmentId, us
     action={<Button variant="secondary" onClick={() => { setDenial(null); void query.refetch(); }}>{t("common.retry")}</Button>} />;
   if (query.isPending) return <LoadingState />;
   if (!query.data) return <p className="entity-empty">{t("medical.history.accessRequired")}</p>;
+  if (render) {
+    if (sourceVisit !== null && query.data.appointment_id !== appointmentId) return <p className="entity-empty">{t("medical.denied")}</p>;
+    return <>{render(query.data, setDenial)}</>;
+  }
   if (sourceVisit !== null) {
     // Historical source links borrow only the currently selected appointment's authority.
     if (query.data.appointment_id !== appointmentId) return <p className="entity-empty">{t("medical.denied")}</p>;
@@ -149,28 +158,71 @@ function ParticipationHistoryPage({ scope, memory, onDenied }: {
   </section>;
 }
 
-export function HistoryPage({ scope, memory, appointmentFilter }: {
-  scope: ClinicalReadScope; memory?: HistoryMemory; onDenied: Denied; returnTo?: string; appointmentFilter?: number;
+export function HistoryPage({ scope, memory, appointmentFilter, patientPage }: {
+  scope: ClinicalReadScope; memory?: HistoryMemory; onDenied: Denied; appointmentFilter?: number; patientPage?: boolean;
 }) {
   const { t, language } = useI18n();
   const { user } = useAuth();
+  const { business } = useActiveBusiness();
+  const historyPath = useLocation();
+  const params = new URLSearchParams(historyPath.search);
+  const versionId = patientPage ? params.get("exam") : null;
+  const visitId = patientPage ? params.get("visit") : null;
+  const snapshot = versionId !== null || visitId !== null;
   const [navigation, change] = useHistoryNavigation(scope, memory);
-  const { cursor } = navigation;
+  const { cursor, filters, input } = navigation;
+  const [options, setOptions] = useState<ClinicalHistoryOptions>({ branches: [], authors: [] });
   const query = useQuery<ClinicalWorkspace>({
-    queryKey: ["completed-clinical-history", user?.id, scope, cursor, appointmentFilter], retry: false, gcTime: 0,
-    queryFn: ({ signal }) => medicalClinicalApi.workspace({ ...scope, state: "finalized", before_id: cursor, history_appointment_id: appointmentFilter }, signal),
+    queryKey: ["completed-clinical-history", user?.id, scope, cursor, appointmentFilter, filters], enabled: !snapshot, retry: false, gcTime: 0,
+    queryFn: ({ signal }) => medicalClinicalApi.workspace({ ...scope, ...filters, state: "finalized", before_id: cursor, history_appointment_id: appointmentFilter }, signal),
   });
   const data = query.data;
-  const historyPath = useLocation();
+  useEffect(() => { if (data?.filter_options) setOptions(data.filter_options); }, [data]);
   const sourceContext = scope.appointment_id && new URLSearchParams(historyPath.search).get("source_visit") === "all"
     ? `/app/appointments/${scope.appointment_id}` : null;
   const showPage = (value?: number) => change({ ...navigation, cursor: value, selected: undefined });
+  const pageControls = (cursor !== undefined || data?.next_before_id != null) && <div className="exam-history-pages">
+    {cursor !== undefined && <Button variant="ghost" onClick={() => showPage()}>{t("medical.clinical.newest")}</Button>}
+    {data?.next_before_id != null && <Button variant="ghost" onClick={() => showPage(data.next_before_id!)}>{t("medical.clinical.older")}</Button>}
+  </div>;
+  if (snapshot) {
+    params.delete("exam");
+    params.delete("visit");
+    return <AppointmentExamSnapshot key={`${visitId}:${versionId}`} scope={scope} appointmentId={Number(visitId)}
+      versionId={Number(versionId)} patientBack={`${historyPath.pathname}?${params}`} />;
+  }
+  const openSnapshot = (appointment: number, version: number) => {
+    const search = new URLSearchParams(historyPath.search);
+    search.set("clinical", "history");
+    search.set("visit", String(appointment));
+    search.set("exam", String(version));
+    return { pathname: historyPath.pathname, search: search.toString() };
+  };
   return <section className="exam-history" data-testid="clinical-history">
-    <h2>{t("medical.history.title")}</h2>
+    <h2>{t(patientPage ? "medical.history.patientTitle" : "medical.history.title")}</h2>
+    {patientPage && !isDenied(query.error) && <ClinicalHistoryFilters value={input} options={options} finalizedOnly loading={query.isPending}
+      onChange={next => change({ ...navigation, input: next })}
+      onApply={() => change({ ...navigation, filters: input, cursor: undefined })}
+      onReset={() => change({ filters: {}, input: {}, revisions: {} })} />}
     {query.error ? <ErrorState message={getApiErrorMessage(query.error)}
-      action={<Button variant="secondary" onClick={() => void query.refetch()}>{t("common.retry")}</Button>} /> :
+      error={query.error} onReadRetry={() => query.refetch({ cancelRefetch: false })} retrying={query.isFetching} /> :
       !data ? <LoadingState /> : !data.encounters.length ?
-        <p className="entity-empty">{t("medical.history.empty")}</p> : <>
+        <p className="entity-empty">{t(Object.keys(filters).length ? "common.noResults" : "medical.history.empty")}</p> :
+      patientPage ? <CrmDataTable footer={pageControls}>
+        <div className="patient-visits-table patient-visit-records patient-exam-history-table"><table role="table">
+          <thead role="rowgroup"><tr role="row">{["appointment.date", "medical.page.exam", "records.specialist", "medical.branch", "records.status"].map(column =>
+            <th scope="col" key={column}>{t(column)}</th>)}<th scope="col"><span className="sr-only">{t("medical.history.openExam")}</span></th></tr></thead>
+          <tbody role="rowgroup">{data.encounters.map(item => <tr key={item.id} role="row">
+            <td role="cell" className="patient-visit-date"><time dateTime={item.started_at}>{formatDateTime(item.started_at, business?.timezone, true, localeByLanguage[language])}</time></td>
+            <td role="cell" className="patient-visit-service">{t("medical.page.exam")}</td>
+            <td role="cell" className="patient-visit-specialist">{item.primary_clinician_name || t("medical.clinical.authorUnknown")}</td>
+            <td role="cell" className="patient-visit-branch">{item.branch_name || "—"}</td>
+            <td role="cell" className="patient-visit-status"><StatusBadge status="visit_completed" size="sm" /></td>
+            <td role="cell" className="patient-visit-action"><Link className="entity-text-link platforma-focus-ring" to={openSnapshot(item.appointment_id, item.version_id)}
+              state={historyPath.state}>{t("medical.history.openExam")}<ArrowRight size={16} aria-hidden /></Link></td>
+          </tr>)}</tbody>
+        </table></div>
+      </CrmDataTable> : <>
           <ul className="exam-history-rows divide-y divide-platforma-border">
             {data.encounters.map(item => <li key={item.id}>
               <time dateTime={item.started_at}>{formatDateTime(item.started_at, undefined, true, localeByLanguage[language])}</time>
@@ -181,22 +233,26 @@ export function HistoryPage({ scope, memory, appointmentFilter }: {
                 state={{ examReturnTo: historyPath.pathname + historyPath.search }}>{t("medical.history.viewExam")}</Link>
             </li>)}
           </ul>
-          {(cursor !== undefined || data.next_before_id !== null) && <div className="exam-history-pages">
-            {cursor !== undefined && <Button variant="ghost" onClick={() => showPage()}>{t("medical.clinical.newest")}</Button>}
-            {data.next_before_id !== null && <Button variant="ghost" onClick={() => showPage(data.next_before_id!)}>{t("medical.clinical.older")}</Button>}
-          </div>}
+          {pageControls}
         </>}
   </section>;
 }
 
-function AppointmentExamSnapshot({ scope, appointmentId, versionId, onDenied }: {
-  scope: ClinicalReadScope; appointmentId: number; versionId: number; onDenied: Denied;
+function AppointmentExamSnapshot({ scope, appointmentId, versionId, onDenied, patientBack }: {
+  scope: ClinicalReadScope; appointmentId: number; versionId: number; onDenied?: Denied; patientBack?: string;
 }) {
   const { t, language } = useI18n();
   const { user } = useAuth();
+  const { business } = useActiveBusiness();
   const location = useLocation();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [denial, setDenial] = useState<unknown>(null);
+  const [revisionsOpen, setRevisionsOpen] = useState(false);
+  const [navigation, change] = useHistoryNavigation(scope);
+  const deny = useCallback((cause: unknown) => { setDenial(cause); onDenied?.(cause); }, [onDenied]);
   const returnPath = location.state?.examReturnTo;
-  const fromRegistry = returnPath === "/app/documents/patients";
+  const fromRecords = returnPath === "/app/documents/records";
+  const fromRegistry = fromRecords || returnPath === "/app/documents/patients";
   const fromForm057 = typeof returnPath === "string" && /^\/app\/documents\/form-057(?:\?|$)/.test(returnPath);
   const back = fromRegistry || fromForm057 || (typeof returnPath === "string" && /^\/app\/(appointments|patients)\/\d+(?:[/?]|$)/.test(returnPath))
     ? returnPath : scope.appointment_id && scope.appointment_id !== appointmentId
@@ -204,28 +260,53 @@ function AppointmentExamSnapshot({ scope, appointmentId, versionId, onDenied }: 
   const query = useQuery({
     queryKey: ["appointment-exam-snapshot", user?.id, scope, appointmentId, versionId], retry: false, gcTime: 0,
     queryFn: async ({ signal }) => {
-      if (!Number.isSafeInteger(versionId) || versionId <= 0) return null;
+      if (!Number.isSafeInteger(versionId) || versionId <= 0 || !Number.isSafeInteger(appointmentId) || appointmentId <= 0) return null;
       const page = await medicalClinicalApi.workspace({ ...scope, state: "finalized", history_appointment_id: appointmentId }, signal);
       return page.encounters.find(item => item.appointment_id === appointmentId && item.version_id === versionId) ?? null;
     },
   });
   const encounter = query.data;
+  useEffect(() => { if (patientBack && encounter) heading.current?.focus(); }, [patientBack, encounter]);
+  const chart = encounter?.ended_at
+    ? <PatientToothChart scope={scope} initialAsOf={encounter.ended_at} completedOnly onDenied={deny} />
+    : <p>{t("medical.history.unavailable")}</p>;
+  const error = query.error ?? denial;
   return <section className="exam-history" data-testid="appointment-exam-snapshot">
-    <Link className="entity-text-link platforma-focus-ring" to={back}>
-      {t(fromForm057 ? "medical.documents.clinicSection" : fromRegistry ? "medical.documents.patientSection" : "medical.history.title")}
+    <Link className="entity-text-link platforma-focus-ring" to={patientBack ?? back} state={patientBack ? location.state : undefined}>
+      {patientBack && <ArrowLeft size={16} aria-hidden />}
+      {t(patientBack ? "medical.history.backToPatientHistory" : fromForm057 ? "medical.documents.clinicSection"
+        : fromRecords ? "medical.colleagues.medical_records" : fromRegistry ? "medical.documents.patientSection" : "medical.history.title")}
     </Link>
-    {query.isPending ? <LoadingState /> : query.error ? <ErrorState error={query.error}
-      action={<Button variant="secondary" onClick={() => void query.refetch()}>{t("common.retry")}</Button>} /> :
+    {query.isPending ? <LoadingState /> : error ? <ErrorState error={error}
+      onReadRetry={denial ? undefined : () => query.refetch({ cancelRefetch: false })} retrying={query.isFetching} /> :
       !encounter ? <p className="entity-empty">{t("medical.history.empty")}</p> : <>
         <header className="exam-history-heading">
-          <h2>{t("medical.page.exam")} · <time dateTime={encounter.started_at}>{formatDateTime(encounter.started_at, undefined, true, localeByLanguage[language])}</time></h2>
-          <p>{encounter.primary_clinician_name || t("medical.clinical.authorUnknown")} · {encounter.branch_name}</p>
+          <div>
+            <div className="exam-history-heading-status"><h2 ref={heading} tabIndex={-1}>{t("medical.history.completedExam")}</h2>
+              <StatusBadge status="visit_completed" size="sm" /><span>{t("medical.tooth.readOnly")}</span></div>
+            <p><time dateTime={encounter.started_at}>{formatDateTime(encounter.started_at, business?.timezone, true, localeByLanguage[language])}</time>
+              {" · "}{encounter.primary_clinician_name || t("medical.clinical.authorUnknown")}{" · "}{encounter.branch_name}</p>
+          </div>
+          {patientBack && <Link className="entity-text-link platforma-focus-ring" to={`/app/appointments/${appointmentId}`}
+            state={{ recordReturnTo: patientBack }}>{t("medical.history.linkedVisit", { id: appointmentId })}<ArrowRight size={16} aria-hidden /></Link>}
         </header>
-        <VersionReader versionId={versionId} scope={scope} onDenied={onDenied} />
-        {encounter.ended_at ? <PatientToothChart scope={scope} initialAsOf={encounter.ended_at} completedOnly onDenied={onDenied} />
-          : <p>{t("medical.history.unavailable")}</p>}
+        <VersionReader versionId={versionId} scope={scope} onDenied={deny} chart={chart} documentActions={
+          <EncounterDocumentsEntry scope={scope} encounter={encounter} />
+        } />
+        <details className="appointment-summary-card" onToggle={event => setRevisionsOpen(event.currentTarget.open)}>
+          <summary className="platforma-focus-ring cursor-pointer font-semibold">{t("medical.clinical.revisions")}</summary>
+          {revisionsOpen && <RevisionPage key={navigation.revisions[encounter.id]?.cursor} encounterId={encounter.id} scope={scope}
+            onDenied={deny} navigation={navigation} onNavigate={change} />}
+        </details>
       </>}
   </section>;
+}
+
+export function DraftRevisionHistory({ encounterId, scope, onDenied }: {
+  encounterId: number; scope: ClinicalReadScope; onDenied: Denied;
+}) {
+  const [navigation, change] = useHistoryNavigation(scope);
+  return <RevisionPage encounterId={encounterId} scope={scope} navigation={navigation} onNavigate={change} onDenied={onDenied} />;
 }
 
 function RevisionPage({ encounterId, scope, onDenied, navigation, onNavigate }: {
@@ -269,7 +350,9 @@ function RevisionPage({ encounterId, scope, onDenied, navigation, onNavigate }: 
   </section>;
 }
 
-export function VersionReader({ versionId, scope, onDenied }: { versionId: number; scope: ClinicalReadScope; onDenied: Denied }) {
+export function VersionReader({ versionId, scope, onDenied, chart, documentActions }: {
+  versionId: number; scope: ClinicalReadScope; onDenied: Denied; chart?: ReactNode; documentActions?: ReactNode;
+}) {
   const { t, language } = useI18n();
   const [data, setData] = useState<EncounterVersion | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -284,11 +367,7 @@ export function VersionReader({ versionId, scope, onDenied }: { versionId: numbe
   }, [versionId, scope, attempt, onDenied]);
   if (error) return <ErrorState message={getApiErrorMessage(error)} action={<Button size="lg" variant="secondary" onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</Button>} />;
   if (!data) return <LoadingState />;
-  return <article className="space-y-4 rounded-card border border-platforma-border bg-surface-card p-4" data-testid="clinical-version">
-    <p className="text-sm font-semibold">{t("medical.clinical.readOnly")} · {t("medical.clinical.revision")} {data.revision}</p>
-    <p className="break-words text-sm text-platforma-subtle">{data.author_name || t("medical.clinical.authorUnknown")} · {formatDateTime(data.created_at, undefined, true, localeByLanguage[language])}</p>
-    <dl className="space-y-4">
-      {clinicalFields.map(field => <div key={field}>
+  const fieldRow = (field: typeof clinicalFields[number]) => <div key={field}>
         <dt className="text-sm font-semibold text-platforma-subtle">{t(`medical.clinical.${field}`)}</dt>
         <dd className="mt-1 whitespace-pre-wrap break-words text-sm text-platforma-text">{data.content.not_applicable?.[field] !== undefined
           ? `${t("medical.clinical.notApplicable")}: ${data.content.not_applicable[field]}`
@@ -307,22 +386,46 @@ export function VersionReader({ versionId, scope, onDenied }: { versionId: numbe
               </li>)}
             </ul>
           </> : data.content[field] || t("medical.clinical.notRecorded")}</dd>
-      </div>)}
+      </div>;
+  return <article className={chart ? "exam-snapshot-content" : "space-y-4 rounded-card border border-platforma-border bg-surface-card p-4"} data-testid="clinical-version">
+    <div className={chart ? "exam-snapshot-main" : "space-y-4"}>
+    <p className="break-words text-sm text-platforma-subtle">
+      {!chart && <>{t("medical.clinical.readOnly")} · </>}
+      {t("medical.clinical.revision")} {data.revision} · {formatDateTime(data.created_at, undefined, true, localeByLanguage[language])} · {data.author_name || t("medical.clinical.authorUnknown")}
+    </p>
+    {chart && <>
+      <dl className="appointment-summary-card">{fieldRow("complaints")}</dl>
+      <div className="appointment-exam-card">{chart}</div>
+      <dl className="appointment-summary-card">{fieldRow("diagnosis")}{fieldRow("epicrisis")}</dl>
+    </>}
+    <dl className="space-y-4">
+      {(chart ? clinicalFields.filter(field => !["complaints", "diagnosis", "epicrisis", "procedures"].includes(field)) : clinicalFields).map(fieldRow)}
       {data.reason ? <div><dt className="text-sm font-semibold text-platforma-subtle">{t("medical.reason")}</dt><dd className="mt-1 whitespace-pre-wrap break-words text-sm">{data.reason}</dd></div> : null}
     </dl>
-    <Form058ChildExamFields content={data.content} />
-    <Form057VisitFields content={data.content} />
-    <Form057PreventionRead content={data.content} />
-    <Form057CourseRead content={data.content} />
-    <Form057OrthodonticFields content={data.content} />
-    <Form057ProstheticFields content={data.content} />
-    <ClinicalPlanStepsRead content={data.content} />
-    {!!data.content.procedure_items?.length && <section className="space-y-2"><h3 className="font-semibold">{t("medical.page.treatment")}</h3>
+    <VersionSupplement data={data} />
+    {!chart && !!data.content.procedure_items?.length && <section className="space-y-2"><h3 className="font-semibold">{t("medical.page.treatment")}</h3>
       <ul className="space-y-2">{data.content.procedure_items.map(item => <li key={item.id} className="break-words border-t border-platforma-border pt-2">
         <strong>{item.service_name}</strong> · {item.teeth.join(", ")} · {t("medical.page.minutes", { count: item.duration_minutes })}
         <Form057InstallationSummary value={item.orthodontic_installation} />
         <p className="whitespace-pre-wrap">{item.description}</p>
       </li>)}</ul>
     </section>}
+    </div>
+    {chart && <aside className="exam-snapshot-context">
+      <dl className="appointment-summary-card">{fieldRow("procedures")}</dl>
+      <section className="appointment-summary-card">{documentActions}</section>
+    </aside>}
   </article>;
+}
+
+export function VersionSupplement({ data, plan = true }: { data: EncounterVersion; plan?: boolean }) {
+  return <>
+    <Form058ChildExamFields content={data.content} />
+    <Form057VisitFields content={data.content} />
+    <Form057PreventionRead content={data.content} />
+    <Form057CourseRead content={data.content} />
+    <Form057OrthodonticFields content={data.content} />
+    <Form057ProstheticFields content={data.content} />
+    {plan && <ClinicalPlanStepsRead content={data.content} />}
+  </>;
 }

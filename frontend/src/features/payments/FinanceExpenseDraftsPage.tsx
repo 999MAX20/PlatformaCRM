@@ -1,10 +1,11 @@
+import { FinanceScreen, FinanceSearch, Records } from "../analytics/finance/FinancePanels";
+import { FinanceBranch } from "../analytics/finance/FinanceControls";
+import { useFinanceAccess } from "../analytics/finance/FinanceWorkspace";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { financeExpenseDraftsApi, type ExpenseDraftInput } from "../../api/financeExpenseDrafts";
-import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
-import { Surface } from "../../components/ui/Card";
 import { Input } from "../../components/ui/Input";
 import { Modal } from "../../components/ui/Modal";
 import { Select } from "../../components/ui/Select";
@@ -16,7 +17,6 @@ import type { Business, Id } from "../../types";
 import { useAuth } from "../auth/AuthProvider";
 
 type Branch = { id: Id; name: string };
-const linkStyle = "platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4";
 
 export default function FinanceExpenseDraftsPage() {
   const { business, isLoading, error } = useActiveBusiness();
@@ -29,7 +29,8 @@ export default function FinanceExpenseDraftsPage() {
 
 function ExpenseWorkspace({ business, user }: { business: Business; user: Id }) {
   const { t, language } = useI18n();
-  const { setPageHeader } = usePageHeader();
+  const { cash } = useFinanceAccess(business);
+  const [search, setSearch] = useState("");
   const [branch, setBranch] = useState<Id>();
   const [params] = useSearchParams();
   const expense = Number(params.get("expense"));
@@ -43,38 +44,35 @@ function ExpenseWorkspace({ business, user }: { business: Business; user: Id }) 
     retry: false, gcTime: 0,
   });
   const data = report.error ? undefined : report.data;
-  useEffect(() => {
-    setPageHeader({ title: t("financeExpenses.title") });
-    return () => setPageHeader(null);
-  }, [setPageHeader, t]);
-  return <section className="min-w-0 space-y-4">
-    <h1 className="text-xl font-semibold lg:sr-only">{t("financeExpenses.title")}</h1>
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <Link to="/app/finance/accounts" className={linkStyle}>{t("financeAccounts.title")}</Link>
-      {expense > 0 && <Link to="/app/finance/expenses/drafts" className={linkStyle}>{t("common.all")}</Link>}
+  const rows = data?.items.filter(row => [row.title, row.category, row.account, row.evidence, row.branch]
+    .join(" ").toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())) ?? [];
+  return <FinanceScreen title={t("fin.expenses")} busy={report.isFetching} actions={<>
+      {expense > 0 && <Link to="/app/finance/expenses/drafts" className="fin-ctrl">{t("common.all")}</Link>}
       {data?.can_manage && !!data.branches.length && <Button onClick={() => setEditing(true)}>{t("financeExpenses.create")}</Button>}
-    </div>
-    <p className="text-sm text-platforma-subtle">{t("financeExpenses.scope")}</p>
-    {data && <div className="max-w-md"><Select label={t("branches.branch")} value={branch ?? ""}
-      options={[{ value: "", label: t("branches.all") }, ...data.branches.map(row => ({ value: row.id, label: row.name }))]}
-      onChange={event => { setBranch(Number(event.target.value) || undefined); setCursors([undefined]); }} /></div>}
+  </>}>
+    <div className="fin-info"><p>{t("financeExpenses.scope")}</p>
+      {cash && <Link className="fin-ctrl" to={"/app/finance/shifts" + (branch ? "?branch_id=" + branch : "")}>{t("cashShifts.title")}</Link>}</div>
+    <section className="fin-group">
+      <div className="fin-bar"><h2>{t("fin.expenseList")}</h2>
+        <div className="fin-tools"><FinanceSearch label={t("fin.pageFind")} value={search} onChange={setSearch} />
+          <FinanceBranch branches={data?.branches ?? []} value={branch?.toString()}
+            onApply={value => { setBranch(Number(value) || undefined); setCursors([undefined]); }} />
+        </div>
+      </div>
     {report.isPending && <LoadingState />}
     {report.error && <ErrorState error={report.error} onReadRetry={() => report.refetch()} retrying={report.isFetching} />}
     {data && <>
-      {data.items.length === 0 ? <EmptyState title={t("financeExpenses.empty")} /> :
-        <ul className="space-y-3">{data.items.map(draft => <li key={draft.id}>
-          <Surface padding="md" className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
-            <div className="min-w-0 break-words">
-              <h2 className="font-semibold">{draft.title}</h2>
-              <p className="text-sm text-platforma-subtle">{formatDate(draft.source_date, "UTC", language)} · {draft.branch} · {draft.category}</p>
-              <p className="text-sm">{t(`financeAccounts.${draft.account_kind}`)} · {draft.account}</p>
-              <p className="text-sm text-platforma-subtle">{draft.evidence}</p>
-              <p className="text-sm">{t(`financeExpenses.state.${draft.state}`)}</p>
-            </div>
-            <p className="font-semibold tabular-nums">{formatMoney(draft.amount, draft.currency, language)}</p>
-          </Surface>
-        </li>)}</ul>}
-      {(cursors.length > 1 || data.next) && <div className="flex flex-wrap gap-2">
+      {!rows.length ? <EmptyState title={t(search.trim() ? "common.noResults" : "financeExpenses.empty")} /> :
+        <Records label={t("fin.expenseList")} rows={rows} rowKey={row => row.id} columns={[
+          { title: t("financeExpenses.description"), cell: row => <div><h3 className="font-semibold">{row.title}</h3>
+            <p className="fin-caption-line">{formatDate(row.source_date, "UTC", language)} · {row.branch}</p>
+            {row.evidence && <p className="fin-note">{row.evidence}</p>}</div> },
+          { title: t("financeExpenses.account"), cell: row => <div>{row.account}<p className="fin-caption-line">{t(`financeAccounts.${row.account_kind}`)}</p></div> },
+          { title: t("financeExpenses.category"), cell: row => row.category },
+          { title: t("fin.status"), cell: row => <span className="fin-tag">{t(`financeExpenses.state.${row.state}`)}</span> },
+          { title: t("financeExpenses.amount"), numeric: true, cell: row => formatMoney(row.amount, row.currency, language) },
+        ]} />}
+      {(cursors.length > 1 || data.next) && <div className="fin-bar">
         <Button variant="secondary" disabled={cursors.length < 2} onClick={() => setCursors(current => current.slice(0, -1))}>{t("pagination.previous")}</Button>
         <Button variant="secondary" disabled={!data.next} onClick={() => setCursors(current => [...current, data.next ?? undefined])}>{t("pagination.next")}</Button>
       </div>}
@@ -86,7 +84,8 @@ function ExpenseWorkspace({ business, user }: { business: Business; user: Id }) 
           void queryClient.invalidateQueries({ queryKey: ["finance-expense-drafts", business.id, user] });
         }} />}
     </>}
-  </section>;
+    </section>
+  </FinanceScreen>;
 }
 
 function ExpenseEditor({ business, user, branches, initialBranch, onClose, onSave }: {
@@ -139,8 +138,14 @@ function ExpenseEditor({ business, user, branches, initialBranch, onClose, onSav
   const busy = save.isPending || saveCategory.isPending;
   const close = () => { if (!busy) onClose(); };
   const blank = { value: "", label: t("financeExpenses.choose") };
-  return <Modal open title={t("financeExpenses.create")} onClose={close}>
-    <form className="space-y-3" onSubmit={event => {
+  const formId = useId();
+  return <Modal open title={t("financeExpenses.create")} onClose={close} fitVisualViewport footer={
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="secondary" disabled={busy} onClick={close}>{t("common.cancel")}</Button>
+        <Button type="submit" form={formId} isLoading={save.isPending} disabled={!ready || busy || newCategory !== null}>{t("financeExpenses.save")}</Button>
+      </div>
+  }>
+    <form id={formId} className="fin-editor space-y-3" onSubmit={event => {
       event.preventDefault();
       if (!ready || !category || busy || newCategory !== null) return;
       const [type, id] = source.split(":");
@@ -183,10 +188,6 @@ function ExpenseEditor({ business, user, branches, initialBranch, onClose, onSav
           onChange={event => setFields({ ...fields, evidence: event.target.value })} />
       </fieldset>
       {save.error && <ErrorState error={save.error} />}
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="secondary" disabled={busy} onClick={close}>{t("common.cancel")}</Button>
-        <Button type="submit" isLoading={save.isPending} disabled={!ready || busy || newCategory !== null}>{t("financeExpenses.save")}</Button>
-      </div>
     </form>
   </Modal>;
 }

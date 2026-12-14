@@ -194,6 +194,18 @@ def claim_outbound_message(message_id, *, now=None):
     ).get(id=message_id)
 
 
+def staff_replied_since_request(message):
+    """Immediate replies have no batch checkpoint. Anchor them to the inbound row."""
+    payload = message.payload_json or {}
+    checkpoint = payload.get("batch_staff_message_id")
+    if checkpoint is None:
+        checkpoint = payload.get("in_reply_to_message_id") or message.pk
+    return message.conversation.messages.filter(
+        direction=BotMessage.Directions.OUTBOUND, sender_type=BotMessage.SenderTypes.MANAGER,
+        pk__gt=checkpoint,
+    ).exists()
+
+
 def deliver_outbound_message(message_id):
     message = claim_outbound_message(message_id)
     if message is None:
@@ -213,9 +225,7 @@ def deliver_outbound_message(message_id):
         inbound_id = (message.payload_json or {}).get("in_reply_to_message_id")
         latest = conversation.messages.filter(direction=BotMessage.Directions.INBOUND).order_by("-created_at", "-pk").values_list("pk", flat=True).first() if inbound_id else None
         stale = bool(inbound_id and latest != inbound_id)
-        staff_id = (message.payload_json or {}).get("batch_staff_message_id")
-        if staff_id is not None:
-            stale = stale or conversation.messages.filter(sender_type="manager", pk__gt=staff_id).exists()
+        stale = stale or staff_replied_since_request(message)
         if inbound_id:
             from apps.ai_core.models import AgentConversation
             stale = stale or not AgentConversation.objects.filter(inbox_conversation=conversation,

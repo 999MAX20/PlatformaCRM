@@ -1,3 +1,4 @@
+import { PatientProfile, type ProfileActions } from "../dentalWorkspace/PatientProfile";
 import { useEffect, useId, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import axios from "axios";
@@ -19,22 +20,28 @@ const surveySections = [
 
 export type PatientEditMode = "create" | "preliminary" | "verify" | "correct" | "correctIin";
 
-export function PatientIdentityForm({ mode, patient, clientId, clientName, scope, onSaved, onDenied, onCancel, onDraft, inline = false, readOnly = false, sectionNavigation = false }: {
+export function PatientIdentityForm({ profile, mode, patient, clientId, clientName, scope, onSaved, onDenied, onCancel, onDraft, inline = false, readOnly = false, sectionNavigation = false }: {
   mode: PatientEditMode; patient: PatientAdministration | null; clientId: number; clientName: string; scope: PatientScope;
   onSaved: () => void; onDenied: () => void; onCancel: () => void;
   inline?: boolean; readOnly?: boolean;
   sectionNavigation?: boolean;
+  profile?: ProfileActions;
   onDraft?: (state: { dirty: boolean; pending: boolean }) => void;
 }) {
   const { t, language } = useI18n();
   const { hash } = useLocation();
-  const fieldId = (field: string) => inline && mode !== "correct" ? `patient-field-${field}` : undefined;
+  const correction = mode === "correct" || mode === "correctIin";
+  const fieldId = (field: string) => inline || correction ? `${correction ? "correct" : "patient"}-field-${field}` : undefined;
   useEffect(() => {
-    if (!inline || mode === "correct" || !hash.startsWith("#patient-field-")) return;
-    const field = document.getElementById(hash.slice(1));
-    field?.focus({ preventScroll: true });
-    field?.scrollIntoView({ block: "center" });
-  }, [hash, inline, mode]);
+    if (!inline && !correction || !/^#patient-field-[a-z_]+$/.test(hash)) return;
+    const id = correction ? hash.slice(1).replace("patient-", "correct-") : hash.slice(1);
+    const frame = requestAnimationFrame(() => {
+      const field = document.getElementById(id);
+      field?.focus({ preventScroll: true });
+      field?.scrollIntoView({ block: "center" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [hash, inline, correction]);
   const sectionPrefix = useId();
   const sectionId = (label: string) => `${sectionPrefix}-${label}`;
   const [activeSection, setActiveSection] = useState<string>(surveySections[0].label);
@@ -56,7 +63,11 @@ export function PatientIdentityForm({ mode, patient, clientId, clientName, scope
   const request = useRef<AbortController | null>(null);
   const lastCommand = useRef<{ payload: string; key: string } | null>(null);
   const needsProtocol = mode === "verify" || mode === "correct" || mode === "correctIin";
-  useEffect(() => { onDraft?.({ dirty: iin !== (patient?.iin ?? "") || !!reason || Object.values(fields).some(Boolean) || name !== (patient?.full_name ?? "") || birth !== (patient?.demographics.date_of_birth ?? "") || sex !== (patient?.demographics.sex ?? "") || address !== (patient?.demographics.address ?? "") || JSON.stringify(survey) !== JSON.stringify(patient?.demographics ?? {}), pending }); }, [iin, patient, reason, fields, pending, onDraft, name, birth, sex, address, survey]);
+  const dirty = iin !== (patient?.iin ?? "") || !!reason || Object.values(fields).some(Boolean) ||
+    name !== (patient?.full_name ?? "") || birth !== (patient?.demographics.date_of_birth ?? "") ||
+    sex !== (patient?.demographics.sex ?? "") || address !== (patient?.demographics.address ?? "") ||
+    JSON.stringify(survey) !== JSON.stringify(patient?.demographics ?? {});
+  useEffect(() => { onDraft?.({ dirty, pending }); }, [dirty, pending, onDraft]);
   const selectedMethod = protocol?.methods.find(item => item.code === method);
 
   useEffect(() => () => request.current?.abort(), []);
@@ -114,9 +125,26 @@ export function PatientIdentityForm({ mode, patient, clientId, clientName, scope
     (today.getMonth() + 1 === birthMonth && today.getDate() < birthDay);
   const age = birth ? Math.max(0, today.getFullYear() - birthYear - Number(beforeBirthday)) : null;
   const surveyFields = (fields: ReadonlyArray<readonly [keyof PatientDemographics, number]>) => fields.map(([key, maxLength]) =>
-    <Input key={key} label={t(`medical.${key}`)} maxLength={maxLength} readOnly={readOnly} value={survey[key] ?? ""}
+    <Input id={fieldId(key)} key={key} label={t(`medical.${key}`)} maxLength={maxLength} readOnly={readOnly} value={survey[key] ?? ""}
       onChange={event => setSurvey(current => ({ ...current, [key]: event.target.value }))} />);
   const addressField = <Textarea id={fieldId("address")} label={t("medical.address")} value={address} onChange={event => setAddress(event.target.value)} maxLength={2000} className="text-base sm:text-sm" />;
+  if (profile && inline && !needsProtocol) return <PatientProfile {...profile}
+    {...{ clientName, patient, iin, reason, pending, dirty, conflict, error, submit }}
+    sections={surveySections} data={{ ...survey, date_of_birth: birth, sex, address }}
+    changeIin={setIin} changeReason={setReason}
+    change={(key, value) => {
+      if (key === "date_of_birth") setBirth(value);
+      else if (key === "address") setAddress(value);
+      else if (key === "sex") setSex(value);
+      else setSurvey(current => ({ ...current, [key]: value }));
+    }}
+    reset={() => {
+      if (request.current) return;
+      setSurvey(patient?.demographics ?? {});
+      setBirth(patient?.demographics.date_of_birth ?? ""); setSex(patient?.demographics.sex ?? "");
+      setAddress(patient?.demographics.address ?? ""); setIin(patient?.iin ?? ""); setReason(""); setError(null);
+      if (conflict) onCancel();
+    }} />
   return <form className="space-y-4" autoComplete="off" onSubmit={event => { event.preventDefault(); void submit(); }}>
     {sectionNavigation && <nav className="patient-data-sections" aria-label={t("medical.title")}>
       {surveySections.map(({ label }) => <a key={label} href={`#${sectionId(label)}`}
@@ -134,7 +162,7 @@ export function PatientIdentityForm({ mode, patient, clientId, clientName, scope
         <div key={label} className="min-w-0"><dt className="text-platforma-subtle">{t(`medical.${label}`)}</dt><dd className="mt-1 whitespace-pre-wrap break-words text-platforma-text">{value || "—"}</dd></div>)}
     </dl> : null}
     <fieldset disabled={pending || conflict || readOnly} className="min-w-0 space-y-4">
-      {mode === "correct" ? <Input label={t("medical.fullName")} value={name} onChange={event => setName(event.target.value)} required maxLength={255} className="min-h-11 text-base sm:text-sm" /> : null}
+      {mode === "correct" ? <Input id={fieldId("full_name")} label={t("medical.fullName")} value={name} onChange={event => setName(event.target.value)} required maxLength={255} className="min-h-11 text-base sm:text-sm" /> : null}
       {mode !== "verify" && mode !== "correctIin" ? <>
         {inline && <><h3 id={sectionId("patientBasics")} tabIndex={-1} className="font-semibold patient-data-anchor">{t("medical.patientBasics")}</h3>
           {mode !== "correct" && <Input id={fieldId("full_name")} label={t("medical.fullName")} value={patient?.full_name ?? clientName} readOnly />}
@@ -153,7 +181,7 @@ export function PatientIdentityForm({ mode, patient, clientId, clientName, scope
           {surveyFields(section.fields)}
         </section>)}
       </> : null}
-      {mode === "correctIin" ? <Input label={t("medical.correction.proposedIin")} value={iin} onChange={event => setIin(event.target.value)} inputMode="numeric" pattern="[0-9]{12}" maxLength={12} /> : null}
+      {mode === "correctIin" ? <Input id={fieldId("iin")} label={t("medical.correction.proposedIin")} value={iin} onChange={event => setIin(event.target.value)} inputMode="numeric" pattern="[0-9]{12}" maxLength={12} /> : null}
       {!readOnly && (mode === "preliminary" || mode === "correct" || mode === "correctIin") ? <Textarea label={t("medical.reason")} required value={reason} onChange={event => setReason(event.target.value)} maxLength={2000} className="text-base sm:text-sm" /> : null}
       {needsProtocol ? protocolError ? <ErrorState message={getApiErrorMessage(protocolError)} action={<Button type="button" variant="secondary" onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</Button>} /> : !protocol ? <LoadingState /> : <>
         <Select label={t("medical.method")} value={method} options={protocol.methods.map(item => ({ value: item.code, label: item.label[language] }))}

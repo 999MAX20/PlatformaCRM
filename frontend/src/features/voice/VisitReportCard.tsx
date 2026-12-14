@@ -1,3 +1,4 @@
+import { FormyList } from "./FormyList";
 import { Link } from "react-router";
 import type { VisitReport } from "../../api/aiConversations";
 import { useI18n } from "../../lib/i18n";
@@ -27,7 +28,7 @@ export function VisitReportCard({ report, compact = false }: { report: VisitRepo
   const start = formatFormyDate(report.from, report.timezone);
   const period = report.from === report.to ? start : `${start} – ${formatFormyDate(report.to, report.timezone)}`;
   const visits = report.visits;
-  const rows = visits.length > 0 && <ul className="divide-y divide-platforma-border">
+  const rows = visits.length > 0 && <FormyList>
     {visits.map(visit => <li key={visit.id}>
       <Link className="platforma-focus-ring flex min-h-11 flex-wrap items-center gap-x-2 break-words underline"
         to={"/app/appointments/" + visit.id}>
@@ -35,7 +36,7 @@ export function VisitReportCard({ report, compact = false }: { report: VisitRepo
         <span>{visit.service} · {t(`status.${visit.status}`)}</span>
       </Link>
     </li>)}
-  </ul>;
+  </FormyList>;
   return <section className="space-y-3 min-w-0" aria-label={labels[language].open}>
     <p>{period}{window && ` · ${window.join("–")} (${report.timezone})`} · {report.branch?.name || labels[language].branches}</p>
     <dl className="formy-report-counts grid grid-cols-2 gap-2 sm:grid-cols-4">

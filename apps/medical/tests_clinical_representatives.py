@@ -7,6 +7,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework.exceptions import PermissionDenied
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business
 from apps.clients.models import Client
 from . import tests_encounter_open as fixtures
@@ -23,6 +24,9 @@ class ClinicalRepresentativeTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         fixtures.OpenPrimaryEncounterTests.setUpTestData.__func__(cls)
+        cls.member.refresh_from_db()
+        cls.member.crm_access["clients"] = {"view": "business"}
+        cls.member.save(update_fields=["crm_access"])
 
     participation = reads.TreatingClinicianReadTests.participation
 
@@ -89,7 +93,7 @@ class ClinicalRepresentativeTests(TestCase):
         other = Business.objects.create(owner=self.owner, name="Other", slug="clinical-rep-other")
         self.assertEqual(self.read(business_id=other.pk).status_code, 403)
         self.api.force_authenticate(self.owner)
-        self.assertEqual(self.read().status_code, 403)
+        self.assertEqual(self.read().status_code, 200)
         self.api.force_authenticate(self.doctor)
         from apps.businesses.access import assert_can
         def client_access(actor, business, resource, action, **kwargs):
@@ -99,6 +103,7 @@ class ClinicalRepresentativeTests(TestCase):
         with patch("apps.medical.representative_selectors.assert_can", side_effect=client_access):
             self.assertEqual(self.read().status_code, 403)
         self.assignment.branches.clear()
+        import_employee_fixtures()
         self.assertEqual(self.read().status_code, 403)
 
     def test_audit_failure_corruption_and_strict_input(self):

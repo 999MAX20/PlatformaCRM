@@ -16,7 +16,7 @@ from apps.medical.template_views import MedicalDocumentTemplateViewSet
 from apps.medical.credential_views import MedicalCredentialViewSet
 from apps.medical.document_views import MedicalDocumentViewSet
 from apps.medical.issuance_views import MedicalDocumentGrantViewSet, MedicalDocumentPortalView, MedicalDocumentPortalArchiveView
-from apps.medical.patient_sms_views import PatientSmsInviteView, PatientSmsSendLinkView, PatientSmsView
+from apps.medical.patient_sms_views import PatientEgovSigningView, PatientSmsInviteView, PatientSmsSendLinkView, PatientSmsView
 from apps.medical.assistant_views import AppointmentAssistantViewSet
 from apps.medical.reception_views import ReceptionBookingRequestViewSet
 from apps.procurement.views import PurchaseRequestViewSet
@@ -31,7 +31,7 @@ from apps.medical.order_views import MedicalOrderViewSet
 from apps.medical.record_views import MedicalRecordViewSet
 from apps.medical.tooth_views import ToothObservationViewSet
 from apps.medical.participation_views import TreatmentParticipationViewSet
-from apps.medical.role_views import MedicalRoleManagementViewSet
+from apps.medical.role_views import ReceptionDutyViewSet
 
 from apps.accounts.auth_views import LogoutView, ThrottledTokenObtainPairView, ThrottledTokenRefreshView
 from apps.accounts.csrf import auth_csrf
@@ -223,7 +223,7 @@ router.register("medical/orders", MedicalOrderViewSet, basename="medical-order")
 router.register("medical/records", MedicalRecordViewSet, basename="medical-record")
 router.register("medical/tooth-observations", ToothObservationViewSet, basename="medical-tooth-observation")
 router.register("medical/participations", TreatmentParticipationViewSet, basename="medical-participation")
-router.register("medical/role-management", MedicalRoleManagementViewSet, basename="medical-role-management")
+router.register("medical/reception-duty", ReceptionDutyViewSet, basename="medical-reception-duty")
 router.register("branches", BranchViewSet, basename="branch")
 router.register("management", ManagementViewSet, basename="management")
 router.register("businesses", BusinessViewSet, basename="business")
@@ -331,6 +331,7 @@ urlpatterns = [
     path("api/medical/documents/versions/<int:version_id>/invite-patient-sms/", PatientSmsInviteView.as_view(), name="medical-patient-sms-invite"),
     path("api/medical/documents/versions/<int:version_id>/send-patient-sms-link/", PatientSmsSendLinkView.as_view(), name="medical-patient-sms-link"),
     path("api/medical/patient-signing/<slug:action>/", PatientSmsView.as_view(), name="medical-patient-sms"),
+    path("api/medical/patient-egov/<slug:action>/", PatientEgovSigningView.as_view(), name="medical-patient-egov"),
     path("api/medical/portal/<slug:business_slug>/archive/", MedicalDocumentPortalArchiveView.as_view(), name="medical-document-portal-archive"),
     path("api/medical/portal/<slug:business_slug>/files/<uuid:public_id>/", MedicalDocumentPortalView.as_view(), name="medical-document-portal-pdf"),
     path("api/billing/businesses/<int:business_id>/orders/", merchant_orders),
@@ -498,5 +499,6 @@ urlpatterns = [
     path("api/ai/tools/<int:log_id>/execute/", AIToolExecuteView.as_view(), name="ai_tools_execute"),
     path("api/", include("apps.support.urls")),
     path("api/dental/colleague-data/", ColleagueDataView.as_view(), name="dental-colleague-data"),
+    path("api/client-payments/", include("apps.payments.visit_price_correction_api")),
     path("api/", include(router.urls)),
 ]

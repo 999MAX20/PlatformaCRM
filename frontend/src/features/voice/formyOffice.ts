@@ -27,7 +27,7 @@ type WorkspaceMetric = { label: string; value: number };
 
 export type FormyWorkspace = {
   kind: WorkspaceKind;
-  path: string;
+  path?: string;
   rows: { id: number | string; name?: string; label?: string; detail?: string; revision?: number; href?: string;
     note?: string; at?: string | null; stats?: WorkspaceMetric[] }[];
   partial?: boolean;
@@ -118,7 +118,7 @@ export async function readFormyWorkspace(kind: WorkspaceKind, { business, appoin
         if (results.some(item => item.page.results.some(row => row.branch_id !== item.branch.id))) return denied;
         const rows = results.flatMap(item => item.page.results.map(row => ({ id: row.id, name: row.material,
           note: item.branch.name, detail: `procurement.state.${row.state}` })));
-        return { office: { kind, path: routeMetadata.dashboard.path, rows: rows.slice(0, 12),
+        return { office: { kind, rows: rows.slice(0, 12),
           partial: rows.length > 12 || branches.length > 4 || results.some(item => item.page.next_id !== null) } };
       }
       case "dealsWithoutNextAction": {
@@ -139,7 +139,7 @@ export async function readFormyWorkspace(kind: WorkspaceKind, { business, appoin
           : await leadsApi.listPaginated(params, signal);
         if (page.results.some(row => Number(row.business) !== business)) return denied;
         return { office: { kind, path, partial: !!page.next, rows: page.results.map(row => ({
-          id: row.id, name: "title" in row ? row.title : `#${row.id}`, href: `${path}/${row.id}`,
+          id: row.id, name: "title" in row ? row.title : undefined, label: "voice.list.openLead", href: `${path}/${row.id}`,
         })) } };
       }
       case "templateQueue": {

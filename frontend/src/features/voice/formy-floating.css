@@ -191,8 +191,10 @@
   bottom: calc(100dvh - var(--formy-anchor-y) + 4px);
 }
 .formy-dock-content:not([hidden]) { display: contents; }
+[aria-modal="true"] .formy-drawer-mascot { display: none; }
+[aria-modal="true"] .formy-dock[data-placement="drawer"] .formy-dock-panel { transition: none; }
 .formy-dock[data-placement="drawer"] {
-  --formy-drawer-width: min(400px, 100vw);
+  --formy-drawer-width: min(400px, 100vw, var(--formy-beside-dialog, 100vw));
   --formy-drawer-top: var(--formy-drawer-safe-top, 56px);
   --formy-drawer-height: max(0px, calc(100dvh - var(--formy-drawer-top) - var(--formy-drawer-safe-bottom, 0px)));
 }
@@ -274,7 +276,41 @@
   padding: 12px;
   overflow-wrap: anywhere;
 }
+.formy-list { container-type: inline-size; overflow-wrap: anywhere; }
+.formy-visit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 8px;
+  align-items: baseline;
+  padding-block: 8px;
+  line-height: 1.4;
+}
+.formy-visit > * { min-width: 0; }
+.formy-slot, .formy-person { padding-block: 4px; text-underline-offset: 3px; }
+.formy-slot { text-decoration: underline; text-decoration-color: var(--color-platforma-border, #c5d7cd); }
+.formy-slot:hover, .formy-person:hover { text-decoration: underline; }
+.formy-visit:not(.formy-overnight) .formy-slot, .formy-slot span, .formy-status { white-space: nowrap; }
+.formy-status { justify-self: end; }
+.formy-date, .formy-person, .formy-visit-description, .formy-overnight .formy-slot { grid-column: 1 / -1; }
+.formy-overnight .formy-status { grid-column: 1 / -1; justify-self: start; }
+.formy-visit-description:empty { display: none; }
+@container (min-width: 340px) {
+  .formy-visit:not(.formy-overnight) { grid-template-columns: auto minmax(0, 1fr); }
+  .formy-visit:not(.formy-overnight) .formy-person { grid-column: 2; grid-row: 1; }
+  .formy-visit:not(.formy-overnight):has(.formy-date) .formy-person { grid-row: 2; }
+  .formy-visit:not(.formy-overnight) .formy-status { grid-column: 1; justify-self: start; }
+  .formy-visit:not(.formy-overnight) .formy-visit-description { grid-column: 2; }
+}
+@container (max-width: 242px) {
+  .formy-visit { grid-template-columns: minmax(0, 1fr); }
+  .formy-status { justify-self: start; }
+  .formy-slot span { white-space: normal; }
+}
+@media (pointer: coarse) {
+  .formy-slot, .formy-person { padding-block: 10px; }
+}
 .formy-chat-turn {
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: 4px;
   min-width: 0;

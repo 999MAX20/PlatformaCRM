@@ -5,6 +5,7 @@ from django.test import TestCase, TransactionTestCase, skipUnlessDBFeature
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
+from apps.businesses.tests_crm_scopes import grant_fixture_access, sync_fixture_role
 from apps.bots import tests_runtime_configuration as fixtures
 from apps.bots.customer_safety import set_customer_ai_state, safety_handoff
 from apps.bots.tasks import resume_answered_handoffs_task
@@ -101,7 +102,7 @@ class HandoffRecoveryTests(TestCase):
         role = BusinessRole.objects.create(business=self.business, name="Recovery operator")
         for resource, action in (("conversations", "view"), ("conversations", "update"), ("ai_assistant", "suggest")):
             RolePermission.objects.create(business_role=role, resource=resource, action=action, scope="business", is_allowed=True)
-        member = BusinessMember.objects.create(business=self.business, user=user, role="operator", business_role=role)
+        member = grant_fixture_access(BusinessMember.objects.create(business=self.business, user=user, role="operator", business_role=role))
         return user, member, role
 
     def test_revoked_membership_blocks_manual_resume(self):
@@ -119,6 +120,7 @@ class HandoffRecoveryTests(TestCase):
         self.actor, _, role = self.member()
         self.reply()
         role.permissions.filter(resource="ai_assistant").update(is_allowed=False)
+        sync_fixture_role(role)
         with self.assertRaises(PermissionDenied):
             set_customer_ai_state(conversation=self.conversation, actor=self.actor, enabled=True)
 
@@ -146,6 +148,7 @@ class HandoffRecoveryTests(TestCase):
         from rest_framework.test import APIClient
         user, _, role = self.member()
         role.permissions.filter(resource="ai_assistant").update(is_allowed=False)
+        sync_fixture_role(role)
         self.reply()
         api = APIClient()
         api.force_authenticate(user)

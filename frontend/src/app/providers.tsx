@@ -3,12 +3,49 @@ import axios from "axios";
 import { useEffect, useRef, useState } from "react";
 
 import { ActionConfirmProvider } from "../components/actions/ActionConfirmProvider";
+import { Button } from "../components/ui/Button";
 import { ConnectivityStatus } from "../components/ui/ConnectivityStatus";
+import { LoadingIndicator } from "../components/ui/LoadingIndicator";
+import { StatusNotice } from "../components/ui/StatusNotice";
 import { UndoToastProvider } from "../components/actions/UndoToastProvider";
 import { NotificationProvider } from "../components/notifications/NotificationProvider";
 import { NotificationHost } from "../components/notifications/NotificationHost";
 import { AuthProvider, useAuth } from "../features/auth/AuthProvider";
-import { I18nProvider } from "../lib/i18n";
+import { I18nProvider, prepareLanguage, translate, useI18n, type Language } from "../lib/i18n";
+
+function SessionLanguage({ children }: { children: React.ReactNode }) {
+  const { user, isAuthenticated } = useAuth();
+  const { language, setLanguage, t } = useI18n();
+  const saved = isAuthenticated ? user?.preferences?.language : undefined;
+  const target = saved === "kk" || saved === "ru" || saved === "en" ? saved : undefined;
+  // The session key resets this gate on login. A profile refresh must keep drafts mounted.
+  const [started, setStarted] = useState(!target || target === language);
+  const [failed, setFailed] = useState<Language | null>(null);
+
+  useEffect(() => {
+    if (!target || target === language) {
+      setStarted(true);
+      return;
+    }
+    if (failed === target) return;
+    let active = true;
+    void prepareLanguage(target).then(() => {
+      if (active) setLanguage(target);
+    }).catch(() => {
+      if (active) setFailed(target);
+    });
+    return () => { active = false; };
+  }, [target, language, setLanguage, failed]);
+
+  if (started || !target) return children;
+  if (failed === target) {
+    return <main className="grid min-h-dvh place-items-center px-4 py-8">
+      <StatusNotice tone="warning" title={t("errorBoundary.text")}
+        action={<Button onClick={() => window.location.reload()}>{t("errorBoundary.reload")}</Button>} />
+    </main>;
+  }
+  return <LoadingIndicator scope="page" label={translate(target, "common.loadingData")} />;
+}
 
 function SessionProviders({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuth();
@@ -71,7 +108,7 @@ function AuthenticatedProviders({ children }: { children: React.ReactNode }) {
     user?.businesses.map((business) => business.id),
     user?.memberships, user?.effective_permissions, user?.capabilities,
   ]);
-  return <SessionProviders key={scope}>{children}</SessionProviders>;
+  return <SessionLanguage key={scope}><SessionProviders>{children}</SessionProviders></SessionLanguage>;
 }
 
 export function AppProviders({ children }: { children: React.ReactNode }) {

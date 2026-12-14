@@ -5,6 +5,7 @@ import { ru } from "../src/lib/i18n/ru";
 import { kk } from "../src/lib/i18n/kk";
 import { en } from "../src/lib/i18n/en";
 import { requireIsolatedEnvironment } from "./isolated-environment.mjs";
+import { setTemplateLanguage } from "./support/template-language";
 
 requireIsolatedEnvironment();
 test.use({ actionTimeout: 15_000 });
@@ -20,6 +21,7 @@ for (const [language, t] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
     await page.locator('form button[type="submit"]').click();
     const token = (await (await authentication).json()).access as string;
     await expect(page).toHaveURL(/\/app\//);
+    await setTemplateLanguage(page, token, language);
     const command = async (path: string, data: object) => {
       const response = await page.request.post(`${process.env.E2E_API_BASE_URL}/api/medical/document-templates/${path}`, {
         headers: { Authorization: `Bearer ${token}`, "Idempotency-Key": crypto.randomUUID() }, data });

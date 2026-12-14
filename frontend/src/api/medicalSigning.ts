@@ -1,10 +1,24 @@
 import { apiClient } from "./client";
-import type { DocumentReadScope } from "./medicalDocuments";
+import type { DocumentReadScope, PatientSignature } from "./medicalDocuments";
 
 export type SigningSession = { id: string; revision: number; state: "pending" | "completed" | "cancelled";
   adapter: string; artifact_id: number; events: { revision: number; action: string; signer: string;
     position: number | null; created_at: string; actor: { id: number; name: string } | null }[] };
+export type EgovSigningAttempt = {
+  id: string;
+  artifact_id: number;
+  state: "invited" | "starting" | "pending" | "cancelling" | "signed" | "cancelled" | "expired" | "rejected";
+  expires_at: string;
+  remaining_ms: number;
+  signed_at: string | null;
+  sms_sent: boolean;
+  locked?: boolean;
+};
+export type EgovSigningState = { current: EgovSigningAttempt | null; can_start: boolean; too_large: boolean; can_send_sms: boolean };
 export type SigningState = { synthetic_enabled: boolean; can_prepare: boolean; can_start: boolean;
+  egov?: EgovSigningState | null;
+  sms?: "ready" | "phone" | "iin" | "unavailable" | null;
+  patient_signature?: PatientSignature | null;
   can_export_finalized: boolean;
   can_finalize: boolean; state_revision: number; finalize_artifact_id: number | null;
   finalization: { id: number; artifact_id: number; created_at: string; actor: { id: number; name: string } } | null;
@@ -13,6 +27,12 @@ export type SigningState = { synthetic_enabled: boolean; can_prepare: boolean; c
   prerequisites: { ready: boolean; blockers: string[]; signers: string[] }; current: SigningSession | null; history: SigningSession[] };
 const root = (id: number) => `/api/medical/documents/versions/${id}/`;
 export const medicalSigningApi = {
+  inviteEgov: async (id: number, payload: DocumentReadScope & { artifact_id: number }, key: string) =>
+    (await apiClient.post<{ id: string; link: string }>(root(id) + "egov-invite/", payload, { headers: { "Idempotency-Key": key } })).data,
+  egovInviteAction: async (id: number, action: "revoke" | "send" | "refresh", payload: DocumentReadScope & {
+    session_id: string; personally_verified?: boolean;
+  }) =>
+    apiClient.post(root(id) + `egov-${action}/`, payload),
   invitePatient: async (id: number, payload: { business_id: number; patient_id: number; appointment_id?: number; participation_id?: number;
     session_id: string; expected_revision: number; personally_verified: boolean }) =>
     (await apiClient.post<{ token: string; message: string }>(root(id) + "invite-patient-sms/", payload)).data,

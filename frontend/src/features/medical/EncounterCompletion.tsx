@@ -12,7 +12,11 @@ import { useI18n } from "../../lib/i18n";
 import { useAuth } from "../auth/AuthProvider";
 import { medicalRoleDenied } from "./roles/useMedicalRolePage";
 
-export function EncounterCompletion({ context, onBack, onCompleted, onDenied, closeControl, onOpenDocuments }: {
+import { hasPermission } from "../../lib/permissions";
+import { CompletionCheck, type CompletionDraft } from "../dentalWorkspace/CompletionCheck";
+
+export function EncounterCompletion({ context, onBack, onCompleted, onDenied, closeControl, onOpenDocuments, draft }: {
+  draft?: CompletionDraft;
   onOpenDocuments?: (target: boolean | number) => void;
   closeControl?: Ref<{ close: () => void }>;
   context: AppointmentClinicalContext; onBack: (field?: ClinicalField) => void; onCompleted: (versionId: number) => void; onDenied: (cause: unknown) => void;
@@ -58,7 +62,9 @@ export function EncounterCompletion({ context, onBack, onCompleted, onDenied, cl
   }, [context, attempt, onDenied]);
   async function complete(event: React.FormEvent) {
     event.preventDefault();
-    if (!value?.ready || form058.isPending || busy.current || conflict) return;
+    if (!value?.ready || form058.isPending || busy.current || conflict || !context.actions.complete ||
+      (draft && (draft.dirty || draft.saving || draft.conflict || draft.revision !== value.revision)) ||
+      (value.early && !reason.trim())) return;
     const payload = { business_id: context.business_id, patient_id: context.patient.id,
       expected_revision: value.revision, expected_appointment_updated_at: value.appointment_updated_at, reason };
     const fingerprint = JSON.stringify(payload);
@@ -75,6 +81,35 @@ export function EncounterCompletion({ context, onBack, onCompleted, onDenied, cl
       }
     } finally { busy.current = false; if (!signal.aborted) setPending(false); }
   }
+  if (draft) return <CompletionCheck context={context} draft={draft} value={value} pending={pending}
+    conflict={conflict} printPending={form058.isPending} openDocument={onOpenDocuments}
+    error={error ? orthodonticConflict ? t("medical.form057Ortho.enrollConflict")
+      : conflict ? t("medical.clinical.conflict") : getApiErrorMessage(error) : undefined}
+    onBack={onBack} complete={complete} reason={reason} setReason={setReason}
+    refresh={() => { setValue(null); setAttempt(n => n + 1); }}
+    printCheck={value && !medicalRoleDenied(form058.error) && (form058.isPending || form058.isError || !form058.data.ready) ?
+      (guard, refresh) => <details className="print-gaps"><summary className="hint">{t(form058.isPending || form058.isError ? "dental.page.print058" : "dental.page.printGaps")}</summary>
+        {form058.isPending ? <p role="status">{t("common.loading")}</p> :
+          form058.isError ? <p>{t("medical.form058.completionUnavailable")}</p> : <>
+          <p className="hint">{t("dental.page.finishNotice")}</p>
+          {form058OnlyMissing.map(key => {
+            const [group, field] = key.split(".");
+            const clinical = group === "clinical" ? clinicalFields.find(name => name === field) : undefined;
+            const other = group === "patient" && patientFieldLabels.get(field);
+            const label = clinical ? t(`medical.clinical.${clinical}`) : other ? t(other) :
+              t(field === "doctor" ? "medical.form058.authorMissing" : "medical.form058.recordMissing");
+            const canProfile = other && hasPermission(user, business_id, "clients") &&
+              user?.capabilities?.[String(business_id)]?.medical_workspace?.patient_data;
+            return clinical || canProfile ? <button className="act link" key={key} type="button"
+              disabled={pending || draft.saving} onClick={() => guard(() => {
+                onBack(clinical);
+                if (other) navigate("/app/patients/" + patient.client_id + "/patient-data?v=" + appointment.id +
+                  "&via=visit&from058=visit&branch=" + appointment.branch_id + "#patient-field-" + field);
+              })}>{label}</button> : <small key={key}>{label}</small>;
+          })}
+        </>}
+        {refresh}
+      </details> : undefined} />
   return <section className="min-w-0 space-y-4" data-testid="encounter-completion">
     {!closeControl && <h2 ref={heading} tabIndex={-1} className="text-base font-semibold">{t("medical.completion.title")}</h2>}
     {error ? <ErrorState inFlow error={error} message={orthodonticConflict ? t("medical.form057Ortho.enrollConflict")

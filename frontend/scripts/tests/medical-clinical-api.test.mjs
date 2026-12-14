@@ -3,6 +3,7 @@ import fs from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
+import { isAxiosError } from "axios";
 
 function load(apiClient) {
   const exports = {};
@@ -11,6 +12,7 @@ function load(apiClient) {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   });
   vm.runInNewContext(outputText, { exports, require: (name) => {
+    if (name === "axios") return { isAxiosError };
     assert.equal(name, "./client");
     return { apiClient };
   } });
@@ -63,7 +65,7 @@ test("clinical writes retain exact payload, key and signal for caller-controlled
 test("appointment context preserves server patient identity and action flags without caching", async () => {
   const calls = [];
   const result = { business_id: 2, patient: { id: 79, client_id: 7 }, active_record: null,
-    encounter: null, actions: { create_record: false, open_encounter: false, save_draft: false } };
+    encounter: null, actions: { create_record: false, open_encounter: false, save_draft: false, complete: false } };
   const api = load({ get: async (...args) => { calls.push(args); return { data: result }; } });
   const scope = { business_id: 2, appointment_id: 11 };
   const signal = new AbortController().signal;

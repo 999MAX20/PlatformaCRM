@@ -8,9 +8,9 @@ import { ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { useI18n } from "../../lib/i18n";
 import { formatDateTime } from "../../lib/format";
 
-export function PaymentEntityPicker({ businessId, kind, clientId, value, onChange, error, showSelectedId, completedOnly }: {
+export function PaymentEntityPicker({ businessId, kind, clientId, value, onChange, error, showSelectedId, completedOnly, excludeId }: {
   businessId: number; kind: PaymentOptionKind; clientId?: number;
-  value: PaymentOption | null; onChange: (value: PaymentOption) => void; error?: string; showSelectedId?: boolean; completedOnly?: boolean;
+  value: PaymentOption | null; onChange: (value: PaymentOption) => void; error?: string; showSelectedId?: boolean; completedOnly?: boolean; excludeId?: number;
 }) {
   const { t } = useI18n();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -28,6 +28,7 @@ export function PaymentEntityPicker({ businessId, kind, clientId, value, onChang
     enabled: open,
   });
   const label = t(`payments.${kind}`);
+  const visibleOptions = options.data?.results.filter(option => option.id !== excludeId);
   const selectionLabel = value?.label || t("common.select");
   const selected = value && showSelectedId ? `${selectionLabel} · #${value.id}` : selectionLabel;
   return <div className="space-y-2">
@@ -42,9 +43,9 @@ export function PaymentEntityPicker({ businessId, kind, clientId, value, onChang
       <Input autoFocus label={`${t("common.search")}: ${label}`} value={search} maxLength={200} onChange={(e) => setSearch(e.target.value)} />
       {options.isLoading && <LoadingState />}
       {options.error && <ErrorState error={options.error} message={getApiErrorMessage(options.error)} action={<Button type="button" variant="secondary" onClick={() => void options.refetch()}>{t("common.retry")}</Button>} />}
-      {!options.isFetching && options.data?.count === 0 && <p role="status">{t("payments.noMatches")}</p>}
+      {!options.isFetching && visibleOptions?.length === 0 && <p role="status">{t("payments.noMatches")}</p>}
       <ul aria-label={label} className="space-y-1">
-        {options.data?.results.map((option) => <li key={option.id}>
+        {visibleOptions?.map((option) => <li key={option.id}>
           <Button type="button" variant="ghost" className="w-full justify-start whitespace-normal text-left"
             onClick={() => { onChange(option); setOpen(false); trigger.current?.focus(); }}>
             {option.label} · #{option.id}{option.occurred_at ? ` · ${formatDateTime(option.occurred_at)}` : ""}

@@ -17,6 +17,7 @@ from .tests_patient_services import key
 
 @override_settings(MEDICAL_DATA_KEYS={"test": key(7)}, MEDICAL_DATA_ACTIVE_KEY_ID="test",
     MEDICAL_IDENTITY_INDEX_KEY=key(8), USE_S3=False, MEDICAL_SYNTHETIC_SIGNING_ENABLED=True,
+    MEDICAL_SYNTHETIC_SIGNING_BUSINESS_ID=0, MEDICAL_EGOV_PILOT_BUSINESS_ID=0, MEDICAL_SMSC_API_KEY="",
     MEDICAL_SYNTHETIC_ISSUANCE_ENABLED=True, MEDICAL_PATIENT_SMS_PILOT_ENABLED=True, ENVIRONMENT="test",
     FRONTEND_URL="https://crm.example.test")
 class PatientSmsSigningTests(TestCase):
@@ -58,16 +59,41 @@ class PatientSmsSigningTests(TestCase):
         self.assertEqual(response.status_code, 201, response.data)
         self.token = response.data["token"]
         self.message = response.data["message"]
-        self.public = APIClient(enforce_csrf_checks=True)
+        self.public = APIClient(enforce_csrf_checks=True, REMOTE_ADDR="192.0.2.15")
         self.csrf = self.public.get("/api/auth/csrf/").json()["csrf_token"]
 
     def patient_post(self, action, **extra):
         return self.public.post(f"/api/medical/patient-signing/{action}/", {"token": self.token, "iin": self.iin} | extra,
             format="json", HTTP_X_CSRFTOKEN=self.csrf)
 
+    def assert_patient_status(self, expected, *, signed=False):
+        access = {k: self.scope[k] for k in ("business_id", "patient_id", "appointment_id")}
+        page = self.staff.get("/api/medical/documents/", access)
+        self.assertEqual(page.status_code, 200, page.data)
+        row = next(r for r in page.data["results"] if r["version_id"] == self.version.pk)
+        self.assertIsNone(row["egov_state"])
+        self.assertTrue(page.data["sms_enabled"])
+        signature = row["patient_signature"]
+        self.assertEqual(set(signature), {"state", "method", "signed_at"})
+        self.assertEqual((signature["method"], signature["state"]), ("sms", expected))
+        self.assertEqual(bool(signature["signed_at"]), signed)
+        version = self.staff.get(self.root, access)
+        self.assertEqual(version.status_code, 200, version.data)
+        self.assertEqual(version.data["patient_signature"], signature)
+        for path, payload in (("registry-list", {"query": str(self.version.document_id)}),
+                              ("registry-match", {"document_id": self.version.document_id, "version_id": self.version.pk})):
+            response = self.staff.post(f"/api/medical/documents/{path}/",
+                                       {"business_id": self.business.pk, **payload}, format="json")
+            self.assertEqual(response.status_code, 200, response.data)
+            match = response.data["results"][0] if path == "registry-list" else response.data["result"]
+            self.assertEqual(match["version_id"], self.version.pk)
+            self.assertEqual(match["patient_signature"], signature)
+            self.assertNotIn(self.token, str(match))
+
     @patch("apps.integrations.providers.smsc.send_consent_code")
     def test_sms_confirmation_to_protected_exact_pdf(self, deliver):
         self.begin()
+        self.assert_patient_status("invited")
         with self.assertRaises(InvalidTransition):
             self.finalize()
         denial = self.staff.post(self.root + "advance-signing/", self.scope | {"action": "sign"}, format="json",
@@ -78,7 +104,10 @@ class PatientSmsSigningTests(TestCase):
             self.assertEqual(invalid.status_code, 400)
             self.assertNotIn(self.iin, str(invalid.data))
         deliver.assert_not_called()
-        self.assertEqual(self.patient_post("status").data["iin_masked"], "001*******55")
+        identified = self.patient_post("status").data
+        self.assertEqual(identified["iin_masked"], "001*******55")
+        self.assertEqual(identified["clinic"], self.business.name)
+        self.assertFalse(identified["requested"])
         self.assertEqual(self.patient_post("request-code").status_code, 204)
         phone, code = deliver.call_args.args
         self.assertEqual(phone, "77015550101")
@@ -88,6 +117,7 @@ class PatientSmsSigningTests(TestCase):
         preview = self.patient_post("preview")
         self.assertEqual(preview.status_code, 200)
         self.assertEqual(self.patient_post("download").content, preview.content)
+        self.assert_patient_status("pending")
         confirmation = self.patient_post("confirm", code=code)
         self.assertEqual(confirmation.status_code, 200)
         self.assertIsNotNone(confirmation.data["signed_at"])
@@ -96,7 +126,9 @@ class PatientSmsSigningTests(TestCase):
         self.assertIsNone(event.actor_id)
         self.assertEqual(event.signer, "patient_or_representative")
         self.assertEqual(MedicalPatientSigningInvite.objects.get().code_hash, "")
+        self.assert_patient_status("signed", signed=True)
         finalized, _ = self.finalize()
+        self.assert_patient_status("signed", signed=True)
         self.assertEqual(finalized.artifact_id, self.artifact.pk)
         self.assertEqual(self.patient_post("status").data["signed_at"], confirmation.data["signed_at"])
         self.assertEqual(self.patient_post("preview").content, preview.content)
@@ -122,6 +154,7 @@ class PatientSmsSigningTests(TestCase):
         self.assertEqual(self.patient_post("confirm", code=code).status_code, 400)
         self.patient.client.phone = "+77015550102"
         self.patient.client.save(update_fields=["phone"])
+        self.assert_patient_status("invalidated")
         self.assertEqual(self.patient_post("request-code").status_code, 403)
         self.assertEqual(self.patient_post("download").status_code, 403)
         deliver.assert_called_once()
@@ -149,10 +182,71 @@ class PatientSmsSigningTests(TestCase):
         self.assertEqual(deliver.call_count, 2)
         deliver.assert_called_with("77015550101", url)
 
+    @patch("apps.integrations.providers.smsc.send_consent_code")
+    def test_delivery_failure_resend_and_restore_never_expose_or_reactivate_a_code(self, deliver):
+        self.begin()
+        self.assertEqual(self.patient_post("preview").status_code, 200)
+        deliver.side_effect = SmsUnavailable()
+        self.assertEqual(self.patient_post("request-code").status_code, 503)
+        failed = deliver.call_args.args[1]
+        status = self.patient_post("status").data
+        self.assertEqual(status["sends_left"], 2)
+        self.assertTrue(status["requested"])
+        self.assertIsNotNone(status["retry_at"])
+        self.assertIsNone(status["code_expires_at"])
+        self.assertEqual(self.patient_post("confirm", code=failed).status_code, 400)
+        self.assertEqual(MedicalPatientSigningInvite.objects.get().failures, 0)
+        deliver.side_effect = None
+        with patch("apps.medical.patient_sms_signing.secrets.randbelow", side_effect=[12, 345]):
+            for remaining in (1, 0):
+                MedicalPatientSigningInvite.objects.update(sent_at=timezone.now() - timedelta(seconds=61))
+                self.assertEqual(self.patient_post("request-code").status_code, 204)
+                restored = self.patient_post("status").data
+                self.assertEqual(restored["sends_left"], remaining)
+                self.assertGreater(restored["code_expires_at"], restored["server_time"])
+                self.assertNotIn("code", restored)
+                self.assertNotIn("code_hash", restored)
+        self.assertEqual(self.patient_post("request-code").status_code, 429)
+        self.assertEqual(self.patient_post("confirm", code="000012").status_code, 400)
+        self.assertEqual(self.patient_post("confirm", code="000345").status_code, 200)
+        self.assertEqual(deliver.call_count, 3)
+        self.assertIsNone(self.patient_post("status").data["code_expires_at"])
+
+    @patch("apps.integrations.providers.smsc.send_consent_code")
+    def test_cancel_during_delivery_does_not_arm_code(self, deliver):
+        self.begin()
+        self.assertEqual(self.patient_post("preview").status_code, 200)
+
+        def cancel(*_):
+            result = self.staff.post(self.root + "advance-signing/", self.scope | {"action": "cancel"},
+                                     format="json", HTTP_IDEMPOTENCY_KEY="cancel-during-delivery")
+            self.assertEqual(result.status_code, 200, result.data)
+
+        deliver.side_effect = cancel
+        self.assertEqual(self.patient_post("request-code").status_code, 409)
+        self.assertEqual(MedicalPatientSigningInvite.objects.get().code_hash, "")
+        self.assert_patient_status("cancelled")
+        self.assertEqual(self.patient_post("confirm", code=deliver.call_args.args[1]).status_code, 403)
+
+    def test_public_rate_limit_is_separate_from_link_failures(self):
+        from rest_framework.throttling import ScopedRateThrottle
+        self.begin()
+        with patch.dict(ScopedRateThrottle.THROTTLE_RATES, {"medical_patient_sms": "1/min"}):
+            self.public.defaults["REMOTE_ADDR"] = "192.0.2.45"
+            self.assertEqual(self.patient_post("status").status_code, 200)
+            self.assertEqual(self.patient_post("status").status_code, 429)
+            self.assertEqual(MedicalPatientSigningInvite.objects.get().failures, 0)
+
     def test_invalid_iin_attempt_limit_and_link_expiry(self):
         self.begin()
         for _ in range(5):
             self.assertEqual(self.patient_post("status", iin="000000000000").status_code, 400)
         self.assertEqual(self.patient_post("preview").status_code, 429)
+        self.assert_patient_status("locked")
+        with patch("apps.integrations.providers.smsc.send_document_link") as send:
+            result = self.staff.post(self.root + "send-patient-sms-link/", {"token": self.token}, format="json")
+            self.assertEqual(result.status_code, 403)
+            send.assert_not_called()
         MedicalPatientSigningInvite.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
+        self.assert_patient_status("expired")
         self.assertEqual(self.patient_post("download").status_code, 403)

@@ -2,6 +2,7 @@ from unittest.mock import patch
 
 from django.test import TestCase, override_settings
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business, RolePermission
 from apps.clients.models import Client
 from . import tests_document_api as fixtures
@@ -65,6 +66,7 @@ class DocumentPreviewAPITests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         RolePermission.objects.filter(business_role=self.assignment.business_role,
             resource="medical_documents", action="update").update(is_allowed=False)
+        import_employee_fixtures()
         self.assertEqual(self.preview().status_code, 200)
         self.assertEqual(self.preview(document_id=created["id"]).status_code, 403)
 
@@ -87,6 +89,7 @@ class DocumentPreviewAPITests(TestCase):
         self.assertEqual(self.preview().status_code, 403)
         self.api.force_authenticate(self.doctor)
         self.assignment.branches.clear()
+        import_employee_fixtures()
         self.assertEqual(self.preview().status_code, 403)
         self.api.force_authenticate(None)
         self.assertIn(self.preview().status_code, (401, 403))

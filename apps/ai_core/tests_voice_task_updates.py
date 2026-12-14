@@ -153,11 +153,42 @@ class VoiceTaskUpdateTests(TestCase):
         self.task.refresh_from_db()
         self.assertEqual(self.task.title, "Call supplier")
 
-    def test_description_only_retains_direct_submission(self):
+    def test_description_requires_exact_consent_even_in_direct_mode(self):
+        from apps.ai_core.models import ApprovalRequest
         turn = self.prepare({"description": "Add supplier email"})
-        self.assertEqual(turn.status, "completed", turn.error_code)
+        self.assertEqual(turn.status, "awaiting_confirmation", turn.error_code)
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.description, "")
+        self.assertFalse(ApprovalRequest.objects.exists())
+        self.confirm(turn)
+        self.confirm(turn)
         self.task.refresh_from_db()
         self.assertEqual(self.task.description, "Add supplier email")
+        self.assertEqual(ApprovalRequest.objects.count(), 1)
+
+    def test_explicit_refusal_and_example_block_a_bad_plan(self):
+        from apps.ai_core.models import ApprovalRequest
+        turn = self.prepare({"description": "Просит связаться вечером"},
+                            message="Не меняй описание этой задачи. Только предложи текст «Просит связаться вечером»")
+        self.assertEqual(turn.status, "completed", turn.error_code)
+        self.assertIn("Изменений нет", turn.response)
+        self.assertIn("Просит связаться вечером", turn.response)
+        self.assertFalse(turn.tool_calls.exists())
+        self.assertFalse(ApprovalRequest.objects.exists())
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.description, "")
+
+    def test_proposal_revalidates_scope_even_for_old_turns(self):
+        from apps.ai_core.voice_policy import validate_voice_proposal
+        context = {"origin": "voice"}
+        payload = {"entity": "tasks", "values": {"due_at": None}}
+        message = "Не меняй название, только перенеси срок на завтра"
+        validate_voice_proposal(context, "crm_update", payload, message=message)
+        with self.assertRaises(PermissionDenied):
+            validate_voice_proposal(context, "crm_update", {**payload, "values": {"title": "Wrong"}}, message=message)
+        for phrase in ("Не меняй описание", "Тек мәтінді ұсын", "Сипаттамасын өзгертпе", "Don't edit this task"):
+            with self.subTest(phrase=phrase), self.assertRaises(PermissionDenied):
+                validate_voice_proposal(context, "crm_update", payload, message=phrase)
 
     def test_protected_and_unrelated_fields_remain_unavailable(self):
         from apps.ai_core.voice_policy import validate_voice_proposal

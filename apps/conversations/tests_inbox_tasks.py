@@ -2,6 +2,7 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.businesses.tests_crm_scopes import sync_fixture_role
 from apps.accounts.models import User
 from apps.activities.models import ActivityEvent
 from apps.activities.taxonomy import ActivityEvents
@@ -206,6 +207,7 @@ class InboxCreateTaskTests(TestCase):
             business_role=inbox_viewer_role,
             role=BusinessMember.Roles.STAFF,
         )
+        sync_fixture_role(inbox_viewer_role)
         self.api.force_authenticate(self.staff)
         before = self._side_effect_counts()
 

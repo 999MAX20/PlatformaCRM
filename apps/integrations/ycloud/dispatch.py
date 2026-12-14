@@ -34,9 +34,10 @@ def send_text(channel, recipient_id, text, payload):
                 conversation__channel="whatsapp", conversation__external_user_id=recipient_id, direction="outbound")
             if message.text != text or message.status != BotMessage.Statuses.DELIVERING:
                 raise client.YCloudError("message_changed")
-            if binding.onboarding_type == YCloudConnection.OnboardingTypes.APP and message.sender_type in {"bot", "ai"}:
+            if message.sender_type in {"bot", "ai"}:
                 from apps.bots.lifecycle import conversation_ai_block_reason
-                if conversation_ai_block_reason(message.conversation):
+                from apps.bots.outbound_delivery import staff_replied_since_request
+                if staff_replied_since_request(message) or conversation_ai_block_reason(message.conversation):
                     raise client.YCloudError("staff_takeover")
             if message.sender_type == BotMessage.SenderTypes.MANAGER:
                 from django.contrib.auth import get_user_model

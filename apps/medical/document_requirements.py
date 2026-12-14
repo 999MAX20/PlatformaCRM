@@ -16,6 +16,9 @@ def snapshot_required_fields(snapshot):
     started_at = parse_datetime(snapshot["encounter_source"]["started_at"])
     fields = []
     for field in rules["rule"]["required_fields"]:
+        if field in snapshot.get("visit_presence", {}):
+            fields.append({"field": field, "present": snapshot["visit_presence"][field]})
+            continue
         rendered = render_document_text("{{" + field + "}}", context, started_at=started_at)
         fields.append({"field": field, "present": bool(rendered["document_text"].strip())
             and not rendered["missing_fields"] and not rendered["unknown_fields"]})

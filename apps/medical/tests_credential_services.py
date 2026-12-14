@@ -4,6 +4,7 @@ from django.db import DatabaseError, IntegrityError, transaction
 from django.test import TestCase, override_settings
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business, RolePermission
 from apps.core.domain_errors import InvalidTransition
 from apps.core.idempotency import CRMCommandConflict
@@ -57,10 +58,11 @@ class CredentialServiceTests(TestCase):
         with self.assertRaises(NotFound):
             self.read(actor=self.head, member_id=self.member.pk, version_id=clinic.pk)
 
-    def test_owner_and_doctor_cannot_confirm_even_with_approve_rule(self):
+    def test_ungranted_employee_and_doctor_cannot_confirm_even_with_approve_rule(self):
         RolePermission.objects.create(business_role=self.role, resource="medical_documents", action="approve",
                                       scope="business", is_allowed=True)
-        for actor in (self.owner, self.doctor):
+        import_employee_fixtures()
+        for actor in (ungranted_employee(self.business), self.doctor):
             with self.assertRaises(PermissionDenied):
                 self.confirm(actor=actor)
         self.assertFalse(MedicalCredentialRevision.objects.exists())
@@ -70,9 +72,11 @@ class CredentialServiceTests(TestCase):
         permission = RolePermission.objects.get(business_role=self.head_role, resource="medical_documents", action="approve")
         for change in ({"is_allowed": False}, {"is_allowed": True, "scope": "own"}):
             RolePermission.objects.filter(pk=permission.pk).update(**change)
+            import_employee_fixtures()
             with self.assertRaises(PermissionDenied):
                 self.confirm()
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="view").update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.read()
 

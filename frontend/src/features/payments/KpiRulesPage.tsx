@@ -1,5 +1,7 @@
+import { FinanceScreen, FinanceSearch, FiltersDialog, Records } from "../analytics/finance/FinancePanels";
+import { FinanceBranch } from "../analytics/finance/FinanceControls";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router";
 
 import { normalizeAppError } from "../../api/appError";
@@ -7,9 +9,7 @@ import { branchesApi } from "../../api/branches";
 import type { KpiBasis } from "../../api/kpiPreview";
 import { kpiRulesApi, type KpiDraftContents, type KpiDraftFilters, type KpiRuleDraft } from "../../api/kpiRules";
 import { teamApi } from "../../api/team";
-import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
-import { Surface } from "../../components/ui/Card";
 import { isCalendarDate } from "../../components/ui/DateRangePicker";
 import { Input } from "../../components/ui/Input";
 import { Modal } from "../../components/ui/Modal";
@@ -37,8 +37,7 @@ export default function KpiRulesPage() {
 }
 
 function RulesWorkspace({ business, user }: { business: Business; user: Id }) {
-  const { t } = useI18n();
-  const { setPageHeader } = usePageHeader();
+  const { t, language } = useI18n();
   const [editor, setEditor] = useState<KpiRuleDraft | "new" | null>(null);
   const [history, setHistory] = useState<KpiRuleDraft | null>(null);
   const [overlap, setOverlap] = useState<KpiRuleDraft | null>(null);
@@ -62,47 +61,50 @@ function RulesWorkspace({ business, user }: { business: Business; user: Id }) {
     queryFn: () => teamApi.allMembers(business.id),
     enabled: query.isSuccess || Boolean(filters.performer), retry: false, gcTime: 0,
   });
-  function updateFilter<K extends keyof KpiDraftFilters>(field: K, value: KpiDraftFilters[K]) {
-    setFilters({ ...filters, [field]: value });
+  const [draftFilters, setDraftFilters] = useState(filters);
+  const [search, setSearch] = useState("");
+  const entries = query.data?.items.filter(item => [item.name, item.performer_name, item.branch_name]
+    .join(" ").toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())) ?? [];
+  function apply(next: KpiDraftFilters) {
+    setFilters(next);
     setCursors([undefined]);
     downloads.reset();
   }
-  useEffect(() => {
-    setPageHeader({ title: t("kpiRules.title") });
-    return () => setPageHeader(null);
-  }, [setPageHeader, t]);
-  return <section className="min-w-0 space-y-4" data-testid="kpi-rule-drafts">
-    <h1 className="text-xl font-semibold lg:sr-only">{t("kpiRules.title")}</h1>
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <Link className={linkStyle} to="/app/finance/kpi-preview">{t("kpiPreview.title")}</Link>
-      <div className="flex flex-wrap items-center gap-2">
+  function updateFilter<K extends keyof KpiDraftFilters>(field: K, value: KpiDraftFilters[K]) {
+    setDraftFilters(current => ({ ...current, [field]: value }));
+  }
+  return <FinanceScreen title={t("fin.rules")} testId="kpi-rule-drafts" busy={query.isFetching} actions={<>
         {exportState?.state === "ready" && <Button variant="secondary" isLoading={downloads.isPending}
           disabled={query.isFetching || changed} onClick={() => downloads.mutate(exportState.revision)}>
           {t("analyticsWorkspace.download")}
         </Button>}
         {query.isSuccess && <Button onClick={() => setEditor("new")}>{t("kpiRules.create")}</Button>}
-      </div>
+  </>}>
+    <div className="fin-info"><p>{t("kpiRules.scope")}</p>
+      <Link className={linkStyle} to="/app/finance/kpi-preview">{t("kpiPreview.title")}</Link>
     </div>
-    <p className="text-sm text-platforma-subtle">{t("kpiRules.scope")}</p>
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <Select label={t("kpiPreview.basis")} value={filters.basis ?? ""} disabled={downloads.isPending}
+    <section className="fin-group">
+      <div className="fin-bar"><h2>{t("fin.drafts")}</h2><div className="fin-tools">
+        <FinanceSearch label={t("fin.pageFind")} value={search} onChange={setSearch} />
+        <FinanceBranch branches={branches.data ?? []} value={filters.branch?.toString()} disabled={!branches.data || downloads.isPending}
+          onApply={value => apply({ ...filters, branch: Number(value) || undefined })} />
+        <FiltersDialog applied={!!(filters.basis || filters.effective_on || filters.performer)} busy={downloads.isPending}
+          onOpen={() => setDraftFilters(filters)} onApply={() => apply(draftFilters)} onReset={() => apply({})}>
+      <Select label={t("kpiPreview.basis")} value={draftFilters.basis ?? ""} disabled={downloads.isPending}
         options={[{value: "", label: t("common.all")}, ...bases.map(value => ({value, label: t(`kpiPreview.${value}`)}))]}
         onChange={event => updateFilter("basis", (event.target.value || undefined) as KpiBasis | undefined)} />
-      <Input type="date" label={t("kpiRules.effectiveDate")} value={filters.effective_on ?? ""} disabled={downloads.isPending}
+      <Input type="date" label={t("kpiRules.effectiveDate")} value={draftFilters.effective_on ?? ""} disabled={downloads.isPending}
         onChange={event => {
           const value = event.target.value;
           if (!value || isCalendarDate(value)) updateFilter("effective_on", value || undefined);
         }} />
-      <Select label={t("financeReconciliation.branch")} value={filters.branch ?? ""}
-        disabled={downloads.isPending || !branches.data}
-        options={[{value: "", label: t("common.all")}, ...(branches.data ?? []).map(branch => ({value: branch.id, label: branch.name}))]}
-        onChange={event => updateFilter("branch", event.target.value ? Number(event.target.value) : undefined)} />
-      <Select label={t("kpiPreview.performer")} value={filters.performer ?? ""}
+      <Select label={t("kpiPreview.performer")} value={draftFilters.performer ?? ""}
         disabled={downloads.isPending || !members.data}
         options={[{value: "", label: t("common.all")}, ...(members.data ?? []).map(member => ({
           value: member.id, label: member.user.full_name ? `${member.user.full_name} · № ${member.id}` : `№ ${member.id}`,
         }))]} onChange={event => updateFilter("performer", event.target.value ? Number(event.target.value) : undefined)} />
-    </div>
+        </FiltersDialog>
+      </div></div>
     {branches.error && <ErrorState inFlow error={branches.error} onReadRetry={() => branches.refetch()} />}
     {members.error && <ErrorState inFlow error={members.error} onReadRetry={() => members.refetch()} />}
     {exportState?.state === "too_many" && <StatusNotice tone="info" title={t("financeAccounts.exportLimit", { limit: exportState.limit })} />}
@@ -111,29 +113,38 @@ function RulesWorkspace({ business, user }: { business: Business; user: Id }) {
         void query.refetch().then(result => { if (!result.error) downloads.reset(); });
       }}>{t("common.retry")}</Button>} /> : <ErrorState inFlow error={downloads.error} />)}
     {query.isPending ? <LoadingState /> : query.error ? <ErrorState error={query.error} onReadRetry={() => query.refetch()} /> :
-      query.data.items.length === 0 ? <EmptyState title={t("kpiRules.empty")} /> :
-      <ul className="space-y-3">{query.data.items.map(draft => <li key={draft.rule}>
-        <Surface padding="md" className="space-y-3">
-          <h2 className="break-words font-semibold">{draft.name}</h2>
-          <DraftTerms draft={draft} />
-          <div className="flex flex-wrap items-center gap-3">
+      !entries.length ? <EmptyState title={t(search.trim() ? "common.noResults" : "kpiRules.empty")} /> :
+      <Records rows={entries} label={t("fin.drafts")} rowKey={row => row.rule} columns={[
+        { title: t("kpiRules.name"), cell: row => <div><strong>{row.name}</strong>
+          <p className="fin-caption-line">{row.performer ? (row.performer_name || "") + " · № " + row.performer : t("kpiRules.allPerformers")}</p></div> },
+        { title: t("kpiPreview.basis"), cell: row => <div>{t(`kpiPreview.${row.basis}`)}
+          <p className="fin-caption-line">{row.branch_name || t("branches.all")}</p></div> },
+        { title: t("fin.conditions"), cell: row => <div>{formatDate(row.starts_on, "UTC", language)} – {row.ends_on ? formatDate(row.ends_on, "UTC", language) : t("kpiRules.noEnd")}
+          <p className="fin-caption-line">{row.reason}</p></div> },
+        { title: t("kpiPreview.rate"), numeric: true, cell: row => new Intl.NumberFormat(language).format(Number(row.rate)) + " %" },
+        { title: t("fin.version"), cell: row => <button className="fin-ctrl" onClick={() => setHistory(row)}>{t("kpiRules.version", { number: row.version })}</button> },
+        { title: t("fin.actions"), width: "21%", cell: draft => <div>
+          <DraftAccrualLink draft={draft} />
+          <details><summary className="fin-ctrl">{t("fin.more")}</summary>
+            <div className="fin-tools">
             <Button variant="secondary" onClick={() => setEditor(draft)}>{t("kpiRules.newVersion")}</Button>
             <Button variant="ghost" onClick={() => setHistory(draft)}>{t("kpiRules.history")}</Button>
             <Button variant="ghost" onClick={() => setOverlap(draft)}>{t("kpiRules.checkOverlap")}</Button>
             <Link to="/app/finance/kpi-preview" state={{ basis: draft.basis, rate: draft.rate }} className={linkStyle}>
               {t("kpiRules.preview")}
             </Link>
-            <DraftAccrualLink draft={draft} />
-          </div>
-        </Surface>
-      </li>)}</ul>}
+            </div>
+          </details>
+        </div> },
+      ]} />}
     <CursorControls cursors={cursors} next={query.data?.next}
       update={setCursors} />
+    </section>
     {editor && <DraftEditor business={business} user={user} draft={editor === "new" ? null : editor}
       onClose={() => setEditor(null)} />}
     {history && <DraftHistory draft={history} business={business.id} user={user} onClose={() => setHistory(null)} />}
     {overlap && <DraftOverlaps draft={overlap} business={business.id} user={user} onClose={() => setOverlap(null)} />}
-  </section>;
+  </FinanceScreen>;
 }
 
 function CursorControls({ cursors, next, update }: {
@@ -157,7 +168,7 @@ function DraftTerms({ draft }: { draft: KpiRuleDraft }) {
     <p>{t("kpiRules.version", { number: draft.version })} · {t(`kpiPreview.${draft.basis}`)} · {
       new Intl.NumberFormat(language).format(Number(draft.rate))} %</p>
     <p>{date(draft.starts_on)} – {draft.ends_on ? date(draft.ends_on) : t("kpiRules.noEnd")}</p>
-    <p>{draft.branch_name || t("branches.all")} · {draft.performer_name || t("kpiRules.allPerformers")}</p>
+    <p>{draft.branch_name || t("branches.all")} · {draft.performer ? (draft.performer_name || "") + " · № " + draft.performer : t("kpiRules.allPerformers")}</p>
     <p>{draft.reason}</p>
   </div>;
 }

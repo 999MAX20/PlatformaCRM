@@ -1,7 +1,7 @@
 """Read confirmed financial facts without mixing cash and accrual totals."""
 from django.db.models import Case, F, Q, When
 
-from apps.analytics.manual_finance import ACCRUAL_KINDS, ACCRUAL_REVERSAL
+from apps.analytics.manual_finance import ACCRUAL_KINDS, ACCRUAL_REDUCTIONS, ACCRUAL_REVERSAL
 from .models import FinancialEvent
 from .posted_facts import posted_facts_until
 
@@ -16,10 +16,11 @@ SOURCES = {
     KINDS.BOOKED_CHARGE: ("booking_basis", "booking_basis_id"),
     KINDS.PLAN_CHARGE: ("plan_step", "plan_step_id"),
     ACCRUAL_REVERSAL: ("correction", "completion_correction_id"),
+    KINDS.VISIT_PRICE_REDUCTION: ("visit_price_correction", "visit_price_correction_id"),
     KINDS.ALLOCATION: ("allocation", "allocation_id"),
     KINDS.ALLOCATION_REVERSED: ("allocation", "allocation_id"),
 }
-JOURNAL_GROUPS = {"charges": ACCRUAL_KINDS, "accruals": (*ACCRUAL_KINDS, ACCRUAL_REVERSAL)}
+JOURNAL_GROUPS = {"charges": ACCRUAL_KINDS, "accruals": (*ACCRUAL_KINDS, *ACCRUAL_REDUCTIONS)}
 
 
 def posted_journal_facts(business, *, start, end, branch):
@@ -31,6 +32,7 @@ def posted_journal_facts(business, *, start, end, branch):
         | Q(kind=KINDS.PLAN_CHARGE, plan_step__plan__business=business, plan_step__appointment__business=business)
         | Q(kind=ACCRUAL_REVERSAL, completion_correction__terms__plan__business=business,
             completion_correction__step__appointment__business=business)
+        | Q(kind=KINDS.VISIT_PRICE_REDUCTION, visit_price_correction__calculation__appointment__business=business)
         | Q(kind__in=(KINDS.ALLOCATION, KINDS.ALLOCATION_REVERSED), allocation__receipt__business=business,
             allocation__appointment__business=business, allocation__terms__plan__business=business)
     )
@@ -50,6 +52,8 @@ def journal_visit_scope(scope, business):
             When(payment__business=business, payment__appointment__business=business, then=F("payment__appointment_id")),
             When(calculation__appointment__business=business, then=F("calculation__appointment_id")),
             When(booking_basis__appointment__business=business, then=F("booking_basis__appointment_id")),
+            When(visit_price_correction__calculation__appointment__business=business,
+                 then=F("visit_price_correction__calculation__appointment_id")),
             When(allocation__appointment__business=business, then=F("allocation__appointment_id")),
             When(kind=ACCRUAL_REVERSAL, reverses_charge__business=business, reverses_charge__branch_id=F("branch_id"),
                  reverses_charge__encounter_version__encounter__business=business,

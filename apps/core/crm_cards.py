@@ -12,7 +12,7 @@ from apps.clients.models import Client
 from apps.clients.serializers import ClientSerializer
 from apps.clients.selectors import annotate_client_list_queryset
 from apps.conversations.inbox_serializers import InboxConversationSerializer
-from apps.core.models import CustomFieldDefinition, CustomFieldValue
+from apps.core.models import AuditLog, CustomFieldDefinition, CustomFieldValue
 from apps.core.models import FileAttachment
 from apps.core.crm_read_scope import readable_link, readable_queryset, scope_entity_records
 from apps.core.custom_fields import custom_field_role_allowed
@@ -524,7 +524,7 @@ def build_crm_card_payload(*, business, actor=None, client=None, lead=None, deal
 
     notes_filters = list(timeline_filters)
 
-    timeline = ActivityEvent.objects.filter(business=business).select_related("client").filter(_or_queries(timeline_filters)).distinct().order_by("-created_at")
+    timeline = ActivityEvent.objects.filter(business=business).select_related("client").filter(_or_queries(timeline_filters)).distinct().order_by("-created_at", "-pk")
     notes = Note.objects.filter(business=business).select_related("business", "client", "author").filter(_or_queries(notes_filters)).distinct().order_by("-created_at")
 
     timeline = scope_entity_records(timeline, actor=actor, business=business, visible=visible)
@@ -557,8 +557,16 @@ def build_crm_card_payload(*, business, actor=None, client=None, lead=None, deal
     action_entity_type, action_entity = _primary_entity_context(client=client, lead=lead, deal=deal, appointment=appointment)
 
     projection_context = {"actor": actor, "client_projection_businesses": {business.pk: business}, "client_projection_visibility": {}}
+    creation_details = {}
     if timeline_serializer is AttributedActivityEventSerializer:
         projection_context["activity_actor_subject"] = ("Appointment", str(appointment.pk))
+        # The timeline also includes staff-entered events. Creation attribution comes from the audit log.
+        creation = with_timeline_actor_membership(AuditLog.objects.filter(
+            business=business, entity_type="Appointment", entity_id=str(appointment.pk), action=AuditLog.Actions.CREATE,
+        ).select_related("actor")).order_by("created_at", "pk").first()
+        creation_details["appointment_creator_name"] = ""
+        if creation and creation.actor and (creation.actor_id == business.owner_id or creation.actor_is_member):
+            creation_details["appointment_creator_name"] = creation.actor.full_name or creation.actor.get_full_name()
 
     def serialize(serializer, instances, *, many=False):
         rows = list(instances) if many else [instances]
@@ -598,6 +606,7 @@ def build_crm_card_payload(*, business, actor=None, client=None, lead=None, deal
         "lead": serialize(LeadListSerializer, primary_lead) if primary_lead is not None else None,
         "deal": serialize(DealListSerializer, primary_deal) if primary_deal is not None else None,
         "appointment": serialize(AppointmentSerializer, primary_appointment) if primary_appointment is not None else None,
+        **creation_details,
         "leads": serialize(LeadListSerializer, leads[:RELATED_LIMIT], many=True),
         "deals": serialize(DealListSerializer, deals[:RELATED_LIMIT], many=True),
         "appointments": serialize(AppointmentSerializer, appointments[:RELATED_LIMIT], many=True),

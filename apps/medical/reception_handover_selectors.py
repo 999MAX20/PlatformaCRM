@@ -19,7 +19,7 @@ def list_reception_recipients(*, actor, business_id, request_id, offset=0, limit
     if item.assignee_id != member.pk or item.state != "pending":
         raise PermissionDenied()
     candidates = BusinessMember.objects.filter(business=business, is_active=True, user__is_active=True,
-        medical_role_assignment__kind="reception", medical_role_assignment__revoked_at__isnull=True).exclude(pk=member.pk)
+        staff_position="administrator").exclude(pk=member.pk)
     if search.strip():
         candidates = candidates.filter(Q(user__full_name__icontains=search.strip()) | Q(user__first_name__icontains=search.strip()) |
             Q(user__last_name__icontains=search.strip()) | Q(user__username__icontains=search.strip()) |

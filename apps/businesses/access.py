@@ -6,12 +6,15 @@ from django.db.models import Q
 from rest_framework.exceptions import PermissionDenied
 
 from apps.businesses.models import Business, BusinessMember, BusinessRole, RolePermission
+from apps.businesses.dental_access import CLINICAL_ACTIONS, position_for
+from apps.core.domain_errors import ModuleDisabled
 from apps.core.permissions import platform_admin_has_global_access, is_platform_admin, user_can_access_business
 
 
 class Resources:
     CLIENTS = "clients"
     PAYMENTS = "payments"
+    CASH_ACCOUNTING_REPORTS = "cash_accounting_reports"
     LEADS = "leads"
     DEALS = "deals"
     APPOINTMENTS = "appointments"
@@ -85,6 +88,7 @@ CLINIC_SETTINGS_RESOURCES = {Resources.CLINIC_SCHEDULE, Resources.CLINIC_SERVICE
 
 PERMISSION_CATALOG = {
     Resources.PAYMENTS: [Actions.VIEW, Actions.CREATE, Actions.MANAGE, Actions.POST_EXPENSE],
+    Resources.CASH_ACCOUNTING_REPORTS: [Actions.VIEW],
     Resources.CLIENTS: [Actions.VIEW, Actions.CREATE, Actions.UPDATE, Actions.DELETE],
     Resources.LEADS: [Actions.VIEW, Actions.CREATE, Actions.UPDATE, Actions.DELETE, "assign", "auto_assign"],
     Resources.DEALS: [Actions.VIEW, Actions.CREATE, Actions.UPDATE, Actions.DELETE, "assign"],
@@ -376,6 +380,8 @@ def configured_access_scope(business_role, base_role, resource, action):
 def employee_scope(member, resource, action):
     if member is None:
         return RolePermission.Scopes.NONE
+    if resource == Resources.CASH_ACCOUNTING_REPORTS and position_for(member) != "accountant":
+        return RolePermission.Scopes.NONE
     return member.crm_access.get(resource, {}).get(action, RolePermission.Scopes.NONE)
 
 
@@ -395,6 +401,17 @@ def _can_detail(user, business, resource, action, obj, parents):
 
 
 def can(user, business: Business | None, resource: str, action: str, obj=None) -> PermissionResult:
+    if resource in CLINICAL_ACTIONS:
+        # A list-level grant is never an authorization for a particular patient
+        # or document. Their services enforce the appointment and authorship.
+        from apps.medical.role_access import assert_medical_role_permission
+        if obj is not None:
+            return PermissionResult(False, reason="Use the clinical object policy.")
+        try:
+            grant = assert_medical_role_permission(user, business, resource, action)
+        except (PermissionDenied, ModuleDisabled):
+            return PermissionResult(False, reason="Clinical action unavailable.")
+        return PermissionResult(True, grant.scope)
     if platform_admin_has_global_access(user):
         return PermissionResult(True, RolePermission.Scopes.BUSINESS)
     if not user_can_access_business(user, business):
@@ -510,6 +527,10 @@ def scope_queryset(queryset, user, business: Business | None, resource: str, act
             include_business_wide_notifications=False,
         )
     if result.scope == RolePermission.Scopes.OWN:
+        if (resource == Resources.CLIENTS and action == Actions.VIEW and business is not None
+                and business.business_type == "dentistry" and queryset.model._meta.label_lower == "clients.client"):
+            from apps.medical.appointment_access import assigned_client_ids
+            return queryset.filter(business=business, pk__in=assigned_client_ids(actor=user, business=business))
         return _filter_queryset_by_users(
             queryset,
             [user.id],
@@ -542,6 +563,12 @@ def _object_matches_scope(obj, user, business: Business | None, scope: str, acti
     object_business_id = _object_business_id(obj)
     if object_business_id is not None and business is not None and object_business_id != business.id:
         return False
+
+    if (action == Actions.VIEW and scope == RolePermission.Scopes.OWN and business is not None
+            and business.business_type == "dentistry" and obj._meta.label_lower == "clients.client"):
+        from apps.medical.appointment_access import assigned_client_ids
+        return obj.pk is not None and type(obj).objects.filter(
+            pk=obj.pk, business=business, pk__in=assigned_client_ids(actor=user, business=business)).exists()
 
     if obj.__class__.__name__ == "Task":
         user_ids = {user.id} if scope == RolePermission.Scopes.OWN else set(_team_user_ids_for(user, business))
@@ -711,6 +738,10 @@ def _filter_queryset_by_users(
 def effective_permissions_for(user, business: Business | None):
     if business is None:
         return []
+    clinical = []
+    if business.business_type == Business.BusinessTypes.DENTISTRY:
+        from apps.medical.role_access import effective_clinical_permissions
+        clinical = effective_clinical_permissions(user, business)
     if user_is_business_owner(user, business):
         return [
             {"resource": resource, "action": action, "scope": RolePermission.Scopes.BUSINESS}
@@ -719,8 +750,8 @@ def effective_permissions_for(user, business: Business | None):
         ] + [
             {"resource": resource, "action": action, "scope": RolePermission.Scopes.BUSINESS}
             for resource, action in DENTAL_DETAIL_PARENTS
-        ]
-    permissions = []
+        ] + clinical
+    permissions = clinical
     for resource, actions in PERMISSION_CATALOG.items():
         for action in actions:
             result = can(user, business, resource, action)

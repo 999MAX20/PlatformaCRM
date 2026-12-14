@@ -14,7 +14,34 @@ from .audit import MedicalAuditUnavailable, write_patient_audit
 from .identity_crypto import iin_digest
 from .models import MedicalAuditEvent
 from .patient_selectors import patient_demographics, reception_context
-from .role_access import assert_medical_role_permission
+from .role_access import assert_medical_role_permission, current_clinical_member, permission_for
+
+
+def _branch_options(actor, business, context):
+    branches = accessible_branches(actor, business, active_only=True)
+    if not context.all_branches:
+        branches = branches.filter(pk__in=context.branch_ids)
+    return list(branches.order_by("pk").values("id", "name"))
+
+
+def patient_card_branches(*, actor, business_id):
+    """Only names and ids for the patient card, independent of calendar or patient search access."""
+    business = Business.objects.filter(pk=business_id).first()
+    member, director = current_clinical_member(actor, business)
+    assert_can(actor, business, Resources.CLIENTS, Actions.VIEW)
+    for resource, action in (("medical_documents", "print_ready"), ("medical_documents", "issue"),
+                             ("medical_records", "view"), ("medical_participation", "view"),
+                             ("medical_patients", "create")):
+        try:
+            context = permission_for(member, director, resource, action)
+        except PermissionDenied:
+            continue
+        if context.kind == "assistant":
+            continue
+        if resource == "medical_patients":
+            assert_can(actor, business, Resources.APPOINTMENTS, Actions.CREATE)
+        return {"branches": _branch_options(actor, business, context)}
+    raise PermissionDenied()
 
 
 def patient_search_access(*, actor, business_id):
@@ -24,12 +51,9 @@ def patient_search_access(*, actor, business_id):
     if business is None:
         raise NotFound()
     context = assert_medical_role_permission(actor, business, "medical_patients", "view")
-    if context.kind != "reception":
+    if not context.director and context.kind != "reception":
         raise PermissionDenied()
     assert_can(actor, business, Resources.CLIENTS, Actions.VIEW)
-    branches = accessible_branches(actor, business, active_only=True)
-    if not context.all_branches:
-        branches = branches.filter(medical_assignments__pk=context.assignment_id)
     can_create = False
     try:
         assert_medical_role_permission(actor, business, "medical_patients", "create")
@@ -37,7 +61,7 @@ def patient_search_access(*, actor, business_id):
         can_create = True
     except PermissionDenied:
         pass
-    return {"business_id": business.pk, "branches": list(branches.order_by("pk").values("id", "name")),
+    return {"business_id": business.pk, "branches": _branch_options(actor, business, context),
             "actions": {"create": can_create}}
 
 

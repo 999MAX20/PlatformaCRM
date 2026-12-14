@@ -1,4 +1,5 @@
 import { withCrmConfirmation } from "./crm-confirm";
+import { readFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { openClinicalWorkspace } from "./clinical-card-navigation";
@@ -8,12 +9,233 @@ import { kk } from "../src/lib/i18n/kk";
 import { en } from "../src/lib/i18n/en";
 
 requireIsolatedEnvironment();
+test.use({ channel: "chromium" });
 function newFileAppointment(): number {
   const output = execFileSync(process.env.E2E_PYTHON!, ["e2e/clinical-runtime.py", "files-new-appointment"], {
     env: process.env, windowsHide: true, encoding: "utf8",
   });
   return JSON.parse(output.trim().split(/\r?\n/).at(-1)!).appointment_id;
 }
+
+function bookingTestPdf() {
+  const stream = "BT /F1 18 Tf 40 140 Td (Synthetic booking attachment) Tj ET";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 200] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = objects.map((body, index) => {
+    const offset = pdf.length;
+    pdf += `${index + 1} 0 obj\n${body}\nendobj\n`;
+    return offset;
+  });
+  const xref = pdf.length;
+  pdf += `xref\n0 6\n0000000000 65535 f \n${offsets.map(value => `${String(value).padStart(10, "0")} 00000 n \n`).join("")}`;
+  return Buffer.from(`${pdf}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+}
+
+test("booking documents use the current encounter and restore the file list after viewing", async ({ page }, info) => {
+  test.setTimeout(240000);
+  test.skip(process.env.E2E_MEDICAL_FILES !== "1" || process.env.E2E_MEDICAL_TEMPLATES !== "1", "Requires medical file and template fixtures");
+  const appointmentId = newFileAppointment();
+  const runFixture = (...args: string[]) => execFileSync(process.env.E2E_PYTHON!, ["e2e/clinical-runtime.py", ...args],
+    { env: process.env, windowsHide: true, encoding: "utf8" });
+  runFixture("historical-orders-context", String(appointmentId));
+  const template = JSON.parse(runFixture("signing-doctor-template", String(appointmentId)).trim().split(/\r?\n/).at(-1)!);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.addInitScript(() => localStorage.setItem("ai_smb_language", "ru"));
+  await page.goto("/login");
+  await page.locator('input[name="email"]').fill("medical-role-doctor@example.test");
+  await page.locator('input[name="password"]').fill(process.env.E2E_PASSWORD!);
+  const authentication = page.waitForResponse(response => response.url().endsWith("/api/auth/token/") && response.request().method() === "POST");
+  await page.locator('form button[type="submit"]').click();
+  const token = (await (await authentication).json()).access;
+  await expect(page).toHaveURL(/\/app\//);
+  const response = await page.request.get(`${process.env.E2E_API_BASE_URL}/api/appointments/${appointmentId}/`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  expect(response.ok()).toBe(true);
+  const appointment = await response.json();
+  const day = appointment.start_at.slice(0, 10);
+  const bookingPath = `/app/appointments?from=${day}&to=${day}`;
+  await page.goto(bookingPath);
+  await page.getByRole("row", { name: `${ru["appointments.card"]} #${appointmentId}`, exact: true }).press("Enter");
+  const booking = page.getByTestId("calendar-appointment-dialog");
+  const documentsTab = booking.getByRole("tab", { name: ru["medical.documents.title"], exact: true });
+  const fileAccess = page.waitForResponse(response => response.url().includes("/api/medical/files/workspace-access/") && response.ok());
+  await documentsTab.click();
+  const sections = booking.getByRole("tablist", { name: ru["medical.booking.documentSections"], exact: true });
+  await expect(sections.getByRole("tab")).toHaveCount(3);
+  const current = sections.getByRole("tab", { name: ru["medical.booking.draft.visitDocuments"], exact: true });
+  const templates = sections.getByRole("tab", { name: ru["medical.booking.draft.templates"], exact: true });
+  const system = sections.getByRole("tab", { name: ru["medical.booking.systemDocuments"], exact: true });
+  await expect(current).toHaveAttribute("aria-selected", "true");
+  const catalog = booking.getByTestId("booking-document-template-catalog");
+  const visitHeader = booking.getByTestId("booking-visit-document-header");
+  await expect(catalog).toBeVisible();
+  await expect(visitHeader).toBeVisible();
+  await expect(booking.getByTestId("visit-system-documents")).toBeVisible();
+  const catalogBounds = await catalog.boundingBox();
+  const visitBounds = await visitHeader.boundingBox();
+  expect(catalogBounds!.x + catalogBounds!.width).toBeLessThan(visitBounds!.x);
+  await current.press("End");
+  await expect(system).toBeFocused();
+  const forms = booking.getByTestId("visit-system-documents");
+  await expect(forms.getByRole("button", { name: ru["medical.page.patientCard"], exact: true })).toBeVisible();
+  await expect(forms.getByRole("button", { name: ru["medical.booking.openVisitExam"], exact: true })).toBeVisible();
+  await expect(forms.getByRole("button", { name: "058/у", exact: true })).toBeVisible();
+  await expect(forms.getByRole("heading", { name: ru["medical.booking.paymentDocuments"], exact: true })).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("booking-system-1440.png") });
+  await templates.click();
+  const search = catalog.getByRole("searchbox");
+  await search.fill("No matching synthetic template");
+  await expect(catalog.getByText(ru["medical.templates.noMatches"], { exact: true })).toBeVisible();
+  await search.fill(template.title);
+  const choice = catalog.getByRole("radio", { name: template.title, exact: true });
+  await choice.check();
+  await expect(choice).toBeChecked();
+  await expect(booking.getByTestId("visit-document-files")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("booking-templates-1440.png") });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(booking.getByTestId("visit-document-files")).toBeVisible();
+  const mobileCatalog = await catalog.boundingBox();
+  expect(mobileCatalog!.y + mobileCatalog!.height).toBeLessThan((await visitHeader.boundingBox())!.y);
+  await system.click();
+  await current.click();
+  await expect(choice).toBeChecked();
+  expect((await visitHeader.boundingBox())!.y).toBeLessThan((await catalog.boundingBox())!.y);
+  await templates.click();
+  expect(await booking.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath("booking-templates-390.png") });
+  const create = catalog.getByRole("button", { name: ru["medical.booking.createFromTemplate"], exact: true });
+  await create.click();
+  const editor = page.getByTestId("medical-document-editor");
+  await expect(editor).toBeVisible();
+  await expect(editor.getByText(template.title, { exact: false }).first()).toBeVisible();
+  await withCrmConfirmation(page, "accept", () => page.keyboard.press("Escape"));
+  await expect(editor).toBeHidden();
+  await expect(create).toBeFocused();
+  await create.click();
+  const draftSaved = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/medical/documents/"));
+  await editor.getByRole("button", { name: ru["medical.clinical.save"], exact: true }).click();
+  expect((await draftSaved).status()).toBe(201);
+  await expect(editor).toBeHidden();
+  await system.click();
+  await expect(forms.getByRole("button", { name: "058/у", exact: true })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("booking-system-390.png") });
+  await current.click();
+  await expect(booking.getByRole("link", { name: `${ru["common.open"]}: ${template.title}`, exact: true })).toBeVisible();
+
+  const disclosure = booking.getByTestId("visit-document-files");
+  const access = await fileAccess;
+  const { encounter_id: encounterId } = await access.json();
+  const patientId = Number(new URL(access.url()).searchParams.get("patient_id"));
+  expect(encounterId).toBeGreaterThan(0);
+  expect(patientId).toBeGreaterThan(0);
+  const files = disclosure.getByTestId("medical-files");
+  await expect(visitHeader.getByRole("button", { name: ru["medical.booking.attachVisitFile"], exact: true })).toBeVisible();
+  const filename = "Synthetic-booking-attachment.pdf";
+  await files.locator('input[type="file"]').setInputFiles({ name: filename, mimeType: "application/pdf", buffer: bookingTestPdf() });
+  const attach = page.getByRole("dialog", { name: ru["medical.booking.attachVisitFile"], exact: true });
+  const description = attach.getByRole("textbox", { name: ru["medical.files.description"], exact: true });
+  await description.fill("Synthetic attachment for this encounter");
+  await withCrmConfirmation(page, "dismiss", () => attach.getByRole("button", { name: ru["common.cancel"], exact: true }).click());
+  await expect(description).toHaveValue("Synthetic attachment for this encounter");
+  await page.screenshot({ path: info.outputPath("booking-attachment-390.png") });
+  expect(await attach.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  const saved = page.waitForResponse(response => response.url().endsWith("/api/medical/files/") && response.request().method() === "POST");
+  await attach.getByRole("button", { name: ru["medical.files.upload"], exact: true }).click();
+  const upload = await saved;
+  expect(upload.status()).toBe(201);
+  const uploaded = await upload.json();
+  const listing = await page.request.get(`${process.env.E2E_API_BASE_URL}/api/medical/files/${uploaded.id}/`, {
+    headers: { Authorization: `Bearer ${token}` },
+    params: { business_id: appointment.business, patient_id: patientId, appointment_id: appointmentId },
+  });
+  expect(listing.ok()).toBe(true);
+  expect(await listing.json()).toMatchObject({ id: uploaded.id, encounter_id: encounterId, name: filename });
+  const denied = await page.request.get(`${process.env.E2E_API_BASE_URL}/api/medical/files/${uploaded.id}/`, {
+    headers: { Authorization: `Bearer ${token}` },
+    params: { business_id: appointment.business, patient_id: patientId, appointment_id: 1 },
+  });
+  expect([403, 404]).toContain(denied.status());
+  const file = files.getByRole("link", { name: filename, exact: true });
+  await expect(file).toBeVisible();
+  runFixture("files-scan");
+  const preview = page.waitForResponse(response => /\/api\/medical\/files\/\d+\/preview\//.test(response.url()));
+  await file.click();
+  await expect(page).toHaveURL(/\/app\/documents\/file\//);
+  expect((await preview).status()).toBe(200);
+  await page.getByRole("link", { name: ru["common.back"], exact: true }).click();
+  await expect(page).toHaveURL(url => url.pathname + url.search === bookingPath);
+  await expect(documentsTab).toHaveAttribute("aria-selected", "true");
+  await expect(current).toHaveAttribute("aria-selected", "true");
+  await expect(file).toBeVisible();
+  await page.screenshot({ path: info.outputPath("booking-documents-390.png") });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.screenshot({ path: info.outputPath("booking-documents-1440.png") });
+  const popup = page.waitForEvent("popup");
+  const pdfResponse = page.waitForResponse(response => /\/api\/medical\/files\/\d+\/download\//.test(response.url()));
+  await files.getByRole("button", { name: ru["medical.documents.nativePdf"], exact: true }).click();
+  const [pdf, download] = await Promise.all([popup, pdfResponse]);
+  expect(download.status()).toBe(200);
+  expect((await download.body()).subarray(0, 5).toString()).toBe("%PDF-");
+  await expect(pdf).toHaveURL(/^blob:/);
+  await expect(current).toHaveAttribute("aria-selected", "true");
+  await pdf.close();
+
+  const history = booking.getByTestId("booking-patient-document-history");
+  await expect(history.getByRole("button", { name: template.title, exact: true })).toHaveCount(0);
+  const followUp = JSON.parse(runFixture("files-new-appointment", String(appointmentId)).trim().split(/\r?\n/).at(-1)!);
+  const followUpResponse = await page.request.get(`${process.env.E2E_API_BASE_URL}/api/appointments/${followUp.appointment_id}/`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  expect(followUpResponse.ok()).toBe(true);
+  const followUpDay = (await followUpResponse.json()).start_at.slice(0, 10);
+  const followUpPath = `/app/appointments?from=${followUpDay}&to=${followUpDay}`;
+  await page.goto(followUpPath);
+  await page.getByRole("row", { name: `${ru["appointments.card"]} #${followUp.appointment_id}`, exact: true }).press("Enter");
+  await documentsTab.click();
+  const historicalDocument = history.getByRole("button", { name: template.title, exact: true });
+  await expect(historicalDocument).toBeVisible();
+  await expect(history.getByText(`№${appointmentId} /`, { exact: false })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("booking-patient-history-1440.png") });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(historicalDocument).toBeVisible();
+  expect(await booking.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  const historicalRow = history.getByRole("listitem").filter({ has: page.getByRole("button", { name: template.title, exact: true }) });
+  const historicalPdf = historicalRow.getByRole("button", { name: ru["medical.documents.nativePdf"], exact: true });
+  const pending = page.waitForEvent("popup");
+  await historicalPdf.click();
+  const pendingTab = await pending;
+  await expect(historicalRow.getByRole("alert")).toContainText(ru["medical.documents.nativePdfUnavailable"]);
+  await expect.poll(() => pendingTab.isClosed()).toBe(true);
+  runFixture("document-artifacts-scan", String(appointmentId));
+  const opened = page.waitForEvent("popup");
+  const exported = page.waitForResponse(response => response.url().includes("/pdf-download/"));
+  await historicalPdf.click();
+  const viewer = await opened;
+  const bytes = await (await exported).body();
+  expect(bytes.subarray(0, 5).toString()).toBe("%PDF-");
+  await expect(viewer).toHaveURL(/^blob:/);
+  await viewer.close();
+  const direct = page.waitForEvent("download");
+  await historicalRow.getByRole("button", { name: ru["medical.booking.docs.download"], exact: true }).click();
+  const pdfFile = await direct;
+  expect(pdfFile.suggestedFilename()).toMatch(/^document-\d+-v\d+\.pdf$/);
+  expect(await readFile(await pdfFile.path())).toEqual(bytes);
+  await expect(current).toHaveAttribute("aria-selected", "true");
+  await historicalDocument.click();
+  await expect(page).toHaveURL(/\/app\/documents\/view\//);
+  await expect(page.getByTestId("document-viewer").getByRole("heading", { name: template.title, exact: true })).toBeVisible();
+  await page.getByRole("link", { name: ru["common.back"], exact: true }).click();
+  await expect(page).toHaveURL(url => url.pathname + url.search === followUpPath);
+  await expect(historicalDocument).toBeVisible();
+  await page.screenshot({ path: info.outputPath("booking-patient-history-390.png") });
+});
 
 test("medical files correction entry: reason, recovery and return focus", async ({ page }, info) => {
   test.setTimeout(120000);

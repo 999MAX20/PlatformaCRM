@@ -4,6 +4,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import RolePermission
 from apps.core.file_scanning import FileQuarantined, scan_attachment
 from apps.core.domain_errors import InvalidTransition
@@ -66,6 +67,7 @@ class MedicalFileReadTests(TestCase):
                 self.assertFalse(hasattr(source, "_rolled"))
             self.assertEqual(metadata["name"], "Private-patient-name.pdf")
         RolePermission.objects.filter(business_role=self.role, resource="medical_files", action="export").update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.read(version, download=True)
         _, source = self.read(version, preview=True)
@@ -97,10 +99,12 @@ class MedicalFileReadTests(TestCase):
                 self.read(version, download=True)
             reserve.assert_not_called()
             RolePermission.objects.filter(business_role=self.role, resource="medical_files", action="view").update(is_allowed=False)
+            import_employee_fixtures()
             with self.assertRaises(PermissionDenied):
                 self.read(version, preview=True)
             reserve.assert_not_called()
         RolePermission.objects.filter(business_role=self.role, resource="medical_files", action="view").update(is_allowed=True)
+        import_employee_fixtures()
         with patch("apps.medical.audit.MedicalAuditEvent.objects.create", return_value=None), \
                 patch("apps.medical.audit_reserve.write_reserved_read", side_effect=ReserveUnavailable()):
             with self.assertRaises(MedicalAuditUnavailable):
@@ -138,6 +142,7 @@ class MedicalFileReadTests(TestCase):
     def test_metadata_action_tracks_write_permission_without_removing_read_access(self):
         version, _ = self.upload()
         RolePermission.objects.filter(business_role=self.role, resource="medical_files", action="create").update(is_allowed=False)
+        import_employee_fixtures()
         self.assertFalse(self.read(version)[0]["actions"]["edit_metadata"])
         with self.assertRaises(PermissionDenied):
             update_medical_file_metadata(**self.scope(), file_id=version.medical_file_id,

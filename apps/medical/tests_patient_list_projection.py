@@ -4,7 +4,8 @@ from django.db import DatabaseError
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
-from apps.businesses.models import Business, BusinessRole, RolePermission
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
+from apps.businesses.models import Business
 from apps.clients.models import Client
 from .models import DentalMedicalRecord, MedicalAuditEvent
 from . import tests_patient_search as fixtures
@@ -48,21 +49,21 @@ class PatientListProjectionTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["results"], [{"client_id": self.relative.pk, "has_record": False, "identity_status": None}])
 
-    def test_owner_without_medical_role_and_revoked_branch_cannot_read_status(self):
-        self.api.force_authenticate(self.owner)
+    def test_ungranted_employee_without_medical_role_and_revoked_branch_cannot_read_status(self):
+        self.api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(self.request().status_code, 403)
         self.api.force_authenticate(self.reception)
         self.assignment.branches.clear()
+        import_employee_fixtures()
         response = self.request()
         self.assertEqual(response.status_code, 403)
         self.assertNotIn("results", response.data)
         self.assertEqual(response["Cache-Control"], "no-store, private")
 
     def test_medical_role_does_not_bypass_core_client_read_scope(self):
-        role = BusinessRole.objects.create(business=self.business, name="No core client read")
-        RolePermission.objects.create(business_role=role, resource="clients", action="view", is_allowed=False, scope="none")
-        self.member.business_role = role
-        self.member.save(update_fields=["business_role"])
+        self.member.refresh_from_db(fields=["crm_access"])
+        self.member.crm_access.pop("clients", None)
+        self.member.save(update_fields=["crm_access"])
         response = self.request()
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["results"], [])

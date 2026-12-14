@@ -1,7 +1,10 @@
 """Durable delivery of the audit record for a committed dental stock issue."""
 
+import logging
+
 from django.db import transaction
 from django.db.models import F
+from django.utils import timezone
 
 from apps.core.audit import write_actor_audit_log
 from apps.core.models import AuditLog
@@ -13,6 +16,7 @@ from .stock_models import StockMovement
 
 EVENT_TYPE = "inventory.consumption.posted"
 AUDIT_KIND = f"stock_{StockMovement.Kinds.CONSUMPTION}"
+logger = logging.getLogger("zani.stock_consumption_audit")
 
 
 def _delivery_scope(business_id, movement_id):
@@ -22,6 +26,17 @@ def _delivery_scope(business_id, movement_id):
     }
 
 
+def _log_delivery_after_commit(occurred_at, outcome):
+    def log_delivery():
+        age_ms = (timezone.now() - occurred_at).total_seconds() * 1000
+        logger.info("stock.consumption_audit_delivered", extra={
+            "audit_delivery_result": outcome,
+            "event_age_ms": round(max(0, age_ms), 2),
+        })
+
+    transaction.on_commit(log_delivery, robust=True)
+
+
 def record_consumption_delivery(*, business, movements, audit):
     first = movements[0]
     delivery, _ = BusinessEvent.all_events.get_or_create(
@@ -29,6 +44,7 @@ def record_consumption_delivery(*, business, movements, audit):
         defaults={"occurred_at": first.created_at, "payload_json": {"movement_ids": [row.pk for row in movements]}},
     )
     acknowledge_activity_delivery(delivery, audit.created_at)
+    _log_delivery_after_commit(delivery.occurred_at, "recorded")
 
 
 @transaction.atomic
@@ -58,6 +74,7 @@ def replay_consumption_audit(*, business_id, movement_id):
         if entry.metadata != metadata:
             raise AuditLog.DoesNotExist()
         acknowledge_activity_delivery(delivery, entry.created_at)
+        _log_delivery_after_commit(delivery.occurred_at, "already_present")
         return False
 
     restored = write_actor_audit_log(
@@ -66,4 +83,5 @@ def replay_consumption_audit(*, business_id, movement_id):
     activity_at = delivery.processed_at or delivery.created_at
     AuditLog.objects.filter(pk=restored.pk).update(created_at=activity_at)
     acknowledge_activity_delivery(delivery, activity_at)
+    _log_delivery_after_commit(delivery.occurred_at, "restored")
     return True

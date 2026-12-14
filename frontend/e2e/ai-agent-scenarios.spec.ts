@@ -1,7 +1,7 @@
 import { openAgentSection } from "./support/agent-navigation";
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { crmSession } from "./support/crm-workspace";
+import { cleanupCreatedAgents, crmSession, setAgentLanguage } from "./support/agent-session";
 import type { AgentProfile, Bot } from "../src/types";
 
 test.beforeEach(({ page }) => {
@@ -86,7 +86,7 @@ test("CRM creation is unavailable; existing CRM settings drive work, approval an
   await expect(editor.getByRole("heading", { name: "История и финансовый анализ", exact: true })).toBeVisible();
   await expect.poll(async () => editor.locator('[role="alert"]').count()).toBe(0);
   for (const locale of ["ru", "kk", "en"]) {
-    await page.evaluate(value => localStorage.setItem("ai_smb_language", value), locale);
+    await setAgentLanguage(page, session, locale);
     await page.reload();
     await expect(editor.locator("#agent-section-links button")).toHaveCount(7);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
@@ -148,9 +148,9 @@ test("customer agent creation requires only a name and supports retry", async ({
 });
 
 test("name-only creation and centered action remain usable in all locales", async ({ page }, info) => {
-  await crmSession(page);
+  const session = await crmSession(page);
   for (const locale of ["ru", "kk", "en"]) {
-    await page.evaluate(value => localStorage.setItem("ai_smb_language", value), locale);
+    await setAgentLanguage(page, session, locale);
     await page.goto("/app/ai-agents");
     const opener = page.locator('[data-focus-return-id="ai-agent-create"]');
     await opener.click();
@@ -200,3 +200,5 @@ test("staff use CRM without configuration access and old routes redirect", async
   expect(directory[0].settings_json).toBeUndefined();
   await page.screenshot({ path: info.outputPath("staff-workspace.png"), fullPage: true });
 });
+
+cleanupCreatedAgents();

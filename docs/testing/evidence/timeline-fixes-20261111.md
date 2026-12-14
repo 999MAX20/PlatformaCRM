@@ -151,3 +151,30 @@ Frontend contract/existing evidence updated; roadmap/passport/README/other contr
 no domain/setup/roadmap impact. React/Taste/AntiSlop review scoped to accepted component.
 No scoped code/local-verification remainder. Fetch0remote-only/29outgoing at9d9b7a0d;
 foreign range not authorized to publish. Own local commit only; no push/newCI/deployment.
+
+## История записи без услуги — 11.12.2026
+
+Закрытая проверка TIMELINE-FIXES ранее покрывала список, раскрытие и область доступа.
+Новый сценарий из аудита показал 503 в браузере и 500 от `GET /api/activity-events/`.
+В рабочей PostgreSQL у записи №648 поле `service_id` пустое. При чтении истории
+проекция пыталась получить `business_id` отсутствующей услуги.
+
+Срез `3d0752a2` с правкой в текущей ветке `codex/patients-list-reference`.
+Проекция оставляет доступную запись в результате, сохраняя пустое название услуги
+и проверку принадлежности услуги бизнесу. Штатная подпись интерфейса использует
+тип объекта и номер. События и права не менялись. Миграции, провайдеры, отправки,
+фоновые команды и продуктовые данные не затронуты.
+
+В локальной PostgreSQL в `SET TRANSACTION READ ONLY` вызов списка и деталей через
+`APIRequestFactory` от владельца вернул HTTP 200. В выдаче оба события записи,
+98 остальных строк на первой странице и 736 событий всего. Vite на 5173 отдавал
+страницу, Chrome направил на обычный вход. Авторизованная браузерная проверка
+на основном стенде требует действующей сессии. Продакшен вне задачи.
+
+Проверки в `scripts.codex_verify.isolated_runtime`: `manage.py check` и
+`manage.py makemigrations --check --dry-run` прошли. Новый тест списка и деталей
+прошёл. Полный `manage.py test apps.activities -v 1` выполнил 64 теста с 20
+неудачными проверками и 4 ошибками. При сравнении в одноразовой SQLite со схемой
+из моделей оба прогона дали те же 24 проблемных проверки. Подстановка проекции
+из HEAD добавила единственный отказ, новый тест с HTTP 500 вместо HTTP 200.
+На исправленной проекции новых отказов не появилось. CI и публикация не запускались.

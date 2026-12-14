@@ -1,0 +1,155 @@
+.book-pt {
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.book-pt :is(.bt-team > section, .bt-second, .bp-block) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 9px;
+}
+.book-pt :is(.bt-head, .bp-top, .bp-foot, .bt-row, .bp-values, .bt-check) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.book-pt :is(.bt-head, .bp-top, .bp-foot) { justify-content: space-between; }
+.book-pt :is(.bt-head, .bp-top) { min-height: 30px; }
+.book-pt strong { font-weight: 650; }
+.book-pt .bt-row { gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--edge); }
+.book-pt .bt-row > div:first-of-type { flex: 1 1 146px; min-width: 0; }
+.book-pt .bt-row small { margin-top: 3px; }
+.book-pt .bt-row > svg { color: var(--muted); flex: none; }
+.book-pt svg { stroke-width: 1.8; }
+.book-pt .bt-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.booking-dialog .book-pt .bt-pair .mb-2:first-child { color: var(--muted); }
+.booking-dialog .book-pt .bt-pair button[role=combobox] {
+  font-weight: 400;
+  padding-inline: 10px;
+  height: var(--field);
+}
+.booking-dialog .book-pt .bt-pair button[role=combobox]:disabled {
+  background: var(--color-surface-subtle);
+  border-color: var(--edge);
+  box-shadow: none;
+  opacity: 1;
+  color: var(--color-text-primary);
+}
+.book-pt .bt-check { min-height: 29px; font-weight: 400; line-height: 1.45; cursor: pointer; }
+.book-pt .bt-check:has(:disabled) { cursor: default; }
+.book-pt .bt-check input { width: 15px; height: 15px; accent-color: var(--color-brand-default); flex: none; }
+.book-pt .bt-reschedule:empty { display: none; }
+.booking-dialog .book-pt :is(.bt-btn,.bt-reschedule > button) {
+  justify-self: start;
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 13px;
+  min-height: var(--button);
+  max-width: 100%;
+  height: auto;
+  line-height: 1.35;
+  font-size: 14px;
+  font-weight: 600;
+  border: 1px solid var(--color-border-control);
+  border-radius: 10px;
+  background: var(--color-surface-default);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--color-text-primary) 6%, transparent);
+}
+.book-pt .bt-reschedule > button svg { width: 16px; height: 16px; }
+.book-pt .bt-more { display: grid; place-items: center; min-width: 34px; min-height: 30px; border-radius: 10px; color: var(--muted); }
+.book-pt .bt-extra { margin-top: 14px; }
+.booking-dialog .book-pt :is(.bt-btn,.bt-reschedule > button,.bt-more):hover:not(:disabled) { background: var(--color-surface-hover); }
+.booking-dialog .book-pt .bt-btn.bp-create {
+  font-weight: 700; color: var(--color-text-inverse);
+  background: var(--color-brand-default); border-color: transparent;
+}
+.booking-dialog .book-pt .bt-btn.bp-create:hover:not(:disabled) { background: var(--color-brand-hover); }
+.book-pt :is(.bt-btn,.bt-more):focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
+.book-pt .bp-top { margin-bottom: 14px; }
+.book-pt .bp-block { border-top: 1px solid var(--edge); padding-top: 14px; margin-top: 14px; }
+.book-pt .bp-values { gap: 6px; margin-left: auto; justify-content: flex-end; }
+.book-pt .bp-tag {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  min-height: 23px;
+  padding: 2px 9px;
+  color: var(--muted);
+}
+.book-pt .bp-tag[data-success=true] {
+  color: var(--color-success-content);
+  background: var(--color-success-soft);
+  border-color: var(--color-brand-border);
+}
+.book-pt .bt-row[aria-current=step] strong { color: var(--accent); }
+.book-pt .bp-foot strong { margin-inline-start: auto; }
+@media (max-width: 767px) {
+  .book-pt .bp-date { display: none; }
+  .book-pt .bt-row { gap: 6px; }
+  .book-pt .bt-check { min-height: 44px; }
+  .book-pt .bt-more { min-width: 44px; }
+  .book-pt :is(.bt-head,.bp-top) { gap: 4px; }
+  .booking-dialog .book-pt :is(.bt-btn,.bt-reschedule > button) { padding-inline: 10px; }
+  .booking-dialog .book-pt .bt-pair button[role=combobox] { padding-inline: 8px; }
+}
+@media (max-width: 379px) {
+  .book-pt .bt-pair { grid-template-columns: 1fr; }
+  .book-pt :is(.bt-head,.bp-top) { align-items: flex-start; }
+}
+.platforma-dialog-surface.bp-sheet {
+  --plan-pad: 20px;
+  --plan-field: 34px;
+  height: auto;
+  max-width: 510px;
+  max-height: calc(var(--dialog-visible-height, 100dvh) - 24px);
+  border-radius: 16px;
+}
+.bp-sheet > header, .bp-sheet > footer {
+  min-height: 48px;
+  height: auto;
+  padding: 6px var(--plan-pad);
+}
+.bp-sheet > header h2 { font-size: 16px; font-weight: 700; line-height: 24px; white-space: normal; overflow-wrap: anywhere; }
+.bp-sheet > header button { min-width: 34px; min-height: 32px; }
+.bp-sheet > div { padding: 18px var(--plan-pad); overscroll-behavior: contain; overflow-wrap: anywhere; }
+.bp-sheet > footer { min-height: 52px; display: grid; align-items: center; grid-template-columns: minmax(0, 1fr); }
+.bp-sheet > footer button, .bp-editor button:not([role=combobox]) {
+  min-height: max(36px, var(--plan-field));
+  padding: 6px 13px;
+  overflow-wrap: anywhere;
+}
+.bp-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 13px; }
+.bp-editor :is(input:not([type=checkbox]), [role=combobox]) { min-width: 0; min-height: var(--plan-field); padding: 5px 10px; line-height: 20px; }
+.bp-editor .mb-2:first-child { margin-bottom: 4px; font-size: 12px; line-height: 16px; }
+.bp-editor > button { justify-self: start; }
+.bp-editor fieldset { min-width: 0; }
+@media (min-width: 540px) {
+  .bp-editor fieldset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .bp-editor fieldset > * { margin-block: 0; min-width: 0; }
+}
+@media (max-width: 1199px) {
+  .platforma-dialog-surface.bp-sheet { --plan-pad: 16px; --plan-field: 40px; }
+}
+@media (max-width: 767px) {
+  .platforma-dialog-surface.bp-sheet { --plan-pad: 12px; --plan-field: 44px; }
+  .bp-sheet > header { align-items: start; padding: 8px 5px 8px 12px; gap: 0; }
+  .bp-sheet > header h2 { font-size: 15px; }
+  .bp-sheet > header button { min-width: 44px; min-height: 44px; }
+  .bp-sheet > div { padding: 12px; }
+  .bp-editor :is(input:not([type=checkbox]), [role=combobox], textarea) { font-size: 16px; padding-inline: 8px; }
+  .bp-sheet > footer { min-height: 60px; padding-bottom: max(6px, env(safe-area-inset-bottom)); }
+  .bp-sheet > footer button { font-size: 13px; padding-inline: 10px; }
+}
+@media (max-width: 379px) {
+  .bp-sheet > footer { padding-inline: 8px; }
+  .bp-sheet > footer button { font-size: 12px; padding-inline: 8px; }
+}

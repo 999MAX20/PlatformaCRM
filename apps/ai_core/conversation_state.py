@@ -143,7 +143,9 @@ def start_turn(*, conversation_id, user, message, idempotency_key, mode="work", 
             previous = thread.turns.order_by("-sequence").first()
             if choice := context.get("clarification_choice"):
                 bind_choice(thread, user, previous, choice, message)
-            if previous and previous.memory_epoch == thread.memory_epoch and (parent := prior_formy_draft(previous)):
+            if (previous and previous.memory_epoch == thread.memory_epoch
+                    and previous.updated_at >= timezone.now() - timezone.timedelta(minutes=30)
+                    and (parent := prior_formy_draft(previous))):
                 context["schedule_parent"] = parent
         for previous in thread.turns.filter(status__in=OPEN):
             stop_turn(previous, user, status=AgentTurn.Statuses.SUPERSEDED)

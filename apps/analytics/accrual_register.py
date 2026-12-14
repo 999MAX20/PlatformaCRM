@@ -8,7 +8,7 @@ import json
 from django.http import HttpResponse
 from rest_framework.exceptions import APIException
 
-from apps.analytics.manual_finance import ACCRUAL_REVERSAL, posted_accruals
+from apps.analytics.manual_finance import ACCRUAL_REDUCTIONS, posted_accruals
 from apps.core.csv_safety import safe_csv_cell
 
 
@@ -28,6 +28,7 @@ def build_accrual_register(business, start_date, end_date):
     facts = list(posted_accruals(business, start_date, end_date).select_related(
         "branch", "calculation", "booking_basis", "encounter_version__encounter",
         "reverses_charge__encounter_version__encounter",
+        "visit_price_correction__calculation__financialevent",
     ).order_by("-effective_date", "-occurred_at", "-pk")[:MAX_REGISTER_ROWS + 1])
     if len(facts) > MAX_REGISTER_ROWS:
         return {"state": "too_many", "limit": MAX_REGISTER_ROWS}
@@ -47,12 +48,17 @@ def build_accrual_register(business, start_date, end_date):
 def _register_row(event):
     version = event.reverses_charge.encounter_version if event.reverses_charge_id else event.encounter_version
     source = version.encounter if version else event.calculation or event.booking_basis
-    amount = -event.amount if event.kind == ACCRUAL_REVERSAL else event.amount
+    reverses_fact_id = event.reverses_charge_id
+    if event.visit_price_correction_id:
+        source = event.visit_price_correction.calculation
+        original = getattr(source, "financialevent", None)
+        reverses_fact_id = original.pk if original else None
+    amount = -event.amount if event.kind in ACCRUAL_REDUCTIONS else event.amount
     return {
         "id": event.pk, "kind": event.kind, "effective_date": event.effective_date.isoformat(),
         "service_ended_at": event.service_ended_at.isoformat(), "occurred_at": event.occurred_at.isoformat(),
         "business_timezone": event.business_timezone, "branch": event.branch.name if event.branch else None,
-        "visit_id": source.appointment_id if source else None, "reverses_fact_id": event.reverses_charge_id,
+        "visit_id": source.appointment_id if source else None, "reverses_fact_id": reverses_fact_id,
         "amount": format(amount, ".2f"), "currency": event.currency,
     }
 

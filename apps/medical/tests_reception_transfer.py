@@ -5,8 +5,9 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.branches.models import Branch, BranchAccess
-from apps.businesses.models import Business, RolePermission
+from apps.businesses.models import Business
 from apps.core.domain_errors import InvalidTransition
 from apps.core.models import AuditLog
 from . import tests_reception_claims as fixtures
@@ -77,21 +78,26 @@ class ReceptionTransferTests(TestCase):
 
     def test_target_must_have_active_role_branch_and_client_access(self):
         self.colleague_assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.transfer()
         self.colleague_assignment.branches.add(self.first)
+        import_employee_fixtures()
         BranchAccess.objects.filter(member=self.colleague_member).update(all_branches=False)
         with self.assertRaises(PermissionDenied):
             self.transfer()
         BranchAccess.objects.filter(member=self.colleague_member).update(all_branches=True)
-        RolePermission.objects.filter(business_role=self.colleague_member.business_role,
-            resource="clients", action="view").update(scope="own")
+        self.colleague_member.refresh_from_db(fields=["crm_access"])
+        self.colleague_member.crm_access["clients"]["view"] = "own"
+        self.colleague_member.save(update_fields=["crm_access"])
         with self.assertRaises(PermissionDenied):
             self.transfer()
-        RolePermission.objects.filter(business_role=self.colleague_member.business_role,
-            resource="clients", action="view").update(scope="business")
+        self.colleague_member.refresh_from_db(fields=["crm_access"])
+        self.colleague_member.crm_access["clients"]["view"] = "business"
+        self.colleague_member.save(update_fields=["crm_access"])
         self.colleague_assignment.revoked_at = timezone.now()
         self.colleague_assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.transfer()
 
@@ -99,6 +105,7 @@ class ReceptionTransferTests(TestCase):
         self.transfer()
         self.reception_assignment.revoked_at = timezone.now()
         self.reception_assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.transfer()
 

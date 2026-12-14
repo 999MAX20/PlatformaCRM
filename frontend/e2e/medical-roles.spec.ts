@@ -1,5 +1,4 @@
-import { withCrmConfirmation } from "./crm-confirm";
-import { test, expect, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { execFileSync } from "node:child_process";
 import { ru } from "../src/lib/i18n/ru";
@@ -8,9 +7,19 @@ import { en } from "../src/lib/i18n/en";
 import { requireIsolatedEnvironment } from "./isolated-environment.mjs";
 
 requireIsolatedEnvironment();
-test.use({ actionTimeout: 15_000 });
-async function login(page: Page, language: string, email = "medical-role-owner@example.test") {
-  await page.addInitScript(value => localStorage.setItem("ai_smb_language", value), language);
+test.use({ actionTimeout: 20_000 });
+test.setTimeout(150_000);
+const dictionaries = { ru, kk, en };
+const table = (page: Page) => page.getByTestId("employee-access-table");
+const column = (page: Page, index: number) => table(page).getByRole("button", { name: "Synthetic role target " + index, exact: true });
+const box = async (page: Page, index: number) => {
+  const button = column(page, index);
+  await expect(button).toBeAttached();
+  const id = (await button.getAttribute("id"))!.replace("employee-access-", "");
+  return table(page).locator('input[data-employee="' + id + '"][data-permission="medical_records.view"]');
+};
+
+async function login(page: Page, language: keyof typeof dictionaries, email = "medical-role-owner@example.test") {
   await page.goto("/login");
   await page.locator('input[name="email"]').fill(email);
   await page.locator('input[name="password"]').fill(process.env.E2E_PASSWORD!);
@@ -18,180 +27,191 @@ async function login(page: Page, language: string, email = "medical-role-owner@e
   await page.locator('form button[type="submit"]').click();
   const token = (await (await authenticated).json()).access as string;
   await expect(page).toHaveURL(/\/app\//);
-  await page.goto("/app/settings#medical-access");
+  const preference = await page.request.patch(process.env.E2E_API_BASE_URL + "/api/auth/me/", {
+    headers: { Authorization: "Bearer " + token }, data: { preferences: { language } },
+  });
+  expect(preference.status()).toBe(200);
+  await page.goto("/app/settings#team-access");
+  await expect(page.locator("html")).toHaveAttribute("lang", language);
   return token;
 }
 
-test("roles: self restriction, read recovery, stale revision and denial clear private state", async ({ page }, info) => {
-  test.setTimeout(120_000);
-  const t = en;
-  const token = await login(page, "en");
-  const headers = { Authorization: `Bearer ${token}` };
-  const root = `${process.env.E2E_API_BASE_URL}/api/medical/role-management/`;
-  const workspace = page.getByTestId("medical-role-workspace");
-  await workspace.getByRole("listitem").filter({ hasText: "Synthetic owner" }).getByRole("button").click();
-  const panel = page.getByTestId("medical-role-member-panel");
-  await expect(panel.getByRole("button", { name: t["medical.roles.assign"], exact: true })).toBeDisabled();
-  await page.keyboard.press("Escape");
-  let reads = 0;
-  await page.route("**/api/medical/role-management/member-context/**", async route => {
-    if (++reads === 1) return route.fulfill({ status: 503, json: { detail: "Synthetic outage" } });
-    return route.continue();
-  });
-  const member = (await (await page.request.get(root + "members/?business_id=1&query=Synthetic%20role%20target%206", { headers })).json()).results[0];
-  await workspace.getByRole("listitem").filter({ hasText: "Synthetic role target 6" }).getByRole("button").click();
-  await page.getByRole("dialog").getByRole("button", { name: t["common.retry"], exact: true }).click();
-  await expect(panel).toBeVisible();
-  const context = await (await page.request.get(root + `member-context/?business_id=1&member_id=${member.id}`, { headers })).json();
-  const created = await page.request.post(root + "roles/", { headers: { ...headers, "Idempotency-Key": "synthetic-stale-definition" }, data: {
-    business_id: 1, name: "Synthetic stale role", kind: "head", permissions: [{ resource: "medical_records", action: "view", scope: "own" }],
-  } });
-  expect(created.ok()).toBe(true);
-  const role = { ...(await created.json()), name: "Synthetic stale role" };
-  await panel.getByRole("button", { name: t["medical.roles.assign"], exact: true }).click();
-  const form = page.getByTestId("medical-role-command");
-  await form.getByRole("combobox", { name: new RegExp(`^${t["medical.roles.role"]}(?:\\s|$)`) }).click();
-  await page.getByRole("option", { name: role.name, exact: true }).click();
-  await form.getByRole("checkbox", { name: "First", exact: true }).check();
-  await form.getByRole("textbox", { name: t["medical.roles.reason"], exact: true }).fill("Synthetic stale form");
-  const branches = await (await page.request.get(root + `branches/?business_id=1&member_id=${member.id}`, { headers })).json();
-  const changed = await page.request.post(root + "assign/", { headers: { ...headers, "Idempotency-Key": "synthetic-concurrent-role" }, data: {
-    business_id: 1, member_id: member.id, role_id: role.id, branch_ids: [branches.results[0].id], all_branches: false,
-    expected_revision: context.assignment?.revision ?? 0, reason: "Synthetic concurrent assignment",
-  } });
-  expect(changed.ok()).toBe(true);
-  await form.getByRole("button", { name: t["medical.roles.assign"], exact: true }).click();
-  await expect(form.getByRole("alert")).toContainText(t["medical.clinical.conflict"]);
-  await expect(form.getByRole("textbox", { name: t["medical.roles.reason"], exact: true })).toBeDisabled();
-  await expect(form.getByRole("textbox", { name: t["medical.roles.reason"], exact: true })).toHaveValue("Synthetic stale form");
-  await page.screenshot({ path: info.outputPath("stale-role.png") });
-
-  await withCrmConfirmation(page, "accept", () => form.getByRole("button", { name: t["medical.clinical.reload"], exact: true }).click());
-  await expect(panel.getByTestId("medical-role-current")).toContainText(t["medical.roles.assigned"]);
-  await panel.getByRole("button", { name: t["medical.roles.revoke"], exact: true }).click();
-  await form.getByRole("textbox", { name: t["medical.roles.reason"], exact: true }).fill("Synthetic private revocation basis");
-  await page.route("**/api/medical/role-management/revoke/", route => route.fulfill({ status: 403, json: { detail: "Synthetic permission revoked" } }));
-  await form.getByRole("button", { name: t["medical.roles.revoke"], exact: true }).click();
-  await expect(workspace).toHaveCount(0);
-  await expect(page.getByText("Synthetic private revocation basis")).toHaveCount(0);
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-});
-const dictionaries = { ru, kk, en };
-let index = -1;
-for (const language of ["ru", "kk", "en"] as const) for (const mobile of [false, true]) {
-  const target = ++index;
-  test(`roles ${language} ${mobile ? "mobile" : "desktop"}: define, assign, revoke and history`, async ({ page }, info) => {
-    test.setTimeout(120_000);
-    const t = dictionaries[language];
-    await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1440, height: 1000 });
-    await login(page, language);
-    const workspace = page.getByTestId("medical-role-workspace");
-    await workspace.getByRole("button", { name: t["medical.roles.create"], exact: true }).click();
-    const form = page.getByTestId("medical-role-command");
-    const name = `Synthetic deputy ${language} ${mobile}`;
-    await form.getByRole("textbox", { name: t["medical.roles.name"], exact: true }).fill(name);
-    await form.getByRole("group", { name: t["medical.roles.resource.medical_records"], exact: true })
-      .getByRole("checkbox", { name: t["medical.roles.action.view"], exact: true }).check();
-
-    await withCrmConfirmation(page, "dismiss", () => page.keyboard.press("Escape"));
-    await expect(form.getByRole("textbox", { name: t["medical.roles.name"], exact: true })).toHaveValue(name);
-    const keys: string[] = [];
-    await page.route("**/api/medical/role-management/roles/", async route => {
-      if (route.request().method() !== "POST") return route.continue();
-      keys.push(route.request().headers()["idempotency-key"]);
-      if (keys.length === 1) await route.fulfill({ status: 503, json: { detail: "Synthetic outage" } });
-      else await route.continue();
-    });
-    const create = form.getByRole("button", { name: t["medical.roles.create"], exact: true });
-    await create.click();
-    await expect(form.getByRole("alert")).toContainText(t["actions.errorTemporary"]);
-    await expect(form.getByRole("textbox", { name: t["medical.roles.name"], exact: true })).toHaveValue(name);
-    await page.screenshot({ path: info.outputPath("definition-recovery.png") });
-    await form.getByRole("textbox", { name: t["medical.roles.name"], exact: true }).scrollIntoViewIfNeeded();
-    await page.screenshot({ path: info.outputPath("definition-top.png") });
-    expect((await new AxeBuilder({ page }).include('[data-testid="medical-role-command"]').withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
-    await create.click();
-    await expect(form).toHaveCount(0);
-    expect(keys).toHaveLength(2); expect(keys[0]).toBe(keys[1]);
-    await expect(page.locator("#medical-role-create")).toBeFocused();
-    const row = workspace.getByRole("listitem").filter({ hasText: `Synthetic role target ${target}` });
-    await row.getByRole("button", { name: t["medical.roles.memberAccess"], exact: true }).click();
-    const panel = page.getByTestId("medical-role-member-panel");
-    await expect(panel).toContainText(t["medical.roles.notAssigned"]);
-    await expect(panel).toContainText(t["medical.roles.noHistory"]);
-    await panel.getByRole("button", { name: t["medical.roles.assign"], exact: true }).click();
-    await form.getByRole("combobox", { name: new RegExp(`^${t["medical.roles.role"]}(?:\\s|$)`) }).click();
-    await page.getByRole("option", { name, exact: true }).click();
-    await expect(form.getByRole("checkbox", { name: t["branches.allFuture"], exact: true })).toBeDisabled();
-    await form.getByRole("checkbox", { name: "First", exact: true }).check();
-    const basis = `Synthetic appointment ${language} ${mobile}\nExplicit branch scope`;
-    await form.getByRole("textbox", { name: t["medical.roles.reason"], exact: true }).fill(basis);
-    await page.screenshot({ path: info.outputPath("assignment.png") });
-    await form.getByRole("button", { name: t["medical.roles.assign"], exact: true }).click();
-    await expect(form).toHaveCount(0);
-    await expect(panel.getByTestId("medical-role-current")).toContainText(name);
-    await expect(panel.getByTestId("medical-role-current")).toContainText("First");
-    await expect(panel.getByRole("region", { name: t["medical.roles.history"] })).toContainText(basis);
-    await panel.getByRole("button", { name: t["medical.roles.revoke"], exact: true }).click();
-    await form.getByRole("textbox", { name: t["medical.roles.reason"], exact: true }).fill("Synthetic revocation");
-    await form.getByRole("button", { name: t["medical.roles.revoke"], exact: true }).click();
-    await expect(form).toHaveCount(0);
-    await expect(panel.getByTestId("medical-role-current")).toContainText(t["medical.roles.revoked"]);
-    await expect(panel.getByRole("region", { name: t["medical.roles.history"] }).getByRole("listitem")).toHaveCount(2);
-    await page.screenshot({ path: info.outputPath("revocation-history.png") });
-    expect((await new AxeBuilder({ page }).include('[data-testid="medical-role-member-panel"]').withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await page.keyboard.press("Escape");
-    await expect(panel).toHaveCount(0);
-    await expect(row.getByRole("button")).toBeFocused();
-  });
+async function save(page: Page, code: number) {
+  const result = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/individual-access/"));
+  await table(page).locator("tfoot button").first().click();
+  expect((await result).status()).toBe(code);
+  if (code === 200) await expect(table(page).locator("tfoot")).toHaveCount(0);
 }
 
-test("roles boundaries: nonowner has no management entry or API access", async ({ page }) => {
+for (const [i, language] of (["ru", "kk", "en"] as const).entries()) {
+  for (const mobile of [false, true]) {
+    test("employees " + language + (mobile ? " mobile" : " desktop") + " – one member, revoke and focus", async ({ page }, info) => {
+      const index = 2 * i + Number(mobile);
+      await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1440, height: 950 });
+      await login(page, language);
+      await expect(table(page)).toBeVisible();
+      const doctorFilter = page.getByRole("button", { name: dictionaries[language]["settings.table.filter.doctor"], exact: true });
+      const selectEmployee = async (target: number) => {
+        if (mobile) {
+          const label = dictionaries[language]["settings.table.employee"];
+          await page.getByRole("combobox", { name: new RegExp("^" + label) }).click();
+          await page.getByRole("option", { name: "Synthetic role target " + target, exact: true }).click();
+        }
+        await expect(column(page, target)).toBeVisible();
+      };
+      await doctorFilter.click();
+      await selectEmployee(index);
+      await column(page, index).click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toBeVisible();
+      expect((await new AxeBuilder({ page }).include('[role="dialog"]').withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(column(page, index)).toBeFocused();
+      const record = await box(page, index);
+      await expect(record).not.toBeChecked();
+      await record.check();
+      await save(page, 200);
+      await page.reload();
+      await selectEmployee(index);
+      await expect(record).toBeChecked();
+      await selectEmployee((index + 1) % 6);
+      await expect(await box(page, (index + 1) % 6)).not.toBeChecked();
+      await selectEmployee(index);
+      await record.scrollIntoViewIfNeeded();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2)).toBe(true);
+      expect((await new AxeBuilder({ page }).include('[data-testid="employee-access-table"]').withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
+      await page.screenshot({ path: info.outputPath("employees.png") });
+      await record.uncheck();
+      await save(page, 200);
+      await page.reload();
+      await selectEmployee(index);
+      await expect(record).not.toBeChecked();
+    });
+  }
+}
+
+test("non-director has no employee editor and the separate management route is retired", async ({ page }) => {
   const token = await login(page, "en", "medical-role-doctor@example.test");
-  await expect(page.getByTestId("settings-workspace-ready")).toBeVisible();
-  await expect(page.getByTestId("medical-role-workspace")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: en["settings.section.medical-access"], exact: true })).toHaveCount(0);
-  const response = await page.request.get(`${process.env.E2E_API_BASE_URL}/api/medical/role-management/workspace/?business_id=1`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  expect(response.status()).toBe(403);
+  const response = await page.request.get(process.env.E2E_API_BASE_URL + "/api/medical/role-management/workspace/?business_id=1",
+    { headers: { Authorization: "Bearer " + token } });
+  expect(response.status()).toBe(404);
+  await expect(page.getByTestId("settings-workspace-ready").or(page.getByText("403", { exact: true })).first()).toBeVisible();
+  await expect(table(page)).toHaveCount(0);
+  await expect(page.locator("#employee-duty-trigger, #direct-invite-trigger")).toHaveCount(0);
 });
 
-test("roles boundaries: module disable preserves revocation and history", async ({ page }, info) => {
-  test.setTimeout(120_000);
-  const token = await login(page, "en");
-  const headers = { Authorization: `Bearer ${token}` };
-  const root = `${process.env.E2E_API_BASE_URL}/api/medical/role-management/`;
-  const member = (await (await page.request.get(root + "members/?business_id=1&query=Synthetic%20role%20target%206", { headers })).json()).results[0];
-  const context = await (await page.request.get(root + `member-context/?business_id=1&member_id=${member.id}`, { headers })).json();
-  const created = await page.request.post(root + "roles/", { headers: { ...headers, "Idempotency-Key": "synthetic-disabled-definition" }, data: {
-    business_id: 1, name: "Synthetic disabled module role", kind: "head", permissions: [{ resource: "medical_records", action: "view", scope: "own" }],
-  } });
-  expect(created.ok()).toBe(true);
-  const branches = await (await page.request.get(root + `branches/?business_id=1&member_id=${member.id}`, { headers })).json();
-  const assigned = await page.request.post(root + "assign/", { headers: { ...headers, "Idempotency-Key": "synthetic-disabled-assignment" }, data: {
-    business_id: 1, member_id: member.id, role_id: (await created.json()).id, branch_ids: [branches.results[0].id], all_branches: false,
-    expected_revision: context.assignment?.revision ?? 0, reason: "Synthetic pre-disable assignment",
-  } });
-  expect(assigned.ok()).toBe(true);
-  const changeModule = (action: string) => execFileSync(process.env.E2E_PYTHON!, ["e2e/clinical-runtime.py", action], { env: process.env, windowsHide: true, stdio: "pipe" });
+test("disabled module allows revocation only, with no automatic regrant", async ({ page }, info) => {
+  await login(page, "en");
+  const record = await box(page, 6);
+  await record.check();
+  await save(page, 200);
+  const changeModule = (command: string) => execFileSync(process.env.E2E_PYTHON!, ["e2e/clinical-runtime.py", command],
+    { env: process.env, windowsHide: true, stdio: "pipe" });
   try {
     changeModule("disable-role-module");
     await page.reload();
-    const workspace = page.getByTestId("medical-role-workspace");
-    await expect(workspace).toContainText(en["medical.roles.moduleDisabled"]);
-    await expect(workspace.getByRole("button", { name: en["medical.roles.create"], exact: true })).toBeDisabled();
-    await workspace.getByRole("listitem").filter({ hasText: "Synthetic role target 6" }).getByRole("button").click();
-    const panel = page.getByTestId("medical-role-member-panel");
-    await expect(panel.getByRole("button", { name: en["medical.roles.assign"], exact: true })).toBeDisabled();
-    await panel.getByRole("button", { name: en["medical.roles.revoke"], exact: true }).click();
-    const form = page.getByTestId("medical-role-command");
-    await form.getByRole("textbox", { name: en["medical.roles.reason"], exact: true }).fill("Synthetic disabled module revocation");
-    await form.getByRole("button", { name: en["medical.roles.revoke"], exact: true }).click();
-    await expect(form).toHaveCount(0);
-    await expect(panel.getByTestId("medical-role-current")).toContainText(en["medical.roles.revoked"]);
-    await expect(panel.getByRole("region", { name: en["medical.roles.history"] })).toContainText("Synthetic disabled module revocation");
+    await expect(page.getByText(en["settings.table.revokeOnly"], { exact: true })).toBeVisible();
+    await expect(record).toBeChecked();
+    await expect(await box(page, 1)).toBeDisabled();
+    await expect(page.locator("#employee-duty-trigger")).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("disabled-module-revocation.png") });
-  } finally { changeModule("enable-role-module"); }
+    await record.uncheck();
+    await save(page, 200);
+  } finally {
+    changeModule("enable-role-module");
+  }
+  await page.reload();
+  await expect(record).not.toBeChecked();
+  await expect(record).toBeEnabled();
+});
+
+test("concurrent edits keep the second draft until a fresh read", async ({ page, context }) => {
+  await login(page, "en");
+  const first = await box(page, 7);
+  const second = await context.newPage();
+  await second.goto("/app/settings#team-access");
+  const stale = await box(second, 7);
+  await stale.check();
+  await first.check();
+  await save(page, 200);
+  await save(second, 409);
+  await expect(stale).toBeChecked();
+  await expect(table(second).locator("tfoot")).toBeVisible();
+  await second.close();
+  await first.uncheck();
+  await save(page, 200);
+});
+
+test("switching to accounting discards clinical permissions and an unsaved colleague selection", async ({ page }) => {
+  await login(page, "ru");
+  const record = await box(page, 0);
+  await record.check();
+  await save(page, 200);
+  const header = column(page, 0);
+  const id = (await header.getAttribute("id"))!.replace("employee-access-", "");
+  await header.click();
+  const dialog = page.getByTestId("employee-individual-access");
+  const colleague = dialog.getByRole("checkbox", { name: /^Synthetic role target 1 — / }).first();
+  await colleague.check();
+  await expect(colleague).toBeChecked();
+  await dialog.getByRole("combobox", { name: new RegExp("^" + ru["settings.table.position"]) }).click();
+  await page.getByRole("option", { name: ru["settings.table.position.accountant"], exact: true }).click();
+  await expect(colleague).toHaveCount(0);
+  await expect(dialog.getByText(ru["settings.table.changeToAccountant"])).toBeVisible();
+  const change = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/individual-access/"));
+  await dialog.getByRole("button", { name: ru["settings.dentalAccess.savePermissions"], exact: true }).click();
+  const result = await change;
+  expect(result.status()).toBe(200);
+  expect(await result.json()).toMatchObject({ staff_position: "accountant", colleague_access: [], access_cells: [] });
+  await expect(dialog).toHaveCount(0);
+  await page.reload();
+  await page.getByRole("button", { name: ru["settings.table.filter.accountant"], exact: true }).click();
+  await expect(header).toBeVisible();
+  await expect(record).toBeDisabled();
+  await expect(record).not.toBeChecked();
+  const report = table(page).locator('input[data-employee="' + id + '"][data-permission="cash_accounting_reports.view"]');
+  await expect(report).not.toBeChecked();
+  await report.check();
+  await save(page, 200);
+  await page.reload();
+  await expect(report).toBeChecked();
+});
+
+test("supervision changes template actions for one doctor and preserves unchecked actions", async ({ page, browser }) => {
+  await login(page, "ru");
+  const id = (await column(page, 1).getAttribute("id"))!.replace("employee-access-", "");
+  const permission = (key: string) => table(page).locator('input[data-employee="' + id + '"][data-permission="' + key + '"]');
+  const supervision = permission("medical_records.supervise");
+  const view = permission("medical_documents.view");
+  const approve = permission("medical_documents.approve");
+  await expect(approve).toBeDisabled();
+  await view.check();
+  await expect(approve).toBeDisabled();
+  await save(page, 200);
+  const recipient = await browser.newPage({ baseURL: process.env.E2E_BASE_URL });
+  const token = await login(recipient, "ru", "medical-role-target-1@example.test");
+  const actions = async () => {
+    const root = process.env.E2E_API_BASE_URL + "/api/medical/document-templates/workspace-access/";
+    const response = await recipient.request.get(root, { params: { business_id: 1, catalog: true },
+      headers: { Authorization: "Bearer " + token } });
+    expect(response.status()).toBe(200);
+    return (await response.json()).actions;
+  };
+  expect(await actions()).toEqual({ view: true, create: false, update: false, approve: false });
+  await supervision.check();
+  await expect(approve).toBeEnabled();
+  await approve.check();
+  await save(page, 200);
+  expect(await actions()).toEqual({ view: true, create: false, update: false, approve: true });
+  await page.reload();
+  await expect(approve).toBeChecked();
+  await supervision.uncheck();
+  await expect(approve).not.toBeChecked();
+  await expect(view).toBeChecked();
+  await save(page, 200);
+  expect(await actions()).toEqual({ view: true, create: false, update: false, approve: false });
+  await recipient.close();
+  await view.uncheck();
+  await save(page, 200);
 });

@@ -4,6 +4,7 @@ from django.test import TestCase, override_settings
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import RolePermission
 from apps.notifications.models import Notification
 from apps.scheduling.models import Appointment
@@ -57,7 +58,7 @@ class ParticipationNoticeReadTests(TestCase):
         notification = Notification.objects.get()
         with self.assertRaises(NotFound):
             self.read(notification, actor=self.doctor)
-        with self.assertRaises(PermissionDenied):
+        with self.assertRaises(NotFound):
             self.read(notification, actor=self.owner)
         with self.assertRaises(NotFound):
             self.read(notification, notification_id=9999999)
@@ -65,6 +66,7 @@ class ParticipationNoticeReadTests(TestCase):
         reply = Notification.objects.get(recipient=self.doctor)
         RolePermission.objects.filter(business_role=self.role, resource="medical_participation",
                                       action="create").update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(NotFound):
             self.read(reply, actor=self.doctor)
 

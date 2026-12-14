@@ -20,7 +20,9 @@ OFFER_TTL = timedelta(minutes=30)
 YES = re.compile(r"(?:да(?:,? пожалуйста|,? передайте)?|передайте(?:,? пожалуйста)?|yes(?:,? please)?|please do|и[әа](?:,? жіберіңіз)?|жіберіңіз)")
 NO = re.compile(r"(?:нет(?:,? спасибо)?|не надо|не нужно|no(?:,? thanks)?|жоқ(?:,? рақмет)?)")
 URGENT = re.compile(
-    r"\b(?:не могу дышать|не дышит|теряю сознание|потерял[аи]? сознание|"
+    r"\b(?:(?:не могу|трудно|тяжело|сложно|не получается|тяжко)\s+дышать|не хватает воздуха|"
+    r"(?:difficulty|trouble|problems?) breathing|(?:hard|difficult) to breathe|"
+    r"(?:can(?:not|['’]?t)|can not) breathe|дем ала алмаймын|(?:дем|тыныс) алу қиын|не дышит|теряю сознание|потерял[аи]? сознание|"
     r"не могу остановить кровотечение|задыхаюсь|i (?:cannot|can't) breathe|"
     r"(?:they|he|she) (?:isn't|is not) breathing|не дышу|тыныс ала алмаймын)\b"
 )
@@ -58,11 +60,12 @@ def preceding_offer_response(conversation, message, *, fingerprint):
 
     previous = conversation.messages.filter(pk__lt=message.pk).order_by("-pk").first()
     if not previous or previous.direction != BotMessage.Directions.OUTBOUND or previous.sender_type != BotMessage.SenderTypes.BOT:
-        return ""
+        return "", ""
     if previous.status not in {BotMessage.Statuses.SENT, BotMessage.Statuses.ACCEPTED}:
-        return ""
+        return "", ""
     payload = previous.payload_json or {}
     binding = inbound_binding() or {}
     if payload.get("agent_runtime_fingerprint") != fingerprint or payload.get("memory_epoch") != binding.get("epoch"):
-        return ""
-    return offer_response(message.text, payload.get(OFFER_KEY), previous.created_at)
+        return "", ""
+    offer = payload.get(OFFER_KEY)
+    return offer_response(message.text, offer, previous.created_at), offer

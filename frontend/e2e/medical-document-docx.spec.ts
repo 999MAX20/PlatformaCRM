@@ -1,7 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { ru as t } from "../src/lib/i18n/ru";
-import { openClinicalWorkspace } from "./clinical-card-navigation";
 import { requireIsolatedEnvironment } from "./isolated-environment.mjs";
 
 requireIsolatedEnvironment();
@@ -49,31 +48,58 @@ test("DOCX permitted draft: quarantine retry exact download and review denial", 
   const appointment = await (await page.request.get(`${process.env.E2E_API_BASE_URL}/api/appointments/${entry.appointment_id}/`,
     { headers: { Authorization: `Bearer ${token}` } })).json();
   await page.goto(`/app/calendar?appointment=${entry.appointment_id}&date=${appointment.start_at.slice(0, 10)}&view=day`);
-  await openClinicalWorkspace(page);
   const workspace = page.getByTestId("clinical-workspace");
+  await expect(workspace).toBeVisible();
   await workspace.getByLabel(t["medical.clinical.number"], { exact: true }).fill(`DOCX-${entry.appointment_id}`);
   await workspace.getByRole("button", { name: t["medical.clinical.createRecord"], exact: true }).click();
   await workspace.getByRole("button", { name: t["medical.clinical.start"], exact: true }).click();
-  await workspace.getByRole("tab", { name: t["medical.documents.title"], exact: true }).click();
-  const documents = workspace.getByTestId("medical-documents");
-  await documents.getByRole("button", { name: t["medical.documents.create"], exact: true }).click();
-  const editor = page.getByTestId("medical-document-editor");
-  await editor.getByRole("button", { name: new RegExp(title) }).click();
-  await editor.getByRole("textbox", { name: t["medical.documents.text"], exact: true }).fill(`Synthetic exported content ${entry.appointment_id}`);
-  await expect(editor.getByRole("button", { name: t["medical.templates.downloadDocx"], exact: true })).toBeEnabled();
+  const create = page.getByRole("button", { name: t["medical.documents.create"], exact: true });
+  await create.click();
+  await page.getByRole("button", { name: new RegExp(title) }).click();
+  await expect(page.getByText("Synthetic draft text", { exact: true })).toBeVisible();
+  const creating = page.waitForResponse(r => r.url().endsWith("/medical/documents/") && r.request().method() === "POST");
+  await create.click();
+  const created = await creating;
+  expect(created.ok()).toBe(true);
+  const initial = await created.json();
+  const row = page.locator(`#document-open-${initial.version_id}`);
+  await expect(row).toContainText(title);
+  await row.click();
+  const detail = page.getByTestId("medical-document-detail");
+  await detail.getByRole("button", { name: t["medical.documents.edit"], exact: true }).click();
+  const editor = page.getByRole("textbox", { name: t["medical.documents.text"], exact: true });
+  await expect(editor).toHaveValue("Synthetic draft text");
+  await editor.fill(`Synthetic exported content ${entry.appointment_id}`);
+  const blank = page.getByTestId("template-docx");
+  const downloadTemplate = blank.getByRole("button", { name: t["medical.templates.downloadDocx"], exact: true });
+  await expect(downloadTemplate).toBeEnabled();
   const templateDownloaded = page.waitForEvent("download");
-  await editor.getByRole("button", { name: t["medical.templates.downloadDocx"], exact: true }).click();
+  await downloadTemplate.click();
   await templateDownloaded;
   await expect(editor).toBeVisible();
-  await editor.getByTestId("template-docx").screenshot({ path: info.outputPath("doctor-template-action-desktop.png") });
+  await blank.screenshot({ path: info.outputPath("doctor-template-action-desktop.png") });
   await page.setViewportSize({ width: 390, height: 844 });
-  await editor.getByTestId("template-docx").screenshot({ path: info.outputPath("doctor-template-action-mobile.png") });
-  await expect(editor.getByRole("textbox", { name: t["medical.documents.text"], exact: true })).toHaveValue(`Synthetic exported content ${entry.appointment_id}`);
+  await blank.screenshot({ path: info.outputPath("doctor-template-action-mobile.png") });
+  await expect(editor).toHaveValue(`Synthetic exported content ${entry.appointment_id}`);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await editor.getByRole("button", { name: t["medical.clinical.save"], exact: true }).click();
+  // The current standalone reader prepares the PDF as soon as the saved revision opens.
+  const preparing = page.waitForResponse(r => r.url().endsWith("/pdf-prepare/") && r.request().method() === "POST");
+  const saving = page.waitForResponse(r => r.url().includes("/medical/documents/") && r.url().endsWith("/draft/") && r.request().method() === "POST");
+  await page.getByRole("button", { name: t["medical.clinical.save"], exact: true }).click();
+  const saved = await saving;
+  expect(saved.ok()).toBe(true);
+  const updated = await saved.json();
+  expect(updated.version_id).not.toBe(initial.version_id);
   await expect(editor).not.toBeVisible();
-  await documents.getByRole("button", { name: new RegExp(title) }).click();
-  const detail = documents.getByTestId("medical-document-detail");
+  const preparedResponse = await preparing;
+  expect(preparedResponse.ok()).toBe(true);
+  const artifact = await preparedResponse.json();
+  expect(artifact.version_id).toBe(updated.version_id);
+  expect(artifact.can_docx).toBe(true);
+  const scope = preparedResponse.request().postDataJSON();
+  await expect(page).toHaveURL(new RegExp(`/app/documents/view/${updated.version_id}(?:\\?|$)`));
+  await detail.getByText(t["medical.documents.text"], { exact: true }).click();
+  await detail.getByText(t["medical.documents.detailsActions"], { exact: true }).click();
   const changedRules = await page.request.post(`${process.env.E2E_API_BASE_URL}/api/medical/document-kinds/${kindId}/save/`, {
     headers: { Authorization: `Bearer ${headToken}`, "Idempotency-Key": crypto.randomUUID() }, data: {
       business_id: 1, expected_revision: 1, template_ids: [templateId], reason: "Synthetic future policy",
@@ -84,13 +110,19 @@ test("DOCX permitted draft: quarantine retry exact download and review denial", 
   });
   expect(changedRules.ok(), await changedRules.text()).toBe(true);
   const savedRules = detail.getByTestId("document-saved-rules");
+  // Transient errors are shown in the shared recovery area, outside the reader.
+  const recovery = page.getByTestId("inline-fallback").filter({
+    has: page.getByRole("button", { name: t["common.retry"], exact: true }),
+  });
+  const recover = recovery.getByRole("button", { name: t["common.retry"], exact: true });
   await page.route("**/requirements/**", route => route.fulfill({ status: 503, json: { detail: "Synthetic requirements outage" } }));
   await savedRules.locator("summary").click();
   const presence = savedRules.getByTestId("document-field-presence");
-  await expect(presence.getByRole("button", { name: t["common.retry"], exact: true })).toBeVisible();
+  await expect(presence).toBeVisible();
+  await expect(recover).toBeVisible();
   await expect(detail.getByTestId("medical-document-text")).toContainText(`Synthetic exported content ${entry.appointment_id}`);
   await page.unroute("**/requirements/**");
-  await presence.getByRole("button", { name: t["common.retry"], exact: true }).click();
+  await recover.click();
   await expect(presence.getByRole("listitem").filter({ hasText: t["medical.fullName"] })).toContainText(t["medical.rules.fieldPresent"]);
   await expect(presence.getByRole("listitem").filter({ hasText: t["medical.credentials.license"] })).toContainText(t["medical.rules.fieldMissing"]);
   await expect(savedRules).toContainText(title);
@@ -104,13 +136,9 @@ test("DOCX permitted draft: quarantine retry exact download and review denial", 
   await presence.evaluate(element => element.scrollIntoView({ block: "center", behavior: "instant" }));
   await page.screenshot({ path: info.outputPath("required-fields-mobile.png") });
   await savedRules.locator("summary").click();
+  await expect(presence).toHaveCount(0);
   await page.setViewportSize({ width: 1440, height: 1000 });
   const pdf = detail.getByTestId("medical-document-pdf");
-  const preparing = page.waitForResponse(r => r.url().endsWith("/pdf-prepare/") && r.request().method() === "POST");
-  await pdf.getByRole("button", { name: t["medical.documents.pdfPreview"], exact: true }).click();
-  const preparedResponse = await preparing;
-  const artifact = await preparedResponse.json();
-  const scope = preparedResponse.request().postDataJSON();
   await pdf.getByRole("button", { name: t["medical.documents.downloadDocx"], exact: true }).click();
   await expect(pdf.getByRole("status").filter({ hasText: "DOCX:" })).toContainText(t["medical.files.pending"]);
   await pdf.screenshot({ path: info.outputPath("docx-pending-desktop.png") });
@@ -118,10 +146,10 @@ test("DOCX permitted draft: quarantine retry exact download and review denial", 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route("**/docx-download/", route => route.fulfill({ status: 503, json: { detail: "Synthetic DOCX failure" } }), { times: 1 });
   await pdf.getByRole("button", { name: t["medical.documents.downloadDocx"], exact: true }).click();
-  await expect(pdf.getByRole("alert")).toBeVisible();
-  await pdf.screenshot({ path: info.outputPath("docx-retry-mobile.png") });
+  await expect(recover).toBeVisible();
+  await page.screenshot({ path: info.outputPath("docx-retry-mobile.png") });
   const downloading = page.waitForEvent("download");
-  await pdf.getByRole("alert").getByRole("button", { name: t["common.retry"], exact: true }).click();
+  await recover.click();
   const download = await downloading;
   expect(download.suggestedFilename()).toMatch(/\.docx$/);
   const path = info.outputPath("synthetic-download.docx"); await download.saveAs(path);
@@ -136,20 +164,24 @@ test("DOCX permitted draft: quarantine retry exact download and review denial", 
   });
   expect(reviewed.ok(), await reviewed.text()).toBe(true);
   await pdf.getByRole("button", { name: t["medical.documents.downloadDocx"], exact: true }).click();
-  const conflict = pdf.getByRole("status").filter({ has: page.getByRole("button", { name: t["common.retry"], exact: true }) });
+  const conflict = recovery;
   await expect(conflict).toBeVisible();
   await expect(pdf.getByRole("button", { name: t["medical.documents.downloadDocx"], exact: true })).toHaveCount(0);
-  await pdf.screenshot({ path: info.outputPath("docx-conflict-mobile.png") });
+  await page.screenshot({ path: info.outputPath("docx-conflict-mobile.png") });
   const refreshed = page.waitForResponse(r => r.url().endsWith("/pdf-prepare/") && r.request().method() === "POST");
   await conflict.getByRole("button", { name: t["common.retry"], exact: true }).click();
   const refreshedResponse = await refreshed;
   expect(refreshedResponse.ok()).toBe(true);
   expect((await refreshedResponse.json()).can_docx).toBe(false);
-  await expect(pdf.getByRole("button", { name: t["medical.documents.pdfPreview"], exact: true })).toBeEnabled();
+  await expect(pdf.locator("canvas").first()).toBeVisible();
   await expect(conflict).toHaveCount(0);
   await expect(pdf.getByRole("button", { name: t["medical.documents.downloadDocx"], exact: true })).toHaveCount(0);
   await page.route("**/requirements/**", route => route.fulfill({ status: 403, json: { detail: "Synthetic revoked access" } }));
+  const denied = page.waitForResponse(response =>
+    response.url().includes(`/versions/${updated.version_id}/requirements/`) && response.status() === 403);
   await savedRules.locator("summary").click();
+  await denied;
   await expect(detail).toHaveCount(0);
-  await expect(documents.getByText(title, { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId("forbidden-state")).toBeVisible();
+  await expect(page.getByText(title, { exact: true })).toHaveCount(0);
 });

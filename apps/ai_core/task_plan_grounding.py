@@ -5,6 +5,15 @@ from datetime import datetime
 from apps.scheduling.availability import business_zone
 
 
+def correction_fields(message):
+    if re.search(r"\b(?:созда\w*|нов\w*\s+задач\w*|create|new task|жаңа|пациент\w*|клиент\w*)\b", message, re.I):
+        return set()
+    patterns = {"due_at": r"срок\w*|дедлайн\w*|мерзім\w*|deadline|due",
+                "reminder_at": r"напом\w*|еске\s+сал\w*|remind\w*",
+                "title": r"названи\w*|назови\w*|атау\w*|title"}
+    return {k for k, pattern in patterns.items() if re.search(r"\b(?:" + pattern + r")\b", message, re.I)}
+
+
 def pending_task_request(message, memory):
     pending = (memory or {}).get("pending", {})
     steps = pending.get("plan", {}).get("steps", [])
@@ -26,11 +35,11 @@ def task_clients(choices, message, current):
              and re.search(r"(?<!\w)" + re.escape(row["label"]) + r"(?!\w)", message, re.I)]
     ids.update(row["id"] for row in named)
     refers_to_client = re.search(
-        r"\b(?:this client|that client|for him|for her|этому клиент\w*|для него|для неё|для нее|осы клиент\w*|оған)\b",
+        r"\b(?:this (?:client|patient)|that client|for him|for her|(?:для )?(?:этому|этого) (?:клиент|пациент)\w*|для него|для неё|для нее|осы клиент\w*|оған)\b",
         message, re.I)
     if current and current.get("entity") == "clients" and refers_to_client:
         ids.add(current["id"])
-    requested = bool(ids or re.search(r"\b(?:client\w*|клиент\w*)\b", message, re.I))
+    requested = bool(ids or re.search(r"\b(?:client\w*|patient\w*|клиент\w*|пациент\w*)\b", message, re.I))
     return [row for row in choices if row["id"] in ids], requested
 
 

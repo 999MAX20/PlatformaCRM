@@ -3,6 +3,7 @@ from django.db import transaction
 
 @transaction.atomic
 def prepare():
+    from apps.medical.employee_test_data import import_employee_fixtures
     from completion_fixture import prepare_completion
     from django.contrib.auth import get_user_model
     from apps.businesses.models import BusinessMember,BusinessRole,RolePermission
@@ -25,6 +26,7 @@ def prepare():
     head.branches.add(appointment.branch)
     for action in ("view","approve"):
         RolePermission.objects.create(business_role=role,resource="medical_documents",action=action,scope="business",is_allowed=True)
+    import_employee_fixtures()
     title="Synthetic completion template "+uuid4().hex[:10]
     version,_=save_personal_template_draft(actor=doctor,business_id=business.pk,title=title,
         text="Synthetic approved instruction for {{patient.full_name}}",idempotency_key="template")

@@ -1,7 +1,27 @@
-import { expect, test } from "@playwright/test";
+import { openAgentSection } from "./support/agent-navigation";
+import { expect, test, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { crmSession } from "./support/crm-workspace";
+import { cleanupCreatedAgents, crmSession } from "./support/agent-session";
 import type { Bot, Client } from "../src/types";
+
+async function period(page: Page, target: "report" | "question", month: "04" | "05", incomplete = false) {
+  const controls = page.getByTestId("ai-agent-editor").locator("[data-calendar-trigger]");
+  await controls.nth(target === "question" ? 0 : 1).click();
+  await page.locator(".platforma-calendar-year").getByRole("combobox").click();
+  await page.getByRole("option", { name: "2025", exact: true }).click();
+  await page.locator(".platforma-calendar-month").getByRole("combobox").click();
+  await page.getByRole("option", { name: month === "04" ? /^апрель$/i : /^май$/i }).click();
+  await page.locator(`[role=gridcell][data-date="2025-${month}-01"]`).click();
+  const apply = page.getByRole("button", { name: "Применить", exact: true });
+  await expect(apply).toBeDisabled();
+  if (incomplete) {
+    await page.getByRole("button", { name: "Отмена", exact: true }).click();
+    await expect(controls.first()).toContainText("01.04.2025");
+    return;
+  }
+  await page.locator(`[role=gridcell][data-date="2025-${month}-${month === "04" ? 30 : 31}"]`).click();
+  await apply.click();
+}
 
 test("agent CRM lookup and period analytics use actual scoped records and recover from report failure", async ({ page }, info) => {
   test.skip(process.env.ZANI_QUALITY_GATE !== "1", "Disposable fixture database required");
@@ -29,17 +49,15 @@ test("agent CRM lookup and period analytics use actual scoped records and recove
   await expect(link).toHaveAttribute("href", `/app/clients?client=${client.id}`);
   await commands.getByRole("checkbox").check();
   await expect(commands.getByRole("button", { name: "Назад", exact: true })).toBeDisabled();
-  await editor.getByRole("tab", { name: "Аналитика", exact: true }).click();
-  await editor.getByLabel("Начало периода", { exact: true }).fill("2025-04-01");
-  await editor.getByLabel("Конец периода", { exact: true }).fill("2025-04-30");
+  await openAgentSection(page, "Аналитика");
+  await period(page, "report", "04");
   const reportResponse = page.waitForResponse(response => response.request().method() === "GET" && response.url().includes("/api/ai/analyst/history/") && response.url().includes("2025-04-01"));
   await editor.getByRole("button", { name: "Показать", exact: true }).click();
   const report = await (await reportResponse).json();
   expect(Number(report.financial.net_receipts)).toBe(Number(baseline.financial.net_receipts) + 100.25);
   await editor.getByText("Динамика поступлений и возвратов", { exact: true }).click();
   await expect(editor.getByRole("rowheader", { name: "2025-04-15", exact: true })).toBeVisible();
-  await editor.getByLabel("Начало периода вопроса", { exact: true }).fill("2025-04-01");
-  await editor.getByLabel("Конец периода вопроса", { exact: true }).fill("2025-04-30");
+  await period(page, "question", "04");
   await editor.getByLabel("Вопрос по выбранному периоду", { exact: true }).fill("Explain the recorded receipts for this period.");
   const answerResponse = page.waitForResponse(response => response.request().method() === "POST" && /\/api\/ai\/conversations\/[^/]+\/turns\/$/.test(response.url()));
   await editor.getByRole("button", { name: "Отправить", exact: true }).click();
@@ -47,12 +65,9 @@ test("agent CRM lookup and period analytics use actual scoped records and recove
   expect(answer.status()).toBe(200);
   expect(answer.request().postDataJSON()).toMatchObject({ mode: "analytics", period: { start: "2025-04-01", end: "2025-04-30" } });
   await expect(editor.getByText((await answer.json()).response, { exact: true })).toBeVisible();
-  await editor.getByLabel("Начало периода вопроса", { exact: true }).fill("2025-05-01");
-  await editor.getByLabel("Вопрос по выбранному периоду", { exact: true }).fill("Next question");
-  await expect(editor.getByRole("button", { name: "Отправить", exact: true })).toBeDisabled();
+  await period(page, "question", "05", true);
   await page.route("**/api/ai/analyst/history/?**", route => route.fulfill({ status: 503, json: { detail: "Synthetic report failure" } }));
-  await editor.getByLabel("Начало периода", { exact: true }).fill("2025-05-01");
-  await editor.getByLabel("Конец периода", { exact: true }).fill("2025-05-31");
+  await period(page, "report", "05");
   await editor.getByRole("button", { name: "Показать", exact: true }).click();
   await expect(editor.getByRole("alert")).toBeVisible();
   await page.unroute("**/api/ai/analyst/history/?**");
@@ -63,3 +78,5 @@ test("agent CRM lookup and period analytics use actual scoped records and recove
   expect((await briefResponse).status()).toBe(200);
   await page.screenshot({ path: info.outputPath("analytical-controls.png"), fullPage: true });
 });
+
+cleanupCreatedAgents();

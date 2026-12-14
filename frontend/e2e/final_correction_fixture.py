@@ -6,6 +6,7 @@ from django.db import transaction
 
 @transaction.atomic
 def prepare(*, issuable=False, follow_up=False):
+    from apps.medical.employee_test_data import import_employee_fixtures
     from completion_fixture import prepare_completion
     from apps.branches.models import BranchAccess
     from apps.businesses.models import BusinessMember, BusinessRole, RolePermission
@@ -17,6 +18,10 @@ def prepare(*, issuable=False, follow_up=False):
     from apps.medical.document_review_services import transition_document_review
     entry = prepare_completion(follow_up=follow_up)
     encounter = MedicalEncounter.objects.select_related("patient", "primary_clinician__user", "business").get(appointment_id=entry["appointment_id"])
+    clinician = encounter.primary_clinician
+    clinician.crm_access = {**clinician.crm_access, "clients": {"view": "business"},
+        "documents": {"view": "business"}, "appointments": {**clinician.crm_access["appointments"], "view": "business"}}
+    clinician.save(update_fields=["crm_access"])
     actor = encounter.primary_clinician.user
     actor.full_name = "Synthetic correction clinician"
     actor.save(update_fields=["full_name"])
@@ -32,6 +37,7 @@ def prepare(*, issuable=False, follow_up=False):
         RolePermission.objects.create(business_role=role, resource="medical_documents", action=action, scope="business")
     doctor_role = MedicalRoleAssignment.objects.get(member=encounter.primary_clinician).business_role
     RolePermission.objects.create(business_role=doctor_role, resource="medical_documents", action="sign", scope="own")
+    import_employee_fixtures()
     title = f"Synthetic final correction {patient.pk}"
     template, _ = save_common_template_draft(actor=head, business_id=patient.business_id,
         title=title, text="Synthetic original document", idempotency_key="template")
@@ -66,6 +72,7 @@ def finalize_fixture(entry):
 
 
 def timed_fixture(entry):
+    from apps.medical.employee_test_data import import_employee_fixtures
     from apps.businesses.models import RolePermission
     from apps.medical.models import MedicalDocumentRevision, MedicalRoleAssignment
     from apps.medical.correction_access_services import request_correction_access, review_correction_access
@@ -77,6 +84,7 @@ def timed_fixture(entry):
     head = MedicalRoleAssignment.objects.select_related("member__user").get(member__business_id=entry["business_id"], kind="head")
     for action in ("view", "manage"):
         RolePermission.objects.create(business_role=head.business_role, resource="medical_records", action=action, scope="business")
+    import_employee_fixtures()
     grant, _ = request_correction_access(actor=version.author, business_id=entry["business_id"],
         encounter_id=encounter.pk, document_id=version.document_id, expected_patient_revision=encounter.patient.revision,
         expected_target_revision=version.revision, reason="Synthetic final correction", idempotency_key="grant-request")

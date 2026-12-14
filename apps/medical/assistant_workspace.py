@@ -22,7 +22,7 @@ def _invitation_context(actor, business_id, invitation_id):
         raise PermissionDenied()
     business = Business.objects.select_for_update().filter(pk=business_id).first()
     item = AppointmentAssistant.objects.select_related("patient__client", "appointment", "branch", "primary_clinician__user").filter(
-        pk=invitation_id, business=business, assignment__member__user_id=actor.pk).first() if business else None
+        pk=invitation_id, business=business, assistant__user_id=actor.pk).first() if business else None
     if item is None:
         raise PermissionDenied()
     assert_assistant_appointment_basis(actor=actor, business=business, patient_id=item.patient_id,

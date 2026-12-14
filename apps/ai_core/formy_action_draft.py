@@ -82,7 +82,14 @@ def resume_formy_plan(turn, memory):
         if not _CLOCK_OR_DATE.search(turn.message) and (question.get("options") or action["entity"] != "tasks" or len(turn.message) > 160):
             return None
         current = turn.context_json.get("current_entity")
-        if current and (current["entity"], current["id"]) != (action["entity"], action.get("target_id")):
+        if action["entity"] == "tasks" and not action.get("target_id"):
+            if current != action.get("card") or turn.context_json.get("current_branch") != action.get("branch"):
+                return None
+            if action.get("has_proposal"):
+                from apps.ai_core.task_plan_grounding import correction_fields
+                if not correction_fields(turn.message):
+                    return None
+        elif current and (current["entity"], current["id"]) != (action["entity"], action.get("target_id")):
             return None
     if booking and not option:
         if len(turn.message) > 240:

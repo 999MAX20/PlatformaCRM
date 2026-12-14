@@ -4,6 +4,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from rest_framework.exceptions import PermissionDenied
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.branches.models import BranchAccess
 from apps.businesses.models import Business, BusinessMember, BusinessRole, RolePermission
 from apps.core.domain_errors import InvalidTransition
@@ -28,13 +29,16 @@ class AssistantDocumentTests(TestCase):
         cls.assistant_role = MedicalRoleAssignment.objects.create(member=member, business_role=role,
             kind="assistant", granted_by=cls.owner)
         cls.assistant_role.branches.add(cls.first)
+        import_employee_fixtures()
         BranchAccess.objects.create(member=member, all_branches=True)
         cls.assistant_member = member
         for resource, actions in (("medical_records", ["view"]), ("medical_documents", ["create", "update"])):
             for action in actions:
                 RolePermission.objects.create(business_role=role, resource=resource, action=action, scope="team", is_allowed=True)
+                import_employee_fixtures()
         RolePermission.objects.create(business_role=cls.role, resource="medical_participation", action="create",
                                       scope="own", is_allowed=True)
+        import_employee_fixtures()
 
     def setUp(self):
         fixtures.DocumentServiceTests.setUp(self)
@@ -114,9 +118,11 @@ class AssistantDocumentTests(TestCase):
         member = BusinessMember.objects.create(business=self.business, user=head, role="specialist")
         role = BusinessRole.objects.create(business=self.business, name="Assistant template reviewer")
         MedicalRoleAssignment.objects.create(member=member, business_role=role, kind="head", granted_by=self.owner)
+        import_employee_fixtures()
         for action in ("view", "create", "update", "approve"):
             RolePermission.objects.create(business_role=role, resource="medical_documents", action=action,
                                           scope="business", is_allowed=True)
+            import_employee_fixtures()
         template, _ = save_common_template_draft(actor=head, business_id=self.business.pk,
             title="Synthetic approved assistant source", text="Synthetic document text", idempotency_key="assistant-source")
         source = {"template": None, "template_version_id": template.pk, "document_text": "Synthetic prepared text"}

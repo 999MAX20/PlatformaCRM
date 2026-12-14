@@ -1,10 +1,11 @@
+import { FinanceScreen, Records, Segments } from "../analytics/finance/FinancePanels";
+import { teamApi } from "../../api/team";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { normalizeAppError } from "../../api/appError";
 import { payrollTermsApi, type FixedTermsDraft, type FixedTermsInput } from "../../api/payrollTerms";
-import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
 import { Surface } from "../../components/ui/Card";
 import { isCalendarDate } from "../../components/ui/DateRangePicker";
@@ -15,7 +16,7 @@ import { StatusNotice } from "../../components/ui/StatusNotice";
 import { Textarea } from "../../components/ui/Textarea";
 import { useActiveBusiness } from "../../hooks/useBusiness";
 import { dateInTimeZone, formatDate, formatDateTime } from "../../lib/format";
-import { businessRoleLabelKeys } from "../../lib/permissions";
+import { businessRoleLabelKeys, getPermissionScope } from "../../lib/permissions";
 import { useI18n } from "../../lib/i18n";
 import type { Business, Id } from "../../types";
 import { exactFinanceAmounts } from "../analytics/financeAmounts";
@@ -31,24 +32,31 @@ export default function PayrollFixedTermsPage() {
   const { user } = useAuth();
   const { business, isLoading, error } = useActiveBusiness();
   const { t } = useI18n();
-  const { setPageHeader } = usePageHeader();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const input = params.get("member") ?? "";
   const member = Number(input);
-  useEffect(() => {
-    setPageHeader({ title: t("payrollFixedTerms.title") });
-    return () => setPageHeader(null);
-  }, [setPageHeader, t]);
+  const staff = useQuery({
+    queryKey: ["finance-terms-members", business?.id, user?.id],
+    queryFn: () => teamApi.allMembers(business!.id),
+    enabled: !!business && !!user && getPermissionScope(user, business.id, "team") === "business" &&
+      getPermissionScope(user, business.id, "payments", "manage") === "business",
+    retry: false, gcTime: 0,
+  });
   if (isLoading) return <LoadingState scope="page" />;
   if (error) return <ErrorState error={error} />;
   if (!business || !user) return null;
-  return <section className="min-w-0 space-y-4">
-    <h1 className="text-xl font-semibold lg:sr-only">{t("payrollFixedTerms.title")}</h1>
+  return <FinanceScreen title={t("fin.reward")} actions={<>
+    {staff.isSuccess && <Select label={t("kpiPreview.performer")} value={input} options={[
+      { value: "", label: t("payrollFixedTerms.chooseEmployee") },
+      ...staff.data.map(row => ({ value: row.id, label: [row.user.full_name, "№ " + row.id].filter(Boolean).join(" · ") })),
+    ]} onChange={event => setParams(event.target.value ? { member: event.target.value } : {})} />}
     <Link to={settingsPath} className={linkStyle}>{t("settings.redesign.employees")}</Link>
+  </>}>
+    {staff.error && <ErrorState error={staff.error} inFlow onReadRetry={() => staff.refetch()} />}
     {/^[1-9]\d*$/.test(input) && Number.isSafeInteger(member)
       ? <EmployeeTerms business={business} user={user.id} member={member} key={`${business.id}:${user.id}:${member}`} />
       : <EmptyState title={t("payrollFixedTerms.chooseEmployee")} />}
-  </section>;
+  </FinanceScreen>;
 }
 
 function EmployeeTerms({ business, user, member }: { business: Business; user: Id; member: Id }) {
@@ -57,6 +65,7 @@ function EmployeeTerms({ business, user, member }: { business: Business; user: I
   const [editing, setEditing] = useState(false);
   const [showExample, setShowExample] = useState(false);
   const [showContracts, setShowContracts] = useState(false);
+  const [view, setView] = useState<"terms" | "history">("terms");
   const [cursors, setCursors] = useState<(number | undefined)[]>([undefined]);
   const queryKey = ["payroll-fixed-terms", business.id, user, member];
   const report = useQuery({
@@ -69,7 +78,10 @@ function EmployeeTerms({ business, user, member }: { business: Business; user: I
   const data = report.data;
   const roleLabel = businessRoleLabelKeys[data.role];
   return <>
-    <Surface padding="md" className="flex flex-wrap items-center justify-between gap-3">
+    <div className="fin-tools justify-between">
+      <Segments label={t("fin.reward")} value={view} options={[
+        { value: "terms", label: t("fin.conditions") }, { value: "history", label: t("fin.historyTab") },
+      ]} onChange={next => { setView(next); setCursors([undefined]); }} />
       <div>
         <h2 className="break-words font-semibold">{data.name} · № {data.member}</h2>
         {roleLabel && <p className="text-sm text-platforma-subtle">{t(roleLabel)}</p>}
@@ -85,28 +97,27 @@ function EmployeeTerms({ business, user, member }: { business: Business; user: I
           {t(data.latest ? "payrollFixedTerms.newVersion" : "payrollFixedTerms.prepare")}
         </Button>}
       </div>
-    </Surface>
+    </div>
     {showExample && <PayrollExampleDialog business={business.id} member={member} close={() => setShowExample(false)} />}
     {showContracts && <PayrollContractsDialog business={business} user={user} member={member} close={() => setShowContracts(false)} />}
     {data.state === "setup_required"
       ? <StatusNotice tone="warning" title={t("payrollFixedTerms.setup")} />
       : <>
-        {data.items.length === 0 ? <EmptyState title={t("payrollFixedTerms.empty")} /> :
-          <ul className="space-y-2">{data.items.map(draft => <li key={draft.revision}>
-            <Surface padding="md" className="space-y-1">
-              <h3 className="font-semibold">{t("loyaltyPrograms.version", { revision: draft.revision })}</h3>
-              <p>{money(draft.fixed_amount)} · {t(`payrollFixedTerms.${draft.basis}`)}</p>
-              <p className="text-sm text-platforma-subtle">
-                {t("kpiRules.starts")} {formatDate(draft.effective_on, "UTC", language)}
-              </p>
-              <p className="break-words text-sm text-platforma-subtle">{draft.reason}</p>
-              <p className="text-sm text-platforma-subtle">
-                {formatDateTime(draft.created_at, business.timezone, true, language)}
-                {draft.created_by !== null && ` · ${t("payrollFixedTerms.author", { id: draft.created_by })}`}
-              </p>
-            </Surface>
-          </li>)}</ul>}
-        {(cursors.length > 1 || data.next !== null) && <div className="flex flex-wrap gap-2">
+        {!data.items.length ? <EmptyState title={t("payrollFixedTerms.empty")} /> :
+          <section className="fin-group">
+            <div className="fin-bar"><h2>{t(view === "terms" ? "payrollFixedTerms.title" : "fin.historyTab")}</h2></div>
+            <Records label={t("payrollFixedTerms.title")} rows={view === "terms" ? data.items.slice(0, 1) : data.items}
+              rowKey={draft => draft.revision} columns={[
+                { title: t("fin.version"), cell: row => <div><strong>{t("loyaltyPrograms.version", { revision: row.revision })}</strong>
+                  <p className="fin-caption-line">{formatDateTime(row.created_at, business.timezone, true, language)}
+                  {row.created_by !== null && " · " + t("payrollFixedTerms.author", { id: row.created_by })}</p></div> },
+                { title: t("kpiRules.starts"), cell: row => formatDate(row.effective_on, "UTC", language) },
+                { title: t("fin.basis"), cell: row => t(`payrollFixedTerms.${row.basis}`) },
+                { title: t("kpiRules.reason"), cell: row => row.reason },
+                { title: t("fin.amount"), numeric: true, cell: row => money(row.fixed_amount) },
+              ]} />
+          </section>}
+        {view === "history" && (cursors.length > 1 || data.next !== null) && <div className="fin-tools">
           <Button variant="secondary" disabled={cursors.length < 2}
             onClick={() => setCursors(cursors.slice(0, -1))}>{t("pagination.previous")}</Button>
           <Button variant="secondary" disabled={data.next === null} onClick={() => {

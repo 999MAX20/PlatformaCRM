@@ -4,19 +4,24 @@ import { Select } from "../../../components/ui/Select";
 import { useI18n } from "../../../lib/i18n";
 import { TemplateServices } from "./TemplateServices";
 
-export function TemplateClassification({ businessId, value, onChange, onDenied }: {
+export function TemplateClassification({ businessId, value, onChange, onDenied, fixedLanguage, nameControl }: {
+  nameControl?: React.ReactNode;
+  fixedLanguage?: boolean;
   businessId: number; value: TemplateMetadata; onChange: (value: TemplateMetadata) => void; onDenied: (cause: unknown) => void;
 }) {
   const { t } = useI18n();
-  return <div className="space-y-4" data-testid="template-classification">
-    <Select label={t("medical.templates.language")} value={value.language}
+  return <div className="grid min-w-0 gap-3 min-[380px]:grid-cols-2 xl:grid-cols-[minmax(0,1.6fr)_minmax(8rem,0.7fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(9rem,0.8fr)]" data-testid="template-classification">
+    <div className="col-span-full min-w-0 sm:col-span-1">{nameControl}</div>
+    <Select label={t("medical.templates.language")} value={value.language} disabled={fixedLanguage}
       options={[{ value: "", label: t("medical.templates.unspecified") }, ...(["ru", "kk", "en"] as const).map(language => ({ value: language, label: t(`language.${language}`) }))]}
       onChange={event => onChange({ ...value, language: event.target.value as TemplateMetadata["language"] })} />
-    <div className="grid gap-4 sm:grid-cols-2">
+    <div className="contents">
       <Input label={t("medical.templates.category")} value={value.category} maxLength={255} onChange={event => onChange({ ...value, category: event.target.value })} />
       <Input label={t("medical.templates.specialty")} value={value.specialty} maxLength={255} onChange={event => onChange({ ...value, specialty: event.target.value })} />
     </div>
-    <TemplateServices businessId={businessId} selected={value.services} onChange={services => onChange({ ...value, services })} onDenied={onDenied} />
+    <div className="min-w-0 has-[[data-testid=template-services]>div]:col-span-full sm:col-span-2 xl:col-span-1">
+      <TemplateServices businessId={businessId} selected={value.services} onChange={services => onChange({ ...value, services })} onDenied={onDenied} />
+    </div>
   </div>;
 }
 

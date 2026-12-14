@@ -35,7 +35,9 @@ def counts(model, business, field, ids):
 
 
 def diagnostics(business, *, search="", page=1, page_size=20):
-    members = BusinessMember.objects.filter(business=business).select_related("user", "business_role").order_by("pk")
+    members = (BusinessMember.objects.filter(business=business)
+               .select_related("user", "business_role", "branch_access")
+               .prefetch_related("branch_access__branches").order_by("pk"))
     invitations = BusinessInvitation.objects.filter(business=business).select_related("business_role").order_by("-pk")
     if search:
         members = members.filter(Q(user__email__icontains=search) | Q(user__full_name__icontains=search))

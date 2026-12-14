@@ -1,4 +1,5 @@
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
+import type { ReactNode } from "react";
 import { CrmDataTable } from "../../../components/crm";
 import { Button } from "../../../components/ui/Button";
 import type { useCustomColumns } from "../../../components/crm/CustomFieldColumns";
@@ -7,7 +8,7 @@ import { ClientRow } from "./ClientRow";
 import { MobileClientCards } from "./MobileClientCards";
 import { ClientCustomFieldValue } from "./ClientCustomFieldValue";
 
-export function ClientsTable({ rows, ordering, onOrderingChange, onOpenClient, hasFilters, onResetFilters, onCreateClient, visibleColumns, customColumns, t }: {
+export function ClientsTable({ rows, ordering, onOrderingChange, onOpenClient, hasFilters, onResetFilters, onCreateClient, visibleColumns, customColumns, t, footer }: {
   rows: ClientTableRow[];
   ordering: string;
   onOrderingChange: (ordering: string) => void;
@@ -17,15 +18,18 @@ export function ClientsTable({ rows, ordering, onOrderingChange, onOpenClient, h
   onCreateClient?: () => void;
   visibleColumns: Set<ClientTableColumn>;
   customColumns: ReturnType<typeof useCustomColumns>["columns"];
+  footer?: ReactNode;
   t: Translate;
 }) {
-  if (!rows.length) return <section className="flex flex-1 items-center justify-center py-8 text-center" data-testid="clients-empty" aria-labelledby="clients-empty-title">
-    <div className="w-full max-w-lg space-y-4">
-      <h2 id="clients-empty-title" className="text-xl font-semibold text-platforma-text sm:text-2xl">{t(hasFilters ? "clients.notFoundTitle" : "clients.emptyTitle")}</h2>
-      <p className="text-sm text-platforma-subtle sm:text-base">{t(hasFilters ? "clients.emptyFiltered" : "clients.emptyText")}</p>
-      {hasFilters ? <Button className="min-h-11" onClick={onResetFilters}>{t("common.reset")}</Button> : onCreateClient && <Button className="min-h-11" data-focus-return-id="clients-empty-create" onClick={onCreateClient}>{t("clients.create")}</Button>}
-    </div>
-  </section>;
+  if (!rows.length) return <CrmDataTable testId="clients-results" footer={footer}>
+    <section className="flex items-center justify-center px-4 py-8 text-center" data-testid="clients-empty" aria-labelledby="clients-empty-title">
+      <div className="w-full max-w-lg space-y-4">
+        <h2 id="clients-empty-title" className="text-xl font-semibold text-platforma-text sm:text-2xl">{t(hasFilters ? "clients.notFoundTitle" : "clients.emptyTitle")}</h2>
+        <p className="text-sm text-platforma-subtle sm:text-base">{t(hasFilters ? "clients.emptyFiltered" : "clients.emptyText")}</p>
+        {hasFilters ? <Button className="min-h-11" onClick={onResetFilters}>{t("common.reset")}</Button> : onCreateClient && <Button className="min-h-11" data-focus-return-id="clients-empty-create" onClick={onCreateClient}>{t("clients.create")}</Button>}
+      </div>
+    </section>
+  </CrmDataTable>;
   const headers = [
     { key: "full_name", label: t("clients.client") },
     ...(visibleColumns.has("source") ? [{ key: "source", label: t("clients.source") }] : []),
@@ -34,8 +38,8 @@ export function ClientsTable({ rows, ordering, onOrderingChange, onOpenClient, h
     { key: "next_step_date", label: t("clients.nextStep") },
     ...(visibleColumns.has("manager") ? [{ key: "manager_name", label: t("clients.manager") }] : []),
   ];
-  return <>
-    <CrmDataTable>
+  return (
+    <CrmDataTable testId="clients-results" footer={footer}>
       <div data-client-table-scroll className="hidden overflow-x-auto md:block">
         <table role="grid" aria-label={t("clients.tableAriaLabel")} className="w-full min-w-[880px] text-left text-sm">
           <thead className="border-b border-platforma-border bg-surface-muted text-platforma-subtle"><tr role="row">
@@ -54,5 +58,5 @@ export function ClientsTable({ rows, ordering, onOrderingChange, onOpenClient, h
       </div>
       <MobileClientCards rows={rows} onOpenClient={onOpenClient} customColumns={customColumns} t={t} />
     </CrmDataTable>
-  </>;
+  );
 }

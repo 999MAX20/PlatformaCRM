@@ -21,6 +21,11 @@ class AppointmentClinicalContextSerializer(StrictSerializer):
     appointment_id = serializers.IntegerField(min_value=1)
 
 
+class BookingPrintableSerializer(AppointmentClinicalContextSerializer):
+    kind = serializers.ChoiceField(choices=("chart", "initial-exam"))
+    language = serializers.ChoiceField(choices=("ru", "kk", "en"), default="ru")
+
+
 class EncounterOpenSerializer(EncounterScopeSerializer):
     record_id = serializers.IntegerField(min_value=1)
     appointment_id = serializers.IntegerField(min_value=1)
@@ -145,6 +150,18 @@ class MedicalEncounterViewSet(viewsets.GenericViewSet):
     lookup_value_regex = r"[0-9]+"
     serializer_class = EncounterScopeSerializer
     http_method_names = ["get", "post", "head", "options"]
+
+    @action(detail=False, methods=["post"], url_path="booking-printable")
+    def booking_printable(self, request):
+        from .booking_printables import render_booking_clinical_printable
+
+        serializer = BookingPrintableSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        fields = serializer.validated_data
+        content = render_booking_clinical_printable(actor=request.user, **fields)
+        filename = f"{fields['kind']}-{fields['appointment_id']}.pdf"
+        return HttpResponse(content, content_type="application/pdf",
+                            headers={"Content-Disposition": f'inline; filename="{filename}"'})
 
     def get_serializer_class(self):
         return {"create": EncounterOpenSerializer, "draft": EncounterDraftSerializer,

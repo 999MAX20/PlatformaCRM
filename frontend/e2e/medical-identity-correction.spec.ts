@@ -18,7 +18,11 @@ async function login(page: Page, email: string, language: string) {
   await page.locator('form button[type="submit"]').click();
   const token = (await (await authenticated).json()).access;
   await expect(page).toHaveURL(/\/app\//);
-  return { Authorization: `Bearer ${token}` };
+  const headers = { Authorization: `Bearer ${token}` };
+  expect((await page.request.patch(process.env.E2E_API_BASE_URL + "/api/auth/me/", {
+    headers, data: { preferences: { language } },
+  })).status()).toBe(200);
+  return headers;
 }
 
 test("identity correction recovery: stale review, rejection retry and access denial", async ({ page, browser }, info) => {
@@ -47,7 +51,7 @@ test("identity correction recovery: stale review, rejection retry and access den
   try {
     const head = await context.newPage();
     await login(head, "identity-review-head@example.test", "ru");
-    await head.goto(`/app/clients/${client.id}`);
+    await head.goto(`/app/patients/${client.id}/patient-data?branch=1`);
     const row = head.getByTestId(`identity-correction-${correctionId}`);
     await row.getByRole("button", { name: ru["medical.correction.approve"], exact: true }).click();
     let dialog = head.getByRole("dialog");
@@ -57,8 +61,7 @@ test("identity correction recovery: stale review, rejection retry and access den
     expect((await stale).status()).toBe(409);
     await expect(dialog.getByRole("textbox")).toHaveValue("Synthetic stale decision");
     await dialog.screenshot({ path: info.outputPath("stale-review.png") });
-    head.once("dialog", message => message.accept());
-    await dialog.getByRole("button", { name: ru["medical.clinical.reload"], exact: true }).click();
+    await withCrmConfirmation(head, "accept", () => dialog.getByRole("button", { name: ru["medical.clinical.reload"], exact: true }).click());
     await expect(dialog).toHaveCount(0);
     const reject = row.getByRole("button", { name: ru["medical.correction.reject"], exact: true });
     await reject.click(); await head.keyboard.press("Escape"); await expect(reject).toBeFocused();
@@ -70,7 +73,7 @@ test("identity correction recovery: stale review, rejection retry and access den
       return keys.length === 1 ? route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ code: "service_unavailable" }) }) : route.continue();
     });
     const submit = dialog.getByRole("button", { name: ru["medical.correction.reject"], exact: true });
-    await submit.click(); await expect(dialog.getByRole("alert")).toBeVisible();
+    await submit.click(); await expect(head.getByRole("alert").last()).toBeVisible();
     await expect(dialog.getByRole("textbox")).toHaveValue("Synthetic rejection after stale review");
     await dialog.screenshot({ path: info.outputPath("rejection-retry.png") });
     await submit.click(); await expect(row.getByText(ru["medical.correction.rejected"], { exact: true })).toBeVisible();
@@ -96,6 +99,9 @@ for (const language of ["ru", "kk", "en"] as const) {
       expect(clients.status()).toBe(200);
       const client = (await clients.json()).results.find((item: { full_name: string }) => item.full_name === `Correction fixture ${language} ${width}`);
       await page.goto(`/app/clients/${client.id}`);
+      await page.locator(".patient-acts .dropdown > button").click();
+      await page.locator(".patient-acts .options").getByRole("button", { name: t["dental.page.profileIdentity"], exact: true }).click();
+      await expect(page).toHaveURL(/\/patients\/\d+\/patient-data/);
       await page.getByRole("button", { name: t["medical.correctIin"], exact: true }).click();
       const dialog = page.getByRole("dialog");
       const iin = String(Date.now()).slice(-12);
@@ -111,7 +117,7 @@ for (const language of ["ru", "kk", "en"] as const) {
           return route.continue();
         });
         await dialog.getByRole("button", { name: t["common.save"], exact: true }).click();
-        await expect(dialog.getByRole("alert")).toBeVisible();
+        await expect(page.getByRole("alert").last()).toBeVisible();
         await expect(dialog.getByRole("textbox", { name: t["medical.correction.proposedIin"], exact: true })).toHaveValue(iin);
       }
       await dialog.screenshot({ path: info.outputPath("iin-request.png") });
@@ -128,7 +134,7 @@ for (const language of ["ru", "kk", "en"] as const) {
       try {
         const head = await reviewer.newPage();
         await login(head, "identity-review-head@example.test", language);
-        await head.goto(`/app/clients/${client.id}`);
+        await head.goto(`/app/patients/${client.id}/patient-data?branch=1`);
         const reviewPanel = head.getByTestId("identity-corrections");
         const reviewRow = reviewPanel.getByTestId(`identity-correction-${correctionId}`);
         const approve = reviewRow.getByRole("button", { name: t["medical.correction.approve"], exact: true });

@@ -88,8 +88,7 @@ def read_reception_duty(*, actor, business_id, branch_id=None, after_id=0, searc
     if branch is None: raise PermissionDenied()
     from django.db.models import Q
     candidates = list(BusinessMember.objects.select_related("user").filter(business=business, is_active=True,
-        pk__gt=after_id, user__is_active=True, medical_role_assignment__kind="reception",
-        medical_role_assignment__revoked_at__isnull=True).filter(Q(user__full_name__icontains=search) |
+        pk__gt=after_id, user__is_active=True, staff_position="administrator").filter(Q(user__full_name__icontains=search) |
         Q(user__email__icontains=search)).order_by("pk")[:26])
     results = []
     for row in candidates[:25]:

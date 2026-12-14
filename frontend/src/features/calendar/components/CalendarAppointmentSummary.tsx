@@ -13,6 +13,8 @@ import { appointmentDisplayStatus } from "../appointmentDisplayStatus";
 import { calendarAppointmentPaymentQuery, netAppointmentPayment } from "./calendarAppointmentPaymentQuery";
 
 type SummaryTarget = { anchor: HTMLButtonElement; appointmentId: number; roomId: number | null; room?: string; doctor?: string | null };
+type SummaryAppointment = Pick<Appointment, "id" | "business" | "status" | "visit_status" | "client_name" |
+  "lead_title" | "service_name" | "branch_name"> & Partial<Pick<Appointment, "client" | "notes">>;
 
 export function useCalendarAppointmentSummary() {
   const id = useId();
@@ -61,7 +63,7 @@ export function useCalendarAppointmentSummary() {
 }
 
 export function CalendarAppointmentSummary({ appointment, target, period, id, panel, onLeave }: {
-  appointment: Appointment; target: SummaryTarget; period: string; id: string;
+  appointment: SummaryAppointment; target: SummaryTarget; period: string; id: string;
   panel: RefObject<HTMLDivElement | null>; onLeave: (anchor: HTMLButtonElement, destination: EventTarget | null) => void;
 }) {
   const { t } = useI18n();
@@ -124,7 +126,7 @@ export function CalendarAppointmentSummary({ appointment, target, period, id, pa
   </PopoverSurface>, document.body);
 }
 
-function SummaryPayment({ appointment, client, userId }: { appointment: Appointment; client: number; userId: number }) {
+function SummaryPayment({ appointment, client, userId }: { appointment: Pick<Appointment, "business" | "id">; client: number; userId: number }) {
   const { t, language } = useI18n();
   const journal = useQuery({ ...calendarAppointmentPaymentQuery(appointment, client, userId), staleTime: 15_000 });
   if (journal.error && ["authentication", "permission", "not_found"].includes(normalizeAppError(journal.error).category)) return null;

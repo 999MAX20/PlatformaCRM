@@ -61,6 +61,8 @@ def is_current_inbound(conversation):
     if binding["conversation_id"] != conversation.pk:
         return False
     staff_id = binding.get("batch_staff_message_id")
+    if staff_id is None:
+        staff_id = binding["message_id"]
     if staff_id is not None and conversation.messages.filter(sender_type="manager", pk__gt=staff_id).exists():
         return False
     latest = conversation.messages.filter(direction=BotMessage.Directions.INBOUND).order_by("-created_at", "-pk").values_list("pk", flat=True).first()
@@ -109,6 +111,8 @@ def run_inbound_once(*, conversation, message, channel, run, batch_message_ids=N
                    "qualification": decision.qualification.to_dict() if decision.qualification else None,
                    "reply_message_id": decision.reply_message.pk if decision.reply_message else None,
                    "reply_error": decision.reply_error}
+        if decision.source_reason:
+            payload["source_reason"] = decision.source_reason
         if decision.provider_failure:
             payload["provider_failure"] = decision.provider_failure
         if decision.booking:
@@ -144,6 +148,7 @@ def _replay(turn, conversation):
         return AutoPipelineDecision(status=f"skipped_{turn.status}", reason="This inbound request was already accepted; no automatic replay.")
     payload = turn.plan_json
     decision = AutoPipelineDecision(status=payload["status"], reason=payload["reason"],
+                                    source_reason=payload.get("source_reason", ""),
         ai_log_id=payload.get("ai_log_id"), confirmation_policy=payload.get("confirmation_policy"),
         qualification=qualification_from_payload(payload["qualification"]) if payload.get("qualification") else None,
         reply_message=conversation.messages.filter(pk=payload.get("reply_message_id")).first(), reply_error=payload.get("reply_error", ""))

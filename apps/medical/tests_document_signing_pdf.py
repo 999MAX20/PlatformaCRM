@@ -6,6 +6,7 @@ from django.test import TestCase, override_settings
 from pypdf import PdfReader
 from rest_framework.exceptions import PermissionDenied
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import RolePermission
 from apps.core.domain_errors import InvalidTransition
 from . import tests_document_head_review as fixtures
@@ -25,6 +26,7 @@ class DocumentSigningPDFTests(TestCase):
         fixtures.DocumentHeadReviewTests.setUpTestData.__func__(cls)
         RolePermission.objects.create(business_role=cls.role, resource="medical_documents", action="sign",
             scope="own", is_allowed=True)
+        import_employee_fixtures()
 
     def setUp(self):
         directory = TemporaryDirectory(prefix="signing-pdf-")
@@ -73,6 +75,7 @@ class DocumentSigningPDFTests(TestCase):
             self.render()
         self.complete_reviews(); self.render()
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="sign").update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.render()
 

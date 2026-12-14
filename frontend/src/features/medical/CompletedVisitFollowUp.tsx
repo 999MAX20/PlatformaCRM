@@ -33,7 +33,8 @@ export function CompletedVisitFollowUp({ businessId, appointmentId, userId }: {
   if (!access.data) return null;
   const { revision, plan_version_id: planVersionId, plan_steps: planSteps, ...scope } = access.data;
   return <>
-    <Button id="completed-visit-follow-up" variant="secondary" onClick={() => setOpen(true)}>{t("medical.reception.request")}</Button>
+    <Button id="completed-visit-follow-up" type="button" variant="secondary" title={t("medical.reception.request")}
+      onClick={() => setOpen(true)}>{t("medical.reception.repeatVisit")}</Button>
     <ClinicalFollowUpResults key={resultsRevision} scope={{ business_id: businessId, ...scope }}
       planSteps={planSteps} planVersionId={planVersionId} onDenied={refresh} unsaved={false} appointmentPage />
     <Modal open={open} title={t("medical.reception.request")} onClose={() => closeControl.current?.close()}

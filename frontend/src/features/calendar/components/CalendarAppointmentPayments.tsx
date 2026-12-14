@@ -1,3 +1,6 @@
+import { Plus, ReceiptText } from "lucide-react";
+import { BookingAccount, BookingPaymentRow, PatientLedger } from "./BookingAccount";
+import { BookingPaymentSummary, formatBookingMoney, useBookingReadFocus } from "./BookingPaymentSummary";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
@@ -7,20 +10,23 @@ import { Button } from "../../../components/ui/Button";
 import { ErrorState, LoadingState } from "../../../components/ui/StateViews";
 import { useActiveBusiness } from "../../../hooks/useBusiness";
 import { isManualDentalFinance } from "../../../lib/financePilot";
-import { formatDateTime, formatMoney } from "../../../lib/format";
 import { useI18n } from "../../../lib/i18n";
+import { canViewFinanceAmounts, hasPermission } from "../../../lib/permissions";
 import type { Appointment, Client } from "../../../types";
+import { useAuth } from "../../auth/AuthProvider";
 import { PaymentForm, type PaymentPreparation } from "../../payments/PaymentForm";
 import { calendarAppointmentPaymentQuery, netAppointmentPayment } from "./calendarAppointmentPaymentQuery";
 import { VisitCalculationPanel } from "./VisitCalculationPanel";
 
-export function CalendarAppointmentPayments({ appointment, client, userId, timeZone, currency, dental, canCreate, canViewPlan, preparation, discardPreparation, onPreparationUsed, onFormOpen }: {
+export function CalendarAppointmentPayments({ appointment, client, userId, timeZone, currency, dental, canCreate, canViewPlan, preparation, discardPreparation, onPreparationUsed, onFormOpen, openLedger }: {
   appointment: Appointment; client: Client; userId: number; timeZone: string; currency: string;
-  dental: boolean; canCreate: boolean; canViewPlan: boolean; onFormOpen: (open: boolean) => void;
+  openLedger: () => void; dental: boolean; canCreate: boolean; canViewPlan: boolean; onFormOpen: (open: boolean) => void;
   preparation?: PaymentPreparation; discardPreparation?: ReactNode; onPreparationUsed?: () => void;
 }) {
   const { t, language } = useI18n();
   const { business } = useActiveBusiness();
+  const { user } = useAuth();
+  const [all, setAll] = useState(false);
   const [page, setPage] = useState(1);
   const [calculationEditing, setCalculationEditing] = useState(false);
   const [editor, setEditor] = useState<{ kind: "receipt"; amount?: string; preparation?: PaymentPreparation } | { kind: "refund"; payment: Payment } | null>(null);
@@ -31,6 +37,9 @@ export function CalendarAppointmentPayments({ appointment, client, userId, timeZ
   const calculation = useQuery({ queryKey: calculationKey,
     queryFn: ({ signal }) => paymentsApi.visitCalculation({ business: appointment.business, appointment: appointment.id }, signal),
     enabled: canLoadCalculation, retry: false });
+  const focus = useBookingReadFocus<HTMLHeadingElement>(journal.isSuccess && !journal.isFetching);
+  const calculationFocus = useBookingReadFocus<HTMLDivElement>(calculation.isSuccess && !calculation.isFetching);
+  const retryJournal = () => focus.retry(() => journal.refetch({ cancelRefetch: false }));
   useEffect(() => {
     onFormOpen((editor !== null || calculationEditing) && !journal.error);
     return () => onFormOpen(false);
@@ -40,8 +49,8 @@ export function CalendarAppointmentPayments({ appointment, client, userId, timeZ
   if (journal.error) return <ErrorState inFlow error={journal.error}
     message={journal.error instanceof AppointmentPaymentsUnavailable ? t("calendar.card.paymentApiVersion") : undefined}
     action={journal.error instanceof AppointmentPaymentsUnavailable ? <Button variant="secondary" disabled={journal.isFetching}
-      onClick={() => void journal.refetch({ cancelRefetch: false })}>{t("common.retry")}</Button> : undefined}
-    onReadRetry={() => journal.refetch({ cancelRefetch: false })} retrying={journal.isFetching} />;
+      onClick={() => void retryJournal()}>{t("common.retry")}</Button> : undefined}
+    onReadRetry={retryJournal} retrying={journal.isFetching} />;
   const totals = journal.data.totals;
   const price = appointment.booked_price;
   const net = totals[0] ? netAppointmentPayment(totals[0]) : 0;
@@ -50,53 +59,87 @@ export function CalendarAppointmentPayments({ appointment, client, userId, timeZ
   const calculated = calculation.data?.state === "confirmed" || calculation.data?.state === "booked" ? calculation.data : undefined;
   const remaining = calculated ? Number(calculated.remaining) :
     showVisitBalance ? Math.max(0, Math.round(Number(price) * 100) - net) / 100 : 0;
-  return <section className="space-y-5">
+  const overpaid = showVisitBalance ? Math.max(0, net - Math.round(Number(price) * 100)) / 100 : 0;
+  const canPrint = user?.id === userId && business?.id === appointment.business && canViewFinanceAmounts(user, appointment.business)
+    && hasPermission(user, appointment.business, "payments");
+  const canPost = canCreate && !client.is_archived && !appointment.is_archived && business?.id === appointment.business
+    && (!dental || isManualDentalFinance(business));
+  // BusinessSerializer exposes the dental financial-events switch through cash_shifts_enabled.
+  // Reducing a confirmed charge requires manage, independently of receipt creation.
+  const canCorrectPrice = canLoadCalculation && !editor && !calculation.error && !appointment.is_archived && !client.is_archived
+    && business?.id === appointment.business && client.business === business.id && appointment.client === client.id
+    && (appointment.service == null) === (appointment.booked_price == null)
+    && business.cash_shifts_enabled === true && isManualDentalFinance(business)
+    && user?.id === userId && canViewFinanceAmounts(user, business.id) && hasPermission(user, business.id, "payments", "manage");
+  const day = new Intl.DateTimeFormat(language, { dateStyle: "short", timeZone });
+  const time = new Intl.DateTimeFormat(language, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone });
+  const start = new Date(appointment.start_at);
+  const end = new Date(appointment.end_at);
+  return <section className="bk-payments">
+    <div className="bk-dual">
+    <section>
+      <h3 ref={focus.target} tabIndex={-1}>{t("booking.visit")} №{appointment.id}</h3>
+      <small>{[day.format(start), time.format(start) + "–" + time.format(end), appointment.resource_name].filter(Boolean).join(" / ")}</small>
     {calculation.isLoading && <LoadingState />}
     {calculation.error && normalizeAppError(calculation.error).status !== 403 && <ErrorState inFlow error={calculation.error}
-      onReadRetry={() => calculation.refetch()} retrying={calculation.isFetching} />}
-    {calculation.data && calculation.data.state !== "unavailable" && <VisitCalculationPanel key={calculation.data.source_version}
+      onReadRetry={() => calculationFocus.retry(() => calculation.refetch())} retrying={calculation.isFetching} />}
+    {calculation.data && calculation.data.state !== "unavailable" && <div ref={calculationFocus.target} tabIndex={-1}>
+      <VisitCalculationPanel key={calculation.data.source_version}
       data={calculation.data} business={appointment.business} appointment={appointment.id} onEditing={setCalculationEditing}
-      onConfirmed={result => queryClient.setQueryData(calculationKey, result)} />}
+      correctPrice={canCorrectPrice ? paymentsApi.correctVisitPrice : undefined}
+      onConfirmed={result => queryClient.setQueryData(calculationKey, result)} /></div>}
     {preparation && <div className="flex flex-wrap items-start justify-between gap-2 rounded-card bg-surface-muted p-4 text-sm">
       <div className="min-w-0 space-y-1 break-words">
         <h3 className="font-semibold">{t("medical.booking.draft.paymentPreparation")}</h3>
-        <p>{[preparation.amount && formatMoney(preparation.amount, currency, language), t(`payments.method.${preparation.method}`)].filter(Boolean).join(" · ")}</p>
+        <p>{[preparation.amount && formatBookingMoney(preparation.amount, currency, language), t(`payments.method.${preparation.method}`)].filter(Boolean).join(" · ")}</p>
         {preparation.note && <p className="whitespace-pre-wrap text-platforma-subtle">{preparation.note}</p>}
       </div>
       {discardPreparation}
     </div>}
-    {showVisitBalance ? <dl className="grid gap-3 rounded-card bg-surface-muted p-4 sm:grid-cols-3" aria-label={t("calendar.card.payment")}>
-      {[["calendar.card.price", Number(price)], ["calendar.card.paid", net / 100], ["planMoney.remaining", remaining]].map(([label, value]) =>
-        <div key={label}><dt className="text-sm text-platforma-subtle">{t(String(label))}</dt><dd className="text-lg font-semibold tabular-nums">{formatMoney(value, currency, language)}</dd></div>)}
-    </dl> : !calculated && totals.length > 0 ? <dl className="flex flex-wrap gap-4 rounded-card bg-surface-muted p-4">{totals.map(row =>
-      <div key={row.currency}><dt className="text-sm text-platforma-subtle">{t("calendar.card.paid")} · {row.currency}</dt><dd className="text-lg font-semibold tabular-nums">{formatMoney(netAppointmentPayment(row) / 100, row.currency, language)}</dd></div>)}</dl> : null}
-    <h3 className="font-semibold">{t("calendar.card.paymentHistory")}</h3>
-    {journal.data.results.length ? <ul className="divide-y divide-platforma-border rounded-card border border-platforma-border px-4">{journal.data.results.map(row =>
-      <li key={row.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3 text-sm">
-        <div><time dateTime={row.occurred_at}>{formatDateTime(row.occurred_at, timeZone, false, language)}</time>
-          <span className="text-platforma-subtle"> · {t(`payments.method.${row.method}`)} · {t(row.kind === "receipt" ? "payments.receipt" : "payments.refundKind")}</span></div>
-        <div className="flex flex-wrap items-center gap-3">
-          <strong className="tabular-nums">{formatMoney(row.amount, row.currency, language)}</strong>
-          {row.can_refund && <Button variant="secondary" type="button" onClick={() => setEditor({ kind: "refund", payment: row })}>{t("payments.refund")}</Button>}
-        </div>
-      </li>)}</ul> : <p className="text-sm text-platforma-subtle">{t("payments.empty")}</p>}
+    {showVisitBalance ? <BookingPaymentSummary currency={currency} total={Number(price)} paid={net / 100}
+      remaining={remaining} overpaid={overpaid} /> : !calculated && totals.length > 0 ? <dl className="flex flex-wrap gap-4 rounded-card bg-surface-muted p-4">{totals.map(row =>
+      <div key={row.currency}><dt className="text-sm text-platforma-subtle">{t("calendar.card.paid")} · {row.currency}</dt><dd className="text-lg font-semibold tabular-nums">{formatBookingMoney(netAppointmentPayment(row) / 100, row.currency, language)}</dd></div>)}</dl> : null}
+    {showVisitBalance && <div className="bk-line"><ReceiptText size={16} aria-hidden /><div className="flex-1"><strong>{appointment.service_name || appointment.booking_reason}</strong>
+      <small>{t("visitCalculation.bookedPrice")}</small></div><span>{formatBookingMoney(Number(price), currency, language)}</span></div>}
+    {!showVisitBalance && !totals.length && (!canLoadCalculation || calculation.data?.state === "unavailable") &&
+      <p className="bk-empty">{t("booking.noPrice")}</p>}
+    <div className="flex flex-wrap justify-end gap-1.5">
+      {appointment.visit_plan ? canViewPlan && <Link className="entity-text-link" to={`/app/appointments?view=plans&plan=${appointment.visit_plan}`}>{t("calendar.card.openPlan")}</Link>
+        : canPost && (!calculated || calculated.currency === currency) && !calculationEditing && !client.is_archived && !appointment.is_archived && <>
+          {preparation && <Button variant="secondary" onClick={() => setEditor({ kind: "receipt", preparation })}>{t("medical.booking.draft.openPaymentPreparation")}</Button>}
+          <Button variant={remaining > 0 ? "secondary" : "primary"} onClick={() => setEditor({ kind: "receipt" })}><Plus size={16} aria-hidden />{t("payments.add")}</Button>
+          {remaining > 0 && <Button onClick={() => setEditor({ kind: "receipt", amount: remaining.toFixed(2) })}>{t("calendar.card.payRemaining")}</Button>}
+        </>}
+    </div>
+    </section>
+    <BookingAccount businessId={appointment.business} client={{id: client.id, label: client.full_name}}
+      visit={appointment.id} allowPost={canPost && !calculationEditing && !client.is_archived && !appointment.is_archived} openLedger={openLedger} />
+    </div>
+    <section className="bk-payment-history">
+      <h3>{t("booking.history")}</h3>
+      <div className="bk-segment">
+        <button type="button" aria-pressed={!all} onClick={() => setAll(false)}>{t("booking.byVisit")}</button>
+        <button type="button" aria-pressed={all} onClick={() => setAll(true)}>{t("medical.booking.surface.byPatient")}</button>
+      </div>
+      {all ? <PatientLedger scope={{ business: appointment.business, client: client.id, user: userId, zone: timeZone }} /> : <>
+    {journal.data.results.length ? journal.data.results.map(row =>
+      <BookingPaymentRow key={row.id} row={row} zone={timeZone}
+        canPrint={canPrint && row.business === appointment.business && row.client === client.id && !calculationEditing}
+        refund={canPost && !calculationEditing ? payment => setEditor({ kind: "refund", payment }) : undefined} />)
+      : <p className="bk-empty">{t("booking.noOperations")}</p>}
     {(journal.data.previous || journal.data.next) && <div className="flex flex-wrap gap-2">
       <Button variant="secondary" disabled={!journal.data.previous} onClick={() => setPage(current => current - 1)}>{t("pagination.previous")}</Button>
       <Button variant="secondary" disabled={!journal.data.next} onClick={() => setPage(current => current + 1)}>{t("pagination.next")}</Button>
     </div>}
-    <div className="flex flex-wrap justify-end gap-2 border-t border-platforma-border pt-4">
-      {appointment.visit_plan ? canViewPlan && <Link className="entity-text-link" to={`/app/appointments?view=plans&plan=${appointment.visit_plan}`}>{t("calendar.card.openPlan")}</Link>
-        : canCreate && (!calculated || calculated.currency === currency) && !calculationEditing && !client.is_archived && !appointment.is_archived && <>
-          {preparation && <Button variant="secondary" onClick={() => setEditor({ kind: "receipt", preparation })}>{t("medical.booking.draft.openPaymentPreparation")}</Button>}
-          <Button variant={remaining > 0 ? "secondary" : "primary"} onClick={() => setEditor({ kind: "receipt" })}>{t("payments.add")}</Button>
-          {remaining > 0 && <Button onClick={() => setEditor({ kind: "receipt", amount: remaining.toFixed(2) })}>{t("calendar.card.payRemaining")}</Button>}
-        </>}
-    </div>
-    {editor && <PaymentForm businessId={appointment.business} currency={editor.kind === "receipt" ? currency : editor.payment.currency}
-      inline={editor.kind === "receipt" && Boolean(business && business.id === appointment.business && isManualDentalFinance(business))}
+      </>}
+    </section>
+    {editor && <PaymentForm booking businessId={appointment.business} currency={editor.kind === "receipt" ? currency : editor.payment.currency}
+      manualVisit={editor.kind === "receipt" && Boolean(business && business.id === appointment.business && isManualDentalFinance(business))}
       preparation={editor.kind === "receipt" ? editor.preparation : undefined}
       original={editor.kind === "refund" ? editor.payment : undefined} initialAmount={editor.kind === "receipt" ? editor.amount : undefined}
-      initialClient={{ id: client.id, label: client.full_name }} fixedAppointment={{ id: appointment.id, label: appointment.service_name || t("medical.page.encounter") }}
+      initialClient={{ id: client.id, label: client.full_name }}
+      fixedAppointment={{ id: appointment.id, branchName: appointment.branch_name,
+        label: `№ ${appointment.id} · ${appointment.service_name || appointment.booking_reason || t("medical.page.encounter")}` }}
       canLinkDeal={false} canLinkAppointment={false} allowMixedReceipt={dental && appointment.status === "completed" && !appointment.visit_plan} onClose={() => {
         if (editor.kind === "receipt" && editor.preparation) onPreparationUsed?.();
         setEditor(null);

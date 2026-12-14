@@ -4,6 +4,7 @@ from unittest.mock import patch
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
+from apps.businesses.tests_crm_scopes import grant_fixture_access
 from apps.bots import tests_runtime_configuration as fixtures
 from apps.bots.customer_safety import safety_handoff, set_customer_ai_state
 from apps.bots.models import BotMessage
@@ -40,7 +41,7 @@ class CustomerRecoveryTests(TestCase):
         role = BusinessRole.objects.create(business=self.business, name="Inbox only")
         for action in ("view", "update"):
             RolePermission.objects.create(business_role=role, resource="conversations", action=action, scope="business", is_allowed=True)
-        BusinessMember.objects.create(business=self.business, user=user, role="operator", business_role=role)
+        grant_fixture_access(BusinessMember.objects.create(business=self.business, user=user, role="operator", business_role=role))
         safety_handoff(self.conversation, "off_topic")
         self.api.force_authenticate(user)
         response = self.api.post(self.url, {"bot_enabled": True})

@@ -17,13 +17,19 @@ for (const [locale, copy] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
     const tag = await session.create<{ id: number }>("tags", { name: marker });
     await session.create("tagged-objects", { tag: tag.id, entity_type: "client", entity_id: String(record.id) });
     await page.evaluate(value => localStorage.setItem("ai_smb_language", value), locale);
-    await page.goto(`/app/clients?search=${encodeURIComponent(marker)}&segment=999999&handoff=true&custom_field=999999&custom_value=hidden`);
+    const denied = await page.request.get(`${process.env.E2E_API_BASE_URL || "http://127.0.0.1:8000"}/api/clients/`, {
+      headers: session.headers,
+      params: { business: session.business, workspace: "true", custom_field: 999999, custom_value: "hidden" },
+    });
+    expect(denied.status()).toBe(403);
+    await page.goto(`/app/clients?search=${encodeURIComponent(marker)}&segment=999999&handoff=true`);
     const toolbar = page.getByTestId("clients-unified-toolbar");
     const trigger = toolbar.locator('[data-focus-return-id="clients-filters"]');
     const panel = page.getByTestId("clients-filters-panel");
     const list = page.getByTestId("clients-workspace-ready");
     const client = list.getByText(marker, { exact: true }).filter({ visible: true });
     await expect(client).toBeVisible();
+    await expect(page).not.toHaveURL(/[?&]search=/);
     await expect(toolbar.getByRole("button", { name: new RegExp(`^${copy["crmFilters.quick.no_reply"]}`) })).toBeVisible();
     await trigger.press("Enter");
     for (const key of ["added", "source", "tag", "appointment", "task", "contact", "archive"]) {
@@ -46,6 +52,8 @@ for (const [locale, copy] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
     await expect(page).not.toHaveURL(/segment=|handoff=|custom_field=/);
     await expect(client).toBeVisible();
     await page.reload();
+    await expect(toolbar.getByTestId("clients-search-input")).toHaveValue("");
+    await toolbar.getByTestId("clients-search-input").fill(marker);
     await expect(toolbar.getByRole("button", { name: new RegExp(`^${copy["crmFilters.remove"]}: ${copy["crmFilters.task"]}`) })).toBeVisible();
     await trigger.click();
     await panel.getByRole("combobox", { name: new RegExp(`^${copy["crmFilters.appointment"]}`) }).click();
@@ -66,8 +74,10 @@ for (const [locale, copy] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
     await expect(client).toBeVisible();
     await page.route("**/api/clients/?**", route => route.fulfill({ status: 503, json: { detail: "Isolated read failure" } }));
     await toolbar.getByTestId("clients-search-input").fill(`${marker} failure`);
-    await expect(page.getByRole("button", { name: copy["common.retry"], exact: true })).toBeVisible({ timeout: 30_000 });
+    const retry = page.getByRole("button", { name: copy["common.retry"], exact: true });
+    await expect(retry).toBeVisible({ timeout: 30_000 });
     await page.unroute("**/api/clients/?**");
+    await retry.click();
     await toolbar.getByTestId("clients-search-input").fill(marker);
     await expect(client).toBeVisible();
     await trigger.click();
@@ -84,7 +94,9 @@ for (const [locale, copy] of [["ru", ru], ["kk", kk], ["en", en]] as const) {
     await tags.getByRole("checkbox", { name: marker, exact: true }).check();
     await panel.getByRole("button", { name: new RegExp(`^${copy["crmFilters.added"]}`) }).click();
     const addedCalendar = page.getByRole("dialog", { name: copy["crmFilters.added"], exact: true });
-    await addedCalendar.getByRole("button", { name: copy["crmFilters.today"], exact: true }).click();
+    const today = addedCalendar.locator('[role="gridcell"][aria-current="date"]');
+    await today.click();
+    await today.click();
     await addedCalendar.getByRole("button", { name: copy["crmFilters.apply"], exact: true }).click();
     await panel.getByRole("button", { name: copy["crmFilters.apply"], exact: true }).click();
     await expect(client).toBeVisible();

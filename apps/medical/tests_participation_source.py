@@ -6,6 +6,7 @@ from django.db.models.deletion import ProtectedError
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.scheduling.models import Appointment
 from . import tests_participation_services as fixtures
 from .models import MedicalRoleAssignment, TreatmentParticipation
@@ -49,6 +50,7 @@ class ParticipationSourceTests(TestCase):
 
     def test_head_uses_its_authority_without_persisting_unvalidated_source(self):
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(kind="head")
+        import_employee_fixtures()
         item, _ = self.propose(source_appointment_id=99999999)
         self.assertIsNone(item.source_appointment_id)
         self.assertIsNone(item.source_participation_id)

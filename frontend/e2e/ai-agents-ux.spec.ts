@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { crmSession } from "./support/crm-workspace";
+import { crmSession } from "./support/agent-session";
 import type { Bot, BotChannel, BusinessKnowledgeItem } from "../src/types";
 
 const cleanupAgents: Array<() => Promise<void>> = [];
@@ -67,7 +67,11 @@ test("overview preparation links and selected channel setup preserve editor navi
 
 test("overview confirms activation and can pause without changing settings", async ({ page }, info) => {
   const session = await crmSession(page);
-  const settings = { use_management_data: false, business_notes: "Keep this note", auto_crm_pipeline: {
+  if (!(await session.list("branches")).length) {
+    await session.create("branches", { name: "Основной филиал" });
+  }
+  const clinic = await session.create<{ id: number }>("branches", { name: "Восток", address: "" });
+  const settings = { branch_ids: [clinic.id], use_management_data: false, business_notes: "Keep this note", auto_crm_pipeline: {
     mode: "customer_actions", enabled: true, auto_send_reply: true, create_appointment: false,
   } };
   const bot = await createAgent(page, session, { name: "Launch approval", status: "draft", settings_json: settings });
@@ -82,6 +86,25 @@ test("overview confirms activation and can pause without changing settings", asy
     headers: session.headers, data: { status: "active" },
   });
   expect(connected.ok(), await connected.text()).toBeTruthy();
+  await page.reload();
+  await expect(overview.getByTestId("agent-clinic-gaps")).toBeVisible();
+  await expect(activate).toBeDisabled();
+  const denied = await page.request.post(`${process.env.E2E_API_BASE_URL}/api/bots/${bot.id}/activate/`, { headers: session.headers });
+  expect(denied.status()).toBe(409);
+  expect((await session.read(`bots/${bot.id}`)).status).toBe("draft");
+  await page.screenshot({ path: info.outputPath("blocked-empty-clinic.png"), fullPage: true });
+  const location = await page.request.patch(`${process.env.E2E_API_BASE_URL}/api/branches/${clinic.id}/`, {
+    headers: session.headers, data: { address: "ул. Садовая, 8" },
+  });
+  expect(location.ok(), await location.text()).toBeTruthy();
+  const service = await session.create<{ id: number }>("services", { name: "Осмотр у врача", duration_minutes: 30, price_from: "7200" });
+  const doctor = await session.create<{ id: number }>("resources", { name: "Олег Колесов", resource_type: "staff" });
+  const base = `branches/${clinic.id}`;
+  await session.action(`${base}/offers`, { service: service.id, duration_minutes: 30, price_from: "7200", is_active: true });
+  await session.action(`${base}/assignments`, { resource: doctor.id, service_ids: [service.id], is_active: true });
+  const schedule = { weekdays: [0, 1, 2, 3, 4, 5], intervals: [{ start: "09:00", end: "16:00" }] };
+  await session.action(`${base}/schedule-weekdays`, schedule);
+  await session.action(`${base}/schedule-weekdays`, { ...schedule, resource: doctor.id });
   await page.reload();
   await expect(activate).toBeEnabled();
   await expect(overview.getByText("Готов отвечать в разделе «Сообщения»", { exact: true })).toBeVisible();
@@ -217,13 +240,22 @@ test("knowledge explains requirements, rejects whitespace, retains failed save a
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("Для сохранения заполните название и содержание.")).toBeVisible();
   await dialog.getByRole("textbox", { name: /^Содержание/ }).fill("  ");
-  await expect(dialog.getByRole("button", { name: "Сохранить", exact: true })).toBeDisabled();
+  const save = dialog.getByRole("button", { name: "Сохранить", exact: true });
+  const submitted: string[] = [];
+  page.on("request", request => {
+    if (request.method() === "POST" && request.url().endsWith("/api/ai/knowledge-items/")) submitted.push(request.url());
+  });
+  await save.click();
+  await expect(dialog.getByRole("textbox", { name: /^Название/ })).toBeFocused();
   const title = `Knowledge ${info.project.name} ${Date.now()}`;
   await dialog.getByRole("textbox", { name: /^Название/ }).fill(title);
+  await save.click();
+  await expect(dialog.getByRole("textbox", { name: /^Содержание/ })).toBeFocused();
+  expect(submitted).toHaveLength(0);
   await dialog.getByRole("textbox", { name: /^Содержание/ }).fill("Company reference content");
   await page.route("**/api/ai/knowledge-items/", route => route.request().method() === "POST" ? route.fulfill({ status: 503, json: { detail: "Synthetic failure" } }) : route.continue());
   await dialog.getByRole("button", { name: "Сохранить", exact: true }).click();
-  await expect(dialog.getByRole("alert").first()).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Не удалось получить ответ" })).toBeVisible();
   await expect(dialog.getByRole("textbox", { name: /^Название/ })).toHaveValue(title);
   await page.unroute("**/api/ai/knowledge-items/");
   await dialog.getByRole("button", { name: "Сохранить", exact: true }).click();
@@ -266,7 +298,7 @@ test("configuration survives section changes and a failed atomic save", async ({
   await page.goto(`/app/ai-agents/${bot.id}/profile`);
   await expect(page.getByRole("textbox", { name: "Особенности бизнеса", exact: true })).toHaveCount(0);
   await page.getByRole("textbox", { name: "Название", exact: true }).fill("Сохранённый агент");
-  await choose(page, "(?:Язык|Запасной язык)", "English");
+  await choose(page, "Запасной язык", "English");
   await choose(page, "Тон", "Формальный");
   await openSection(page, "Инструкции");
   const instruction = page.getByRole("textbox", { name: "Инструкция агента", exact: true });

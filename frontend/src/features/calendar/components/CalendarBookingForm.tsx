@@ -1,14 +1,16 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, type ComponentProps } from "react";
+import { useLocation, useNavigate } from "react-router";
 import { appointmentsApi, type AppointmentCreatePayload } from "../../../api/appointments";
 import type { BookingPreparationDraft } from "../../../api/bookingPreparation";
 import { branchesApi } from "../../../api/branches";
 import { resourcesApi } from "../../../api/resources";
-import { useActionFeedback } from "../../../components/actions/useActionFeedback";
+import { useNotification } from "../../../components/notifications/NotificationProvider";
 import { AppointmentForm, type BookingSaveMode } from "../../../components/forms/AppointmentForm";
+import type { LoadBookingSlots } from "../../../components/forms/newBookingSlotDraft";
 import { ErrorState, LoadingState } from "../../../components/ui/StateViews";
 import { refreshAppointmentQueries } from "../../../lib/appointmentCache";
-import { todayInTimeZone } from "../../../lib/format";
+import { dateInTimeZone, todayInTimeZone } from "../../../lib/format";
 import { useI18n } from "../../../lib/i18n";
 import type { Appointment, Business, Client } from "../../../types";
 import { taskDateISO } from "../../tasks/workspaceUtils";
@@ -16,6 +18,7 @@ import { shiftDateValue } from "../calendarUtils";
 import { getClinicRoomAlternatives, type ClinicGridSelection } from "./CalendarDayGrid";
 import { calendarQuarter } from "./calendarDayLayout";
 import type { CalendarSelection } from "./useCalendarSlotSelection";
+import { isUnconfirmedBooking, useBookingSaveReview } from "./useBookingSaveReview";
 
 function localSlot(date: string, minute: number, timeZone: string) {
   const hours = String(Math.floor(minute / 60)).padStart(2, "0");
@@ -46,7 +49,7 @@ export type CalendarBookingDraft = { slot: ClinicGridSelection; date: string } |
   fixedClient?: boolean;
 };
 
-export function CalendarBookingForm({ draft, business, userId, bookingFooter, preparation, onSaved, onReadRestricted, onCancel, onDirtyChange, onSavePending, onPatientPending, onBookingPreview, childRequest, bookingAssistant, onBookingAssistantChange, bookingSecond }: {
+export function CalendarBookingForm({ draft, business, userId, bookingFooter, preparation, onSaved, onCloseWithoutRecord, onCancel, onDirtyChange, onSavePending, onPatientPending, onBookingPreview, childRequest, bookingAssistant, onBookingAssistantChange, bookingSecond }: {
   draft: CalendarBookingDraft;
   business: Business;
   userId?: number;
@@ -58,14 +61,17 @@ export function CalendarBookingForm({ draft, business, userId, bookingFooter, pr
   onBookingAssistantChange: (value: string) => void;
   bookingSecond: NonNullable<ComponentProps<typeof AppointmentForm>["bookingSecond"]>;
   onSaved: (appointment: Appointment, mode: BookingSaveMode) => void;
-  onReadRestricted: () => void;
+  onCloseWithoutRecord: () => void;
   onCancel: () => void;
   onDirtyChange: (dirty: boolean) => void;
   onSavePending: (pending: boolean) => void;
   onPatientPending: (pending: boolean) => void;
 }) {
   const cache = useQueryClient();
-  const { notifySuccess } = useActionFeedback();
+  const showNotification = useNotification();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const review = useBookingSaveReview(business.id, userId);
   const { t } = useI18n();
   const request = useRef<{ payload: string; key: string } | null>(null);
   const resources = useDentalBookingResources(business.id, userId);
@@ -74,20 +80,51 @@ export function CalendarBookingForm({ draft, business, userId, bookingFooter, pr
     const command = { ...payload, ...(preparation ? { booking_preparation: preparation } : {}) };
     const fingerprint = JSON.stringify(command);
     if (request.current?.payload !== fingerprint) request.current = { payload: fingerprint, key: crypto.randomUUID() };
+    const key = request.current.key;
+    const lifetime = review.scope.current?.signal;
     onSavePending(true);
     try {
-      const result = await appointmentsApi.createRecord(command, request.current.key);
+      let result: Awaited<ReturnType<typeof appointmentsApi.createRecord>>;
+      for (;;) {
+        try {
+          result = await appointmentsApi.createRecord(command, key);
+          break;
+        } catch (error) {
+          if (lifetime?.aborted) return;
+          if (!isUnconfirmedBooking(error)) throw error;
+          const decision = await review.ask();
+          if (decision === "detached" || lifetime?.aborted) return;
+          if (decision === "leave") {
+            void refreshAppointmentQueries(cache);
+            onCloseWithoutRecord();
+            return;
+          }
+        }
+      }
+      if (lifetime?.aborted) return;
       if (payload.booking_contacts) void cache.invalidateQueries({ queryKey: ["clients"] });
       if (payload.booking_tags?.length) {
         void cache.invalidateQueries({ queryKey: ["tagged-objects"] });
         void cache.invalidateQueries({ queryKey: ["crm-card", "client", payload.client] });
       }
-      notifySuccess(t("common.saved"));
       if ("read_restricted" in result) {
         void refreshAppointmentQueries(cache);
-        onReadRestricted();
+        showNotification({ tone: "success", message: t("common.saved") });
+        onCloseWithoutRecord();
       } else {
         void refreshAppointmentQueries(cache, result);
+        const saved = result;
+        showNotification({
+          tone: "success", message: t("booking.savedWithId", { id: saved.id }),
+          ...(mode === "save-close" && {
+            actionLabel: t("booking.openSaved"),
+            onAction: () => {
+              const query = new URLSearchParams({ date: dateInTimeZone(saved.start_at, business.timezone), record: String(saved.id) });
+              if (saved.branch) query.set("branch", String(saved.branch));
+              void navigate(location.pathname === "/app/dashboard" ? "/app/dashboard?" + query : "/app/appointments/" + saved.id);
+            },
+          }),
+        });
         onSaved(result, mode);
       }
     } finally {
@@ -95,14 +132,23 @@ export function CalendarBookingForm({ draft, business, userId, bookingFooter, pr
     }
   }
 
-  async function loadAlternatives(slot: ClinicGridSelection, date: string, start: string, duration: number) {
+  const loadBookingSlots: LoadBookingSlots = async query => {
+    const { branch, date, doctor, room, duration, second } = query;
     const [catalog, appointments] = await Promise.all([
-      branchesApi.catalog(slot.branch),
+      branchesApi.catalog(branch),
       appointmentsApi.listAll({ business: business.id, start_from: date, start_to: shiftDateValue(date, 1) }),
     ]);
-    return getClinicRoomAlternatives(slot, catalog, appointments, date, todayInTimeZone(business.timezone), business.timezone, start, duration)
-      .map(range => calendarTimeOption(date, range, business.timezone));
-  }
+    const today = todayInTimeZone(business.timezone);
+    const ranges = (resource: number, room: number) => getClinicRoomAlternatives({ resource, room },
+      catalog, appointments, date, today, business.timezone, null, duration);
+    const other = second && new Map(ranges(second.doctor, second.room).map(range => [range.start, range.lastEnd]));
+    const options = ranges(doctor, room).flatMap(range => {
+      const lastEnd = other ? Math.min(range.lastEnd, other.get(range.start) ?? 0) : range.lastEnd;
+      if (lastEnd < range.end) return [];
+      return [{ ...calendarTimeOption(date, { ...range, lastEnd }, business.timezone), minute: range.start }];
+    });
+    return { query, roomName: catalog.physical_resources?.find(row => row.id === room)?.name ?? "", options };
+  };
 
   if (resources.isPending) return <LoadingState />;
   if (resources.error) return <ErrorState error={resources.error}
@@ -115,15 +161,20 @@ export function CalendarBookingForm({ draft, business, userId, bookingFooter, pr
     const { start, end, endChoices } = calendarTimeOption(date, slot, business.timezone);
     prefill = { resource: slot.resource, branch: slot.branch, date, slot: start,
       calendar: { room: slot.room, roomName: slot.roomName, end, endChoices,
-        loadAlternatives: (start, duration) => loadAlternatives(slot, date, start, duration) } };
+        loadAlternatives: async (start, duration) => (await loadBookingSlots({ branch: slot.branch, date, doctor: slot.resource,
+          room: slot.room, duration })).options.filter(option => option.start !== start) } };
   } else prefill = draft.prefill;
 
-  return <AppointmentForm compactCreate inlinePatientCreate recordFirst bookingActions bookingLayout bookingFooter={bookingFooter}
-    useBranchServices={slotDraft} fixedBranch={slotDraft}
-    fixedClient={!slotDraft && draft.fixedClient} businessId={business.id} currency={business.currency} timeZone={business.timezone}
-    clients={!slotDraft && draft.client ? [draft.client] : []} services={[]} resources={resources.data || []} leads={[]}
-    prefill={prefill}
-    onSubmit={save} onDirtyChange={onDirtyChange} onPatientPending={onPatientPending} onCancel={onCancel}
-    onBookingPreview={onBookingPreview} childRequest={childRequest} requirePatientIdentity
-    bookingAssistant={bookingAssistant} onBookingAssistantChange={onBookingAssistantChange} bookingSecond={bookingSecond} />;
+  return <>
+    <AppointmentForm compactCreate inlinePatientCreate recordFirst bookingActions bookingLayout bookingFooter={bookingFooter}
+      loadBookingSlots={loadBookingSlots}
+      useBranchServices={slotDraft} fixedBranch={slotDraft}
+      fixedClient={!slotDraft && draft.fixedClient} businessId={business.id} currency={business.currency} timeZone={business.timezone}
+      clients={!slotDraft && draft.client ? [draft.client] : []} services={[]} resources={resources.data || []} leads={[]}
+      prefill={prefill}
+      onSubmit={save} onDirtyChange={onDirtyChange} onPatientPending={onPatientPending} onCancel={onCancel}
+      onBookingPreview={onBookingPreview} childRequest={childRequest} requirePatientIdentity
+      bookingAssistant={bookingAssistant} onBookingAssistantChange={onBookingAssistantChange} bookingSecond={bookingSecond} />
+    {review.dialog}
+  </>;
 }

@@ -55,7 +55,8 @@ export function Header({
   return (
     <header data-app-header className="fixed left-0 right-0 top-0 z-50 lg:left-16 border-b border-platforma-border bg-surface/[0.92] shadow-soft backdrop-blur-xl">
       <InboxNotificationEffects user={user} business={business} activeMembership={activeMembership} />
-      <div className="grid h-14 lg:h-12 grid-cols-[auto_1fr_auto] items-center gap-3 px-3 sm:px-5 lg:grid-cols-[220px_var(--global-search-width)_minmax(0,1fr)]">
+      <div data-compact={pageHeader?.secondaryActions?.some(action => action.showOnMobile) || undefined}
+        className="grid h-14 lg:h-12 grid-cols-[auto_1fr_auto] items-center gap-3 px-3 sm:px-5 lg:grid-cols-[220px_var(--global-search-width)_minmax(0,1fr)] max-[390px]:data-[compact]:gap-0 max-[390px]:data-[compact]:px-1 max-[390px]:data-[compact]:[&>div]:gap-0 max-[390px]:data-[compact]:[&_button:not([role])]:min-w-0">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <Button
             className="h-10 w-10 min-h-10 min-w-10 px-0 text-platforma-ink lg:hidden"
@@ -69,7 +70,7 @@ export function Header({
             <Menu aria-hidden="true" size={22} strokeWidth={2.2} />
           </Button>
           <div className="hidden min-w-0 items-center gap-4 lg:flex">
-              <span className="line-clamp-2 w-full break-words text-[21px] font-semibold leading-5 text-platforma-text" title={currentPageTitle}>{currentPageTitle}</span>
+            <span className="line-clamp-2 w-full break-words p-0.5 pb-1 text-[21px] font-semibold leading-none text-platforma-text" title={currentPageTitle}>{currentPageTitle}</span>
           </div>
           <div className={pageHeader ? "min-w-0 flex-1 lg:hidden" : "lg:hidden"}>
             <GlobalSearch />

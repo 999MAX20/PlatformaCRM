@@ -4,6 +4,7 @@ from django.db import DatabaseError
 from django.test import TestCase, override_settings
 from rest_framework.exceptions import PermissionDenied
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import RolePermission
 from apps.core.domain_errors import InvalidTransition
 from apps.core.idempotency import CRMCommandConflict
@@ -25,6 +26,7 @@ class OrderServiceTests(TestCase):
         for action in ("view", "create", "update"):
             RolePermission.objects.create(business_role=cls.role, resource="medical_prescriptions",
                                           action=action, scope="own", is_allowed=True)
+            import_employee_fixtures()
 
     def setUp(self):
         fixtures.PrimaryEncounterDraftTests.setUp(self)
@@ -77,6 +79,7 @@ class OrderServiceTests(TestCase):
     def test_records_permission_does_not_grant_prescription_write_or_read(self):
         first, _ = self.save()
         RolePermission.objects.filter(business_role=self.role, resource="medical_prescriptions").delete()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.save()
         with self.assertRaises(PermissionDenied):
@@ -85,6 +88,7 @@ class OrderServiceTests(TestCase):
     def test_revoked_branch_blocks_existing_command_replay_and_read(self):
         first, _ = self.save()
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.save()
         with self.assertRaises(PermissionDenied):

@@ -11,7 +11,7 @@ from .identity_verification import verify_patient_identity
 from .patient_selectors import (patient_administration_access, patient_verification_form,
                                 read_patient_administration, reception_context)
 from .patient_services import create_patient_profile, update_unverified_patient_profile
-from .patient_search import patient_search_access, record_denied_patient_search, resolve_patients
+from .patient_search import patient_card_branches, patient_search_access, record_denied_patient_search, resolve_patients
 from .patient_registration import register_new_patient
 from .patient_list_projection import patient_list_projection
 from .serializers import PatientListProjectionSerializer
@@ -46,6 +46,24 @@ class PatientAdministrationViewSet(PatientIdentityCorrectionsMixin, PatientRepre
     def retrieve(self, request, pk=None):
         return self._read(request, patient_id=int(pk))
 
+    @action(detail=False, methods=["get", "post"], url_path="allergy-probes")
+    def allergy_probes(self, request):
+        from .allergy_probes import ProbeCommand, ProbeHistoryQuery, read_allergy_probes, record_allergy_probe
+
+        writing = request.method == "POST"
+        serializer = ProbeCommand(data=request.data) if writing else ProbeHistoryQuery(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        try:
+            if writing:
+                result = record_allergy_probe(actor=request.user, idempotency_key=request.headers.get("Idempotency-Key"),
+                                              **values)
+                return Response(result, status=status.HTTP_201_CREATED)
+            return Response(read_allergy_probes(actor=request.user, **values))
+        except (PermissionDenied, ModuleDisabled):
+            record_denied_patient_search(actor=request.user, business_id=values["business_id"])
+            raise
+
     @action(detail=False, methods=["post"], throttle_scope="medical_patient_lookup")
     def resolve(self, request):
         if request.query_params:
@@ -58,6 +76,12 @@ class PatientAdministrationViewSet(PatientIdentityCorrectionsMixin, PatientRepre
             record_denied_patient_search(actor=request.user, business_id=serializer.validated_data["business_id"])
             raise
         return Response(result)
+
+    @action(detail=False, methods=["get"], url_path="card-branches")
+    def card_branches(self, request):
+        serializer = PatientSearchAccessSerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        return Response(patient_card_branches(actor=request.user, **serializer.validated_data))
 
     @action(detail=False, methods=["get"], url_path="search-access")
     def search_access(self, request):

@@ -22,10 +22,11 @@ from apps.scheduling.models import Appointment
 
 
 COMMAND = re.compile(
-    r"(?:покажи(?:те)?|найди(?:те)?) (?:не ?подтвержденные (?:приемы|записи) на завтра|"
-    r"(?:приемы|записи) на завтра без подтверждения)(?:[,.;]\s*|\s+)(?:затем\s+)?"
-    r"открой(?:те)? (?:первый диалог|диалог по первому приему)(?:[,.;]\s*|\s+)(?:и\s+)?"
-    r"подготовь(?:те)? (?:мне )?задачу\s+[«\"]?перезвонить[»\"]? (?:завтра )?до "
+    r"(?:(?:покажи(?:те)?|найди(?:те)?) (?:не ?подтвержденные (?:приемы|записи) на завтра|"
+    r"(?:приемы|записи) на завтра без подтверждения)|на завтра покажи,? кто еще не подтвердил запись)"
+    r"(?:[,.;]\s*|\s+)(?:затем\s+)?"
+    r"открой(?:те)? (?:первый диал[о]?г|диалог по первому приему|чат с первым)(?:[,.;]\s*|\s+)(?:и\s+)?"
+    r"(?:подготовь(?:те)? (?:мне )?задачу|напомни)\s+[«\"]?перезвонить[»\"]? (?:завтра )?до "
     r"(?:(?P<due>(?:[01]\d|2[0-3])[: ][0-5]\d)|одиннадцати(?: часов)?(?: утра)?|одиннадцать ноль ноль)"
 )
 KAZAKH_COMMAND = re.compile(
@@ -69,18 +70,27 @@ def callback_request(turn, language):
         return None
     message = " ".join(turn.message.casefold().replace("ё", "е").strip(" .?!…").split())
     branch_id = turn.context_json.get("current_branch")
-    match = COMMAND.fullmatch(message) or KAZAKH_COMMAND.fullmatch(message)
+    correction = re.fullmatch(
+        r"(.+?)[., ]+(?:нет,? до |жоқ,? сағат )((?:[01]\d|2[0-3]):[0-5]\d)(?:-ға дейін|-ге дейін)?", message)
+    original = correction[1] if correction else message
+    match = COMMAND.fullmatch(original) or KAZAKH_COMMAND.fullmatch(original)
     if match:
-        due = match["due"]
+        due = correction[2] if correction else match["due"]
         return prepare_callback(turn, language, due.replace(" ", ":") if due else "11:00", branch_id)
-    if KAZAKH_UNCLEAR_CALLBACK.fullmatch(message):
+    # An unclear time or an additional calendar date must never be guessed.
+    ambiguous_time = re.sub(r" до (?:утра|обеда|вечера)$", " до 00:00", message)
+    extra_date = re.sub(r"на завтра \d{1,2}[./-]\d{1,2}[./-]\d{4}", "на завтра", message)
+    if (KAZAKH_UNCLEAR_CALLBACK.fullmatch(message)
+            or (message != ambiguous_time and COMMAND.fullmatch(ambiguous_time))
+            or (message != extra_date and COMMAND.fullmatch(extra_date))):
         question = CALLBACK_QUESTION.get(language, CALLBACK_QUESTION["kk"])
         return {"response": question, "question": question, "status": AgentTurn.Statuses.CLARIFYING,
                 "context": {"callback_needs_deadline": True}}
     correction = CALLBACK_CORRECTION.fullmatch(message)
     if correction:
         previous = turn.conversation.turns.filter(sequence=turn.sequence - 1, memory_epoch=turn.memory_epoch,
-            access_fingerprint=turn.access_fingerprint, context_json__callback_needs_deadline=True).first()
+            access_fingerprint=turn.access_fingerprint, context_json__callback_needs_deadline=True,
+            created_at__gte=turn.created_at - timedelta(minutes=30)).first()
         if previous:
             source_branch = previous.context_json.get("current_branch")
             if branch_id is None or branch_id == source_branch:
@@ -153,10 +163,29 @@ def prepare_callback(turn, language, due, branch_id):
     except (PermissionDenied, ModuleDisabled, ValidationError, AssigneeUnavailable):
         return {**result, "response": cannot_create}
     payload[CALLBACK_SOURCE] = {"appointment": first.pk, "conversation": dialog_id,
-        "start_at": first.start_at.isoformat(), "client_id": first.client_id, "branch_id": first.branch_id}
+        "start_at": first.start_at.isoformat(), "client_id": first.client_id, "branch_id": first.branch_id,
+        "status": first.status, "updated": first.updated_at.isoformat(), "selection": context["callback_workflow"]}
     return {**result, "response": review, "status": AgentTurn.Statuses.AWAITING_CONFIRMATION,
         "plan": {"intent": "actions", "steps": [{"entity": "tasks", "operation": "create"}]},
         "prepared": [{"step": 0, "tool": "crm_create", "payload": bind_command(business, payload)}]}
+
+
+def callback_receipt_visible(thread, user, turn):
+    """A receipt concerns the chosen pair only. Never reconstruct it from the new first row."""
+    if turn.status != AgentTurn.Statuses.COMPLETED:
+        return False
+    logs = [row for row in turn.tool_calls.all() if row.status == "executed" and CALLBACK_SOURCE in row.input_json]
+    if len(logs) != 1:
+        return False
+    source, outcome = logs[0].input_json[CALLBACK_SOURCE], logs[0].output_json
+    try:
+        visit = scoped_entities(thread.business, user, "appointments").filter(
+            pk=source["appointment"], branch_id=source["branch_id"], client_id=source["client_id"]).first()
+        return bool(visit and _linked_dialog(thread.business, user, visit) == source["conversation"]
+                    and outcome.get("entity") == "tasks" and scoped_entities(thread.business, user, "tasks").filter(
+                        pk=outcome.get("entity_id"), appointment=visit, conversation_id=source["conversation"]).exists())
+    except (PermissionDenied, ModuleDisabled):
+        return False
 
 
 def assert_callback_source(log, user):
@@ -173,3 +202,12 @@ def assert_callback_source(log, user):
             or visit.branch_id != source["branch_id"]
             or _linked_dialog(log.business, user, visit) != source["conversation"]):
         raise PermissionDenied("The linked appointment or conversation changed. Prepare a new request.")
+    from apps.core.domain_errors import IdempotencyConflict
+    from types import SimpleNamespace
+    # CRM execution holds the Business and target locks. Re-read the ordered,
+    # permission-scoped selection under those locks, before creating the task.
+    proof = source.get("selection")
+    thread = SimpleNamespace(business=log.business)
+    if (not proof or visit.status != source.get("status") or visit.updated_at.isoformat() != source.get("updated")
+            or visible_callback(thread, user, proof) is None):
+        raise IdempotencyConflict("The selected appointments changed. Refresh before confirming.")

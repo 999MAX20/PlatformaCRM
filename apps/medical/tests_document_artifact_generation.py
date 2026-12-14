@@ -10,6 +10,7 @@ from PIL import Image
 import base64
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.core.models import FileAttachment
 from . import tests_document_template_source as fixtures
 from . import tests_patient_services as crypto
@@ -81,6 +82,7 @@ class DocumentArtifactGenerationTests(TestCase):
     def test_revoked_access_blocks_replay_before_artifact_read(self):
         self.prepare()
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         with patch("apps.medical.document_artifact_services.read_document_artifact_manifest", side_effect=AssertionError("Do not read")):
             with self.assertRaises(PermissionDenied):
                 self.prepare()

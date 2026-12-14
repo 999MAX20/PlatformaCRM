@@ -6,6 +6,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business, RolePermission
 from . import tests_template_metadata as fixtures
 from .audit import MedicalAuditUnavailable
@@ -25,6 +26,7 @@ class TemplateSearchTests(TestCase):
         for action in ("create", "update"):
             RolePermission.objects.get_or_create(business_role=cls.head_role, resource="medical_documents",
                 action=action, defaults={"scope": "business", "is_allowed": True})
+            import_employee_fixtures()
 
     def create(self, key, *, common=False, approved=True, actor=None, **overrides):
         actor = actor or (self.head if common else self.doctor)
@@ -114,6 +116,7 @@ class TemplateSearchTests(TestCase):
             with self.subTest(filters=filters), self.assertRaises(ValidationError):
                 self.search(**filters)
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="view").update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.search(q="Synthetic")
 

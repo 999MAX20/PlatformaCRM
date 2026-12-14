@@ -14,7 +14,6 @@ from apps.branches.models import Branch, BranchAccess
 from apps.businesses.models import BusinessMember, BusinessRole
 from apps.businesses.profiles import create_profiled_business
 from apps.clients.models import Client
-from apps.medical.models import MedicalRoleAssignment
 from apps.scheduling.models import Appointment
 from apps.services.models import Service
 
@@ -37,12 +36,11 @@ def seed_attention_clinic(suffix, password=None):
     north = Branch.objects.create(business=business, name="Северный филиал")
     south = Branch.objects.create(business=business, name="Южный филиал")
     role = BusinessRole.objects.create(business=business, name="Ресепшен северного филиала")
-    member = BusinessMember.objects.create(business=business, user=reception, role="operator", business_role=role,
+    member = BusinessMember.objects.create(business=business, user=reception, role="operator", staff_position="administrator", business_role=role,
         crm_access={"ai_assistant": {"view": "business", "suggest": "business"},
                     "conversations": {"view": "business"}})
     grant = BranchAccess.objects.create(member=member)
     grant.branches.add(north)
-    MedicalRoleAssignment.objects.create(member=member, business_role=role, kind="reception", granted_by=owner).branches.add(north)
 
     north_bot = Bot.objects.create(business=business, name="Агент Севера", settings_json={"branch_ids": [north.pk]})
     south_bot = Bot.objects.create(business=business, name="Агент Юга", settings_json={"branch_ids": [south.pk]})

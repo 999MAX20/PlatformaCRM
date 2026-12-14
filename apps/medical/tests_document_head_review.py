@@ -5,6 +5,7 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.branches.models import BranchAccess
 from apps.businesses.models import Business, RolePermission
 from apps.core.domain_errors import InvalidTransition
@@ -28,9 +29,11 @@ class DocumentHeadReviewTests(TestCase):
         fixtures.DocumentRuleSnapshotTests.setUpTestData.__func__(cls)
         cls.head_assignment = MedicalRoleAssignment.objects.get(member__user=cls.head)
         cls.head_assignment.branches.add(cls.first)
+        import_employee_fixtures()
         BranchAccess.objects.create(member=cls.head_assignment.member, all_branches=True)
         RolePermission.objects.create(business_role=cls.head_assignment.business_role,
             resource="medical_records", action="view", scope="business", is_allowed=True)
+        import_employee_fixtures()
 
     def setUp(self):
         fixtures.DocumentRuleSnapshotTests.setUp(self)
@@ -140,7 +143,7 @@ class DocumentHeadReviewTests(TestCase):
         self.assertEqual(api.get(path + "head-review/", scope).data["confirmation"]["id"], response.data["id"])
         self.change(target="draft", expected_state_revision=2, reason="Synthetic return", idempotency_key="return")
         self.assertIsNone(api.get(path + "head-review/", scope).data["confirmation"])
-        api.force_authenticate(self.owner)
+        api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(api.get(path + "head-review/", scope).status_code, 403)
 
     def test_read_audit_failure_releases_no_confirmation(self):
@@ -153,13 +156,14 @@ class DocumentHeadReviewTests(TestCase):
     def test_role_branch_tenant_denial_and_revoked_replay(self):
         self.prepare()
         foreign = Business.objects.create(owner=self.owner, name="Synthetic other", slug="head-review-other")
-        for changes in ({"actor": self.owner}, {"actor": self.doctor}, {"head_branch_id": self.second.pk},
+        for changes in ({"actor": ungranted_employee(self.business)}, {"actor": self.doctor}, {"head_branch_id": self.second.pk},
                         {"business_id": foreign.pk}):
             with self.assertRaises(PermissionDenied):
                 self.confirm(**changes)
         self.confirm()
         self.head_assignment.revoked_at = timezone.now()
         self.head_assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.confirm()
 
@@ -176,5 +180,6 @@ class DocumentHeadReviewTests(TestCase):
         self.confirm()
         RolePermission.objects.filter(business_role=self.head_assignment.business_role,
             resource="medical_documents", action="approve").update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.confirm()

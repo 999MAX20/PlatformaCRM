@@ -8,6 +8,7 @@ from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.businesses.tests_crm_scopes import grant_fixture_access
 from apps.accounts.models import User
 from apps.activities.models import ActivityEvent
 from apps.activities.taxonomy import ActivityEvents
@@ -811,7 +812,7 @@ class BotsFoundationTests(TestCase):
         BusinessKnowledgeItem.objects.create(customer_visible=True,
             business=self.business, bot=bot,
             title="Booking policy",
-            content="Offer two nearest appointment slots.",
+            content="Можно записаться на ближайшее свободное время. Offer two nearest appointment slots.",
             category="bot",
         )
         conversation = BotConversation.objects.create(
@@ -946,7 +947,8 @@ class InboxBackendTests(TestCase):
         self.business = Business.objects.create(owner=self.owner, name="Inbox Clinic", slug="inbox-clinic")
         self.other_business = Business.objects.create(owner=self.other_owner, name="Other Inbox", slug="other-inbox")
         BusinessMember.objects.create(business=self.business, user=self.owner, role=BusinessMember.Roles.OWNER)
-        BusinessMember.objects.create(business=self.business, user=self.manager, role=BusinessMember.Roles.MANAGER)
+        grant_fixture_access(BusinessMember.objects.create(business=self.business, user=self.manager, role=BusinessMember.Roles.MANAGER), conversations={"view": "business", "update": "business", "assign": "business"},
+                             clients={"view": "business"}, notifications={"receive_sales": "business"})
         BusinessMember.objects.create(business=self.other_business, user=self.other_owner, role=BusinessMember.Roles.OWNER)
         self.bot = Bot.objects.create(business=self.business, name="Inbox bot", status=Bot.Statuses.ACTIVE)
         self.other_bot = Bot.objects.create(business=self.other_business, name="Other inbox bot", status=Bot.Statuses.ACTIVE)
@@ -1110,7 +1112,7 @@ class InboxBackendTests(TestCase):
             password="pass",
             role=User.Roles.BUSINESS_OPERATOR,
         )
-        BusinessMember.objects.create(business=self.business, user=operator, role=BusinessMember.Roles.OPERATOR)
+        grant_fixture_access(BusinessMember.objects.create(business=self.business, user=operator, role=BusinessMember.Roles.OPERATOR), conversations={"view": "business"})
         self.conversation.assigned_to = self.manager
         self.conversation.save(update_fields=["assigned_to", "updated_at"])
         self.api.force_authenticate(self.owner)
@@ -1568,11 +1570,11 @@ class InboxBackendTests(TestCase):
             password="pass",
             role=User.Roles.STAFF,
         )
-        BusinessMember.objects.create(
+        grant_fixture_access(BusinessMember.objects.create(
             business=self.business,
             user=support,
             role=BusinessMember.Roles.SUPPORT,
-        )
+        ), conversations={"view": "business"})
 
         self.api.force_authenticate(support)
         denied = self.api.post(
@@ -2186,7 +2188,7 @@ class InboxBackendTests(TestCase):
             password="pass",
             role=User.Roles.BUSINESS_OPERATOR,
         )
-        BusinessMember.objects.create(business=self.business, user=support, role=BusinessMember.Roles.SUPPORT)
+        grant_fixture_access(BusinessMember.objects.create(business=self.business, user=support, role=BusinessMember.Roles.SUPPORT), conversations={"view": "business"})
         self.api.force_authenticate(support)
 
         denied_response = self.api.post(f"/api/inbox/conversations/{conversation.id}/qualify/", format="json")

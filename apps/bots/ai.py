@@ -129,11 +129,12 @@ def suggest_bot_reply(*, conversation, user=None, auto_mode=False, qualification
 
         channel = conversation.bot.channels.filter(channel=conversation.channel).first()
         config = resolve_auto_pipeline_config(conversation=conversation, channel=channel)
+    facts = []
     if public_facts:
         result = render_public_reply(result, conversation, question=question, previous_text=preceding_customer_text(message_context),
                                      context=scheduling_context,
                                      knowledge=log.input_json.get("context", []), language=language,
-                                     config=config, messages=message_context)
+                                     config=config, messages=message_context, facts=facts)
     elif auto_mode and scheduling_context.get("booking_intent"):
         result = render_booking_reply(result, context=scheduling_context, language=language,
                                       show_slots=config.create_appointment)
@@ -155,7 +156,9 @@ def suggest_bot_reply(*, conversation, user=None, auto_mode=False, qualification
                 "label": agent_payload["name"],
             }
         )
-    sources.extend({"type": "service", "id": service["id"], "label": service["name"]} for service in scheduling_context.get("services", []))
+    sources.extend(facts)
+    if not public_facts:
+        sources.extend({"type": "service", "id": service["id"], "label": service["name"]} for service in scheduling_context.get("services", []))
     sources.extend(
         {
             "type": "knowledge",

@@ -106,4 +106,7 @@ def process_batch(conversation_id):
 def process_due_batches(limit=20):
     ids = list(InboundMessageBatch.objects.filter(pending=True, due_at__lte=timezone.now())
                .order_by("due_at").values_list("conversation_id", flat=True)[:limit])
-    return [process_batch(conversation_id) for conversation_id in ids]
+    processed = [process_batch(conversation_id) for conversation_id in ids]
+    from apps.ai_core.inbox_recovery import recover_inbox_turns
+    recover_inbox_turns(limit=limit)
+    return processed

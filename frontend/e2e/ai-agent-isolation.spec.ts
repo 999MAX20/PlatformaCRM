@@ -1,6 +1,6 @@
 import { openAgentSection } from "./support/agent-navigation";
 import { expect, test } from "@playwright/test";
-import { crmSession } from "./support/crm-workspace";
+import { cleanupCreatedAgents, crmSession, setAgentLanguage } from "./support/agent-session";
 import type { Bot, BusinessKnowledgeItem } from "../src/types";
 
 test.beforeEach(({ page }) => {
@@ -28,7 +28,7 @@ test("new agents isolate private knowledge and explicitly connect shared materia
   await expect(editor.getByText(privateTitle, { exact: true })).toBeVisible();
   const own = (await session.read("ai/knowledge-items", { agent: first.id })).results.find((item: BusinessKnowledgeItem) => item.title === privateTitle);
   expect(own.bot).toBe(first.id);
-  await editor.getByRole("button", { name: "Подключить общие материалы", exact: true }).click();
+  await editor.getByRole("button", { name: "Из библиотеки бизнеса", exact: true }).click();
   const sharedRow = dialog.locator("article").filter({ hasText: shared.title });
   await expect(sharedRow.getByRole("button", { name: "Подключить", exact: true })).toBeDisabled();
   await sharedRow.getByRole("checkbox").check();
@@ -38,6 +38,8 @@ test("new agents isolate private knowledge and explicitly connect shared materia
   await page.unroute(`**/api/ai/knowledge-items/${shared.id}/connection/`);
   await sharedRow.getByRole("button", { name: "Подключить", exact: true }).click();
   await expect(sharedRow).toHaveCount(0);
+  await expect(dialog.locator('[aria-busy="true"]')).toHaveCount(0);
+  await expect.poll(() => dialog.evaluate(node => node.contains(document.activeElement))).toBe(true);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(editor.getByText(shared.title, { exact: true })).toBeVisible();
@@ -78,8 +80,8 @@ test("shared knowledge picker has localized keyboard and empty states", async ({
   const session = await crmSession(page);
   const bot = await session.create<Bot>("bots", { name: "Knowledge locales" });
   await page.route("**/api/ai/knowledge-items/?business=**", route => route.fulfill({ json: { count: 0, next: null, previous: null, results: [] } }));
-  for (const [locale, label] of [["ru", "Подключить общие материалы"], ["kk", "Ортақ материалдарды қосу"], ["en", "Connect shared materials"]]) {
-    await page.evaluate(value => localStorage.setItem("ai_smb_language", value), locale);
+  for (const [locale, label] of [["ru", "Из библиотеки бизнеса"], ["kk", "Бизнес кітапханасынан"], ["en", "From business library"]]) {
+    await setAgentLanguage(page, session, locale);
     await page.goto(`/app/ai-agents/${bot.id}/knowledge`);
     const trigger = page.getByRole("button", { name: label, exact: true });
     await trigger.focus();
@@ -92,3 +94,5 @@ test("shared knowledge picker has localized keyboard and empty states", async ({
     await expect(trigger).toBeFocused();
   }
 });
+
+cleanupCreatedAgents();

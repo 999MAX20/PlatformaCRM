@@ -16,7 +16,7 @@ from .serializers import StrictSerializer
 class RecordOpenSerializer(StrictSerializer):
     business_id = serializers.IntegerField(min_value=1)
     patient_id = serializers.IntegerField(min_value=1)
-    number = serializers.CharField(max_length=64)
+    number = serializers.CharField(max_length=64, required=False)
     expected_patient_revision = serializers.IntegerField(min_value=1)
     appointment_id = serializers.IntegerField(min_value=1, required=False)
     participation_id = serializers.IntegerField(min_value=1, required=False)

@@ -32,7 +32,7 @@ export function useCalendarRecordLink(businessId: number, userId: number | undef
   function close() {
     const next = new URLSearchParams(params);
     next.delete("record");
-    setParams(next, { replace: true, state: { ...state, bookingDocumentsAppointment: undefined, bookingFilesAppointment: undefined } });
+    setParams(next, { replace: true, state: { ...state, bookingPaymentAppointment: undefined, bookingDocumentsAppointment: undefined, bookingFilesAppointment: undefined } });
   }
 
   return {

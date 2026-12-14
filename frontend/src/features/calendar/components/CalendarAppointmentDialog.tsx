@@ -1,3 +1,9 @@
+import { ChevronRight, History, FileText, ListChecks, Stethoscope } from "lucide-react";
+import { BookingPatientInfo } from "./BookingPatientInfo";
+import { dateInTimeZone } from "../../../lib/format";
+import { BookingRelatedCount } from "./BookingRelatedCount";
+import { BookingTasks } from "./BookingTasks";
+import { BookingLedgerSheet } from "./BookingLedgerSheet";
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -14,34 +20,41 @@ import { DraftGuard } from "../../../components/actions/DraftGuard";
 import { AppointmentCardActions } from "../../../components/crm/appointment-card/AppointmentCardActions";
 import { AppointmentNotesEditor } from "../../../components/crm/appointment-card/AppointmentCardOverview";
 import { EntityTimelineList } from "../../../components/crm/drawers/timeline";
-import type { BookingPreview, BookingSaveMode } from "../../../components/forms/AppointmentForm";
+import type { BookingPreview, BookingSaveMode, BookingSlotEditor } from "../../../components/forms/AppointmentForm";
 import { emptySecondAssignment } from "../../../components/forms/BookingVisitExtras";
 import { Button } from "../../../components/ui/Button";
 import { Modal } from "../../../components/ui/Modal";
 import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { ErrorState, LoadingState } from "../../../components/ui/StateViews";
-import { Tabs } from "../../../components/ui/Tabs";
-import { formatDateTime } from "../../../lib/format";
+import { BookingDisclosure, BookingTabs } from "../../../components/forms/BookingControls";
+import { BookingReadFailure } from "../../../components/forms/BookingReadFailure";
+import { VisitDetailsContext, VisitHead } from "../../../components/forms/BookingVisit";
+import "./booking.css";
+import "./bookingVisit.css";
 import { useI18n } from "../../../lib/i18n";
-import { canViewVisitPlans, getPermissionScope, hasPermission } from "../../../lib/permissions";
+import { canViewFinanceAmounts, canViewVisitPlans, getPermissionScope, hasPermission } from "../../../lib/permissions";
 import type { Appointment, Business } from "../../../types";
 import { useAuth } from "../../auth/AuthProvider";
-import { VisitStockPanel, type PickedStock } from "../../management/VisitStockPanel";
+import { BookingStockVisit } from "./BookingStockVisit";
+import type { PickedStock } from "../../management/VisitStockPanel";
 import type { PaymentPreparation } from "../../payments/PaymentForm";
 import { AppointmentAssistants } from "../../medical/AppointmentAssistants";
 import { usePatientRoute } from "../../medical/PatientWorkspaceScope";
-import { AppointmentPlanPanel } from "../AppointmentPlanPanel";
+import type { MedicalFilesState } from "../../medical/files/MedicalFilesWorkspace";
+import { BookingTeam } from "./BookingTeam";
 import { appointmentDisplayStatus, clinicalAppointmentEntryLabel, dentalVisitRefreshInterval, hasClinicalAppointmentEntry } from "../appointmentDisplayStatus";
 import { CalendarAppointmentPayments } from "./CalendarAppointmentPayments";
 import { CalendarBookingForm, type CalendarBookingDraft } from "./CalendarBookingForm";
-import { CalendarBookingPreview, extraBookingTabs, type BookingPreviewTab } from "./CalendarBookingPreview";
+import { ReadOnlyBookingCatalog } from "../../medical/documents/BookingDocumentRow";
+import { BookingTemplatePicker, CalendarBookingPreview, extraBookingTabs, type BookingPreviewTab } from "./CalendarBookingPreview";
 import { CalendarPatientPlans } from "./CalendarPatientPlans";
 import { CalendarSavedBookingFields } from "./CalendarSavedBookingFields";
+import { CalendarDocumentTabs, CalendarPatientDocumentHistory, CalendarVisitFiles, CalendarVisitSystemForms } from "./CalendarVisitDocuments";
 
 export type CalendarVisit = CalendarBookingDraft | { appointment: Appointment };
 type Tab = "visit" | BookingPreviewTab;
 const labels: Record<Tab, string> = { visit: "calendar.card.recordTab", payment: "calendar.card.payment", materials: "stock.materials", plan: "plans.plan", team: "calendar.card.team", documents: "medical.documents.title",
-  tasks: "medical.booking.draft.tasks", family: "medical.booking.draft.family", identity: "medical.booking.draft.identity", referrals: "medical.booking.draft.referrals" };
+  tasks: "medical.booking.draft.tasks", family: "medical.booking.draft.family", identity: "medical.booking.draft.identity" };
 const documentStates = { draft: "medical.clinical.state.draft", ready_for_review: "medical.documents.readyForReview",
   reviewed: "medical.documents.reviewed", finalized: "medical.signing.finalized" } as const;
 const DocumentWorkspace = lazy(() => import("../../medical/documents/DocumentWorkspace").then(module => ({ default: module.DocumentWorkspace })));
@@ -54,12 +67,19 @@ export function CalendarAppointmentDialog({ visit, business, close, onSaved, rec
   const { user } = useAuth();
   const { t, language } = useI18n();
   const id = useId();
+  const [showFields, setShowFields] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [ledgerFor, setLedgerFor] = useState<string>();
   const confirm = useActionConfirm();
   const cache = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
   const patientPath = usePatientRoute();
-  const [tab, setTab] = useState<Tab>("visit");
+  const restoreFiles = "appointment" in visit && location.state?.bookingFilesAppointment === visit.appointment.id;
+  const restoreDocuments = restoreFiles || ("appointment" in visit && location.state?.bookingDocumentsAppointment === visit.appointment.id);
+  const restorePayment = "appointment" in visit && location.state?.bookingPaymentAppointment === visit.appointment.id;
+  const [tab, setTab] = useState<Tab>(restorePayment ? "payment" : restoreDocuments ? "documents" : "visit");
+  const slotEditor = useRef<BookingSlotEditor>(null);
   const [draftFooter, setDraftFooter] = useState<HTMLDivElement | null>(null);
   const [savedFooter, setSavedFooter] = useState<HTMLDivElement | null>(null);
   const [scheduleActionTarget, setScheduleActionTarget] = useState<HTMLDivElement | null>(null);
@@ -73,17 +93,19 @@ export function CalendarAppointmentDialog({ visit, business, close, onSaved, rec
   const [stockPreparation, setStockPreparation] = useState<{ branch: number; items: PickedStock; kit?: StockKitIdentity }>();
   const [templatePreparation, setTemplatePreparation] = useState<BookingTemplateOption>();
   const [childRequest, setChildRequest] = useState(0);
-  const [more, setMore] = useState(false);
-  const moreButton = useRef<HTMLButtonElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  const positions = useRef<Partial<Record<Tab, number>>>({});
   const [dirty, setDirty] = useState(false);
   const [savePending, setSavePending] = useState(false);
   const [patientPending, setPatientPending] = useState(false);
   const [actionPending, setActionPending] = useState(false);
   const [panelBusy, setPanelBusy] = useState(false);
+  const [documentTemplatesTarget, setDocumentTemplatesTarget] = useState<HTMLDivElement | null>(null);
+  const [visitFileActionTarget, setVisitFileActionTarget] = useState<HTMLDivElement | null>(null);
+  const [visitFileState, setVisitFileState] = useState<MedicalFilesState>({ dirty: false, pending: false });
   const confirming = useRef(false);
   const leaveApproved = useRef(false);
   const heading = useRef<HTMLSpanElement>(null);
-  const focusOnSave = useRef(false);
   const draft = "appointment" in visit ? undefined : visit;
   const summary = "appointment" in visit ? visit.appointment : undefined;
   const appointmentId = summary?.id;
@@ -91,6 +113,7 @@ export function CalendarAppointmentDialog({ visit, business, close, onSaved, rec
   const canViewPatient = hasPermission(user, business.id, "clients");
   const canViewTasks = hasPermission(user, business.id, "tasks");
   const canViewPayments = canViewPatient && hasPermission(user, business.id, "payments");
+  const canSeePaymentAmounts = canViewPayments && canViewFinanceAmounts(user, business.id);
   const canPreparePayment = canViewPayments && hasPermission(user, business.id, "payments", "create");
   const canPrepareStock = hasPermission(user, business.id, "clinic_services") && getPermissionScope(user, business.id, "clinic_services") === "business";
   const canViewPlans = canViewVisitPlans(user, business.id);
@@ -111,7 +134,7 @@ export function CalendarAppointmentDialog({ visit, business, close, onSaved, rec
   const preparationAccess = useQuery({
     queryKey: ["booking-preparation-access", business.id, user?.id],
     queryFn: ({ signal }) => bookingPreparationApi.access(business.id, signal),
-    enabled: !!draft, retry: false,
+    enabled: !!draft || tab === "documents", retry: false,
   });
   const hasPreparationAccess = preparationAccess.data?.enabled === true;
   const preparationKey = ["booking-preparation", business.id, appointmentId, user?.id];
@@ -126,7 +149,7 @@ export function CalendarAppointmentDialog({ visit, business, close, onSaved, rec
     mutationFn: (token: string) => bookingPreparationApi.discard(appointmentId!, token),
     onSettled: refreshPreparation,
   });
-  const blocked = pending || actionPending || panelBusy || discard.isPending;
+  const blocked = pending || actionPending || panelBusy || visitFileState.pending || discard.isPending;
   const waitingPreparation = preparationTab && persisted.isPending;
   const savedPreparation = persisted.error ? undefined : persisted.data;
   const patientTagsQuery = useQuery({
@@ -141,7 +164,7 @@ export function CalendarAppointmentDialog({ visit, business, close, onSaved, rec
     ? stockPreparation : undefined;
   const draftStock = draftMaterials?.items || [];
   const hasPreparation = !!(paymentPreparation || draftStock.length || templatePreparation);
-  const hasUnsaved = dirty || (!!draft && hasPreparation);
+  const hasUnsaved = dirty || visitFileState.dirty || (!!draft && hasPreparation);
   const bookingPreparation: BookingPreparationDraft | undefined = hasPreparation ? {
     ...(paymentPreparation ? { payment: { ...paymentPreparation, amount: paymentPreparation.amount.trim().replace(",", ".") || null } } : {}),
     ...(draftStock.length && draftBranch ? { materials: {
@@ -192,6 +215,20 @@ export function CalendarAppointmentDialog({ visit, business, close, onSaved, rec
     },
     enabled: medical && !localOverviewEnabled && !!appointment && !completed && tab === "documents", staleTime: 0, gcTime: 0, retry: false,
   });
+  const checkCompletedForm = medical && completed && !appointment?.is_archived && tab === "documents"
+    && !localOverviewEnabled && capabilities?.medical_workspace?.record_registry === true
+    && hasPermission(user, business.id, "medical_documents");
+  const completedForm = useQuery({
+    queryKey: ["booking-completed-form-058", business.id, appointmentId, appointment?.updated_at, user?.id],
+    queryFn: checkCompletedForm && appointmentId && user?.id ? async ({ signal }) => {
+      const { encounter_id, version_id } = await medicalClinicalApi.completedForm058Scope({
+        business_id: business.id, appointment_id: appointmentId,
+      }, signal);
+      return !!encounter_id && !!version_id;
+    } : skipToken,
+    retry: false, staleTime: 0, gcTime: 0, refetchOnWindowFocus: "always",
+  });
+  const canOpenCompletedForm = checkCompletedForm && !completedForm.isFetching && completedForm.isSuccess && completedForm.data;
   const localOverview = useQuery({
     queryKey: ["local-appointment-overview", business.id, appointmentId, user?.id],
     queryFn: ({ signal }) => medicalClinicalApi.localAppointmentOverview({ business_id: business.id, appointment_id: appointmentId! }, signal),
@@ -200,9 +237,7 @@ export function CalendarAppointmentDialog({ visit, business, close, onSaved, rec
   });
 
   useLayoutEffect(() => {
-    if (appointmentId === undefined || !focusOnSave.current) return;
-    focusOnSave.current = false;
-    heading.current?.focus();
+    if (appointmentId !== undefined) heading.current?.focus({ preventScroll: true });
   }, [appointmentId]);
 
   function finishBooking(saved: Appointment, mode: BookingSaveMode) {
@@ -216,11 +251,11 @@ export function CalendarAppointmentDialog({ visit, business, close, onSaved, rec
     setPaymentPreparation(undefined);
     setStockPreparation(undefined);
     setTemplatePreparation(undefined);
-    focusOnSave.current = true;
-    setTab(saveFromTab.current ?? "visit");
+    if (saveFromTab.current) setTab(saveFromTab.current);
     saveFromTab.current = undefined;
-    setMore(false);
-    onSaved(saved);
+    // The search-param transition to this saved record happens before React clears pending.
+    leaveApproved.current = true;
+    try { onSaved(saved); } finally { leaveApproved.current = false; }
   }
 
   function discardButton(section?: { token: string; can_discard: boolean }) {
@@ -233,13 +268,14 @@ export function CalendarAppointmentDialog({ visit, business, close, onSaved, rec
 
   async function attempt(action: () => void, leavingWindow = true) {
     if (blocked || confirming.current) return;
-    if (leavingWindow ? hasUnsaved : dirty) {
+    if (leavingWindow ? hasUnsaved : dirty || visitFileState.dirty) {
       confirming.current = true;
       try {
-        if (!(await confirm({ title: t("taskWorkspace.discardTitle"), confirmLabel: t("taskWorkspace.discard"), tone: "warning" })).confirmed) return;
+        if (!(await confirm({ title: t("taskWorkspace.discardTitle"), cancelLabel: t("taskWorkspace.keepEditing"), confirmLabel: t("taskWorkspace.discard"), tone: "warning" })).confirmed) return;
       } finally { confirming.current = false; }
     }
     setDirty(false);
+    if (leavingWindow) leaveApproved.current = true;
     action();
   }
   function openPath(path: string, preparationAppointment?: number) {
@@ -249,19 +285,42 @@ export function CalendarAppointmentDialog({ visit, business, close, onSaved, rec
         patientPreparationAppointment: preparationAppointment } });
     });
   }
+  function openSystemDocument(path: string) {
+    void attempt(() => {
+      leaveApproved.current = true;
+      const returnTo = location.pathname + location.search + location.hash;
+      const returnState = { ...location.state, bookingDocumentsAppointment: appointmentId };
+      void navigate(path, { state: { recordReturnTo: returnTo, recordReturnState: returnState,
+        documentReturnTo: returnTo, documentOriginState: returnState } });
+    });
+  }
   const openAppointment = () => { if (appointmentId !== undefined) openPath(`/app/appointments/${appointmentId}`); };
 
   const headerVisit = appointment ?? (card.isPending ? summary : undefined);
+  // The saved summary keeps patient tabs in place until the card is loaded.
+  // Panel data still comes exclusively from the authorized card response.
+  const selected = Boolean(draft ? draftPreview?.patientId : headerVisit?.client);
   const tabs: Tab[] = ["visit", ...(canViewPayments && (draft || client || (card.isPending && summary?.client)) ? ["payment" as const] : []),
-    ...(draft || (headerVisit?.branch && !headerVisit.is_archived) ? ["materials" as const] : []), ...(canViewPlans ? ["plan" as const] : []),
+    ...(draft || (headerVisit?.branch && !headerVisit.is_archived) ? ["materials" as const] : []), ...(selected && canViewPlans ? ["plan" as const] : []),
     ...(medical ? ["team", "documents"] as const : [])];
-  const extraTabs = extraBookingTabs.filter(value => canViewPatient || value === "tasks" || value === "referrals");
-  const chosenExtra = extraTabs.find(value => value === tab);
-  const active = chosenExtra ?? (tabs.includes(tab) ? tab : "visit");
+  const extraTabs = extraBookingTabs.filter(value => value === "tasks" ? selected && canViewTasks :
+    value === "identity" ? canViewPatient : value === "family" ? selected && canViewPatient : false);
+  const active = extraTabs.find(value => value === tab) ?? (tabs.includes(tab) ? tab : "visit");
+  const ledgerClient = draft ? draftPreview?.patientId : client?.id;
+  const ledgerKey = active === "payment" && canSeePaymentAmounts && user && ledgerClient
+    ? [business.id, user.id, ledgerClient, appointmentId].join(":") : undefined;
+  useLayoutEffect(() => { setLedgerFor(undefined); }, [ledgerKey]);
+  useLayoutEffect(() => {
+    positions.current = {};
+  }, [draftPreview?.patientId, patientId]);
+  useLayoutEffect(() => {
+    const element = scroll.current;
+    if (element) element.scrollTop = positions.current[active] ?? 0;
+  }, [active, appointmentId]);
   const selectTab = (next: Tab, fromMore = false) => {
     const select = () => {
       saveFromTab.current = undefined;
-      setMore(false);
+      if (scroll.current) positions.current[active] = scroll.current.scrollTop;
       setTab(next);
       if (fromMore) requestAnimationFrame(() => document.getElementById(`${id}-tab-${next}`)?.focus());
     };
@@ -275,13 +334,11 @@ export function CalendarAppointmentDialog({ visit, business, close, onSaved, rec
   const identity = patient.error ? undefined : patient.data;
   const patientState = patient.isFetching && !identity ? <LoadingState /> :
     patient.error && !["authentication", "permission", "not_found"].includes(normalizeAppError(patient.error).category)
-      ? <ErrorState inFlow error={patient.error} onReadRetry={() => patient.refetch()} retrying={patient.isFetching} /> : null;
+      ? <BookingReadFailure error={patient.error} retry={() => void patient.refetch()} busy={patient.isFetching} /> : null;
   const patientTags = patientTagsQuery.error ? [] : (patientTagsQuery.data ?? []).filter(tag => tag.tag_name);
   const editNotes = !appointment?.is_archived && data?.available_action_details?.some(action => action.id === "add_note" && action.allowed) === true;
   const documents = clinical.error ? undefined : clinical.data;
   const documentsStatus = normalizeAppError(clinical.error).status ?? 0;
-  const parentContacts = (["mother", "father"] as const).map(parent => ({ parent,
-    name: identity?.demographics[`${parent}_name`], phone: identity?.demographics[`${parent}_phone`] }));
   const overviewState = localOverview.isPending ? <LoadingState /> : localOverview.error ?
     <ErrorState inFlow error={localOverview.error} onReadRetry={() => localOverview.refetch()} retrying={localOverview.isFetching} /> : null;
   const preparePatient = preparation?.can_prepare && preparation.state !== "identity_ready" && branch && patientId && appointment;
@@ -306,78 +363,129 @@ export function CalendarAppointmentDialog({ visit, business, close, onSaved, rec
     : medical ? "calendar.card.openDetails" : "calendar.card.openVisit";
   const draftDate = draftPreview?.date || (draft && ("slot" in draft ? draft.date : draft.prefill.date));
   const draftInstant = draftDate ? Date.parse(`${draftDate}T12:00:00Z`) : NaN;
-  const draftDay = Number.isFinite(draftInstant) ? new Intl.DateTimeFormat(language, {dateStyle: "long", timeZone: "UTC"}).format(draftInstant) : "";
+  const draftDay = Number.isFinite(draftInstant) ? new Intl.DateTimeFormat(language, {dateStyle: "short", timeZone: "UTC"}).format(draftInstant) : "";
   const draftTime = (value?: string) => value && Number.isFinite(Date.parse(value))
     ? new Intl.DateTimeFormat(language, { hour: "2-digit", minute: "2-digit", timeZone: business.timezone }).format(new Date(value)) : "";
   const draftRange = [draftTime(draftPreview?.start), draftTime(draftPreview?.end)].filter(Boolean).join("–");
-  const draftRoom = draftPreview?.room || (draft && "slot" in draft ? draft.slot.roomName : "");
-  const draftSummary = [draftDay, draftRange, draftPreview?.branch, draftRoom].filter(Boolean).join(" · ");
-  const savedSummary = headerVisit && [
-    `${formatDateTime(headerVisit.start_at, business.timezone, true, language)} – ${draftTime(headerVisit.end_at)}`,
-    headerVisit.branch_name, room, headerVisit.resource_name,
-  ].filter(Boolean).join(" · ");
+  const draftRoom = draftPreview?.room ?? (draft && "slot" in draft ? draft.slot.roomName : "");
+  const draftSchedule = [draftDay, draftRange, draftPreview?.branch, draftRoom].filter(Boolean).join(" / ");
+  const draftSummary = [draftSchedule, draftPreview?.doctor].filter(Boolean).join(" / ");
+  const savedSchedule = headerVisit && [
+    new Intl.DateTimeFormat(language, { dateStyle: "short", timeZone: business.timezone }).format(new Date(headerVisit.start_at)),
+    [draftTime(headerVisit.start_at), draftTime(headerVisit.end_at)].join("–"),
+    headerVisit.branch_name, room,
+  ].filter(Boolean).join(" / ");
+  const savedSummary = [savedSchedule, headerVisit?.resource_name].filter(Boolean).join(" / ");
   const headerSummary = draft ? draftSummary : savedSummary;
+  const createdAt = appointment ? new Intl.DateTimeFormat(language, {
+    dateStyle: "medium", timeStyle: "medium", timeZone: business.timezone,
+  }).format(new Date(appointment.created_at)) : "";
+  const createdShort = appointment ? new Intl.DateTimeFormat(language, {
+    day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: business.timezone,
+  }).format(new Date(appointment.created_at)) : "";
+  const clinicalContext = readiness ?? (!clinical.isError && capabilities?.medical_workspace?.record_registry ? clinical.data?.context : undefined);
+  const relatedPatient = draft ? draftPreview?.patientId : patientId;
+  const showExtras = active === "visit" && (draft || (appointment && (
+    appointment.responsible_user_name || appointment.service_name || (canViewPatient && capabilities?.medical_workspace?.patient_data && patientId)
+  )));
+  const related = selected && (canViewTasks || medical) && <div className="bk-related">
+    <VisitHead title={t("medical.booking.surface.forPatient")} />
+    {canViewTasks && <button type="button" disabled={blocked} onClick={() => selectTab("tasks", true)}>
+      <ListChecks size={18} aria-hidden />{t("clients.activeTasks")}
+      <span>{canViewPatient && user && relatedPatient && <BookingRelatedCount kind="tasks" business={business.id} user={user.id} patient={relatedPatient} />}
+        <ChevronRight size={15} aria-hidden /></span>
+    </button>}
+    {medical && <button type="button" disabled={blocked} onClick={() => selectTab("documents", true)}>
+      <FileText size={18} aria-hidden />{t(labels.documents)}
+      <span>{canViewPatient && user && relatedPatient && capabilities?.medical_workspace?.record_registry &&
+        <BookingRelatedCount kind="documents" business={business.id} user={user.id} patient={relatedPatient} />}
+        <ChevronRight size={15} aria-hidden /></span>
+    </button>}
+  </div>;
+  const patientDetails = appointment && patientId && branch && canViewPatient && capabilities?.medical_workspace?.patient_data &&
+    <Button type="button" variant="secondary" disabled={blocked}
+      onClick={() => openPath(`${patientPath(`/app/clients/${patientId}/patient-data`)}?branch=${branch}`, appointment.id)}>
+      {t("calendar.card.patientData")}
+    </Button>;
+  const clinicalActions = appointment && <>
+      {preparePatient && <Button size="sm" className="min-h-11 sm:min-h-9" variant={canOpenClinical || dirty ? "secondary" : "primary"} disabled={blocked}
+        onClick={() => openPath(`${patientPath(`/app/clients/${patientId}/patient-data`)}?branch=${branch}`, appointment.id)}>
+        {t(preparation.state === "profile_required" ? "medical.preparation.enterData" : "medical.pagePatientData")}
+      </Button>}
+      <Button size="sm" className="min-h-11 sm:min-h-9" variant={active !== "visit" && visitPrimary && !dirty ? "primary" : "secondary"} disabled={blocked}
+        aria-describedby={readinessHint ? `${id}-visit-readiness` : undefined} onClick={openAppointment}>
+        <Stethoscope size={16} aria-hidden />{t(visitLabel)}
+      </Button>
+  </>;
+  const visitActions = appointment && data && (
+    <div className="bk-visit-actions">
+      <VisitHead title={t("booking.actionsTitle")}>
+        <button className="visit-icon" type="button" aria-label={t("booking.visitUI.historyTitle")}
+          title={t("booking.visitUI.historyTitle")} onClick={() => setShowHistory(true)}><History size={18} aria-hidden /></button>
+      </VisitHead>
+      <Modal open={showHistory} title={t("booking.visitUI.historyTitle")} onClose={() => setShowHistory(false)}
+        className="visit-history-sheet" backdropClassName="p-3" fitVisualViewport closeOnBackdrop={false}
+        footer={<Button type="button" variant="secondary" onClick={() => setShowHistory(false)}>{t("common.close")}</Button>}>
+        <dl className="visit-history-summary">
+          <div><dt>{t("crmFilters.created")}</dt><dd><time dateTime={appointment.created_at}>{createdAt}</time></dd></div>
+          <div><dt>{t("taskWorkspace.creator")}</dt><dd>{data.appointment_creator_name || t("calendar.card.creatorUnknown")}</dd></div>
+        </dl>
+        <EntityTimelineList data={data} locale={language} timeZone={business.timezone} />
+      </Modal>
+      {readinessHint && <div className="flex flex-wrap items-center justify-start gap-x-2 text-left text-xs text-platforma-subtle">
+        <p id={`${id}-visit-readiness`} role="status">{t(readinessHint)}</p>
+        {readinessFailure && <Button size="sm" variant="ghost" className="min-h-11 sm:min-h-9" disabled={blocked || readinessFailure.isFetching}
+          onClick={() => void readinessFailure.refetch({ cancelRefetch: false })}>{t("common.retry")}</Button>}
+      </div>}
+      <AppointmentCardActions key={appointment.id} data={data} timeZone={business.timezone}
+        disabled={dirty || savePending || panelBusy || visitFileState.dirty || visitFileState.pending}
+        onPendingChange={setActionPending} secondaryPrimary={Boolean(visitPrimary || preparePatient || dirty)}
+        visitAction={active === "visit" ? clinicalActions : undefined}
+        bookingStatus={active === "visit" && business.business_type === "dentistry"}
+        allowAdministrativeCompletion={allowAdministrativeCompletion} showScheduleAction={active === "team"}
+        onScheduleSaved={business.business_type === "dentistry" && appointment.branch ? onSaved : undefined}
+        scheduleActionTarget={scheduleActionTarget} />
+      {active !== "visit" && <div className="flex flex-wrap gap-1.5">{clinicalActions}</div>}
+    </div>
+  );
+  const metadata = (date: string) => appointment && data && <p className="bk-meta" title={createdAt}>
+            {t("calendar.card.createdOn", { date })}{" "}
+            <span className="ml-2">{data.appointment_creator_name || t("calendar.card.creatorUnknown")}</span>
+  </p>;
   return <>
-    {(hasUnsaved || pending) && <DraftGuard dirty={hasUnsaved} pending={pending} saved={leaveApproved} />}
+    {(hasUnsaved || pending || visitFileState.pending) && <DraftGuard dirty={hasUnsaved} pending={pending || visitFileState.pending} saved={leaveApproved} />}
     <Modal open size="xl" backdropClassName="px-3 py-2"
-      bodyClassName="overscroll-y-contain px-3 pb-3 pt-0 sm:px-5 sm:pb-3.5 sm:pt-0 sm:[scrollbar-gutter:stable] min-[1080px]:pb-2"
-      className="h-[calc(100dvh-1rem)] max-h-none max-w-[72rem] sm:max-h-none [&>header]:h-auto [&>header]:min-h-[46px] [&>header]:py-0 [&>header>h2]:whitespace-normal [&>footer]:min-h-[45px] [&>footer]:px-2.5 [&>footer]:py-1.5 sm:[&>footer]:px-5 [&>.platforma-notification-viewport]:[--notification-bottom:max(64px,env(safe-area-inset-bottom),calc(var(--notification-nav-clearance,0px)+var(--notification-gap)))]"
-      title={<span ref={heading} tabIndex={-1} className="flex flex-wrap items-center gap-x-2.5 gap-y-0">{draft ? t("calendar.newBooking") : name ? t("calendar.card.recordTitle", { name }) : t(labels.visit)}
+      fitVisualViewport bodyClassName="bk-main" className="booking-dialog max-w-[72rem] max-h-none sm:max-h-none"
+      title={<span ref={heading} tabIndex={-1} className="visit-title"><span className="visit-name">{draft ? [t("calendar.newBooking"), selected && draftPreview?.patient].filter(Boolean).join(" · ") : name ? t("calendar.card.recordTitle", { name }) : t(labels.visit)}
         {headerVisit && <>
           <span className="whitespace-nowrap text-xs font-medium text-platforma-subtle">№ {headerVisit.id}</span>
-          <StatusBadge status={appointmentDisplayStatus(headerVisit)} />
+          <span className="bk-saved-status"><StatusBadge status={appointmentDisplayStatus(headerVisit)} size="sm" /></span>
         </>}
-        {draft && <span className="rounded-full border border-platforma-border px-2 py-0.5 text-[11px] font-semibold leading-4 text-platforma-subtle">
+        {draft && <span className="visit-slot-tag">
           {t(draftRange ? "medical.booking.draft.freeSlot" : "medical.booking.draft.chooseTime")}
         </span>}
+        </span>
         {headerSummary && <span className="block min-w-0 basis-full break-words text-xs font-medium leading-4 text-platforma-subtle sm:basis-auto" data-testid="booking-slot-summary">
           {headerSummary}
         </span>}</span>}
+      closeLabel={t("booking.closeDialog")}
       onClose={() => void attempt(close)} closeOnBackdrop={false} testId={draft ? "calendar-create-dialog" : "calendar-appointment-dialog"}
-      footer={draft ? <div ref={setDraftFooter} /> : appointment && data && <div className="flex flex-wrap items-start justify-between gap-1.5">
-        <AppointmentCardActions key={appointment.id} data={data} timeZone={business.timezone} disabled={dirty || savePending || panelBusy}
-          onPendingChange={setActionPending} secondaryPrimary={Boolean(visitPrimary || preparePatient || dirty)}
-          allowAdministrativeCompletion={allowAdministrativeCompletion} showScheduleAction={active === "team"} scheduleActionTarget={active === "visit" ? scheduleActionTarget : null} />
-        <div className="ml-auto min-w-0 max-w-md space-y-1">
-          {readinessHint && <div className="flex flex-wrap items-center justify-end gap-x-2 text-right text-xs text-platforma-subtle">
-            <p id={`${id}-visit-readiness`} role="status">{t(readinessHint)}</p>
-            {readinessFailure && <Button size="sm" variant="ghost" className="min-h-11 sm:min-h-9" disabled={blocked || readinessFailure.isFetching}
-              onClick={() => void readinessFailure.refetch({ cancelRefetch: false })}>{t("common.retry")}</Button>}
-          </div>}
-          <div className="flex flex-wrap justify-end gap-1.5">
-            <div ref={setSavedFooter} className="empty:hidden" />
-            {preparePatient && <Button size="sm" className="min-h-11 sm:min-h-9" variant={canOpenClinical || dirty ? "secondary" : "primary"} disabled={blocked}
-              onClick={() => openPath(`${patientPath(`/app/clients/${patientId}/patient-data`)}?branch=${branch}`, appointment.id)}>
-              {t(preparation.state === "profile_required" ? "medical.preparation.enterData" : "medical.pagePatientData")}
-            </Button>}
-            <Button size="sm" className="min-h-11 sm:min-h-9" variant={visitPrimary && !dirty ? "primary" : "secondary"} disabled={blocked}
-              aria-describedby={readinessHint ? `${id}-visit-readiness` : undefined} onClick={openAppointment}>
-              {t(visitLabel)}
-            </Button>
-          </div>
+      footer={draft ? <div ref={setDraftFooter} className="bk-draft-footer" /> : appointment && data && <div className="bk-footer" data-testid="booking-saved-footer">
+        <Button size="sm" variant="secondary" disabled={blocked} onClick={() => void attempt(close)}>
+          {t(editNotes && active === "visit" ? "common.cancel" : "common.close")}
+        </Button>
+        <div className="bk-info" data-testid="booking-created-summary">
+          {metadata(createdShort)}
+          <BookingDisclosure label={t("booking.about")} icon="info">{metadata(createdAt)}</BookingDisclosure>
         </div>
+        {editNotes && active === "visit" && <div ref={setSavedFooter} />}
       </div>}>
-        <div className="sticky top-0 z-10 mb-2 flex min-w-0 border-b border-platforma-border bg-surface-card pt-1">
-          <Tabs value={active} options={[...tabs, ...(chosenExtra ? [chosenExtra] : [])].map(value => ({ value, label: t(labels[value]) }))}
-            onChange={next => { if (next !== active) selectTab(next); }} idPrefix={id} ariaLabel={t("clients.card.sections")} appearance="underline"
-            className="min-w-0 border-b-0 bg-surface-card [&_[role=tab]]:min-h-11 max-[480px]:[&_[role=tab]]:px-2 max-[480px]:[&_[role=tab]]:text-xs" />
-          <div className="relative shrink-0" onKeyDown={event => {
-            if (event.key !== "Escape" || !more) return;
-            event.preventDefault(); setMore(false); moreButton.current?.focus();
-          }}>
-            <button ref={moreButton} type="button" className="platforma-focus-ring min-h-11 px-2 text-sm font-semibold hover:bg-surface-hover max-[480px]:text-xs"
-              aria-expanded={more} aria-controls={`${id}-booking-more`} onClick={() => setMore(value => !value)} disabled={blocked}>
-              {t("medical.booking.draft.more")}
-            </button>
-            <div id={`${id}-booking-more`} hidden={!more} className="absolute right-0 top-full z-10 w-max max-w-60 rounded-card border border-platforma-border bg-surface-card p-1 shadow-card">
-              {extraTabs.map(next => <button key={next} type="button"
-                className="platforma-focus-ring block min-h-9 w-full rounded-control px-3 py-1 text-left text-sm hover:bg-surface-hover"
-                onClick={() => selectTab(next, true)}>
-                {t(labels[next])}
-              </button>)}
-            </div>
-          </div>
-        </div>
+      <BookingTabs<Tab> active={active} primary={tabs} additional={extraTabs} select={selectTab} labels={labels} prefix={id} disabled={blocked}
+        moreAction={showExtras ? <button type="button" disabled={blocked} onClick={() => setShowFields(true)}>{t("booking.visitUI.moreFields")}</button> : null} />
+      <VisitDetailsContext.Provider value={showFields ? () => setShowFields(false) : null}>
+      <div className="bk-scroll" ref={scroll}>
+        {draft && stockPreparation?.kit && !draftMaterials && draftBranch === stockPreparation.branch &&
+          <p role="status" className="bk-empty mb-2">{t("booking.stock.service")}</p>}
       {draft ? <>
         <div id={`${id}-panel-visit`} role="tabpanel" aria-labelledby={`${id}-tab-visit`} hidden={active !== "visit"}>
           <CalendarBookingForm draft={draft} business={business} userId={user?.id} onSaved={finishBooking}
@@ -385,15 +493,33 @@ export function CalendarAppointmentDialog({ visit, business, close, onSaved, rec
             preparation={bookingPreparation}
             bookingAssistant={bookingAssistant} onBookingAssistantChange={setBookingAssistant}
             bookingSecond={{ value: second, onChange: setSecond }}
-            bookingFooter={{ target: draftFooter, revealForm: () => {
-              saveFromTab.current = active;
+            bookingFooter={{ target: draftFooter, related, slotEditor,
+              openCard: canViewPatient && draftPreview?.patientId ? () => openPath(patientPath(`/app/clients/${draftPreview.patientId}`)) : undefined, hasPreparation,
+              onlyMaterials: !!draftStock.length && !paymentPreparation && !templatePreparation, resetPreparation: () => {
+              setPaymentPreparation(undefined);
+              setStockPreparation(undefined);
+              setTemplatePreparation(undefined);
+              setBookingAssistant("");
+              setSecond(emptySecondAssignment);
+              setDraftPreview(undefined);
+              positions.current = {};
+            }, revealForm: () => {
+              saveFromTab.current ??= active;
               if (active !== "visit") flushSync(() => setTab("visit"));
             } }}
-            onReadRestricted={close} onCancel={() => void attempt(close)} onDirtyChange={setDirty} onSavePending={setSavePending} onPatientPending={setPatientPending} />
+            onCloseWithoutRecord={() => { leaveApproved.current = true; close(); }} onCancel={() => void attempt(close)} onDirtyChange={setDirty} onSavePending={setSavePending} onPatientPending={setPatientPending} />
         </div>
         {active !== "visit" && <div id={`${id}-panel-${active}`} role="tabpanel" aria-labelledby={`${id}-tab-${active}`}
-          tabIndex={0} className="platforma-focus-ring space-y-4 rounded-control">
-          <CalendarBookingPreview tab={active} value={draftPreview} businessId={business.id} userId={user?.id} currency={business.currency}
+          tabIndex={0} inert={pending} aria-busy={pending} className="platforma-focus-ring space-y-4 rounded-control">
+          <CalendarBookingPreview goVisit={() => selectTab("visit", true)} tab={active} value={draftPreview} businessId={business.id} userId={user?.id} currency={business.currency}
+            timezone={business.timezone} openPatientPath={canViewPatient ? openSystemDocument : undefined}
+            openLedger={ledgerKey ? () => setLedgerFor(ledgerKey) : undefined}
+            openPatientData={canViewPatient && capabilities?.medical_workspace?.patient_data && draftPreview?.patientId && draftBranch
+              ? () => openPath(`${patientPath(`/app/clients/${draftPreview.patientId}/patient-data`)}?branch=${draftBranch}`)
+              : undefined}
+            canSeePaymentAmounts={canSeePaymentAmounts} canReconcile={business.financial_source_mode !== "external" &&
+              getPermissionScope(user, business.id, "payments") === "business"}
+            schedule={draftSchedule} changeSlot={doctor => slotEditor.current?.select(doctor)}
             assistant={bookingAssistant} onAssistantChange={setBookingAssistant} busy={pending}
             second={second} onSecondChange={setSecond}
             preparationEnabled={hasPreparationAccess} payment={paymentPreparation} onPayment={canPreparePayment && hasPreparationAccess ? setPaymentPreparation : undefined}
@@ -408,125 +534,155 @@ export function CalendarAppointmentDialog({ visit, business, close, onSaved, rec
             openChild={hasPermission(user, business.id, "clients", "create") && !("prefill" in draft && draft.fixedClient)
               ? () => { setChildRequest(value => value + 1); setTab("visit"); } : undefined} />
         </div>}
-      </> : <>
-      {card.isPending ? <LoadingState /> : card.error ? <ErrorState inFlow error={card.error} onReadRetry={() => card.refetch({ cancelRefetch: false })} retrying={card.isFetching} /> : !appointment || !data ? <p role="status">{t("crmCard.loadError")}</p> : <>
-        <div key={active} id={`${id}-panel-${active}`} role="tabpanel" aria-labelledby={`${id}-tab-${active}`} tabIndex={0} className="platforma-focus-ring space-y-4 rounded-control">
+      </> : <div key={active} id={`${id}-panel-${active}`} role="tabpanel" aria-labelledby={`${id}-tab-${active}`}
+        tabIndex={0} aria-busy={card.isPending} className="platforma-focus-ring space-y-4 rounded-control">
+        {card.isPending ? <LoadingState /> : card.error ? <ErrorState inFlow error={card.error} onReadRetry={() => card.refetch({ cancelRefetch: false })} retrying={card.isFetching} /> : !appointment || !data ? <p role="status">{t("crmCard.loadError")}</p> : <>
           {waitingPreparation && <LoadingState />}
           {preparationTab && (discard.error || (persisted.error && normalizeAppError(persisted.error).status !== 404)) && <ErrorState inFlow
             error={discard.error || persisted.error} onReadRetry={() => { discard.reset(); return persisted.refetch(); }} />}
-          {active === "visit" && <CalendarSavedBookingFields appointment={appointment} client={data.client} identity={identity}
-            timeZone={business.timezone} currency={business.currency} canViewPrice={canViewPayments}
+          {active === "visit" && <CalendarSavedBookingFields visitActions={visitActions} appointment={appointment} client={data.client} identity={identity}
+            timeZone={business.timezone} currency={business.currency} canViewPrice={canSeePaymentAmounts}
             scheduleActionTarget={setScheduleActionTarget} reasonTarget={setReasonTarget} patientState={patientState}
-            statusTarget={setStatusTarget} recordNumber={readiness?.active_record?.number || clinical.data?.context?.active_record?.number}
-            patientActions={patientId && canViewPatient && <div className="flex flex-wrap gap-1.5">
-              <Button size="sm" variant="secondary" onClick={() => openPath(patientPath(`/app/clients/${patientId}`))}>{t("medical.page.patientCard")}</Button>
-              {capabilities?.medical_workspace?.patient_data && <Button size="sm" variant="ghost" onClick={() => openPath(patientPath(`/app/clients/${patientId}/patient-data`))}>{t("calendar.card.patientData")}</Button>}
-            </div>}
+            statusTarget={setStatusTarget} recordNumber={clinicalContext && clinicalContext.patient.client_id === patientId
+              ? clinicalContext.active_record?.number ?? null : undefined}
+            openCard={patientId && canViewPatient ? () => openPath(patientPath(`/app/clients/${patientId}`)) : undefined}
+            patientActions={patientId && canViewPatient && capabilities?.medical_workspace?.patient_data &&
+              <Button size="sm" variant="ghost" onClick={() => openPath(patientPath(`/app/clients/${patientId}/patient-data`))}>{t("calendar.card.patientData")}</Button>}
             visitNotes={<AppointmentNotesEditor key={appointment.id} appointment={appointment} canEdit={editNotes}
               booking={{ reasonTarget, statusTarget, profileEnabled: business.business_type === "dentistry", canViewPatient: !!data.client && canViewPatient,
                 canEditPatientStatus: hasPermission(user, business.id, "clients", "update"), patientStatus: data.client?.booking_status,
-                source: data.client?.source_detail, patientNote: data.client?.notes }}
-              label={t("medical.booking.visitNote")} footer={savedFooter} onDirtyChange={setDirty} onPendingChange={setSavePending}
+                source: data.client?.source_detail, patientNote: hasPermission(user, business.id, "clients", "view_notes") ? data.client?.notes ?? "" : undefined }}
+              label={t("medical.booking.visitNote")} footer={savedFooter} saveBlocked={actionPending || panelBusy || visitFileState.dirty || visitFileState.pending || discard.isPending}
+              onDirtyChange={setDirty} onPendingChange={setSavePending}
               onSavedAndClose={() => { leaveApproved.current = true; close(); }} />}
-            details={patientTags.length > 0 && <div><h4 className="text-sm font-semibold">{t("medical.booking.tags")}</h4>
+            details={<>{related}{patientTags.length > 0 && <div><h4 className="text-sm font-semibold">{t("medical.booking.tags")}</h4>
                 <ul className="mt-1 flex flex-wrap gap-1.5">{patientTags.map(tag => <li key={tag.id}
                   className="break-all rounded-full bg-surface-muted px-2 py-1 text-xs">{tag.tag_name}</li>)}</ul>
-              </div>}
-            history={<details className="space-y-3">
-                <summary className="platforma-focus-ring cursor-pointer text-sm font-semibold">{t("crmCard.timeline")}</summary>
-                <EntityTimelineList data={data} locale={language} timeZone={business.timezone} />
-              </details>}
+              </div>}</>}
           />}
-          {active === "tasks" && <section className="space-y-3">
-            <h3 className="font-semibold">{t("medical.booking.draft.visitTasks")}</h3>
-            {canViewTasks ? (data.tasks.length ? <ul className="space-y-1.5">{data.tasks.map(task => <li key={task.id}>
-              <Button variant="secondary" onClick={() => openPath(`/app/tasks/${task.id}`)}>{task.title}</Button>
-            </li>)}</ul> : <p role="status" className="text-sm text-platforma-subtle">{t("tasks.emptyTitle")}</p>)
-              : <p role="status" className="text-sm text-platforma-subtle">{t("medical.denied")}</p>}
-          </section>}
-          {active === "family" && <section className="space-y-3">
-            <h3 className="font-semibold">{t("medical.booking.draft.familyTitle")}</h3>
-            {patientState || (identity ? <dl className="grid gap-3 sm:grid-cols-2">
-              {parentContacts.filter(contact => contact.name || contact.phone).map(({ parent, name, phone }) => <div key={parent}>
-                <dt className="text-sm text-platforma-subtle">{t(`calendar.card.${parent}_name`)}</dt>
-                <dd>{[name, phone].filter(Boolean).join(" · ")}</dd>
-              </div>)}
-            </dl> : <p role="status" className="text-sm text-platforma-subtle">{t("calendar.card.noPatientProfile")}</p>)}
-            {identity && patientId && <Button variant="secondary" onClick={() => openPath(patientPath(`/app/clients/${patientId}/patient-data`))}>{t("calendar.card.patientData")}</Button>}
-          </section>}
-          {active === "identity" && <section className="space-y-3">
-            <h3 className="font-semibold">{t("medical.booking.draft.identityTitle")}</h3>
-            {patientState || (identity ? <p>{t(identity.identity_status === "verified" ? "medical.verified" : "medical.unverified")}</p>
-              : <p role="status" className="text-sm text-platforma-subtle">{t("calendar.card.noPatientProfile")}</p>)}
-            {identity && patientId && <Button variant="secondary" onClick={() => openPath(patientPath(`/app/clients/${patientId}/patient-data`))}>{t("calendar.card.patientData")}</Button>}
-            <p className="text-sm text-platforma-subtle">{t("medical.booking.draft.externalLookup")}. {t("medical.booking.draft.noProvider")}</p>
-          </section>}
-          {active === "referrals" && <section className="space-y-3">
-            <h3 className="font-semibold">{t("medical.booking.draft.referrals")}</h3>
-            <p role="status" className="text-sm text-platforma-subtle">{t("medical.booking.saved.referralsUnavailable")}</p>
-          </section>}
-          {active === "payment" && !waitingPreparation && client && user && <CalendarAppointmentPayments appointment={appointment} client={client} userId={user.id} timeZone={business.timezone}
+          {active === "tasks" && canViewTasks && patientId && <BookingTasks business={business.id} client={patientId}
+            appointment={appointment.id} zone={business.timezone} open={id => openPath(`/app/tasks/${id}`)} />}
+          {(active === "family" || active === "identity") && <BookingPatientInfo business={business.id} branch={branch} patient={patientId}
+            family={active === "family"} identity={identity} name={name} phone={client?.phone}
+            visitDate={dateInTimeZone(appointment.start_at, business.timezone)} timeZone={business.timezone}
+            guard={active === "family" && (card.isFetching || patient.isFetching) ? <LoadingState /> : patientState}
+            savedClient={canViewPatient && capabilities?.medical_workspace?.patient_data && !card.error &&
+              card.fetchStatus === "idle" && !card.isPlaceholderData && patient.isSuccess && !patient.isPlaceholderData &&
+              patient.fetchStatus === "idle" ? client : undefined}
+            ready={readinessHint ? t(readinessHint) : undefined}
+            action={active === "family" ? patientDetails :
+              <Button type="button" variant="secondary" disabled={blocked} onClick={() => selectTab("visit", true)}>{t("booking.toForm")}</Button>}
+            nextAction={active === "identity" && (readinessFailure
+              ? <Button type="button" variant="secondary" disabled={blocked || readinessFailure.isFetching}
+                onClick={() => void readinessFailure.refetch({ cancelRefetch: false })}>{t("common.retry")}</Button>
+              : readiness?.actions.open_encounter || readiness?.actions.save_draft || readiness?.actions.create_record
+                ? <Button type="button" variant="secondary" disabled={blocked} onClick={openAppointment}>{t(visitLabel)}</Button>
+                : !readinessLoading && (identity || preparePatient) && patientDetails)} />}
+          {active === "payment" && !canSeePaymentAmounts && <p className="bk-empty">{t("medical.page.accessDenied")}</p>}
+          {active === "payment" && canSeePaymentAmounts && !waitingPreparation && client && user && <CalendarAppointmentPayments appointment={appointment} client={client} userId={user.id} timeZone={business.timezone}
             currency={business.currency} dental={business.business_type === "dentistry"}
-            canCreate={canPreparePayment} canViewPlan={canViewPlans} onFormOpen={setPanelBusy}
+            canCreate={canPreparePayment && canSeePaymentAmounts} canViewPlan={canViewPlans} onFormOpen={setPanelBusy}
+            openLedger={() => setLedgerFor(ledgerKey)}
             preparation={savedPreparation?.payment} discardPreparation={discardButton(savedPreparation?.payment)} onPreparationUsed={refreshPreparation} />}
-          {active === "materials" && !waitingPreparation && <VisitStockPanel business={business.id} appointment={appointment.id} timezone={business.timezone}
-            showUnavailable onDirtyChange={setDirty} onPendingChange={setSavePending}
+          {active === "materials" && appointment.branch && !waitingPreparation && <BookingStockVisit key={appointment.id}
+            business={business.id} appointment={appointment.id} timezone={business.timezone}
+            branch={appointment.branch} branchName={appointment.branch_name || ""} canReadCatalog={canPrepareStock}
+            upcoming={Date.parse(appointment.start_at) > Date.now() && !["cancelled", "no_show", "completed"].includes(appointment.status)}
+            onDirtyChange={setDirty} onPendingChange={setSavePending}
             preparation={savedPreparation?.materials} discardPreparation={discardButton(savedPreparation?.materials)}
             onPreparationUsed={refreshPreparation} />}
-          {active === "plan" && (appointment.visit_plan ? <AppointmentPlanPanel showUnavailable appointment={appointment} timeZone={business.timezone} />
-            : client ? <CalendarPatientPlans businessId={business.id} clientId={client.id} userId={user?.id} openPlans={planId =>
-              openPath(`/app/appointments?view=plans&client=${client.id}${planId ? `&plan=${planId}` : ""}`)} />
-              : <p className="text-sm text-platforma-subtle">{t("calendar.card.noLinkedPlan")}</p>)}
-          {active === "team" && <>
-            <dl className="rounded-card bg-surface-muted p-4"><dt className="text-sm text-platforma-subtle">{t("appointment.resource")}</dt><dd className="font-semibold">{appointment.resource_name || t("appointment.noResource")}</dd></dl>
-            {appointment.booking_assistant_name && <dl className="rounded-card bg-surface-muted p-4">
-              <dt className="text-sm text-platforma-subtle">{t("medical.booking.assistant")}</dt>
-              <dd className="font-semibold">{appointment.booking_assistant_name}</dd>
-            </dl>}
-            {appointment.second_resource && <dl className="grid gap-3 rounded-card bg-surface-muted p-4 sm:grid-cols-2">
-              <div><dt className="text-sm text-platforma-subtle">{t("medical.booking.secondStaff")}</dt><dd className="font-semibold">{appointment.second_resource_name}</dd></div>
-              <div><dt className="text-sm text-platforma-subtle">{t("medical.booking.secondRoom")}</dt><dd className="font-semibold">{appointment.second_room_name}</dd></div>
-            </dl>}
-            {localOverviewEnabled ? (overviewState ?? (localOverview.data?.assistants.length ? <ul className="space-y-2">
+          {active === "plan" && (patientId ? <CalendarPatientPlans key={patientId} businessId={business.id}
+            clientId={patientId} userId={user?.id} appointment={appointment} timezone={business.timezone} />
+            : <p className="text-sm text-platforma-subtle">{t("calendar.card.noLinkedPlan")}</p>)}
+          {active === "team" && <BookingTeam summary={savedSchedule || ""} busy={blocked} saved={{
+            appointment, scheduleTarget: setScheduleActionTarget, actions: visitActions,
+            participation: localOverviewEnabled ? (overviewState ?? (localOverview.data?.assistants.length ? <ul className="space-y-2">
               {localOverview.data.assistants.map(row => <li key={row.id} className="rounded-card bg-surface-muted p-4">
                 <p className="font-medium">{row.name}</p><p className="text-sm text-platforma-subtle">{t(`medical.assistants.state.${row.state}`)}</p>
               </li>)}
             </ul> : <p className="text-sm text-platforma-subtle" role="status">{t("medical.assistants.empty")}</p>))
               : patient.isFetching ? <LoadingState /> : normalizeAppError(patient.error).category === "not_found" ? <p className="text-sm text-platforma-subtle" role="status">{t("calendar.card.noPatientProfile")}</p>
-              : <AppointmentAssistants expanded scope={{ business_id: business.id, appointment_id: appointment.id, patient_id: identity?.id }} onPending={setPanelBusy} />}
-          </>}
-          {active === "documents" && canViewPatient && canOpenClinical && patientId && <div className="flex justify-end">
-            <Button variant="secondary" onClick={() => openPath(patientPath(`/app/clients/${patientId}/documents`))}>{t("medical.documents.openPatientRegister")}</Button>
-          </div>}
-          {active === "documents" && savedPreparation?.template && <div className="flex flex-wrap items-center justify-between gap-2 rounded-card bg-surface-muted p-4 text-sm">
+              : <AppointmentAssistants expanded scope={{ business_id: business.id, appointment_id: appointment.id, patient_id: identity?.id }} onPending={setPanelBusy} />,
+          }} />}
+          {active === "documents" && <CalendarDocumentTabs key={appointment.id} onChange={select => void attempt(select, false)}
+            scope={{ businessId: business.id, userId: user?.id, clientId: canViewPatient ? patientId ?? undefined : undefined, timezone: business.timezone, disabled: blocked,
+              actionTarget: visitFileActionTarget,
+              readOnlyCatalog: hasPreparationAccess && branch && !completed && !appointment.is_archived && !localOverviewEnabled ?
+                <BookingTemplatePicker business={business.id} branch={branch} userId={user?.id} disabled={blocked} /> : undefined }}
+            templates={waitingPreparation || (!completed && !localOverviewEnabled && clinical.isPending) ? <LoadingState />
+              : !completed && !localOverviewEnabled && documents?.context?.encounter ? <div className="bd-group" ref={setDocumentTemplatesTarget} />
+              : <ReadOnlyBookingCatalog />}
+            system={<CalendarVisitSystemForms appointment={appointment} userId={user?.id} timezone={business.timezone}
+            patientPath={canViewPatient && patientId ? patientPath(`/app/clients/${patientId}`) : undefined}
+            canOpenExam={canOpenClinical || !!documents?.context?.encounter}
+            form058Path={canOpenCompletedForm || (localOverviewEnabled && completed && capabilities?.medical_workspace?.record_registry)
+              ? `/app/appointments/${appointment.id}?tab=documents&form=058`
+              : (documents?.context ?? readiness)?.actions.save_draft
+                ? `/app/appointments/${appointment.id}?tab=document-new&form=058` : undefined}
+            canViewPayments={canSeePaymentAmounts}
+            canPrintClinical={canViewPatient && !!patientId && !appointment.is_archived &&
+              capabilities?.medical_workspace?.booking_printables === true}
+            canPrintPreliminary={canSeePaymentAmounts && !!appointment.client && !appointment.is_archived &&
+              business.financial_source_mode !== "external" && !["cancelled", "no_show"].includes(appointment.status) &&
+              (completed || appointment.booked_price != null)}
+            canReconcile={canSeePaymentAmounts && !!appointment.client && business.financial_source_mode !== "external" &&
+              getPermissionScope(user, business.id, "payments") === "business"}
+            disabled={blocked} openPath={openSystemDocument} />}
+            documents={<>
+          <div className="bd-heading" data-testid="booking-visit-document-header">
+            <h3>{t("medical.booking.draft.visitDocuments")}</h3>
+            <div ref={setVisitFileActionTarget} />
+          </div>
+          {savedPreparation?.template && <div className="flex flex-wrap items-center justify-between gap-2 rounded-card bg-surface-muted p-4 text-sm">
             <div>
               {savedPreparation.template.available && <p className="font-semibold">{savedPreparation.template.title}</p>}
               <p className="text-platforma-subtle">{t(savedPreparation.template.available ? "medical.booking.draft.templatePreparationWaiting" : "medical.booking.saved.templateUnavailable")}</p>
             </div>
             {discardButton(savedPreparation.template)}
           </div>}
-          {active === "documents" && !waitingPreparation && (localOverviewEnabled ? (overviewState ?? (localOverview.data?.documents.length ? <ul className="space-y-2">
+          {!waitingPreparation && (localOverviewEnabled ? (overviewState ?? (localOverview.data?.documents.length ? <ul className="space-y-2">
             {localOverview.data.documents.map(row => <li key={row.id} className="rounded-card bg-surface-muted p-4">
               <p className="font-medium">{row.template_code}</p><p className="text-sm text-platforma-subtle">{t(documentStates[row.state])}</p>
             </li>)}
           </ul> : <p className="text-sm text-platforma-subtle" role="status">{t("calendar.card.noVisitDocuments")}</p>))
           : completed ? (branch ? <Suspense fallback={<LoadingState />}>
             <CompletedVisitDocuments businessId={business.id} branchId={branch} clientId={patientId} appointmentId={appointment.id}
-              userId={user?.id} onIssuanceOpen={setPanelBusy} />
-          </Suspense> : <p className="text-sm text-platforma-subtle">{t("calendar.card.noVisitDocuments")}</p>)
+              userId={user?.id} onIssuanceOpen={setPanelBusy} bookingPresentation />
+          </Suspense> : <p className="bd-empty">{t("medical.booking.docs.empty")}</p>)
           : clinical.isPending ? <LoadingState /> : clinical.error ? <ErrorState inFlow error={clinical.error}
             action={documentsStatus >= 500 ? <Button variant="secondary" disabled={clinical.isFetching}
               onClick={() => void clinical.refetch({ cancelRefetch: false })}>{t("common.retry")}</Button> : undefined}
             onReadRetry={() => clinical.refetch({ cancelRefetch: false })} retrying={clinical.isFetching} /> : <Suspense fallback={<LoadingState />}>
             {documents?.context?.encounter ? <DocumentWorkspace active context={documents.context} onEditor={setPanelBusy} canEdit={() => true}
               preparedTemplate={savedPreparation?.template?.available ? savedPreparation.template : undefined}
-              onTemplateUsed={refreshPreparation} />
+              onTemplateUsed={refreshPreparation} bookingAppointmentId={appointment.id} bookingTemplateTarget={documentTemplatesTarget} />
               : documents?.headPatientId && branch ? <HeadDocumentsWorkspace businessId={business.id} patientId={documents.headPatientId}
-                branchId={branch} sourceAppointmentId={appointment.id} onEditor={setPanelBusy} />
-              : <p className="text-sm text-platforma-subtle">{t("calendar.card.noVisitDocuments")}</p>}
+                branchId={branch} sourceAppointmentId={appointment.id} onEditor={setPanelBusy} bookingAppointmentId={appointment.id} />
+              : <p className="bd-empty">{t("medical.booking.docs.empty")}</p>}
           </Suspense>)}
-        </div>
-      </>}</>}
+          {canViewPatient && !appointment.is_archived && (completed || localOverviewEnabled || (!clinical.isPending && !documents?.headPatientId)) &&
+            (capabilities?.medical_workspace?.record_registry === true || hasPermission(user, business.id, "medical_files")) &&
+            <CalendarVisitFiles appointment={appointment} userId={user?.id} onState={setVisitFileState} actionTarget={visitFileActionTarget} />}
+          {canViewPatient && patientId && <CalendarPatientDocumentHistory key={patientId} businessId={business.id} userId={user?.id}
+            clientId={patientId} appointmentId={appointment.id} timezone={business.timezone} disabled={blocked} openPath={openSystemDocument} />}
+          {canViewPatient && canOpenClinical && patientId && <Button variant="ghost" className="-ml-3 text-brand-700"
+            onClick={() => openPath(patientPath(`/app/clients/${patientId}/documents`))}>{t("medical.documents.openPatientRegister")}</Button>}
+            </>} />}
+        </>}
+      </div>}
+      </div>
+      </VisitDetailsContext.Provider>
     </Modal>
+    {ledgerKey && ledgerKey === ledgerFor && ledgerClient && user &&
+      <BookingLedgerSheet key={ledgerKey} businessId={business.id} userId={user.id} timezone={business.timezone}
+        client={{ id: ledgerClient, label: (draft ? draftPreview?.patient : client?.full_name) || "" }} visit={appointmentId}
+        onClose={() => setLedgerFor(undefined)}
+        onJournal={appointment ? () => void attempt(() => {
+          setLedgerFor(undefined);
+          const returnTo = location.pathname + location.search + location.hash;
+          const returnState = { ...location.state, bookingPaymentAppointment: appointment.id };
+          void navigate(returnTo, { replace: true, state: returnState });
+          void navigate(`/app/payments?client=${ledgerClient}`, { state: { recordReturnTo: returnTo, recordReturnState: returnState } });
+        }) : undefined} />}
   </>;
 }

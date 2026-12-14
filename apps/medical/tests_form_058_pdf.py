@@ -8,6 +8,7 @@ from django.utils.timezone import now
 from pypdf import PdfReader
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import RolePermission
 from . import tests_document_services as fixtures
 from .document_pdf import DocumentRenderUnavailable
@@ -188,13 +189,15 @@ class Form058PdfAPITests(Form058PdfContext, TestCase):
             self.assertEqual(self.client.get(url, self.scope).status_code, 403)
             self.client.force_authenticate(self.doctor)
             self.assignment.branches.clear()
+            import_employee_fixtures()
             self.assertEqual(self.client.get(url, self.scope).status_code, 403)
             self.assignment.branches.add(self.first)
             RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="create").update(is_allowed=False)
+            import_employee_fixtures()
             self.assertEqual(self.client.get(url, self.scope).status_code, 403)
             source_context.assert_not_called()
 
-    def test_business_owner_without_clinical_access_cannot_render(self):
+    def test_director_cannot_generate_new_form_for_colleagues_exam(self):
         self.client.force_authenticate(self.owner)
         with patch("apps.medical.form_058_preview.document_source_context") as source_context:
             response = self.client.get(self.url, self.scope)
@@ -318,6 +321,7 @@ class Form058PdfAPITests(Form058PdfContext, TestCase):
         url, print_url = f"{root}pdf/", f"{root}pdf-print/"
         print_permission = RolePermission.objects.create(business_role=self.role, resource="medical_documents",
                                                          action="export", scope="own", is_allowed=False)
+        import_employee_fixtures()
         def request_print(**change):
             return self.client.post(print_url, pdf_scope | change, format="json")
 
@@ -325,6 +329,7 @@ class Form058PdfAPITests(Form058PdfContext, TestCase):
         self.assertFalse(self.client.post(f"{root}pdf-prepare/", pdf_scope, format="json").data["can_print"])
         print_permission.is_allowed = True
         print_permission.save(update_fields=["is_allowed"])
+        import_employee_fixtures()
         self.assertEqual(request_print().status_code, 423)
         self.assertEqual(self.client.get(url, pdf_scope).status_code, 423)
         artifact.attachment.scan_status = "clean"
@@ -371,13 +376,13 @@ class Form058PdfAPITests(Form058PdfContext, TestCase):
         from apps.businesses.access import Actions, Resources, can
 
         ordinary_document, _ = fixtures.DocumentServiceTests.save(self)
-        RolePermission.objects.update_or_create(business_role=self.role, resource="clients", action="view",
-            defaults={"scope": "own", "is_allowed": True})
-        self.member.business_role = self.role
-        self.member.save(update_fields=["business_role"])
+        self.member.refresh_from_db(fields=["crm_access"])
+        self.member.crm_access["clients"] = {"view": "own"}
+        self.member.save(update_fields=["crm_access"])
         self.assertFalse(can(self.doctor, self.business, Resources.CLIENTS, Actions.VIEW, obj=self.patient.client).allowed)
         RolePermission.objects.create(business_role=self.role, resource="medical_documents", action="export",
                                       scope="own", is_allowed=True)
+        import_employee_fixtures()
         participation = self._finalize_for_documents()
         scope_url = "/api/medical/encounters/completed-form-058-scope/"
         appointment_scope = {"business_id": self.business.pk, "appointment_id": self.appointment.pk}
@@ -419,9 +424,11 @@ class Form058PdfAPITests(Form058PdfContext, TestCase):
         other_patient = type(self.patient).objects.create(business=self.business, client=other_client, created_by=self.owner)
         self.assertEqual(self.client.get(f"{root}pdf/", pdf_scope | {"patient_id": other_patient.pk}).status_code, 403)
         self.assignment.branches.clear()
+        import_employee_fixtures()
         self.assertEqual(self.client.get(scope_url, appointment_scope).status_code, 403)
         self.assertEqual(self.client.get(f"{root}pdf/", pdf_scope).status_code, 403)
         self.assignment.branches.add(self.first)
+        import_employee_fixtures()
         self._end_participation(participation)
         self.assertEqual(self.client.get(scope_url, appointment_scope).status_code, 403)
         self.assertEqual(self.client.get(f"{root}pdf/", pdf_scope).status_code, 403)
@@ -492,7 +499,7 @@ class Form058PdfAPITests(Form058PdfContext, TestCase):
         self._end_participation(participation)
         self.assertEqual(self.client.get(url, scope).status_code, 403)
 
-    def test_owner_foreign_business_and_different_branch_cannot_save(self):
+    def test_finalized_form_save_requires_exam_author_and_matching_business_and_branch(self):
         participation = self._finalize_for_documents()
         self.client.force_authenticate(self.owner)
         self.assertEqual(self._save(participation).status_code, 403)

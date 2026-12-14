@@ -19,7 +19,7 @@ def _context(actor, business_id, patient_id, source_appointment_id, source_parti
     if role.kind == MedicalRoleAssignment.Kinds.HEAD:
         branches = branches.filter(pk__in=accessible_branches(actor, business).values("pk"))
         if not role.all_branches:
-            branches = branches.filter(medical_assignments__pk=role.assignment_id)
+            branches = branches.filter(pk__in=role.branch_ids)
     return actor, business, patient, role, branches
 
 

@@ -31,14 +31,24 @@ for (const [lang, copy] of [["ru", ru], ["kk", kk]] as const) {
 
       const actor = scenario === "medical" ? fixture.doctor : scenario === "denied" ? fixture.denied : fixture.owner;
       const session = await crmSession(page, actor);
-      await page.evaluate(value => localStorage.setItem("ai_smb_language", value), lang);
+      // The saved account language wins over localStorage on page refresh.
+      const profile = `${process.env.E2E_API_BASE_URL || "http://127.0.0.1:8000"}/api/auth/me/`;
+      const preferences = await page.request.get(profile, { headers: session.headers });
+      expect(preferences.ok()).toBeTruthy();
+      if ((await preferences.json()).preferences?.language !== lang) {
+        const language = await page.request.patch(profile, { headers: session.headers, data: { preferences: { language: lang } } });
+        expect(language.ok()).toBeTruthy();
+        expect((await language.json()).preferences.language).toBe(lang);
+      }
       const patient = "/app/patients/" + fixture.main;
       const appointment = "/app/appointments/" + fixture.appointment;
       const path = scenario === "editAndMove" ? appointment : scenario === "empty" ? "/app/patients/" + fixture.empty
         : ["medical", "patientVisits", "createVisit", "closestVisit", "denied"].includes(scenario) ? patient : "/app/dashboard";
       const mutations: string[] = [];
       page.on("request", request => {
-        if (["POST", "PATCH", "PUT", "DELETE"].includes(request.method()) && /\/api\/(?:clients|appointments|medical)\//.test(request.url()))
+        const url = new URL(request.url());
+        if (request.method() === "POST" && ["/api/medical/patients/list-projection/", "/api/medical/documents/registry-list/"].includes(url.pathname)) return;
+        if (["POST", "PATCH", "PUT", "DELETE"].includes(request.method()) && /\/api\/(?:clients|appointments|medical)\//.test(url.pathname))
           mutations.push(request.url());
       });
       if (scenario === "provider") await page.route("**/api/ai/speech/?*", async route => {
@@ -188,13 +198,30 @@ for (const [lang, copy] of [["ru", ru], ["kk", kk]] as const) {
           await result('[role="status"]', lang === "ru" ? /откройте карточку пациента/ : /картасын ашыңыз/);
           break;
         case "denied":
-          await expect(panel.getByText(copy["voice.command.denied"], { exact: true })).toBeVisible();
+          await expect(panel.getByText(copy["fallback.permission.title"], { exact: true })).toBeVisible();
+          await expect(panel).toContainText(copy["actions.errorForbidden"]);
           await location(patient);
           break;
       }
 
       expect(mutations.map(url => new URL(url).pathname)).toEqual(manualSave ? [manualSave] : []);
-      await expect(page.locator(".formy-dock")).toBeVisible();
+      const dock = page.locator(".formy-dock");
+      await expect(dock).toHaveCount(1);
+      const blockingDialog = page.locator('[role="dialog"][aria-modal="true"]:visible').last();
+      if (await blockingDialog.isVisible()) {
+        if (await panel.isVisible()) {
+          const surface = await blockingDialog.boundingBox();
+          const chat = await panel.boundingBox();
+          expect(surface && chat && surface.x + surface.width <= chat.x).toBe(true);
+        } else {
+          await expect(dock.locator(".formy-pet")).toBeHidden();
+        }
+        await expect(blockingDialog.getByRole("button").first()).toBeVisible();
+      } else {
+        // The side panel is fixed. Its positioning wrapper has no box in drawer mode.
+        if (await dock.getAttribute("data-placement") === "drawer") await expect(panel).toBeVisible();
+        else await expect(dock.locator(".formy-pet")).toBeVisible();
+      }
       if (["createPatient", "createVisit", "editAndMove", "patientVisits", "provider"].includes(scenario)) {
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         if (scenario !== "createPatient" && scenario !== "createVisit") await page.screenshot({ path: info.outputPath(lang + "-" + scenario + ".png") });

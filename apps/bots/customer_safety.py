@@ -8,13 +8,14 @@ from apps.bots.safety_state import admit_message, _locked, _save
 
 
 @transaction.atomic
-def safety_handoff(conversation, reason):
+def safety_handoff(conversation, reason, *, source=None):
     from apps.ai_core.inbox_runtime import assert_current_inbound
     from apps.bots.inbox_service import handoff_conversation
     current = _locked(conversation)
     assert_current_inbound(current)
     state = dict(current.ai_safety_state or {})
     state["reason"] = reason
+    state["source_reason"] = source or reason
     _save(current, state)
     handoff_conversation(current, reason=safety_text(current, reason))
     conversation.refresh_from_db()

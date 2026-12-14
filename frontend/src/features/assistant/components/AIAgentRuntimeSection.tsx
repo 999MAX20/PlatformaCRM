@@ -52,7 +52,7 @@ export function CustomerAgentOverview({ bot, onboardingSteps, channels, canViewC
     && (bot.settings_json.auto_crm_pipeline as Record<string, unknown> | undefined)?.mode !== "customer_actions";
   const mode = legacyMode ? "channel" : !actions.enabled ? "off" : actions.auto_send_reply ? "automatic" : "staff";
   const booking = readiness?.booking;
-  const bookingState = booking?.enabled ? booking.setup_ready ? "automatic" : "incomplete"
+  const bookingState = booking?.enabled ? booking.setup_ready && !readiness?.clinic_missing?.length ? "automatic" : "incomplete"
     : actions.enabled && actions.create_appointment && bookingAllowed && actions.appointment_creation_policy === "staff_confirmation" ? "staff" : "off";
   const activeChannelNames = [...new Set(channels.filter(channel => channel.status === "active").map(channel =>
     t(channel.channel === "whatsapp" ? "aiAgents.overview.whatsapp" : `channel.${channel.channel}`)))].join(", ");
@@ -62,6 +62,8 @@ export function CustomerAgentOverview({ bot, onboardingSteps, channels, canViewC
   if (dirty) next = { code: "save" };
   else if (readiness && !readiness.profile_ready) next = { code: "profile", section: "profile" };
   else if (readiness && !readiness.channel_ready) next = { code: "channel", section: canViewChannels ? "channels" : undefined };
+  else if (readiness?.clinic_missing?.length) next = { code: "clinic", section: "knowledge" };
+  else if (readiness?.missing.includes("booking")) next = { code: "booking", section: "actions" };
   else if (readiness && !readiness.knowledge_ready) next = { code: "knowledge", section: "knowledge" };
   else if (readiness?.provider && !readiness.provider.configuration_ready) next = { code: "provider", section: "advanced" };
   else if (mode === "off") next = { code: "replies", section: "actions" };
@@ -74,7 +76,14 @@ export function CustomerAgentOverview({ bot, onboardingSteps, channels, canViewC
         <p className="text-platforma-subtle">{t("aiAgents.overview.replyMode")} <Link className="platforma-focus-ring ml-1 font-semibold text-brand-800 underline" to={`/app/ai-agents/${bot.id}/actions`}>{t(`aiAgents.actions.replyMode.${mode}`)}</Link></p>
       </div>
       <OnboardingProgress steps={onboardingSteps} canViewChannels={canViewChannels} />
-      {readiness?.provider && !readiness.provider.configuration_ready && <p className="text-sm text-platforma-subtle" role="status">
+      {Boolean(readiness?.clinic_missing?.length) && <div className="space-y-1 text-sm" data-testid="agent-clinic-gaps">
+        <p className="font-semibold">{t(active ? "aiAgents.clinic.restricted" : "aiAgents.readiness.missing.clinic")}</p>
+        <ul className="list-disc pl-5">{readiness?.clinic_missing?.map(key =>
+          <li key={key}>{t(`aiAgents.clinic.${key}`)}</li>)}</ul>
+        <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-brand-800 underline"
+          to={`/app/ai-agents/${bot.id}/knowledge`}>{t("aiAgents.managementSources.title")}</Link>
+      </div>}
+      {readiness?.provider && (!readiness.provider.configuration_ready || readiness.provider.state === "mock") && <p className="text-sm text-platforma-subtle" role="status">
         {t(`aiAgents.readiness.provider.${readiness.provider.state}`)}
       </p>}
       <div className="space-y-2 border-b border-platforma-border pb-4">
@@ -87,7 +96,7 @@ export function CustomerAgentOverview({ bot, onboardingSteps, channels, canViewC
           </Link>
         </div>
         {booking?.missing.map(reason => <p key={reason} className="text-sm text-platforma-subtle">{t(`aiAgents.readiness.booking.${reason}`)}</p>)}
-        {(bookingState === "off" || bookingState === "incomplete") && <p className="text-sm text-platforma-subtle">{t("aiAgents.overview.bookingOnly")}</p>}
+        {((bookingState === "off" || bookingState === "incomplete") && !readiness?.missing.includes("booking")) && <p className="text-sm text-platforma-subtle">{t("aiAgents.overview.bookingOnly")}</p>}
       </div>
       <div className={cn("space-y-3 rounded-xl p-4", ready ? "bg-brand-50" : "bg-surface-muted")}>
         <div className="flex flex-wrap items-center justify-between gap-3">

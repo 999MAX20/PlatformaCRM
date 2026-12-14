@@ -3,6 +3,7 @@ from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from django.test import SimpleTestCase, TestCase, override_settings
+from rest_framework.throttling import ScopedRateThrottle
 
 from apps.ai_core import tests_voice_schedule as scheduling
 from apps.ai_core.tests_conversation_execution import action_route, create_step, create_plan, output
@@ -32,6 +33,10 @@ class VoiceLiveRegressionTests(TestCase):
 
     def setUp(self):
         scheduling.VoiceScheduleConversationTests.setUp(self)
+        # Transaction rollback reuses the owner ID but does not reset DRF's cache.
+        key = ScopedRateThrottle.cache_format % {"scope": "ai_assistant", "ident": self.owner.pk}
+        ScopedRateThrottle.cache.delete(key)
+        self.addCleanup(ScopedRateThrottle.cache.delete, key)
         self.business.timezone = "Asia/Qyzylorda"
         self.business.save(update_fields=["timezone"])
         self.person = Client.objects.create(business=self.business, full_name="Alex Example")

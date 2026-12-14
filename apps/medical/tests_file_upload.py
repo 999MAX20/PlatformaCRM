@@ -6,6 +6,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import RolePermission
 from apps.billing.models import Subscription, SubscriptionPlan
 from apps.core.domain_errors import InvalidTransition
@@ -28,6 +29,7 @@ class MedicalFileUploadTests(TestCase):
         for action in ("view", "create", "export"):
             RolePermission.objects.create(business_role=cls.role, resource="medical_files", action=action,
                                           scope="business", is_allowed=True)
+            import_employee_fixtures()
 
     def setUp(self):
         self.directory = TemporaryDirectory(prefix="medical-upload-test-")
@@ -95,9 +97,17 @@ class MedicalFileUploadTests(TestCase):
         self.upload(uploaded_file=SimpleUploadedFile("test.pdf", b"%PDF-1.4\n" + b"x" * 6567, "application/pdf"))
         self.assertEqual(MedicalAttachment.objects.count(), 1)
 
+    def test_director_upload_is_attributed_to_director_without_reassigning_encounter(self):
+        version, replay = self.upload(actor=self.owner)
+        self.assertFalse(replay)
+        self.assertEqual(version.author_id, self.owner.pk)
+        self.assertEqual(version.medical_file.created_by_id, self.owner.pk)
+        self.encounter_record.refresh_from_db()
+        self.assertEqual(self.encounter_record.primary_clinician_id, self.member.pk)
+
     def test_denied_stale_or_invalid_upload_writes_nothing(self):
         with self.assertRaises(PermissionDenied):
-            self.upload(actor=self.owner)
+            self.upload(actor=self.owner, appointment_id=self.appointment.pk + 99999)
         with self.assertRaises(InvalidTransition):
             self.upload(expected_patient_revision=self.patient.revision + 1)
         for name, body, mime in (("file.pdf", b"not-pdf", "application/pdf"),

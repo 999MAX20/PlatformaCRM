@@ -82,7 +82,8 @@ def continue_preview_booking(conversation, config, offer, token, text):
         conversation._preview_language = language
         if offer["configuration"] != agent_runtime_fingerprint(conversation):
             return {"outcome": "clarification", "reply": copy["expired"]}
-        if text.strip().casefold() in {"отмена", "отменить", "cancel", "бас тарту"}:
+        from apps.conversations.booking_reply import booking_interruption
+        if booking_interruption(text):
             from apps.conversations.booking import intake_cancellation_text
             return {"outcome": "booking_selection", "reply": intake_cancellation_text(conversation)}
         if not preview_intake_fields(conversation, config) or not _can_book(conversation, config, selected, intake=True):
@@ -113,6 +114,9 @@ def continue_preview_booking(conversation, config, offer, token, text):
 
 
 def _can_book(conversation, config, slot, *, intake):
+    from apps.bots.clinic_readiness import clinic_booking_blocked
+    if clinic_booking_blocked(conversation.bot):
+        return False
     if not resource_is_enabled(conversation.business, Resources.APPOINTMENTS):
         return False
     try:

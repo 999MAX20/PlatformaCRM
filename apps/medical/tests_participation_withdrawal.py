@@ -5,6 +5,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import RolePermission
 from apps.core.domain_errors import InvalidTransition
 from . import tests_participation_services as fixtures
@@ -59,34 +60,39 @@ class ParticipationWithdrawalTests(TestCase):
         item.refresh_from_db()
         self.assertEqual(item.state, "pending")
 
-    def test_recipient_and_owner_have_no_proposer_override(self):
+    def test_recipient_and_ungranted_employee_have_no_proposer_override(self):
         item, _ = self.propose()
-        for actor in (self.recipient, self.owner):
+        for actor in (self.recipient, ungranted_employee(self.business)):
             with self.subTest(actor=actor.pk), self.assertRaises(PermissionDenied):
                 self.withdraw(item, actor=actor)
 
     def test_scoped_head_can_withdraw_other_proposal_only_with_manage(self):
         item, _ = self.propose()
         MedicalRoleAssignment.objects.filter(pk=self.target_role.pk).update(kind="head")
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.withdraw(item, actor=self.recipient)
         RolePermission.objects.create(business_role=self.role, resource="medical_participation", action="manage", scope="business")
         self.target_role.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.withdraw(item, actor=self.recipient)
         self.target_role.branches.add(self.first)
+        import_employee_fixtures()
         closed, _ = self.withdraw(item, actor=self.recipient)
         self.assertEqual(closed.closed_by_id, self.recipient.pk)
 
     def test_target_revocation_does_not_block_pending_request_cleanup(self):
         item, _ = self.propose()
         MedicalRoleAssignment.objects.filter(pk=self.target_role.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         self.withdraw(item)
 
     def test_actor_revocation_blocks_replay(self):
         item, _ = self.propose()
         self.withdraw(item)
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.withdraw(item)
 

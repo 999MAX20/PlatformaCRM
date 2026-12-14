@@ -17,19 +17,16 @@ def offer_rows(business, branches):
 
 
 def shift_rows(business, branches, doctors, now, *, only_current):
-    network = set()
-    branch_members = defaultdict(set)
-    for user_id, all_branches, branch_id in doctors.values_list("member__user_id", "all_branches", "branches__pk"):
-        if all_branches:
-            network.add(user_id)
-        elif branch_id is not None:
-            branch_members[branch_id].add(user_id)
+    from apps.medical.role_access import staff_in_clinical_branch
+
+    branch_members = {branch.pk: set(staff_in_clinical_branch(doctors, branch).values_list("user_id", flat=True))
+                      for branch in branches}
     by_branch = defaultdict(dict)
     for assignment in booking_assignments(branches):
         resource = assignment.resource
         user_id = resource.linked_user_id
         if (resource.business_id != business.pk or resource.archived_at is not None
-                or (user_id not in network and user_id not in branch_members[assignment.branch_id])):
+                or user_id not in branch_members.get(assignment.branch_id, ())):
             continue
         windows = staff_shift_windows(assignment.branch, resource, now.date())
         if only_current:

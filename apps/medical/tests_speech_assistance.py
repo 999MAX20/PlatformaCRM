@@ -5,6 +5,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework.exceptions import PermissionDenied,ValidationError
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.ai_core.tests_speech import audio_bytes
 from apps.ai_core.providers import elevenlabs_speech
 from apps.ai_core.providers.base import AIProviderError
@@ -42,6 +43,7 @@ class MedicalDictationTests(TestCase):
             provider.assert_not_called()
         def revoke(*args):
             self.assignment.revoked_at=timezone.now();self.assignment.save(update_fields=["revoked_at"])
+            import_employee_fixtures()
             return "Synthetic transcript"
         with patch("apps.medical.speech_assistance.transcribe_medical_audio",side_effect=revoke):
             with self.assertRaises(PermissionDenied):suggest_dictation(**self.args)
@@ -106,6 +108,7 @@ class MedicalDictationTests(TestCase):
             for changes in ({"actor":self.owner},{"business_id":foreign.pk},{"patient_id":patient.pk}):
                 with self.assertRaises((PermissionDenied,NotFound)):suggest_dictation(**(self.args|changes))
             self.assignment.branches.clear()
+            import_employee_fixtures()
             with self.assertRaises(PermissionDenied):suggest_dictation(**self.args)
             provider.assert_not_called()
 
@@ -131,6 +134,7 @@ class MedicalDictationTests(TestCase):
         self.assertEqual(api.post("/api/medical/assistance/accept/",accept|{"suggestion":"Changed"},format="json").status_code,409)
         self.assertEqual(api.post("/api/medical/assistance/accept/",accept,format="json").status_code,200)
         self.assignment.revoked_at=timezone.now();self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         self.assertEqual(api.post("/api/medical/assistance/accept/",accept,format="json").status_code,403)
         self.assertFalse(DentalToothHistory.objects.filter(encounter=self.encounter_record).exists())
         self.encounter_record.refresh_from_db()

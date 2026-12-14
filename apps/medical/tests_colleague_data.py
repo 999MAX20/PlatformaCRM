@@ -5,6 +5,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.accounts.models import User
 from apps.branches.models import BranchAccess
 from apps.businesses.models import Business, BusinessCapability, BusinessInvitation, BusinessMember, RolePermission
@@ -38,6 +39,7 @@ class ColleagueDataTests(TestCase):
             member=cls.recipient, business_role=cls.role, kind="doctor", granted_by=cls.owner,
         )
         cls.role_assignment.branches.add(cls.first)
+        import_employee_fixtures()
         branch_access, _ = BranchAccess.objects.get_or_create(member=cls.recipient)
         branch_access.branches.set([cls.first])
         cls.allowed_payment = cls.payment(cls.appointment)
@@ -114,12 +116,15 @@ class ColleagueDataTests(TestCase):
         self.assertTrue(MedicalAuditEvent.objects.filter(actor=self.reader, encounter_version=version, action="read").exists())
         self.assertEqual(self.api.post(self.endpoint, {}).status_code, 405)
         self.role_assignment.branches.clear()
+        import_employee_fixtures()
         self.assertEqual(self.fetch("medical_records", encounter_id=exam.pk).status_code, 404)
         self.role_assignment.revoked_at = timezone.now()
         self.role_assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         self.assertEqual(self.fetch("medical_records", encounter_id=exam.pk).status_code, 403)
 
     def test_writes_validate_selection_owner_and_revision_and_login_revokes_read(self):
+        self.recipient.refresh_from_db()
         fields = {"expected_updated_at": self.recipient.updated_at.isoformat()}
         foreign = Business.objects.create(owner=self.owner, name="Foreign", slug="colleague-write-other")
         foreign_doctor = BusinessMember.objects.create(business=foreign, user=self.other, staff_position="doctor")

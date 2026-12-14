@@ -36,7 +36,8 @@ export function CRMAgentRuntime({ bot, section, dirty = false }: { bot: Pick<Bot
 function CRMRecordControls({ bot }: { bot: Pick<Bot, "id" | "business"> }) {
   const { t } = useI18n();
   const { user } = useAuth();
-  const status = useQuery({ queryKey: ["ai-assistant-status", bot.business, bot.id], queryFn: () => aiApi.assistantStatus(bot.business, bot.id) });
+  // Share the work panel's request so Retry refreshes both views of the same permissions.
+  const status = useQuery({ queryKey: ["ai-assistant-status", bot.business, bot.id, "work"], queryFn: () => aiApi.assistantStatus(bot.business, bot.id, "work") });
   if (status.isLoading) return <LoadingState />;
   if (status.error) return <ErrorState error={status.error} message={t("aiAgents.readiness.toolsError")}
     onReadRetry={() => status.refetch({ cancelRefetch: false })} retrying={status.isFetching} />;

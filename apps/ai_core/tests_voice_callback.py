@@ -112,6 +112,33 @@ class FormyCallbackTests(TestCase):
         self.first.refresh_from_db()
         self.assertEqual(self.first.status, "created")
 
+    def move_second_before_first(self):
+        Appointment.objects.filter(pk=self.later.pk).update(
+            start_at=self.first.start_at - timedelta(hours=1),
+            end_at=self.first.start_at - timedelta(minutes=30))
+
+    def test_reordered_selection_fails_before_any_write(self):
+        proposal = self.ask()
+        self.move_second_before_first()
+        self.assertEqual(self.confirm(proposal).status_code, 409)
+        self.assertFalse(Task.objects.exists())
+        self.assertFalse(ApprovalRequest.objects.exists())
+
+    def test_reordered_after_commit_keeps_authorized_receipt_and_replay(self):
+        proposal = self.ask()
+        self.assertEqual(self.confirm(proposal).status_code, 200)
+        self.move_second_before_first()
+        history = self.api.get(self.root.removesuffix("turns/")).data["turns"][0]
+        for receipt in (history, self.confirm(proposal).data):
+            self.assertFalse(receipt["redacted"])
+            self.assertIsNone(receipt["callback_workflow"])
+            self.assertEqual(receipt["status"], "completed")
+            self.assertEqual(len(receipt["actions"]), 1)
+        self.assertEqual(Task.objects.get().appointment, self.first)
+        self.assertEqual(ApprovalRequest.objects.count(), 1)
+        BotConversation.objects.filter(pk=self.first.source_conversation_id).update(is_archived=True)
+        self.assertTrue(self.api.get(self.root.removesuffix("turns/")).data["turns"][0]["redacted"])
+
     def test_inaccessible_dialog_never_uses_second_appointment(self):
         dialogue = BotConversation.objects.get(pk=self.first.source_conversation_id)
         dialogue.bot.settings_json = {"branch_ids": [self.hidden.branch_id]}
@@ -136,6 +163,25 @@ class FormyCallbackTests(TestCase):
         self.assertEqual(cancelled.status_code, 200, cancelled.data)
         self.assertEqual(cancelled.data["status"], "cancelled")
         self.assertFalse(Task.objects.exists())
+
+    def test_conversational_time_and_correction_are_still_only_proposals(self):
+        for index, (text, clock) in enumerate([
+            ("На завтра покажи, кто ещё не подтвердил запись. Открой чат с первым и напомни перезвонить до одиннадцати.", 11),
+            (REQUEST.replace("диалог", "диалг"), 11),
+            (SPOKEN_KK + " Жоқ, сағат 12:30-ға дейін.", 12),
+            (REQUEST + ", нет, до 12:30", 12),
+            (REQUEST.replace("до 11:00", "до утра"), None),
+            (REQUEST.replace("на завтра", "на завтра 01.01.2025"), None),
+        ]):
+            item = self.ask(text, f"spoken-{index}")
+            self.assertFalse(Task.objects.exists())
+            if clock is None:
+                self.assertEqual(item["status"], "clarifying")
+                self.assertFalse(item["actions"])
+            else:
+                self.assertEqual(item["status"], "awaiting_confirmation")
+                self.assertEqual(datetime.fromisoformat(item["actions"][0]["input_json"]["values"]["due_at"]),
+                                 self.deadline + timedelta(minutes=90 if clock == 12 else 0))
 
     def test_spoken_russian_and_kazakh_deadlines_use_the_same_review_contract(self):
         for locale, phrase in (("ru", SPOKEN_RU), ("kk", SPOKEN_KK)):

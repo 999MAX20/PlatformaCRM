@@ -9,6 +9,7 @@ from unittest.mock import patch
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
+from apps.businesses.tests_crm_scopes import grant_fixture_access
 from apps.accounts.models import User
 from apps.ai_core.models import AIRequestLog, AgentProfile, BusinessKnowledgeItem
 from apps.bots.models import Bot, BotChannel, BotConversation, BotMessage
@@ -36,7 +37,7 @@ class AIPauseInboundTests(TestCase):
         self.business = Business.objects.create(owner=self.owner, name="Pause test", slug="pause-test")
         BusinessMember.objects.create(business=self.business, user=self.owner, role=BusinessMember.Roles.OWNER)
         self.manager = User.objects.create_user(username="pause-manager", email="pause-manager@example.com")
-        BusinessMember.objects.create(business=self.business, user=self.manager, role=BusinessMember.Roles.MANAGER)
+        grant_fixture_access(BusinessMember.objects.create(business=self.business, user=self.manager, role=BusinessMember.Roles.MANAGER), conversations={"view": "business", "update": "business"}, notifications={"receive_sales": "business"})
         self.bot = Bot.objects.create(
             business=self.business, name="Paused agent", status=Bot.Statuses.PAUSED,
             settings_json={"auto_crm_pipeline": {"enabled": True, "mode": "lead_task",

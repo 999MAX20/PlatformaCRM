@@ -7,6 +7,9 @@ from .audit import write_patient_audit
 from .appointment_access import assert_appointment_medical_basis
 from .clinical_identity import assert_verified_clinical_identity
 from .document_services import document_read_context, document_version_payload
+from .egov_signing import _enabled
+from .patient_signature_status import patient_signatures
+from .signing_services import sms_enabled
 from .form_058 import FORM_058_CODE
 from .identity_crypto import MedicalDataUnavailable
 from .models import MedicalDocument, MedicalDocumentRevision, MedicalEncounter
@@ -90,16 +93,22 @@ def list_patient_documents(*, actor, business_id, patient_id, appointment_id=Non
     page = list(documents.order_by("-pk")[:limit + 1])
     versions = {version.document_id: version for version in MedicalDocumentRevision.objects.select_related("document").filter(
         document_id__in=[document.pk for document in page[:limit]], revision=F("document__revision"))}
+    egov_enabled = _enabled(business_id)
+    signatures = patient_signatures(business_id, [version.pk for version in versions.values()])
     rows = []
     for document in page[:limit]:
         version = versions.get(document.pk)
         if version is None:
             raise MedicalDataUnavailable()
         payload = document_version_payload(actor=actor, business=business, patient=patient, version=version)
+        signature = signatures.get(version.pk)
         rows.append({"document_id": document.pk, "version_id": version.pk, "revision": version.revision,
             "encounter_id": document.encounter_id, "state": document.state, "created_at": version.created_at,
-            "title": payload["snapshot"]["template"]["title"]})
-    return {"results": rows, "next_before_id": rows[-1]["document_id"] if len(page) > limit else None}
+            "title": payload["snapshot"]["template"]["title"], "patient_signature": signature,
+            "egov_state": signature["state"] if signature and signature["method"] == "egov" else None,
+            "kind": "form_058" if document.template_code == FORM_058_CODE else "other"})
+    return {"results": rows, "next_before_id": rows[-1]["document_id"] if len(page) > limit else None,
+            "egov_enabled": egov_enabled, "sms_enabled": sms_enabled(business_id)}
 
 
 @transaction.atomic

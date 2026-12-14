@@ -40,13 +40,13 @@ MORNING_COPY = {
     "ru": ("Сводка сообщений за {day}", "Диалогов с входящими: {inbound} · С ответами ботов: {replied} · С передачей оператору: {handed_off}",
            "Ещё требуют внимания из этой сводки: {remaining}",
            "Записи из диалогов: создано {booked}, перенесено {rescheduled}, отменено {cancelled}",
-           "Диалог №{id}"),
+           "Открыть диалог"),
     "kk": ("{day} күнгі хабарламалар қорытындысы", "Кіріс хабарламалары бар диалогтар: {inbound} · Бот жауап бергендер: {replied} · Операторға берілгендер: {handed_off}",
            "Әлі назар қажет: {remaining}",
-           "Диалогтардағы жазбалар: жасалғаны {booked}, ауыстырылғаны {rescheduled}, бас тартылғаны {cancelled}", "№{id} диалог"),
+           "Диалогтардағы жазбалар: жасалғаны {booked}, ауыстырылғаны {rescheduled}, бас тартылғаны {cancelled}", "Диалогты ашу"),
     "en": ("Inbox for {day}", "Conversations with incoming messages: {inbound} · Bot replies: {replied} · Operator handoffs: {handed_off}",
            "Still need attention: {remaining}",
-           "Appointments linked to conversations: {booked} created, {rescheduled} moved, {cancelled} cancelled", "Conversation #{id}"),
+           "Appointments linked to conversations: {booked} created, {rescheduled} moved, {cancelled} cancelled", "Open conversation"),
 }
 COPY = {
     "ru": {
@@ -55,7 +55,7 @@ COPY = {
         "empty": "В доступных вам сообщениях нет непрочитанных диалогов и передач оператору.",
         "denied": "Сводка сообщений недоступна с вашими текущими правами.",
         "queue": "Открыть сообщения",
-        "links": "Диалог №{id} · {reason}",
+        "links": "Открыть диалог · {reason}",
         "reason": ("Просрочено", "Нужен оператор", "Непрочитанное"),
     },
     "kk": {
@@ -64,7 +64,7 @@ COPY = {
         "empty": "Сізге қолжетімді хабарламаларда оқылмаған немесе операторға берілген диалогтар жоқ.",
         "denied": "Ағымдағы рұқсаттарыңыз хабарламалар қорытындысын көруге мүмкіндік бермейді.",
         "queue": "Хабарламаларды ашу",
-        "links": "№{id} диалог · {reason}",
+        "links": "Диалогты ашу · {reason}",
         "reason": ("Мерзімі өткен", "Оператор қажет", "Оқылмаған"),
     },
     "en": {
@@ -73,7 +73,7 @@ COPY = {
         "empty": "Your Inbox queue has no unread conversations or operator handoffs.",
         "denied": "Your current permissions do not allow access to the Inbox summary.",
         "queue": "Open the Inbox queue",
-        "links": "Conversation #{id} · {reason}",
+        "links": "Open conversation · {reason}",
         "reason": ("Overdue", "Needs an operator", "Unread"),
     },
 }
@@ -176,6 +176,29 @@ def inbox_morning_title(language, day):
     return heading.format(day=day.strftime("%d.%m.%Y"))
 
 
+def label_dialogues(thread, user, sources, page_checks):
+    """Add an authorized time to otherwise indistinguishable dialogue links."""
+    ids = tuple(item["inbox_conversation_id"] for item in sources if item.get("inbox_conversation_id"))
+    if not ids:
+        return sources
+    checks = page_checks if page_checks is not None else {}
+    key = ("dialogue_time", ids)
+    if key not in checks:
+        checks[key] = dict(_inbox(thread.business, user).filter(pk__in=ids).values_list("pk", "last_inbound_at"))
+    times = checks[key]
+    zone = business_zone(thread.business)
+    links = []
+    for item in sources:
+        pk = item.get("inbox_conversation_id")
+        if pk and pk not in times:
+            raise PermissionDenied()
+        if times.get(pk):
+            stamp = timezone.localtime(times[pk], zone).strftime("%H:%M %d.%m.%Y")
+            item = {**item, "label": f"{item['label']} · {stamp}"}
+        links.append(item)
+    return links
+
+
 def localize_saved_inbox_copy(response, sources):
     """Update the previous system labels while retaining saved metrics and user text."""
     heading, separator, rest = response.partition("\n")
@@ -188,9 +211,18 @@ def localize_saved_inbox_copy(response, sources):
     old_copy = {"В доступной вам очереди Inbox нет непрочитанных диалогов и передач оператору.": COPY["ru"]["empty"],
                 "Сізге қолжетімді Inbox кезегінде оқылмаған немесе операторға берілген диалогтар жоқ.": COPY["kk"]["empty"],
                 "Открыть очередь Inbox": COPY["ru"]["queue"], "Inbox кезегін ашу": COPY["kk"]["queue"]}
-    return old_copy.get(heading, heading) + separator + rest, [
-        {**source, "label": old_copy.get(source["label"], source["label"])}
-        if source.get("id") == "inbox:attention" and "label" in source else source for source in sources]
+    links = []
+    for source in sources:
+        label = source.get("label", "")
+        if source.get("inbox_conversation_id"):
+            for pattern, replacement in ((r"^Диалог №\d+", "Открыть диалог"),
+                                         (r"^№\d+ диалог", "Диалогты ашу"),
+                                         (r"^Conversation #\d+", "Open conversation")):
+                label = re.sub(pattern, replacement, label)
+        elif source.get("id") == "inbox:attention":
+            label = old_copy.get(label, label)
+        links.append({**source, "label": label})
+    return old_copy.get(heading, heading) + separator + rest, links
 
 
 def prepare_inbox_morning(business, user, language, day):

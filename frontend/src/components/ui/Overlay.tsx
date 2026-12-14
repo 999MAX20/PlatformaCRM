@@ -39,14 +39,14 @@ const drawerSizeClass: Record<DrawerSize, string> = {
   custom: "",
 };
 
-function CloseButton({ onClose }: { onClose: () => void }) {
+function CloseButton({ onClose, label }: { onClose: () => void; label?: string }) {
   const { t } = useI18n();
   return (
     <button
       type="button"
       className="platforma-focus-ring platforma-touch-target inline-flex shrink-0 items-center justify-center rounded-control text-platforma-faint transition hover:bg-surface-hover hover:text-platforma-text"
       onClick={onClose}
-      aria-label={t("common.close")}
+      aria-label={label ?? t("common.close")}
     >
       <X size={20} strokeWidth={2.2} />
     </button>
@@ -148,7 +148,7 @@ function useDialogFocus(
       const dialog = dialogRef.current;
       if (!dialog || !isTopmostDialog(dialog)) return;
       const autofocusTarget =
-        dialog.querySelector<HTMLElement>("[autofocus]");
+        dialog.querySelector<HTMLElement>('[autofocus], [data-dialog-autofocus="true"]');
       const firstFocusable =
         dialog.querySelector<HTMLElement>(focusableSelector);
       focusAndConfirm(autofocusTarget || firstFocusable || dialog);
@@ -167,7 +167,7 @@ function useDialogFocus(
     };
   }, [dialogRef, open, preferredFocusReturnId]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return undefined;
 
     function handleKeyDown(event: KeyboardEvent) {
@@ -233,6 +233,7 @@ export function Dialog({
   mobileFullScreen = false,
   fitVisualViewport = false,
   headerActions,
+  closeLabel,
   footer,
 }: {
   title: ReactNode;
@@ -251,6 +252,7 @@ export function Dialog({
   mobileFullScreen?: boolean;
   fitVisualViewport?: boolean;
   headerActions?: ReactNode;
+  closeLabel?: string;
   footer?: ReactNode;
 }) {
   const titleId = useId();
@@ -320,10 +322,10 @@ export function Dialog({
           <h2 id={titleId} className="min-w-0 break-words text-lg font-semibold text-platforma-ink sm:truncate">
             {title}
           </h2>
-          <div className="flex shrink-0 items-center gap-3">{headerActions}<CloseButton onClose={onClose} /></div>
+          <div className="flex shrink-0 items-center gap-3">{headerActions}<CloseButton label={closeLabel} onClose={onClose} /></div>
         </header>
         <div className={cn("min-h-0 flex-1 bg-surface-card", presentation === "entity" ? "flex flex-col overflow-y-auto md:overflow-hidden" : "overflow-auto p-4 sm:p-5", bodyClassName)}>{children}</div>
-        {footer ? <footer className={cn("shrink-0 border-t border-platforma-border bg-surface-card px-4 py-3 sm:px-6",
+        {footer ? <footer role="presentation" className={cn("shrink-0 border-t border-platforma-border bg-surface-card px-4 py-3 sm:px-6",
           fitVisualViewport && "max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))]")}>{footer}</footer> : null}
       </section>
     </div>,

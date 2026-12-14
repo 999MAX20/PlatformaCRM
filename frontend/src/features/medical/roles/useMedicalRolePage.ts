@@ -1,6 +1,6 @@
 import axios from "axios";
 import { useEffect, useState } from "react";
-import type { MedicalRolePage } from "../../../api/medicalRoles";
+type MedicalRolePage<T> = { results: T[]; next_after_id: number | null };
 
 export function medicalRoleDenied(error: unknown) {
   return axios.isAxiosError(error) && [401, 403, 404].includes(error.response?.status ?? 0);

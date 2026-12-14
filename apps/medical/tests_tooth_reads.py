@@ -5,6 +5,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business
 from . import tests_tooth_services as fixtures
 from .tests_patient_services import key
@@ -61,7 +62,7 @@ class ToothObservationReadTests(TestCase):
         findings = collect_form_058_tooth_findings(**source_scope, finalized_at=cutoff)
         self.assertEqual([row["source_history_id"] for row in findings], [self.history.pk])
         with self.assertRaises(PermissionDenied):
-            collect_form_058_tooth_findings(**(source_scope | {"actor": self.owner}), finalized_at=cutoff)
+            collect_form_058_tooth_findings(**(source_scope | {"actor": ungranted_employee(self.business)}), finalized_at=cutoff)
 
     def test_participation_reads_snapshot_and_history_without_active_booking_then_denies_after_end(self):
         self.save(expected_tooth_revision=1, idempotency_key="later", observation="Later synthetic")
@@ -108,6 +109,7 @@ class ToothObservationReadTests(TestCase):
 
     def test_revoked_role_denies_before_audit(self):
         type(self.assignment).objects.filter(pk=self.assignment.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.read()
         self.assertFalse(MedicalAuditEvent.objects.exists())

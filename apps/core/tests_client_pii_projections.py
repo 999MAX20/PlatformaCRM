@@ -14,7 +14,7 @@ from apps.activities.serializers import ActivityTimelineSerializer, NoteSerializ
 from apps.ai_core.assistant import build_crm_context
 from apps.ai_core.recommendations import build_owner_daily_brief
 from apps.bots.models import Bot, BotConversation
-from apps.businesses.models import Business, BusinessCapability, BusinessMember, BusinessRole, RolePermission, Team, TeamMember
+from apps.businesses.models import Business, BusinessCapability, BusinessMember, Team, TeamMember
 from apps.clients.models import Client
 from apps.core.crm_cards import deal_crm_card
 from apps.core.crm_read_scope import readable_link
@@ -52,14 +52,12 @@ class LinkedClientProjectionTests(TestCase):
         self.actor = User.objects.create_user(username="projection-reader", email="projection-reader@example.test")
         self.peer = User.objects.create_user(username="projection-peer", email="projection-peer@example.test")
         self.business = Business.objects.create(owner=self.owner, name="Linked client", slug="linked-client-pii")
-        self.role = BusinessRole.objects.create(business=self.business, name="Readable parents, hidden client")
-        self.member = BusinessMember.objects.create(business=self.business, user=self.actor, role="operator", business_role=self.role)
+        rights = {resource: {"view": "business"} for resource in (
+            "leads", "deals", "appointments", "tasks", "conversations", "analytics", "notifications", "ai_assistant", "ai_analyst")}
+        rights["clients"] = {"create": "business"}
+        rights["conversations"]["update"] = "business"
+        self.member = BusinessMember.objects.create(business=self.business, user=self.actor, role="operator", crm_access=rights)
         self.peer_member = BusinessMember.objects.create(business=self.business, user=self.peer, role="operator")
-        for resource in ("leads", "deals", "appointments", "tasks", "conversations", "analytics", "notifications", "ai_assistant", "ai_analyst"):
-            RolePermission.objects.create(business_role=self.role, resource=resource, action="view", scope="business")
-        RolePermission.objects.create(business_role=self.role, resource="clients", action="view", scope="none", is_allowed=False)
-        RolePermission.objects.create(business_role=self.role, resource="clients", action="create", scope="business")
-        RolePermission.objects.create(business_role=self.role, resource="conversations", action="update", scope="business")
         self.customer = Client.objects.create(business=self.business, full_name=self.name, phone=self.phone, email=self.email,
             telegram_id=self.telegram, whatsapp_id=self.whatsapp)
         self.lead = Lead.objects.create(business=self.business, client=self.customer, message="Public parent message", responsible_user=self.actor)
@@ -95,7 +93,11 @@ class LinkedClientProjectionTests(TestCase):
         self.api.force_authenticate(self.actor)
 
     def permission(self, allowed, scope="business"):
-        RolePermission.objects.filter(business_role=self.role, resource="clients", action="view").update(is_allowed=allowed, scope=scope)
+        if allowed:
+            self.member.crm_access["clients"]["view"] = scope
+        else:
+            self.member.crm_access["clients"].pop("view", None)
+        self.member.save(update_fields=["crm_access"])
 
     def assert_private_absent(self, data):
         text = json.dumps(data, default=str)
@@ -185,14 +187,16 @@ class LinkedClientProjectionTests(TestCase):
         self.assert_private_absent(response.data)
 
     def test_parent_own_scope_and_denial_are_not_bypassed(self):
-        RolePermission.objects.filter(business_role=self.role, resource="deals", action="view").update(scope="own")
+        self.member.crm_access["deals"]["view"] = "own"
+        self.member.save(update_fields=["crm_access"])
         foreign_parent = Deal.objects.create(business=self.business, client=self.customer, pipeline=self.deal.pipeline, stage=self.deal.stage,
             title="Peer parent", owner=self.peer)
         response = self.api.get("/api/deals/", {"business": self.business.pk})
         self.assertEqual(response.status_code, 200)
         self.assertEqual([row["id"] for row in response.data["results"]], [self.deal.pk])
         self.assertEqual(self.api.get(f"/api/deals/{foreign_parent.pk}/").status_code, 404)
-        RolePermission.objects.filter(business_role=self.role, resource="deals", action="view").update(is_allowed=False)
+        self.member.crm_access.pop("deals")
+        self.member.save(update_fields=["crm_access"])
         self.assertEqual(self.api.get(f"/api/deals/{self.deal.pk}/").status_code, 404)
 
     def test_hidden_contact_search_does_not_infer_matching_parent(self):

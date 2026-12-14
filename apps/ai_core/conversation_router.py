@@ -154,6 +154,23 @@ def effective_sources(business, user, config):
 def routing_context(thread, user, memory, context, *, mode="work"):
     config = assert_workflow_enabled(thread.business, "analyst" if mode == "analytics" else "employee")
     sources = effective_sources(thread.business, user, config)
+    if thread.kind == "voice":
+        # Resolve identities locally. Routing needs no example records or raw chat.
+        current = voice_reference(thread, user, context)
+        if current:
+            current = {"entity": current["entity"], "record": {"id": current["record"]["id"]}}
+        pending = memory.get("pending") or {}
+        plan = pending.get("plan", {})
+        steps = [{k: step[k] for k in ("operation", "entity", "target_id") if k in step}
+                 for step in plan.get("steps", [])] if pending.get("state") in {"clarifying", "superseded"} else []
+        return {"mode": mode, "crm": {"timezone": thread.business.timezone}, "available_records": {},
+                "fresh_references": [current] if current else [], "current_entity": current,
+                "conversation_memory": {"pending": {"plan": {"steps": steps}} if steps else pending.get("title_prompt", {})},
+                "selected_period": context.get("period") or plan.get("period"),
+                "capabilities": {"sources": sources, "tools": config["tools"],
+                    "can_plan": mode == "work" and (can_use_private_dental_formy(thread, user)
+                        or can(user, thread.business, Resources.AI_PIPELINE, Actions.SUGGEST).allowed),
+                    "can_analyze": can(user, thread.business, Resources.AI_ANALYST, Actions.VIEW).allowed}}
     records = {}
     for entity, spec in ENTITIES.items():
         if entity not in sources:
@@ -179,14 +196,21 @@ def routing_context(thread, user, memory, context, *, mode="work"):
                              "can_analyze": can(user, thread.business, Resources.AI_ANALYST, Actions.VIEW).allowed}}
 
 
+def _refers_to_open_visit(message):
+    return re.search(
+        r"\b(?:(?:эту|этой)\s+запис\w*|(?:этот|этого|этом)\s+при[её]м\w*|(?:это|этого)\s+посещени\w*|"
+        r"(?:this|that)\s+(?:appointment|visit)|(?:осы|сол)\s+(?:жазба\w*|қабылдау\w*))\b",
+        re.sub(r'[«“"][^»”"]*[»”"]', "", message), re.I)
+
+
 def explicit_target_ids(message, entity=None):
     marker = r"(?:#|№|\b(?:ID|номер)\s*[:=]?\s*)"
     labels = {
         "tasks": r"task|задач[а-я]*|тапсырма\w*",
-        "clients": r"client|клиент[а-я]*|клиент\w*",
+        "clients": r"client|patient|пациент\w*|клиент\w*",
         "leads": r"lead|заявк[а-я]*|лид[а-я]*|өтінім\w*",
         "deals": r"deal|сделк[а-я]*|мәміле\w*",
-        "appointments": r"appointment|visit|посещени[а-я]*|запис[а-я]*|жазба\w*",
+        "appointments": r"appointment|visit|при[её]м\w*|қабылдау\w*|посещени[а-я]*|запис[а-я]*|жазба\w*",
     }
     prefix = rf"\b(?:{labels[entity]})\s+" if entity else ""
     return {int(value) for value in re.findall(prefix + marker + r"(\d+)\b", message, re.I)}
@@ -223,6 +247,17 @@ def parse_route(text, context, message=""):
             if not isinstance(step.get("query", ""), str) or len(step.get("query", "")) > 200:
                 raise ValueError
             target_id, dependency = step.get("target_id"), step.get("after")
+            # A name must be looked up within the employee's scope. Never let
+            # an ungrounded model ID break ties or override the supplied name.
+            if (step.get("query") and step["query"].casefold() in message.casefold()
+                    and step["operation"] == "update" and target_id not in explicit_target_ids(message)):
+                target_id = step["target_id"] = None
+            if (step["entity"] == "appointments" and step["operation"] == "transition"
+                    and not explicit_target_ids(message) and _refers_to_open_visit(message)
+                    and not context.get("current_entity")):
+                # With no selected card a guessed appointment must stay unresolved.
+                target_id = step["target_id"] = None
+                step["query"] = ""
             if target_id is not None and (type(target_id) is not int or (
                     (step["entity"], target_id) not in allowed_ids and target_id not in explicit_target_ids(message))):
                 raise ValueError
@@ -291,7 +326,9 @@ def route_turn(*, thread, user, message, memory, context, mode="work", language=
         response_language=language, response_contract=contract,
         **({"response_schema": ANALYTICS_ROUTE_SCHEMA} if mode == "analytics" else {}))
     if result.is_mock:
-        # Explicit development mode can show a mock answer, never invent a plan.
+        if thread.kind == "voice":
+            return {"intent": "unavailable", "steps": [], "read": None}, log
+        # Staff development console keeps its existing simulation.
         return {"intent": "answer", "question": "", "steps": [], "period": None, "read": None}, log
     route_text = result.output_text
     if mode == "analytics":
@@ -302,7 +339,16 @@ def route_turn(*, thread, user, message, memory, context, mode="work", language=
         except (ValueError, TypeError):
             pass
     try:
-        route = normalize_new_requests(parse_route(route_text, inputs, message))
+        # A pronoun can refer to a freshly completed task. Validate locally,
+        # without including history or previous patient records in the prompt.
+        validation = inputs
+        if (thread.kind == "voice" and not inputs.get("current_entity")
+                and re.search(r"\b(?:этой|эту|эта|его|её|ее|this|that|it|оны|осы|сол)\b", message, re.I)):
+            recent = (memory.get("messages") or [{}])[-1]
+            tasks = {ref["id"] for ref in recent.get("references", []) if ref["entity"] == "tasks"}
+            if recent.get("state") == "completed" and len(tasks) == 1:
+                validation = {**inputs, "fresh_references": [{"entity": "tasks", "record": {"id": tasks.pop()}}]}
+        route = normalize_new_requests(parse_route(route_text, validation, message))
     except AIClientError:
         from apps.ai_core.model_call_monitor import mark_invalid_result
         mark_invalid_result(log)
@@ -369,10 +415,7 @@ def resolve_step_target(*, thread, user, step, language, message="", memory=None
     if target_id and (target_id == parent_target or target_id in (named_ids if typed_ids else explicit_ids)):
         target = target_for_command(thread.business, user, entity, target_id)
         return target.pk, "", [{"entity": entity, "id": target.pk}]
-    selected_appointment = re.search(
-        r"\b(?:(?:эту|этой)\s+запис\w*|(?:этот|этого|этом)\s+при[её]м\w*|(?:это|этого)\s+посещени\w*|"
-        r"(?:this|that)\s+(?:appointment|visit)|(?:осы|сол)\s+(?:жазба\w*|қабылдау\w*))\b",
-        re.sub(r'[«“"][^»”"]*[»”"]', "", message), re.I)
+    selected_appointment = _refers_to_open_visit(message)
     if (entity == "appointments" and selected_appointment and not explicit_ids
             and context.get("origin") == "voice"):
         current = voice_reference(thread, user, context)

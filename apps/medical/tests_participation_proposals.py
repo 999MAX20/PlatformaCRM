@@ -5,6 +5,7 @@ from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.branches.models import Branch, BranchAccess
 from apps.businesses.models import Business, RolePermission
 from apps.clients.models import Client
@@ -25,6 +26,7 @@ class ProposalWorkspaceTests(TestCase):
         RolePermission.objects.create(business_role=cls.role, resource="medical_participation",
             action="view", scope="own")
         cls.target_role.branches.add(cls.second)
+        import_employee_fixtures()
 
     propose = fixtures.ParticipationCommandTests.propose
     respond = fixtures.ParticipationCommandTests.respond
@@ -54,18 +56,20 @@ class ProposalWorkspaceTests(TestCase):
 
     def test_head_without_source_is_restricted_by_both_branch_grants(self):
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(kind="head")
+        import_employee_fixtures()
         BranchAccess.objects.filter(member=self.member).update(all_branches=False)
         self.crm_grant.branches.add(self.first)
         self.assertEqual([row["id"] for row in self.read(source_appointment_id=None)["results"]], [self.first.pk])
         self.assignment.branches.add(self.second)
+        import_employee_fixtures()
         self.assertEqual([row["id"] for row in self.read(source_appointment_id=None)["results"]], [self.first.pk])
         BranchAccess.objects.filter(member=self.member).update(all_branches=True)
         self.assertEqual(len(self.read(source_appointment_id=None)["results"]), 2)
 
-    def test_no_source_wrong_patient_owner_and_foreign_scope_fail(self):
+    def test_no_source_wrong_patient_ungranted_employee_and_foreign_scope_fail(self):
         client = Client.objects.create(business=self.business, full_name="Another synthetic patient")
         patient = PatientProfile.objects.create(business=self.business, client=client, created_by=self.owner)
-        for values in ({"source_appointment_id": None}, {"actor": self.owner}, {"patient_id": patient.pk}):
+        for values in ({"source_appointment_id": None}, {"actor": ungranted_employee(self.business)}, {"patient_id": patient.pk}):
             with self.subTest(values=values), self.assertRaises(PermissionDenied):
                 self.read(**values)
         other = Business.objects.create(owner=self.owner, name="Other", slug="proposal-denied")
@@ -82,10 +86,12 @@ class ProposalWorkspaceTests(TestCase):
                     self.read(service)
             Appointment.objects.filter(pk=self.appointment.pk).update(status="created")
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.read()
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(revoked_at=None)
         RolePermission.objects.filter(business_role=self.role, resource="medical_participation", action="create").update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.read()
 
@@ -126,6 +132,7 @@ class ProposalWorkspaceTests(TestCase):
                 self.read(read_outgoing_proposals)
         self.assertEqual(MedicalAuditEvent.objects.count(), before)
         RolePermission.objects.filter(business_role=self.role, resource="medical_participation", action="view").update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.read(read_outgoing_proposals)
 
@@ -144,5 +151,5 @@ class ProposalWorkspaceTests(TestCase):
             self.assertEqual(response["Cache-Control"], "no-store, private")
             self.assertEqual(api.get(url, scope | {"actor": self.owner.pk}).status_code, 400)
             self.assertEqual(api.get(url, scope | {"source_participation_id": 1}).status_code, 400)
-        api.force_authenticate(self.owner)
+        api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(api.get("/api/medical/participations/proposal-branches/", scope).status_code, 403)

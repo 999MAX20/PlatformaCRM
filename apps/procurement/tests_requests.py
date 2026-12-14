@@ -5,10 +5,10 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.test import APIClient
 from apps.core.domain_errors import InvalidTransition
-from apps.businesses.models import RolePermission
 from apps.core.idempotency import CRMCommandConflict
 from apps.medical import tests_reception_requests as fixtures
 from apps.medical.tests_patient_services import key
+from apps.medical.employee_test_data import ungranted_employee
 from .models import PurchaseRequest, PurchaseRequestHistory
 from .services import create_request, change_own_request, list_own_requests, own_history
 from .services import request_context
@@ -19,7 +19,9 @@ class PurchaseRequestTests(TestCase):
     setUpTestData = classmethod(fixtures.ReceptionCreationTests.setUpTestData.__func__)
 
     def setUp(self):
-        RolePermission.objects.get_or_create(business_role=self.role, resource="medical_records", action="create", defaults={"scope":"own", "is_allowed":True})
+        self.member.refresh_from_db()
+        self.member.crm_access.setdefault("medical_records", {})["create"] = "own"
+        self.member.save(update_fields=["crm_access"])
         self.scope = dict(actor=self.doctor, business_id=self.business.pk, branch_id=self.first.pk)
         self.fields = dict(material="Synthetic material", specification="Size 12", quantity="10", unit="piece",
             urgent=True, needed_by=timezone.localdate()+timedelta(days=7), comment="Synthetic request")
@@ -52,11 +54,15 @@ class PurchaseRequestTests(TestCase):
         self.assertFalse(PurchaseRequest.objects.exists())
 
     def test_tenant_branch_role_revocation_and_no_patient_access_dependency(self):
-        for changes in ({"actor":self.owner}, {"branch_id":self.second.pk}, {"business_id":999999}):
+        restricted = ungranted_employee(self.business)
+        for changes in ({"actor": restricted}, {"branch_id":self.second.pk}, {"business_id":999999}):
             with self.assertRaises(PermissionDenied): self.create(**changes)
         item,_=self.create()
         with self.assertRaises(PermissionDenied): self.change(item, actor=self.owner)
-        self.assignment.revoked_at=timezone.now(); self.assignment.save(update_fields=["revoked_at"])
+        director_request, _ = self.create(actor=self.owner, idempotency_key="director-request")
+        self.assertNotEqual(director_request.pk, item.pk)
+        self.member.crm_access.pop("medical_records")
+        self.member.save(update_fields=["crm_access"])
         for fn in (lambda:self.create(), lambda:list_own_requests(**self.scope), lambda:own_history(**self.scope,request_id=item.pk)):
             with self.assertRaises(PermissionDenied): fn()
 
@@ -85,18 +91,15 @@ class PurchaseRequestTests(TestCase):
 
     def test_current_context_and_other_author_isolation(self):
         from django.contrib.auth import get_user_model
-        from apps.businesses.models import BusinessMember, BusinessRole
+        from apps.businesses.models import BusinessMember
         from apps.branches.models import BranchAccess
-        from apps.medical.models import MedicalRoleAssignment
         self.doctor.full_name="";self.doctor.first_name="Synthetic";self.doctor.last_name="Author";self.doctor.save()
         item,_=self.create()
         self.assertEqual(own_history(**self.scope,request_id=item.pk)["results"][0]["actor_name"],"Synthetic Author")
         other=get_user_model().objects.create_user(username="other-purchase-author",email="other-purchase@example.test")
-        member=BusinessMember.objects.create(user=other,business=self.business,role="specialist")
-        role=BusinessRole.objects.create(business=self.business,name="Synthetic separate author")
-        assignment=MedicalRoleAssignment.objects.create(member=member,business_role=role,kind="doctor",granted_by=self.owner)
-        assignment.branches.add(self.first);BranchAccess.objects.create(member=member,all_branches=True)
-        RolePermission.objects.create(business_role=role,resource="medical_records",action="create",scope="own",is_allowed=True)
+        member = BusinessMember.objects.create(user=other, business=self.business, staff_position="doctor",
+            crm_access={"medical_records": {"create": "own"}})
+        BranchAccess.objects.create(member=member).branches.add(self.first)
         other_scope=self.scope|{"actor":other}
         self.assertEqual(list_own_requests(**other_scope)["results"],[])
         with self.assertRaises(PermissionDenied):own_history(**other_scope,request_id=item.pk)

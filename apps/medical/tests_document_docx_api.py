@@ -1,6 +1,7 @@
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import RolePermission
 from .document_artifact_services import DOCX_CONTENT_TYPE
 from .models import MedicalDocumentArtifact
@@ -23,6 +24,11 @@ class DocumentDOCXAPITests(TestCase):
         self.body = {k: v for k, v in self.scope.items() if k not in {"actor", "version_id"}}
 
     def test_private_prepare_quarantine_download_and_current_permission(self):
+        registry = self.api.post("/api/medical/documents/registry-list/", {
+            "business_id": self.body["business_id"], "query": str(self.version.document_id),
+        }, format="json")
+        self.assertEqual(registry.status_code, 200, registry.data)
+        self.assertEqual(registry.data["results"][0]["exports"], {"pdf": True, "docx": True})
         pdf = self.api.post(self.path + "pdf-prepare/", self.body, format="json")
         self.assertEqual(pdf.status_code, 201, pdf.data)
         self.assertTrue(pdf.data["can_docx"])
@@ -40,6 +46,7 @@ class DocumentDOCXAPITests(TestCase):
         self.assertEqual(response["Cache-Control"], "no-store, private")
         self.assertEqual(response["X-Content-Type-Options"], "nosniff")
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="export").update(is_allowed=False)
+        import_employee_fixtures()
         for endpoint in ("docx-prepare/", "docx-download/"):
             denied = self.api.post(self.path + endpoint, self.body, format="json")
             self.assertEqual(denied.status_code, 403)

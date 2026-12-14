@@ -51,6 +51,10 @@ export function formyCommandText(message: string) {
 export function formyNavigation(message: string, translate: (key: string) => string): FormyNavigation | undefined {
   const text = normalizeFormyName(message).replace(/[.!?…]+$/u, "");
   if (formyCommand(text)?.kind === "patientVisits") return undefined;
+  if (/^(?:открой(?:те)?|покажи(?:те)?) (?:вкладку|раздел) (?:приемов|записей|визитов) (?:этого )?пациента$/u.test(text)) {
+    return { destination: "clients", patientSection: "visits", current: true };
+  }
+  if (/^осы пациенттің құжаттарын аш(?:ыңыз)?$/u.test(text)) return { destination: "clients", patientSection: "files", current: true };
   if (/^осы пациенттің (?:қабылдауларын|визиттерін) аш(?:ыңыз)?$/u.test(text)) {
     return { destination: "clients", patientSection: "visits", current: true };
   }
@@ -100,6 +104,7 @@ export function formyNavigation(message: string, translate: (key: string) => str
 
 export async function openFormyDestination(command: FormyNavigation, input: {
   business: Id; context?: ReturnType<typeof voiceCardContext>;
+  patientAccess?: { records: boolean; print: boolean; issue: boolean }; medical?: boolean;
   allowed: (resource: string, action?: string) => boolean;
   patientPath: (path: string) => string;
   signal: AbortSignal;
@@ -139,6 +144,12 @@ export async function openFormyDestination(command: FormyNavigation, input: {
   if (destination !== "clients") return { path: command.form === "edit" ? `${path}?form=edit` : path };
   const patient = input.patientPath(path);
   if (!command.patientSection) return { path: patient };
+  if (command.patientSection === "files" && patient.startsWith("/app/patients/")) {
+    const access = input.patientAccess;
+    const printOnly = !access?.records && (access?.issue || access?.print);
+    if (!input.medical || (!printOnly && (!access?.records || !input.allowed("medical_documents", "view")
+        || !await resolveClientClinicalScope(input.business, id, input.signal)))) return denied;
+  }
   const tab = { medical: "clinical", visits: "appointments", files: "files", payments: "payments", administration: "overview" }[command.patientSection];
   return { path: patient.startsWith("/app/patients/") ? patientSectionPath(patient, command.patientSection) : `${patient}?tab=${tab}` };
 }

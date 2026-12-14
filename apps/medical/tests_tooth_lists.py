@@ -8,6 +8,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.test import APIClient
 
 from . import tests_tooth_services as fixtures
+from apps.medical.employee_test_data import import_employee_fixtures
 from .tests_patient_services import key
 from apps.businesses.models import Business
 from .models import DentalToothState, DentalToothHistory, MedicalAuditEvent
@@ -81,6 +82,7 @@ class ToothListTests(TestCase):
     def test_revoked_role_denies_both_reads(self):
         history, _ = self.save()
         type(self.assignment).objects.filter(pk=self.assignment.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         for read in (self.snapshot, lambda: self.history(history.tooth_state)):
             with self.assertRaises(PermissionDenied):
                 read()

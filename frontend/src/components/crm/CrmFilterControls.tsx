@@ -13,6 +13,7 @@ import { CustomFieldFilterFields, validCustomFieldFilter } from "./CustomFieldFi
 import type { CustomFieldDefinition } from "../../types";
 import { Dialog } from "../ui/Overlay";
 import { CrmQuickFilters } from "./CrmQuickFilters";
+import { CrmListToolbar } from "./CrmListWorkspace";
 import { CrmFilterFields, fieldOptions, filterFields, type FilterOptions } from "./CrmFilterFields";
 import { crmFilterDefaults, crmFilterKeysFor, useCrmFilters, type CrmFilterKind, type CrmFilterValues } from "./useCrmFilters";
 
@@ -96,8 +97,8 @@ export function CrmFilterControls({ kind, searchLabel, counts, options = {}, act
       </form>
   );
   const appliedCount = chips.length + (state.custom_field ? 1 : 0);
-  if (compact) return <div data-testid={`${kind}-unified-toolbar`} className="space-y-2"><div className="flex flex-wrap items-center gap-2 lg:flex-nowrap lg:overflow-x-auto">
-    <label className="relative w-full lg:w-[var(--global-search-width,480px)] max-w-full min-w-0 shrink-0">
+  if (compact) return <div data-testid={`${kind}-unified-toolbar`} className="space-y-2"><CrmListToolbar className="max-sm:gap-x-1.5 max-sm:[&_button]:px-3">
+    <label className="relative w-full max-w-full min-w-0 lg:w-72 lg:grow lg:max-w-[var(--global-search-width,480px)]">
       <Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-platforma-muted" />
       <input aria-label={searchLabel} placeholder={searchLabel} data-testid={`${kind}-search-input`} value={state.search} onChange={event => update({ search: event.target.value }, true)} className="platforma-focus-ring h-10 w-full rounded-control border border-platforma-control bg-platforma-card pl-9 pr-3 text-sm text-platforma-text placeholder:text-platforma-muted max-sm:h-11" />
     </label>
@@ -107,8 +108,8 @@ export function CrmFilterControls({ kind, searchLabel, counts, options = {}, act
     <Button ref={trigger} data-focus-return-id={`${kind}-filters`} type="button" variant="secondary" className="h-10 shrink-0 gap-2 max-sm:h-11" aria-haspopup="dialog" aria-expanded={open} onClick={() => open ? close() : start()}><SlidersHorizontal size={16} />{t("crmFilters.filters")}{appliedCount > 0 && <span className="text-xs tabular-nums">{appliedCount}</span>}</Button>
     <div className="flex shrink-0 items-center gap-2">{actions}</div>
     {state.search || state.quick !== "all" || appliedCount > 0 ? <Button type="button" size="icon" variant="ghost" className="h-10 w-10 shrink-0 max-sm:h-11 max-sm:w-11" aria-label={t("common.reset")} title={t("common.reset")} onClick={reset}><X size={16} /></Button> : null}
-    </div>
-    {chips.length > 0 && <div className="flex flex-wrap gap-2 px-1" aria-label={t("crmFilters.activeFilters")}>
+    </CrmListToolbar>
+    {chips.length > 0 && <div className="flex flex-wrap gap-2" aria-label={t("crmFilters.activeFilters")}>
       {chips.map(chip => <button key={chip.key} type="button" onClick={() => update(chip.clear)} className="platforma-focus-ring inline-flex min-h-8 max-sm:min-h-11 max-w-full items-center gap-2 rounded-control bg-surface-muted px-2 text-left text-xs text-platforma-text" aria-label={`${t("crmFilters.remove")}: ${chip.label}: ${chip.value}`}><span className="min-w-0 break-words">{chip.label}: {chip.value}</span><X size={13} className="shrink-0" /></button>)}
     </div>}
     {open && <CalendarPopover anchor={trigger} label={t("crmFilters.filters")} onClose={close} testId={`${kind}-filters-panel`}>{form}</CalendarPopover>}

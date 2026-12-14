@@ -1,6 +1,6 @@
 import { apiClient } from "./client";
 import type { ClinicalReadScope, ClinicalContent } from "./medicalClinical";
-import type { TemplateVersion } from "./medicalTemplates";
+import type { TemplateLanguage, TemplateTextStyle, TemplateVersion } from "./medicalTemplates";
 import type { CapturedDocumentRules } from "./medicalDocumentRules";
 
 export type DocumentScope = ClinicalReadScope & { encounter_id: number };
@@ -8,17 +8,34 @@ export type HeadDocumentScope = { business_id: number; patient_id: number; head_
 export type CorrectionDocumentScope = { business_id: number; patient_id: number; correction_access_id: number; appointment_id?: never; participation_id?: never };
 export type DocumentListScope = ClinicalReadScope & { encounter_id?: number };
 export type DocumentReadScope = ClinicalReadScope | HeadDocumentScope | CorrectionDocumentScope;
+export type PatientSignature = {
+  method: "sms" | "egov";
+  state: "invited" | "starting" | "pending" | "cancelling" | "signed" | "cancelled" | "expired" | "rejected" | "invalidated" | "locked";
+  signed_at: string | null;
+};
 export type DocumentRegistryKind = "form_058" | "other";
-export type DocumentRegistryMatch = { document_id: number; version_id: number; revision: number;
+export type DocumentRegistryMatch = { patient_signature?: PatientSignature | null; document_id: number; version_id: number; revision: number;
   appointment_id: number; kind: DocumentRegistryKind; created_at: string; state: string; title: string;
   author: string; scope: ClinicalReadScope | HeadDocumentScope; text?: string; rules?: CapturedDocumentRules | null };
+export type DocumentRegistryRow = DocumentRegistryMatch & { patient_name: string; branch_name: string; appointment_at: string;
+  exports: { pdf: boolean; docx: boolean } };
+export type DocumentRegistryFilters = {
+  query?: string; state?: "draft" | "ready_for_review" | "reviewed" | "finalized"; kind?: DocumentRegistryKind;
+  date_from?: string; date_to?: string;
+};
 export type DocumentAccess = { patient_revision: number; encounter_revision: number;
   actions: { view: boolean; create: boolean; update: boolean } };
-export type DocumentPreview = { document_text: string; template: TemplateVersion;
+// A run at an odd index contains a resolved field, never markup or a template expression.
+export type DocumentLayoutData = { language: TemplateLanguage | ""; blocks: (
+  | (({ kind: "section"; title: string[] } | { kind: "text" }) & { style: TemplateTextStyle; text: string[] })
+  | { kind: "table"; headers: string[][]; rows: string[][][] }
+  | { kind: "plan"; headers?: string[][]; rows: string[][][] }
+)[] };
+export type DocumentPreview = { document_text: string; template: TemplateVersion; document_layout?: DocumentLayoutData | null;
   patient_revision: number; encounter_revision: number; source_digest: string;
   missing_fields: string[]; unknown_fields: string[]; available_fields: string[] };
-export type DocumentRow = { document_id: number; version_id: number; revision: number;
-  encounter_id: number; state: string; created_at: string; title: string };
+export type DocumentRow = { patient_signature?: PatientSignature | null; document_id: number; version_id: number; revision: number;
+  encounter_id: number; state: string; created_at: string; title: string; egov_state?: PatientSignature["state"] | null; kind?: DocumentRegistryKind };
 export type DocumentRevision = { version_id: number; revision: number; author_id: number; created_at: string };
 export type HeadConfirmation = { id: number; actor: { id: number; name: string }; created_at: string };
 export type DocumentHeadReview = { required: boolean; can_confirm: boolean; state_revision: number;
@@ -62,6 +79,10 @@ async function save(path: string, payload: DocumentDraft & { expected_document_r
 export const medicalDocumentsApi = {
   registryMatch: async (request: { business_id: number; document_id: number; kind?: DocumentRegistryKind; version_id?: number }, signal?: AbortSignal) =>
     (await apiClient.post<{ result: DocumentRegistryMatch | null }>(root + "registry-match/", request, { signal })).data.result,
+  registryList: async (filters: DocumentRegistryFilters & {
+    business_id: number; before_id?: number; limit?: number; client_id?: number; exclude_appointment_id?: number;
+  }, signal?: AbortSignal) =>
+    (await apiClient.post<{ results: DocumentRegistryRow[]; next_before_id: number | null; signature_enabled?: boolean }>(root + "registry-list/", filters, { signal })).data,
   correct: async (id: number, payload: (ClinicalReadScope | CorrectionDocumentScope) & {
     expected_state_revision: number; document_text: string; reason: string }, key: string) => {
     if (!key.trim() || key.length > 128) throw new Error("Invalid idempotency key");
@@ -88,7 +109,7 @@ export const medicalDocumentsApi = {
   preview: (scope: DocumentScope, template_version_id: number, document_id?: number, signal?: AbortSignal) =>
     read<DocumentPreview>("preview/", { ...scope, template_version_id, document_id }, signal),
   list: (scope: DocumentListScope | HeadDocumentScope, before_id?: number, signal?: AbortSignal, sourceAppointmentId?: number) =>
-    read<{ results: DocumentRow[]; next_before_id: number | null }>("", { ...scope, before_id, source_appointment_id: sourceAppointmentId }, signal),
+    read<{ results: DocumentRow[]; next_before_id: number | null; egov_enabled?: boolean; sms_enabled?: boolean }>("", { ...scope, before_id, source_appointment_id: sourceAppointmentId }, signal),
   version: (scope: DocumentReadScope, id: number, signal?: AbortSignal) => read<DocumentVersion>(`versions/${id}/`, scope, signal),
   history: (scope: DocumentReadScope, id: number, before_revision?: number, signal?: AbortSignal) =>
     read<{ results: DocumentRevision[]; current_revision: number; next_before_revision: number | null }>(`${id}/revisions/`, { ...scope, before_revision }, signal),

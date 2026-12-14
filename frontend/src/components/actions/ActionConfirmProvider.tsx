@@ -12,6 +12,7 @@ type ActionConfirmOptions = {
   description?: string;
   confirmLabel?: string;
   cancelLabel?: string;
+  focusCancel?: boolean;
   tone?: ActionTone;
   reason?: {
     label: string;
@@ -96,7 +97,8 @@ export function ActionConfirmProvider({ children }: { children: React.ReactNode 
           ) : null}
           {isReasonInvalid ? <p className="text-xs font-semibold text-platforma-danger">{t("actions.reasonRequired", { count: minLength })}</p> : null}
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <Button data-testid="action-confirm-cancel" type="button" variant="secondary" onClick={() => close({ confirmed: false })}>
+            <Button data-testid="action-confirm-cancel" type="button"
+              data-dialog-autofocus={pending.reason ? undefined : pending.focusCancel} variant="secondary" onClick={() => close({ confirmed: false })}>
               {pending.cancelLabel || t("common.cancel")}
             </Button>
             <Button

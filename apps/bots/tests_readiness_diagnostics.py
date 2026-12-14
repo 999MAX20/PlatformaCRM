@@ -91,6 +91,42 @@ class AgentReadinessDiagnosticsTests(TestCase):
         self.assertEqual(get_bot_readiness(self.bot, include_diagnostics=True)["booking"]["missing"],
                          ["responsible", "authorization"])
 
+    def test_booking_checks_grants_for_agent_locations_before_offering(self):
+        from django.contrib.auth import get_user_model
+        from apps.branches.models import Branch, BranchAccess
+        from apps.businesses.models import BusinessMember
+        from apps.businesses.tests_crm_scopes import grant_fixture_access
+        from apps.bots.readiness import booking_readiness
+
+        self.enable_booking()
+        person = get_user_model().objects.create_user(username="scheduler", email="scheduler@example.test")
+        member = BusinessMember.objects.create(business=self.business, user=person, role="admin")
+        grant_fixture_access(member, ai_automation={"manage": "business", "view": "business"},
+                             appointments={"view": "business", "create": "business", "update": "business"},
+                             conversations={"view": "business", "update": "business"})
+        grant = BranchAccess.objects.create(member=member)
+        one = Branch.objects.create(business=self.business, name="Север")
+        two = Branch.objects.create(business=self.business, name="Юг")
+        grant.branches.add(one)
+        self.business.ai_booking_responsible_user = self.owner
+        self.business.save()
+        self.bot.settings_json.update(_automatic_actor_id=person.pk, branch_ids=[one.pk])
+        self.bot.save()
+        cache = {}
+        self.assertTrue(booking_readiness(self.bot, self.profile, cache=cache)["setup_ready"])
+        self.bot.settings_json["branch_ids"] = [two.pk]
+        self.bot.save()
+        self.assertIn("authorization", booking_readiness(self.bot, self.profile, cache=cache)["missing"])
+        grant.branches.add(two)
+        self.assertTrue(self.readiness()["booking"]["setup_ready"])
+        self.business.ai_booking_responsible_user = person
+        self.business.save()
+        self.bot.settings_json["_automatic_actor_id"] = self.owner.pk
+        self.bot.save()
+        self.assertTrue(self.readiness()["booking"]["setup_ready"])
+        grant.branches.remove(two)
+        self.assertIn("responsible", self.readiness()["booking"]["missing"])
+
     def test_foreign_booking_responsible_is_not_exposed(self):
         self.enable_booking()
         self.business.ai_booking_responsible_user = self.other_owner

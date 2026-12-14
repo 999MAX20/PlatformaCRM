@@ -5,6 +5,7 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business, RolePermission
 from apps.core.domain_errors import InvalidTransition
 from . import tests_document_artifact_access as fixtures
@@ -103,6 +104,7 @@ class DocumentReviewTests(TestCase):
         self.assertFalse(MedicalDocumentReviewTransition.objects.filter(state="reviewed").exists())
         self.assignment.revoked_at = timezone.now()
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.change(target="reviewed", expected_state_revision=2, idempotency_key="confirm")
 
@@ -121,11 +123,14 @@ class DocumentReviewTests(TestCase):
     def test_revocation_and_update_permission_denied_even_on_replay(self):
         self.change()
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="update").update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.change()
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="update").update(is_allowed=True)
+        import_employee_fixtures()
         self.assignment.revoked_at = timezone.now()
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.change()
 

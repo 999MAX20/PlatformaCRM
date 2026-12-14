@@ -5,6 +5,7 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.branches.models import Branch, BranchAccess
 from apps.businesses.models import Business, BusinessMember
 from apps.clients.models import Client
@@ -34,8 +35,8 @@ class AppointmentMedicalBasisTests(TestCase):
 
     def test_future_booking_gives_immediate_basis_without_24_hour_cutoff(self):
         result = self.basis()
-        self.assertEqual((result.patient_id, result.appointment_id, result.branch_id, result.assignment_id),
-                         (self.patient.pk, self.appointment.pk, self.first.pk, self.assignment.pk))
+        self.assertEqual((result.patient_id, result.appointment_id, result.branch_id, result.member_id),
+                         (self.patient.pk, self.appointment.pk, self.first.pk, self.member.pk))
         self.assertFalse(hasattr(result, "demographics"))
 
     def test_current_and_rescheduled_booking_use_current_crm_status_contract(self):
@@ -55,6 +56,7 @@ class AppointmentMedicalBasisTests(TestCase):
         self.assertEqual(context["active_record"]["id"], record.pk)
         self.assertEqual(context["active_record"]["number"], "QA-RECORD")
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             read_appointment_clinical_context(actor=self.doctor, business_id=self.business.pk,
                                               appointment_id=self.appointment.pk)
@@ -99,12 +101,14 @@ class AppointmentMedicalBasisTests(TestCase):
             self.basis()
         BusinessMember.objects.filter(pk=self.member.pk).update(is_active=True)
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.basis()
 
     def test_assistant_reception_and_owner_cannot_use_doctor_basis(self):
         for kind in ("assistant", "reception"):
             MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(kind=kind)
+            import_employee_fixtures()
             with self.subTest(kind=kind), self.assertRaises(PermissionDenied):
                 self.basis()
         with self.assertRaises(PermissionDenied):
@@ -112,9 +116,11 @@ class AppointmentMedicalBasisTests(TestCase):
 
     def test_medical_and_crm_branch_revocations_are_observed(self):
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.basis()
         self.assignment.branches.add(self.first)
+        import_employee_fixtures()
         BranchAccess.objects.filter(pk=self.crm_grant.pk).update(all_branches=False)
         with self.assertRaises(PermissionDenied):
             self.basis()

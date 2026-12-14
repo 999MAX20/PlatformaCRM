@@ -1,13 +1,14 @@
 import csv
 from datetime import datetime, time, timedelta
 from decimal import Decimal
-from io import StringIO
+from io import BytesIO, StringIO
 from unittest.mock import patch
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from django.test import TestCase, override_settings
 from django.utils import timezone
+from pypdf import PdfReader
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
@@ -93,6 +94,8 @@ class VisitCalculationTests(TestCase):
         self.assertEqual(draft.status_code, 200, draft.data)
         self.assertEqual(draft.data["state"], "pending")
         self.assertEqual(draft.data["excluded"], 1)
+        print_path = "/api/client-payments/preliminary-receipt/"
+        self.assertEqual(self.client.get(print_path, self.params).status_code, 404)
         payload = self.payload | {"amounts": [
             {"procedure_id": row["procedure_id"], "amount": amount}
             for row, amount in zip(draft.data["lines"], ("60000.00", "40000.00"), strict=True)
@@ -119,6 +122,13 @@ class VisitCalculationTests(TestCase):
         self.assertEqual((charge.calculation_id, charge.kind, charge.amount),
                          (calculation.pk, FinancialEvent.Kinds.CHARGE, Decimal("100000.00")))
         self.assertEqual(charge.branch_id, self.appointment.branch_id)
+        self.assertFalse(Payment.objects.exists())
+        preliminary = self.client.get(print_path, self.params)
+        self.assertEqual(preliminary.status_code, 200, getattr(preliminary, "data", None))
+        printable = PdfReader(BytesIO(preliminary.content)).pages[0].extract_text()
+        self.assertIn("100 000.00 KZT", printable)
+        self.assertNotIn("Клиническое описание", printable)
+        self.assertEqual(FinancialEvent.objects.count(), 1)
         self.assertFalse(Payment.objects.exists())
         report = self.client.get("/api/analytics/reports/cashflow/", {
             "business": self.business.pk, "branch": self.appointment.branch_id,

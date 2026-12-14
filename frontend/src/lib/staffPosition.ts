@@ -1,6 +1,6 @@
 import type { BusinessMembershipSummary, TeamMember } from "../types";
 
-export const staffPositions = ["administrator", "doctor", "assistant"] as const;
+export const staffPositions = ["administrator", "doctor", "assistant", "accountant"] as const;
 
 export function memberPosition(member?: Pick<TeamMember, "staff_position" | "suggested_staff_position">) {
   return member?.staff_position || member?.suggested_staff_position || "";

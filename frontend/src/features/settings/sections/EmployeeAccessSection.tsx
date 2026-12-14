@@ -17,6 +17,7 @@ import { getPermissionScope } from "../../../lib/permissions";
 import { memberPosition, staffPositions } from "../../../lib/staffPosition";
 import type { BranchAccessSelection, Business, BusinessInvitation, Id, StaffPosition, TeamMember } from "../../../types";
 import type { ColleagueGrant } from "../../../types/identity";
+import { ReceptionDutyAction } from "../../medical/ReceptionDutyForm";
 import { useAuth } from "../../auth/AuthProvider";
 import { IndividualAccessSummary, IndividualPermissions } from "../components/IndividualPermissions";
 import { SettingsSection } from "../components/SettingsLayout";
@@ -24,6 +25,7 @@ import { SettingsQueryState } from "../components/SettingsQueryState";
 import { TeamAccessControl } from "../components/TeamAccessControl";
 import { BranchAccessFields } from "../components/TeamBranchAccess";
 import { EmployeeAccessTable } from "../components/EmployeeAccessTable";
+import { maySelectColleagueCharts, withoutColleagueCharts } from "../components/dentalAccessDraft";
 import { ColleagueGrantFields } from "../components/ColleagueGrantFields";
 import type { SettingsModel } from "../useSettingsModel";
 
@@ -41,6 +43,13 @@ function EmployeeList({ model, business }: { model: SettingsModel; business: Bus
   const confirm = useActionConfirm();
   const [memberId, setMemberId] = useState<Id | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [tableDraft, setTableDraft] = useState({ dirty: false, pending: false });
+  const [dutyDraft, setDutyDraft] = useState({ dirty: false, pending: false });
+  const { setEmployeeDraftState } = model;
+  useEffect(() => {
+    setEmployeeDraftState({ dirty: tableDraft.dirty || dutyDraft.dirty, pending: tableDraft.pending || dutyDraft.pending });
+  }, [tableDraft, dutyDraft, setEmployeeDraftState]);
+  useEffect(() => () => setEmployeeDraftState({ dirty: false, pending: false }), [setEmployeeDraftState]);
   const [params, setParams] = useSearchParams();
   const [inviting, setInviting] = useState(canManageTeam && ["invite", "invite-access"].includes(params.get("team") || ""));
   useEffect(() => {
@@ -90,6 +99,7 @@ function EmployeeList({ model, business }: { model: SettingsModel; business: Bus
 
   return <SettingsSection id={section} active={section} title={t("settings.redesign.employees")} actions={canManageTeam &&
     <div className="flex flex-wrap items-center gap-2">
+      {dental && isOwner && <ReceptionDutyAction businessId={business.id} onDraft={setDutyDraft} />}
       <Button id="invite-history-trigger" type="button" variant="secondary" onClick={() => setHistoryOpen(true)}>
         <History size={16} aria-hidden="true" />{t("settings.table.inviteHistory")}
       </Button>
@@ -101,7 +111,7 @@ function EmployeeList({ model, business }: { model: SettingsModel; business: Bus
       <SettingsQueryState queries={[members]} />
       {dental && members.isSuccess && <EmployeeAccessTable business={business} members={members.data}
         canGrant={isOwner} inviting={inviting} closeInvite={closeInvite} openMember={setMemberId}
-        onDraftState={model.setEmployeeDraftState} />}
+        onDraftState={setTableDraft} />}
       {!dental && members.isSuccess && <ul className="divide-y divide-platforma-border rounded-control border border-platforma-border">
         {members.data.map(row => {
           const owner = String(row.user.id) === String(business.owner);
@@ -187,15 +197,20 @@ function PersonAccessDialog({ business, member, employees = [], canManage, canGr
   const [changes, setChanges] = useState<AccessCell[]>([]);
   const [colleagueAccess, setColleagueAccess] = useState<ColleagueGrant[] | undefined>();
   const [position, setPosition] = useState<StaffPosition | "">(memberPosition(member));
+  const [useEmployeeBranches, setUseEmployeeBranches] = useState(false);
   const positionChanged = matrixDetails && position !== memberPosition(member);
   const [revision] = useState(member?.updated_at);
   const [baseline] = useState(member?.access_cells || []);
   const catalog = useQuery({ queryKey: ["team-permission-catalog"], queryFn: teamApi.catalog, enabled: editing && !matrixDetails, staleTime: 300_000 });
   const branchQuery = useQuery({ queryKey: ["branches", business.id], queryFn: () => branchesApi.listAll({ business: business.id }),
-    enabled: !member && canGrant });
+    enabled: (!member || Boolean(member.clinical_branch_ids)) && canGrant });
   const assignableBranches = branchQuery.data?.filter(branch => branch.is_active && !branch.archived_at) || [];
   const cells = [...baseline.filter(cell => !changes.some(change => sameAction(cell, change))), ...changes];
-  const dirty = changes.length > 0 || positionChanged || colleagueAccess !== undefined || !member && Boolean(email || name || phone || telegram || delivery !== "email" ||
+  const colleagues = colleagueAccess ?? member?.colleague_access ?? [];
+  const visibleColleagues = positionChanged ? withoutColleagueCharts(colleagues) : colleagues;
+  const allowCharts = !positionChanged && user?.capabilities?.[String(business.id)]?.modules.medical_records === true
+    && maySelectColleagueCharts(position, cells);
+  const dirty = changes.length > 0 || useEmployeeBranches || positionChanged || colleagueAccess !== undefined || !member && Boolean(email || name || phone || telegram || delivery !== "email" ||
     branches.all_branches || branches.branch_ids.length);
   const canOpenPayroll = canGrant && business.currency === "KZT" &&
     getPermissionScope(user, business.id, "payments", "manage") === "business";
@@ -208,7 +223,9 @@ function PersonAccessDialog({ business, member, employees = [], canManage, canGr
   const save = useMutation({
     mutationFn: async () => member && revision
       ? teamApi.updateIndividualAccess({ id: member.id, updatedAt: revision, cells: changes,
-        position: positionChanged ? position : undefined, colleagueAccess })
+        position: positionChanged ? position : undefined,
+        colleagueAccess: position === "accountant" || colleagueAccess === undefined ? undefined : visibleColleagues,
+        useEmployeeBranches: position !== "accountant" && useEmployeeBranches || undefined })
       : teamApi.createInvitation({ business: business.id, full_name: name.trim(), email: email.trim(), phone, telegram,
         delivery_channel: delivery, access_cells: cells, branch_access: canGrant ? branches : undefined }),
     onSuccess: async () => {
@@ -238,7 +255,7 @@ function PersonAccessDialog({ business, member, employees = [], canManage, canGr
     footer={<div className="flex flex-wrap justify-end gap-2">
       <Button type="button" variant="secondary" disabled={save.isPending} onClick={() => void dismiss()}>{t("common.close")}</Button>
       {(!member || editing) && <Button type="submit" form="save-direct-access" disabled={!ready || Boolean(member && !dirty)}
-        isLoading={save.isPending}>{t(member ? "common.save" : "settings.direct.issue")}</Button>}
+        isLoading={save.isPending}>{t(member ? (matrixDetails ? "settings.dentalAccess.savePermissions" : "common.save") : "settings.direct.issue")}</Button>}
     </div>}>
     <DraftGuard dirty={dirty} pending={save.isPending} />
     <form id="save-direct-access" className="space-y-4" onSubmit={event => {
@@ -266,12 +283,26 @@ function PersonAccessDialog({ business, member, employees = [], canManage, canGr
         options={[...(member?.suggested_staff_position ? [] : [{ value: "", label: t("settings.table.unclassified") }]),
           ...staffPositions.map(value => ({ value, label: t(`settings.table.position.${value}`) }))]}
         onChange={event => setPosition(event.target.value as typeof position)} />}
+      {positionChanged && <p role="status" className="text-sm text-platforma-subtle">
+        {t(position === "accountant" ? "settings.table.changeToAccountant" : "settings.table.changePosition")}
+      </p>}
+      {matrixDetails && editing && member?.clinical_branch_ids && position !== "accountant" &&
+        <fieldset className="space-y-2 text-sm" disabled={save.isPending}>
+          <legend className="font-semibold">{t("settings.table.importedArea")}</legend>
+          <p>{assignableBranches.filter(branch => member.clinical_branch_ids?.includes(Number(branch.id)))
+            .map(branch => branch.name).join(", ") || t("settings.table.noClinicalBranches")}</p>
+          <label className="flex min-h-10 items-center gap-2">
+            <input className="platforma-focus-ring size-4 shrink-0 accent-brand-700" type="checkbox"
+              checked={useEmployeeBranches} onChange={event => setUseEmployeeBranches(event.target.checked)} />
+            {t("settings.table.useEmployeeBranches")}
+          </label>
+        </fieldset>}
       {matrixDetails && !editing && <p className="text-sm text-platforma-subtle">
         {t(position ? `settings.table.position.${position}` : "settings.table.unclassified")}
       </p>}
-      {matrixDetails && editing && <fieldset disabled={save.isPending}>
+      {matrixDetails && editing && position !== "accountant" && <fieldset disabled={save.isPending}>
         <ColleagueGrantFields employees={employees} recipient={member?.id}
-          value={colleagueAccess ?? member?.colleague_access ?? []} onChange={setColleagueAccess} />
+          directorId={business.owner} allowCharts={allowCharts} value={visibleColleagues} onChange={setColleagueAccess} />
       </fieldset>}
       {!matrixDetails && editing && <SettingsQueryState queries={[catalog]} />}
       {!matrixDetails && editing && catalog.data && <fieldset disabled={save.isPending}><IndividualPermissions catalog={catalog.data} cells={cells} onChange={update} /></fieldset>}

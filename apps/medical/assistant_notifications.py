@@ -27,12 +27,12 @@ def notify_assistant_invitation(item):
 @transaction.atomic
 def _notify_assistant_invitation(item):
     item = AppointmentAssistant.objects.select_for_update().select_related(
-        "business", "assignment__member__user").get(pk=item.pk)
+        "business", "assistant__user").get(pk=item.pk)
     if item.invitation_notification_id:
         return item.invitation_notification
     if item.state != "pending":
         return None
-    recipient = item.assignment.member.user
+    recipient = item.assistant.user
     if not filter_notification_recipients(business=item.business, users=[recipient],
             category=Notification.Categories.PARTICIPATION, priority=Notification.Priorities.NORMAL):
         return None
@@ -63,10 +63,10 @@ class AssistantNotificationSource:
             return claimed, set()
         branches = accessible_branches(actor, business).filter(is_active=True, archived_at__isnull=True)
         if not role.all_branches:
-            branches = branches.filter(medical_assignments__pk=role.assignment_id)
+            branches = branches.filter(pk__in=role.branch_ids)
         items = items.filter(business=business, patient__business=business,
-            patient__client__business=business, assignment_id=role.assignment_id,
-            assignment__member__business=business, assignment__member__user=actor,
+            patient__client__business=business, assistant_id=role.member_id,
+            assistant__business=business, assistant__user=actor,
             branch__business=business, branch_id__in=branches.values("pk"),
             invitation_notification__business=business, invitation_notification__recipient=actor,
             invitation_notification__channel="system", invitation_notification__kind="work",

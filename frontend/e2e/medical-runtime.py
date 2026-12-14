@@ -15,6 +15,7 @@ correction_fixture = os.environ.get("E2E_IDENTITY_CORRECTION") == "1"
 configure_browser_runtime()
 import django
 django.setup()
+from apps.medical.employee_test_data import import_employee_fixtures
 from django.conf import settings
 from django.core.management import call_command
 
@@ -55,12 +56,14 @@ if not Business.objects.filter(slug="patient-creation").exists():
     PatientCreationTests.setUpTestData.__func__(fixture)
     fixture.reception.set_password(os.environ["E2E_PASSWORD"])
     fixture.reception.save(update_fields=["password"])
-    fixture.member.role = "admin"
-    fixture.member.save(update_fields=["role"])
+    fixture.member.refresh_from_db()
+    fixture.member.crm_access.update(clients=dict.fromkeys(("view", "create", "update"), "business"))
+    fixture.member.save(update_fields=["crm_access"])
     for module in PROFILE_MODULES:
         BusinessCapability.objects.update_or_create(business=fixture.business, module_key=module, defaults={"is_enabled": True})
     for action in ("view", "update", "approve"):
         RolePermission.objects.create(business_role=fixture.assignment.business_role, resource="medical_patients", action=action, scope="business")
+    import_employee_fixtures()
     for locale in ("ru", "kk", "en"):
         for width in ("desktop", "mobile"):
             Client.objects.create(business=fixture.business, full_name=f"Synthetic {locale} {width}")
@@ -80,6 +83,7 @@ if len(sys.argv) > 1 and sys.argv[1] in ("revoke", "restore-search"):
     from django.utils import timezone
     assignment.revoked_at = timezone.now() if sys.argv[1] == "revoke" else None
     assignment.save(update_fields=["revoked_at"])
+    import_employee_fixtures()
     sys.exit(0)
 if len(sys.argv) > 1 and sys.argv[1] == "setup-boundaries":
     from apps.branches.models import Branch, BranchAccess
@@ -88,6 +92,7 @@ if len(sys.argv) > 1 and sys.argv[1] == "setup-boundaries":
     second, _ = Branch.objects.get_or_create(business=business, name="Second synthetic branch")
     assignment.branches.add(second)
     BranchAccess.objects.get(member=assignment.member).branches.add(second)
+    import_employee_fixtures()
     Client.objects.filter(pk=2, business=business).update(full_name="Synthetic long name " * 10)
     sys.exit(0)
 settings.MEDICAL_IDENTITY_VERIFICATION_POLICIES = {str(business.pk): {
@@ -116,13 +121,16 @@ if correction_fixture:
         defaults={"email": "identity-review-head@example.test", "full_name": "Synthetic identity reviewer"})
     if created:
         head.set_password(os.environ["E2E_PASSWORD"]); head.save(update_fields=["password"])
-        member = BusinessMember.objects.create(business=business, user=head, role="admin")
+        # The reviewer enters through the CRM patient page, independently of reception privileges.
+        member = BusinessMember.objects.create(business=business, user=head, role="admin",
+            crm_access={"clients": {"view": "business"}})
         BranchAccess.objects.create(member=member, all_branches=True)
         role = BusinessRole.objects.create(business=business, name="Synthetic identity reviewer")
         MedicalRoleAssignment.objects.create(member=member, business_role=role, kind="head",
                                              all_branches=True, granted_by=business.owner)
         for action in ("view", "approve"):
             RolePermission.objects.create(business_role=role, resource="medical_patients", action=action, scope="business")
+    import_employee_fixtures()
     branch = assignment.branches.first()
     for locale in ("ru", "kk", "en"):
         for width in (1440, 390):

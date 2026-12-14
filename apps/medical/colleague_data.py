@@ -104,7 +104,7 @@ def read_colleague_data(actor, *, business_id, member_id=None, section=None, enc
         if context is None:
             raise PermissionDenied()
         if not context.all_branches:
-            branches = branches.filter(medical_assignments__pk=context.assignment_id)
+            branches = branches.filter(pk__in=context.branch_ids)
     appointments = _appointments(business, doctor, branches)
 
     if section == "appointments":

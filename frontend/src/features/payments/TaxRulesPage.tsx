@@ -1,10 +1,9 @@
+import { FinanceScreen, FinanceSearch, Records } from "../analytics/finance/FinancePanels";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router";
 import { taxApplicability, taxKinds, taxRulesApi, type TaxKind, type TaxRuleDraft, type TaxTerms } from "../../api/taxRules";
-import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
-import { Surface } from "../../components/ui/Card";
 import { isCalendarDate } from "../../components/ui/DateRangePicker";
 import { Input } from "../../components/ui/Input";
 import { Modal } from "../../components/ui/Modal";
@@ -23,14 +22,8 @@ import { FormShell } from "../management/FormShell";
 const linkStyle = "platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4";
 
 export default function TaxRulesPage() {
-  const { t } = useI18n();
   const { user } = useAuth();
   const { business, error, isLoading } = useActiveBusiness();
-  const { setPageHeader } = usePageHeader();
-  useEffect(() => {
-    setPageHeader({ title: t("taxRules.title") });
-    return () => setPageHeader(null);
-  }, [setPageHeader, t]);
   if (isLoading) return <LoadingState scope="page" />;
   if (error) return <ErrorState error={error} />;
   if (!business || !user) return null;
@@ -38,7 +31,8 @@ export default function TaxRulesPage() {
 }
 
 function TaxRulesWorkspace({ business, user }: { business: Business; user: Id }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const [search, setSearch] = useState("");
   const [kind, setKind] = useState<TaxKind>();
   const [cursors, setCursors] = useState<(number | undefined)[]>([undefined]);
   const [editing, setEditing] = useState<TaxRuleDraft | "new">();
@@ -47,33 +41,42 @@ function TaxRulesWorkspace({ business, user }: { business: Business; user: Id })
   const query = useQuery({ queryKey: ["tax-rule-drafts", business.id, user, kind, cursors.at(-1)],
     queryFn: ({ signal }) => taxRulesApi.list(business.id, kind, cursors.at(-1), signal), retry: false, gcTime: 0 });
   const data = query.isSuccess ? query.data : undefined;
-  return <section className="min-w-0 space-y-4">
-    <h1 className="text-xl font-semibold lg:sr-only">{t("taxRules.title")}</h1>
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <Link to="/app/settings#finance-capabilities" className={linkStyle}>{t("settings.section.finance-capabilities")}</Link>
+  const entries = data?.state === "ready" ? data.items.filter(row => (row.name + " " + row.basis)
+    .toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())) : [];
+  return <FinanceScreen title={t("taxRules.title")} busy={query.isFetching} actions={<>
       {data?.state === "ready" && <Button onClick={() => setEditing("new")}>{t("taxRules.add")}</Button>}
-    </div>
+  </>}>
     {query.isPending && <LoadingState />}
     {query.error && <ErrorState error={query.error} onReadRetry={() => query.refetch()} />}
     {data && <>
-      <p className="break-words text-sm text-platforma-subtle">{data.organization} · {data.currency}</p>
+      <div className="fin-info"><p>{data.organization} · {data.currency} · {t("taxRules.scope")}</p>
+      <Link to="/app/settings#finance-capabilities" className={linkStyle}>{t("settings.section.finance-capabilities")}</Link>
+      </div>
       {data.state === "setup_required" ? <StatusNotice tone="info" title={t("taxRules.setup")} /> : <>
-        <p className="text-sm text-platforma-subtle">{t("taxRules.scope")}</p>
+        <section className="fin-group">
+          <div className="fin-bar"><h2>{t("fin.drafts")}</h2><div className="fin-tools">
+            <FinanceSearch label={t("fin.pageFind")} value={search} onChange={setSearch} />
         <div className="max-w-sm"><Select label={t("taxRules.kind")} value={kind ?? ""}
           options={[{ value: "", label: t("common.all") }, ...taxKinds.map(value => ({ value, label: t(`taxRules.kind.${value}`) }))]}
           onChange={event => { setKind(taxKinds.find(value => value === event.target.value)); setCursors([undefined]); }} /></div>
-        {data.items.length === 0 ? <EmptyState title={t("taxRules.empty")} /> : <ul className="space-y-2">
-          {data.items.map(draft => <li key={draft.rule}><Surface padding="md" className="space-y-2">
-            <h2 className="break-words font-semibold">{draft.name}</h2>
-            <TermsSummary draft={draft} timeZone={business.timezone} />
-            <div className="flex flex-wrap gap-2">
+          </div></div>
+          {!entries.length ? <EmptyState title={t(search.trim() ? "common.noResults" : "taxRules.empty")} /> :
+            <Records label={t("taxRules.title")} rows={entries} rowKey={row => row.rule} columns={[
+              { title: t("taxRules.kind"), cell: row => <div><strong>{row.name}</strong>
+                <p className="fin-caption-line">{t(`taxRules.kind.${row.tax_kind}`)} · {t(`taxRules.${row.applicability}`)}</p></div> },
+              { title: t("kpiRules.starts"), cell: row => formatDate(row.starts_on, "UTC", language) },
+              { title: t("fin.conditions"), cell: draft => <details><summary className="fin-ctrl">{draft.basis}</summary>
+                <TermsSummary draft={draft} timeZone={business.timezone} /></details> },
+              { title: t("fin.version"), cell: row => <button className="fin-ctrl" onClick={() => setHistory(row)}>
+                {t("taxRules.version", { number: row.revision })}</button> },
+              { title: t("fin.actions"), width: "26%", cell: draft => <div className="fin-tools">
               <Button variant="secondary" onClick={() => setEditing(draft)}>{t("taxRules.revise")}</Button>
               <Button variant="ghost" onClick={() => setHistory(draft)}>{t("bankTariff.history")}</Button>
               {draft.tax_kind === "vat" && <Button variant="ghost" onClick={() => setExample(draft)}>{t("taxRules.vatExample")}</Button>}
-            </div>
-          </Surface></li>)}
-        </ul>}
+              </div> },
+            ]} />}
         <PageButtons cursors={cursors} update={setCursors} next={data.next} />
+        </section>
       </>}
     </>}
     {editing && <TaxRuleEditor business={business} current={editing === "new" ? undefined : editing} close={() => setEditing(undefined)}
@@ -82,7 +85,7 @@ function TaxRulesWorkspace({ business, user }: { business: Business; user: Id })
       onExample={setExample} key={history.rule} />}
     {example && <VATRuleExample business={business} draft={example} close={() => setExample(undefined)}
       key={`${example.rule}:${example.revision}`} />}
-  </section>;
+  </FinanceScreen>;
 }
 
 function TermsSummary({ draft, timeZone }: { draft: TaxRuleDraft; timeZone: string }) {
@@ -145,7 +148,7 @@ function VATRuleExample({ business, draft, close }: { business: Business; draft:
         <TermsSummary draft={example.data?.draft ?? draft} timeZone={business.timezone} />
       </div>
       <p className="text-sm text-platforma-subtle">{t("taxRules.vatExampleHint")}</p>
-      <form className="space-y-3" onSubmit={event => {
+      <form className="fin-editor space-y-3" onSubmit={event => {
         event.preventDefault();
         if (!example.isPending) example.mutate(price.replace(",", "."));
       }}>

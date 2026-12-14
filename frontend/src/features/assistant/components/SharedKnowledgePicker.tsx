@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { businessKnowledgeApi, setAgentKnowledgeConnection } from "../../../api/ai";
 import { Button } from "../../../components/ui/Button";
 import { Modal } from "../../../components/ui/Modal";
@@ -14,6 +14,7 @@ export function SharedKnowledgePicker({ open, onClose, businessId, agentId, conn
   const queryClient = useQueryClient();
   const [approved, setApproved] = useState<Record<string, boolean>>({});
   const [reading, setReading] = useState<Id | null>(null);
+  const materials = useRef<HTMLDivElement>(null);
   const id = useId();
   const shared = useQuery({ queryKey: ["ai-shared-knowledge", businessId],
     queryFn: () => businessKnowledgeApi.listAll({ business: businessId }), enabled: open });
@@ -23,8 +24,13 @@ export function SharedKnowledgePicker({ open, onClose, businessId, agentId, conn
       queryClient.invalidateQueries({ queryKey: ["bots"] }),
     ]); } });
   const items = (shared.data || []).filter(item => item.business === businessId && item.bot === null && !connectedIds.includes(item.id));
+  useEffect(() => {
+    if (!connect.isSuccess) return;
+    // The selected row disappears on success. Keep keyboard navigation inside the dialog.
+    materials.current?.querySelector<HTMLElement>('button:not(:disabled), [role="status"]')?.focus();
+  }, [connect.isSuccess]);
   return <Modal title={t("aiAgents.knowledge.connectShared")} open={open} onClose={() => { if (!connect.isPending) onClose(); }}>
-    <div className="space-y-3">
+    <div ref={materials} aria-busy={connect.isPending} className="space-y-3">
       <p className="text-sm leading-6 text-platforma-subtle">{t("aiAgents.knowledge.sharedExplanation")}</p>
       <p className="text-sm leading-6 text-platforma-subtle">{t("aiAgents.knowledge.textOnly")}</p>
       {shared.isLoading ? <LoadingState /> : shared.error ? <ErrorState error={shared.error}
@@ -46,7 +52,7 @@ export function SharedKnowledgePicker({ open, onClose, businessId, agentId, conn
           </div>
           <Button type="button" variant="secondary" disabled={connect.isPending || (customerAgent && !item.customer_visible && !approved[item.id])} isLoading={connect.isPending && connect.variables === item.id}
             onClick={() => connect.mutate(item.id)}>{t("aiAgents.knowledge.connect")}</Button>
-        </article>) : <p role="status" className="text-sm text-platforma-subtle">{t("aiAgents.knowledge.noShared")}</p>}
+        </article>) : <p role="status" tabIndex={-1} className="text-sm text-platforma-subtle">{t("aiAgents.knowledge.noShared")}</p>}
       {connect.error && <ErrorState error={connect.error} />}
     </div>
   </Modal>;

@@ -11,13 +11,13 @@ from apps.bots.models import BotMessage
 from apps.bots.runtime_configuration import agent_runtime_fingerprint
 from apps.bots import tests_automatic_booking as booking_fixtures
 from apps.branches.tests_legacy_fixtures import ensure_legacy_initial_location
-from apps.businesses.models import BusinessCapability, BusinessMember, BusinessRole, RolePermission
+from apps.businesses.models import BusinessCapability, BusinessMember
 from apps.clients.models import Client
 from apps.conversations.auto_pipeline import maybe_run_auto_pipeline
 from apps.conversations.booking import store_offered_slots
 from apps.integrations.whatsapp import _save_parsed_inbound_message
 from apps.medical.identity_crypto import decrypt_medical_value
-from apps.medical.models import MedicalRoleAssignment, PatientProfile
+from apps.medical.models import PatientProfile
 from apps.medical.tests_patient_services import key
 from apps.scheduling.models import Appointment, WorkingHours
 
@@ -53,10 +53,6 @@ class BookingContactTests(TestCase):
         for module in ("medical_records", "appointments", "clients", "inbox", "ai"):
             BusinessCapability.objects.update_or_create(business=self.business, module_key=module, defaults={"is_enabled": True})
         member, _ = BusinessMember.objects.get_or_create(business=self.business, user=self.business.owner, defaults={"role": "owner"})
-        role = BusinessRole.objects.create(business=self.business, name="Test medical reception")
-        RolePermission.objects.create(business_role=role, resource="medical_patients", action="create", scope="business")
-        MedicalRoleAssignment.objects.create(member=member, business_role=role, kind="reception", all_branches=True,
-            granted_by=User.objects.create_user(username="test-medical-grant"))
         self.conversation.refresh_from_db()
         store_offered_slots(conversation=self.conversation, scheduling_context={"next_available_slots": [self.slot]},
                             runtime_fingerprint=agent_runtime_fingerprint(self.conversation), offer_message_id=self.offer.pk)

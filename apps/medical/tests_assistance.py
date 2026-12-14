@@ -3,6 +3,7 @@ from django.test import TestCase,override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied,NotFound,ValidationError
 from rest_framework.test import APIClient
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.ai_core.providers.base import AIProviderResponse,AIProviderError
 from apps.core.domain_errors import InvalidTransition
 from . import tests_encounter_services as fixtures
@@ -57,6 +58,7 @@ class MedicalAssistanceTests(TestCase):
     def test_revoke_during_provider_drops_response(self):
         def revoke(*args,**kwargs):
             self.assignment.revoked_at=timezone.now();self.assignment.save(update_fields=["revoked_at"])
+            import_employee_fixtures()
             return AIProviderResponse(output_text=self.args["text"],model="synthetic",provider="openai")
         self.provider.generate_text.side_effect=revoke
         with self.assertRaises(PermissionDenied):suggest_format(**self.args)

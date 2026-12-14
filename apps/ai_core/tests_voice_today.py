@@ -13,7 +13,7 @@ from apps.ai_core.ai_client import AIClientError
 from apps.ai_core.conversation_access import create_voice_conversation
 from apps.ai_core.conversation_router import parse_route
 from apps.ai_core.conversation_state import start_turn
-from apps.ai_core.schedule_answer import today_schedule_answer
+from apps.ai_core.schedule_answer import schedule_page, today_schedule_answer
 from apps.ai_core.services import process_ai_job
 from apps.ai_core.tests_conversation_execution import output
 from apps.branches.models import Branch
@@ -73,7 +73,12 @@ class TodayScheduleTests(TestCase):
         response = self.api.get("/api/appointments/", params)
         self.assertEqual(response.status_code, 200, response.data)
         rows = response.data["results"] if isinstance(response.data, dict) else response.data
-        return {row["id"] for row in rows}
+        ids = {row["id"] for row in rows}
+        while isinstance(response.data, dict) and response.data.get("next"):
+            response = self.api.get(response.data["next"])
+            self.assertEqual(response.status_code, 200, response.data)
+            ids.update(row["id"] for row in response.data["results"])
+        return ids
 
     def ids(self, answer):
         return {row["id"] for row in answer["references"]}
@@ -91,10 +96,39 @@ class TodayScheduleTests(TestCase):
         self.assertEqual(self.ids(answer), self.calendar_ids())
         self.assertEqual(len(answer["references"]), 16)
         self.assertIn(overnight.pk, self.ids(answer))
-        self.assertIn("27.11.2026 (Asia/Qyzylorda)", answer["response"])
-        self.assertIn("23:00 26.11.2026–00:10 27.11.2026", answer["response"])
-        self.assertIn("Отменена", answer["response"])
-        self.assertIn("Всего: 16. Показано: 16.", answer["response"])
+        self.assertIn("27.11.2026 · 16", answer["response"])
+        self.assertNotIn("Asia/", answer["response"])
+        self.assertNotIn("#", answer["response"])
+        rows = self.page(answer)["rows"]
+        first = next(r for r in rows if r["id"] == overnight.pk)
+        self.assertEqual(first["start"][:16], "2026-11-26T23:00")
+        self.assertEqual(first["end"][:16], "2026-11-27T00:10")
+        self.assertIn("cancelled", {r["status"] for r in rows})
+
+    def page(self, answer, offset=0):
+        turn = SimpleNamespace(conversation=self.thread, context_json=answer["context"])
+        with bind_thread(self.thread):
+            return schedule_page(turn, self.thread.owner, offset)
+
+    def test_pages_match_the_calendar_without_duplicate_or_stale_rows(self):
+        expected = []
+        for count in (0, 1, 3, 5, 6, 15, 100, 101):
+            with self.subTest(count=count):
+                while len(expected) < count:
+                    expected.append(self.appointment().pk)
+                answer = self.answer()
+                page = self.page(answer)
+                self.assertEqual(page["count"], count)
+                self.assertEqual(page["next_offset"], 100 if count > 100 else None)
+                ids = [row["id"] for row in page["rows"]]
+                if page["next_offset"]:
+                    last = self.page(answer, page["next_offset"])
+                    self.assertIsNone(last["next_offset"])
+                    ids.extend(row["id"] for row in last["rows"])
+                self.assertEqual(ids, expected)
+                self.assertEqual(set(ids), self.calendar_ids())
+        self.appointment(hour=8)
+        self.assertEqual(self.page(answer, 100), {"changed": True})
 
     def test_selected_branch_matches_calendar_and_foreign_branch_denied(self):
         own = self.appointment()
@@ -117,7 +151,8 @@ class TodayScheduleTests(TestCase):
         answer = self.answer()
         self.assertEqual(len(answer["references"]), 4)
         self.assertEqual(self.ids(answer), self.calendar_ids())
-        self.assertIn("01.11.2026 (America/New_York)", answer["response"])
+        self.assertIn("01.11.2026", answer["response"])
+        self.assertEqual(answer["context"]["schedule"]["timezone"], "America/New_York")
 
     def test_other_business_records_do_not_enter_result(self):
         own = self.appointment()
@@ -153,6 +188,7 @@ class TodayScheduleTests(TestCase):
         self.assertEqual(self.ids(answer), {own.pk})
         self.assertEqual(self.ids(answer), self.calendar_ids())
         self.assertNotIn(self.client.full_name, json.dumps(answer, ensure_ascii=False))
+        self.assertIsNone(self.page(answer)["rows"][0]["patient"])
 
     def test_denied_source_is_not_reported_as_empty_day(self):
         self.limited_actor(allowed=False)
@@ -180,7 +216,7 @@ class TodayScheduleTests(TestCase):
         self.assertEqual(len(answer["references"]), 2)
         self.assertIn("Остальные записи", answer["response"])
 
-    def test_voice_text_turn_uses_one_router_and_no_mutation(self):
+    def test_voice_text_turn_uses_local_day_and_no_mutation(self):
         own = self.appointment()
         before = list(Appointment.objects.values())
         turn, job = start_turn(conversation_id=self.thread.pk, user=self.owner,
@@ -190,15 +226,16 @@ class TodayScheduleTests(TestCase):
             process_ai_job(job.pk)
         turn.refresh_from_db()
         self.assertEqual(turn.status, "completed", turn.error_code)
-        self.assertIn(f"#{own.pk}", turn.response)
+        self.assertNotIn(f"#{own.pk}", turn.response)
+        self.assertEqual(self.page({"context": turn.context_json})["rows"][0]["id"], own.pk)
         self.assertFalse(turn.tool_calls.exists())
-        provider.assert_called_once()
+        provider.assert_not_called()
         self.assertEqual(list(Appointment.objects.values()), before)
 
     def test_router_failure_is_not_a_free_day_claim(self):
         self.appointment()
         turn, job = start_turn(conversation_id=self.thread.pk, user=self.owner,
-            message="Что у меня сегодня?", idempotency_key="failure", context={"execution": "direct"})
+            message="Сориентируй меня по делам на сегодня", idempotency_key="failure", context={"execution": "direct"})
         with patch("apps.ai_core.services.generate_text", side_effect=AIClientError(code="provider_unavailable")):
             process_ai_job(job.pk)
         turn.refresh_from_db()

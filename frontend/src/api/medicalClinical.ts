@@ -192,6 +192,7 @@ export function isAppointmentPatientProfileRequired(error: unknown) {
 export type AppointmentClinicalContext = {
   business_id: number;
   owner_read_only?: boolean;
+  director?: boolean;
   readiness?: "identity_required" | "record_required" | "ready" | "in_progress" | "completed";
   patient: {
     id: number;
@@ -208,9 +209,11 @@ export type AppointmentClinicalContext = {
     end_at: string;
   };
   active_record: ClinicalRecord | null;
+  /** Absent if manual entry is required or the user cannot open a chart. */
+  reserved_number?: string | null;
   encounter: { id: number; revision: number; state: EncounterState; version_id: number; started_at?: string } | null;
   sections?: { orders: boolean; files: boolean };
-  actions: { create_record: boolean; open_encounter: boolean; save_draft: boolean };
+  actions: { create_record: boolean; open_encounter: boolean; save_draft: boolean; complete: boolean };
 };
 export type EncounterSummary = {
   id: number;
@@ -259,7 +262,7 @@ export type EncounterVersion = EncounterVersionMetadata & {
   content: ClinicalContent;
   reason: string;
 };
-export type RecordOpenRequest = ClinicalReadScope & { number: string; expected_patient_revision: number };
+export type RecordOpenRequest = ClinicalReadScope & { number?: string; expected_patient_revision: number };
 export type RecordCommandResult = { id: number; patient_id: number; replayed: boolean };
 export type EncounterOpenRequest = ClinicalScope & {
   record_id: number;

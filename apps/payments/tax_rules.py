@@ -8,7 +8,8 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.analytics.tax_preview import tax_example
 from apps.businesses.access import get_membership, user_is_business_owner
-from apps.businesses.models import Business, BusinessMember
+from apps.businesses.dental_access import position_for
+from apps.businesses.models import Business, BusinessMember, StaffPosition
 from apps.core.audit import write_actor_audit_log
 from apps.core.domain_errors import InvalidTransition
 from apps.core.idempotency import CRMCommandResult
@@ -17,11 +18,19 @@ from apps.core.models import AuditLog
 from .tax_rule_models import TaxRule, TaxRuleDraft
 
 
+def _is_accountant(member, business):
+    if member is None:
+        return False
+    if business.business_type == Business.BusinessTypes.DENTISTRY:
+        return position_for(member) == StaffPosition.ACCOUNTANT
+    return member.role == BusinessMember.Roles.ACCOUNTANT
+
+
 def has_tax_rules_role(actor, business):
     if user_is_business_owner(actor, business):
         return True
     member = get_membership(actor, business)
-    return member is not None and member.role == BusinessMember.Roles.ACCOUNTANT
+    return _is_accountant(member, business)
 
 
 def tax_rules_available():
@@ -87,9 +96,9 @@ def _lock_editor(actor, business):
     if user_is_business_owner(actor, locked):
         return locked
     allowed = BusinessMember.objects.select_for_update().filter(
-        business=locked, user=actor, role=BusinessMember.Roles.ACCOUNTANT, is_active=True,
+        business=locked, user=actor, is_active=True,
     ).first()
-    if allowed is None:
+    if not _is_accountant(allowed, locked):
         raise PermissionDenied("Tax draft access is required.")
     return locked
 

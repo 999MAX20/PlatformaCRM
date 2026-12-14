@@ -104,6 +104,15 @@ def record_recognized_visit_event(calculation):
     ))
 
 
+def record_visit_price_reduction_event(correction, original):
+    return FinancialEvent.objects.create(**_snapshot(
+        original.business, branch=original.branch, currency=original.currency, occurred_at=correction.created_at,
+        kind=FinancialEvent.Kinds.VISIT_PRICE_REDUCTION, amount=correction.previous_total - correction.new_total,
+        visit_price_correction=correction, service_ended_at=original.service_ended_at,
+        actor_id=correction.actor_id, correlation_id=f"visit-price-correction:{correction.pk}",
+    ))
+
+
 def record_cash_expense_event(expense, *, actor, occurred_at):
     return FinancialEvent.objects.create(expense=expense, **_snapshot(
         expense.business, branch=expense.branch, currency=expense.currency, occurred_at=occurred_at,

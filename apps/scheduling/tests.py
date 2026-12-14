@@ -569,6 +569,7 @@ class CorePlatformTests(TestCase):
             business=self.business,
             user=manager,
             role=BusinessMember.Roles.MANAGER,
+            crm_access={"appointments": {"view": "business"}, "settings": {"view": "business"}},
         )
         api = APIClient()
         api.force_authenticate(manager)
@@ -1763,11 +1764,14 @@ class CorePlatformTests(TestCase):
             business=self.business,
             user=doctor,
             role=BusinessMember.Roles.DOCTOR,
+            # The job title alone no longer grants visibility or editing rights.
+            crm_access={"appointments": {"view": "business", "update": "own"}},
         )
         BusinessMember.objects.create(
             business=self.business,
             user=other_doctor,
             role=BusinessMember.Roles.DOCTOR,
+            crm_access={"appointments": {"view": "business", "update": "own"}},
         )
         client = Client.objects.create(business=self.business, full_name="Doctor Scope Patient")
         service = Service.objects.create(

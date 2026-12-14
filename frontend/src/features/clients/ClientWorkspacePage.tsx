@@ -71,17 +71,20 @@ export function ClientWorkspacePage() {
     refetchInterval: dental && section === "visits" && !capabilities?.modules?.medical_records ? dentalVisitRefreshInterval : false,
   });
   const nextAppointmentQuery = useQuery({
-    queryKey: ["appointments", "client-next", clientId, business?.id, user?.id],
+    queryKey: ["appointments", "client-next-visits", clientId, business?.id, user?.id],
     enabled: Boolean(clientId && business && hasPermission(user, business.id, "appointments", "view")),
     refetchInterval: overviewInterval,
     queryFn: async () => {
       const now = Date.now();
+      const upcoming: typeof appointmentsQuery.data = [];
       for (let page = 1; ; page += 1) {
         const result = await appointmentsApi.workspace({ business: business!.id, client: clientId!, workflow: "planned",
           start_from: dateInTimeZone(new Date(now - 86400000).toISOString(), business!.timezone), ordering: "start_at", page, page_size: 100 });
         const active = dental ? result.results.find(item => item.visit_status === "in_progress") : undefined;
-        const next = active ?? result.results.find(item => Date.parse(item.end_at) >= now);
-        if (next || !result.next) return next ?? null;
+        const planned = result.results.filter(item => item.client === clientId && item.business === business!.id && Date.parse(item.end_at) >= now);
+        if (active) upcoming.unshift(active);
+        upcoming.push(...planned.filter(item => item.id !== active?.id));
+        if (upcoming.length >= (dental ? 2 : 1) || !result.next) return upcoming.slice(0, 2);
       }
     },
   });
@@ -123,13 +126,14 @@ export function ClientWorkspacePage() {
   const client = card?.client;
   const related = useMemo(
     () => ({
-      appointments: appointmentsQuery.data || card?.appointments || [],
+      appointments: dental && (appointmentsQuery.error || !appointmentsQuery.isEnabled) ? [] : appointmentsQuery.data || card?.appointments || [],
       conversations:
-        conversationsQuery.data?.results || card?.conversations || [],
-      tasks: tasksQuery.data?.results || card?.tasks || [],
+        dental && (conversationsQuery.error || !conversationsQuery.isEnabled) ? [] : conversationsQuery.data?.results || card?.conversations || [],
+      tasks: dental && (tasksQuery.error || !tasksQuery.isEnabled) ? [] : tasksQuery.data?.results || card?.tasks || [],
     }),
     [
-      appointmentsQuery.data,
+      dental, appointmentsQuery.isEnabled, appointmentsQuery.error, conversationsQuery.isEnabled, conversationsQuery.error,
+      tasksQuery.isEnabled, tasksQuery.error, appointmentsQuery.data,
       card,
       conversationsQuery.data,
       tasksQuery.data,
@@ -141,11 +145,11 @@ export function ClientWorkspacePage() {
   if (!clientId)
     return <EntityWorkspaceErrorState message={t("clients.notFoundTitle")} />;
   if (isLoading) return <EntityWorkspaceLoadingState />;
-  if (pageError && (!cardQuery.data || ["authentication", "permission", "not_found"].includes(normalizeAppError(pageError).category)))
+  if (pageError && (!cardQuery.data || (!dental || !!cardQuery.error) && ["authentication", "permission", "not_found"].includes(normalizeAppError(pageError).category)))
     return (
-      <ErrorState error={pageError} action={<Button variant="secondary" onClick={() => { void cardQuery.refetch(); void appointmentsQuery.refetch(); if (recentAppointmentsQuery.isEnabled) void recentAppointmentsQuery.refetch(); if (nextAppointmentQuery.isEnabled) void nextAppointmentQuery.refetch(); if (tasksQuery.isEnabled) void tasksQuery.refetch(); if (conversationsQuery.isEnabled) void conversationsQuery.refetch(); }}>{t("common.retry")}</Button>} />
+      <ErrorState error={pageError} action={<Button variant="secondary" onClick={() => { void cardQuery.refetch(); if (appointmentsQuery.isEnabled) void appointmentsQuery.refetch(); if (recentAppointmentsQuery.isEnabled) void recentAppointmentsQuery.refetch(); if (nextAppointmentQuery.isEnabled) void nextAppointmentQuery.refetch(); if (tasksQuery.isEnabled) void tasksQuery.refetch(); if (conversationsQuery.isEnabled) void conversationsQuery.refetch(); }}>{t("common.retry")}</Button>} />
     );
-  if (!client) {
+  if (!client || client.id !== clientId || client.business !== business?.id) {
     return (
       <EntityWorkspaceEmptyState
         title={t("clients.notFoundTitle")}
@@ -160,10 +164,14 @@ export function ClientWorkspacePage() {
 
   return (
     <>
-      {pageError && <ErrorState error={pageError} action={<Button variant="secondary" onClick={() => { void cardQuery.refetch(); void appointmentsQuery.refetch(); if (recentAppointmentsQuery.isEnabled) void recentAppointmentsQuery.refetch(); if (nextAppointmentQuery.isEnabled) void nextAppointmentQuery.refetch(); if (tasksQuery.isEnabled) void tasksQuery.refetch(); if (conversationsQuery.isEnabled) void conversationsQuery.refetch(); }}>{t("common.retry")}</Button>} />}
+      {pageError && <ErrorState error={pageError} action={<Button variant="secondary" onClick={() => { void cardQuery.refetch(); if (appointmentsQuery.isEnabled) void appointmentsQuery.refetch(); if (recentAppointmentsQuery.isEnabled) void recentAppointmentsQuery.refetch(); if (nextAppointmentQuery.isEnabled) void nextAppointmentQuery.refetch(); if (tasksQuery.isEnabled) void tasksQuery.refetch(); if (conversationsQuery.isEnabled) void conversationsQuery.refetch(); }}>{t("common.retry")}</Button>} />}
       <ClientReferenceView key={`${business?.id}:${client.id}:${user?.id}`}
         editState={editState} client={client} card={{ ...card, tasks: related.tasks, conversations: related.conversations }}
-        appointments={related.appointments} recentAppointments={recentAppointmentsQuery.data?.results ?? []} upcoming={nextAppointmentQuery.error ? undefined : nextAppointmentQuery.data ?? undefined} timeZone={business?.timezone || "Asia/Almaty"}
+        appointments={related.appointments} recentAppointments={recentAppointmentsQuery.error ? [] : recentAppointmentsQuery.data?.results ?? []}
+        upcoming={nextAppointmentQuery.error ? undefined : nextAppointmentQuery.data?.[0]}
+        following={nextAppointmentQuery.error ? undefined : nextAppointmentQuery.data?.[1]}
+        failed={{ upcoming: !!nextAppointmentQuery.error, recent: !!recentAppointmentsQuery.error, tasks: !!tasksQuery.error }}
+        taskCount={tasksQuery.data?.count} timeZone={business?.timezone || "Asia/Almaty"}
         userId={Number(user?.id)} medical={!client.is_archived && user?.capabilities?.[String(business?.id)]?.modules?.medical_records === true}
         canEdit={canEdit} canBook={!client.is_archived && hasPermission(user, business?.id, "appointments", "create")}
         onEdit={() => actions.setEditOpen(true)} onTag={() => actions.setTagOpen(true)}

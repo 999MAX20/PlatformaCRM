@@ -68,9 +68,9 @@ export function FinanceReportLinks({ business, user, report }: {
 
   return <Surface as="section" padding="md" data-testid="analytics-finance-reports">
     <h2 className="text-base font-semibold text-platforma-ink">{t("analyticsWorkspace.financialReports")}</h2>
-    {primary.length > 0 && <ul className="mt-3 grid grid-cols-2 gap-2 xl:grid-cols-4">
+    {primary.length > 0 && <ul className="mt-3 grid gap-x-5 sm:grid-cols-2">
       {primary.map(item => <li key={item.label} className="min-w-0">
-        <Link className="platforma-focus-ring flex h-full min-h-11 items-start gap-1.5 rounded-control border border-platforma-border p-2.5 hover:bg-surface-hover sm:gap-2 sm:p-3" to={item.to}>
+        <Link className="platforma-focus-ring flex h-full min-h-11 items-center gap-1.5 border-b border-platforma-border py-2.5 hover:bg-surface-hover sm:gap-2 sm:py-3" to={item.to}>
           <span className="min-w-0 flex-1">
             <span className="block break-words text-sm font-semibold text-platforma-ink">{t(item.label)}</span>
             <span className="mt-0.5 block break-words text-xs text-platforma-subtle">{item.context}</span>

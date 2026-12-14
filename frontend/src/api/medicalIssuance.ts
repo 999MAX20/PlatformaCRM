@@ -36,12 +36,37 @@ async function csrf(signal?: AbortSignal) {
   return { signal, headers: { "X-CSRFToken": data.csrf_token } };
 }
 export type PatientSigningStatus = {
+  clinic: string;
+  requested: boolean;
+  server_time: string;
+  code_expires_at: string | null;
+  retry_at: string | null;
+  sends_left: number;
   title: string;
   revision: number;
   iin_masked: string;
   reviewed: boolean;
   signed_at: string | null;
   expires_at: string;
+};
+export type PatientEgovStatus = {
+  server_time: string;
+  title: string;
+  clinic: string;
+  revision: number;
+  reviewed: boolean;
+  signed_at: string | null;
+  expires_at: string;
+  state: "invited" | "starting" | "pending" | "cancelling" | "signed" | "cancelled" | "expired" | "rejected";
+  launch_url: string | null;
+};
+export const patientEgovApi = {
+  command: async (action: "status" | "start", token: string, iin: string, signal: AbortSignal) =>
+    (await publicClient.post<PatientEgovStatus>(`/api/medical/patient-egov/${action}/`, { token, iin },
+      { ...await csrf(signal), timeout: 60_000 })).data,
+  pdf: async (token: string, iin: string, signal: AbortSignal) =>
+    (await publicClient.post<Blob>("/api/medical/patient-egov/preview/", { token, iin },
+      { ...await csrf(signal), responseType: "blob" })).data,
 };
 export const patientSmsApi = {
   status: async (token: string, iin: string, signal?: AbortSignal) =>

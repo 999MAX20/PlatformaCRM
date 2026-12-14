@@ -4,6 +4,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business
 from apps.scheduling.models import Appointment
 from .assistant_invitations import accept_appointment_assistant
@@ -39,16 +40,19 @@ class AssistantSelectorTests(TestCase):
 
     def test_candidate_branch_and_role_revocations_are_observed(self):
         self.assistant_role.branches.clear()
+        import_employee_fixtures()
         self.assertEqual(self.managed(list_assistant_candidates)["results"], [])
         self.assistant_role.branches.add(self.first)
         MedicalRoleAssignment.objects.filter(pk=self.assistant_role.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         self.assertEqual(self.managed(list_assistant_candidates)["results"], [])
 
     def test_management_requires_primary_or_head_and_current_branch(self):
-        for actor in (self.owner, self.assistant):
+        for actor in (ungranted_employee(self.business), self.assistant):
             with self.subTest(actor=actor.pk), self.assertRaises(PermissionDenied):
                 self.managed(actor=actor)
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.managed()
 
@@ -76,9 +80,11 @@ class AssistantSelectorTests(TestCase):
         with self.assertRaises(PermissionDenied):
             self.inbox(business_id=foreign.pk)
         self.assistant_role.branches.clear()
+        import_employee_fixtures()
         self.assertEqual(self.inbox()["results"], [])
         self.assistant_role.branches.add(self.first)
         MedicalRoleAssignment.objects.filter(pk=self.assistant_role.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.inbox()
 

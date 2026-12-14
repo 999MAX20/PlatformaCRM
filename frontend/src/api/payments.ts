@@ -39,19 +39,46 @@ export type VisitCalculation =
   | { state: "unavailable" }
   | { state: "pending"; source_version: number; currency: string; lines: VisitCalculationLine[]; excluded: number; can_confirm: boolean;
       booking?: { service: number; name: string; price: string; currency?: string | null } | null }
-  | ({ state: "confirmed"; lines: (VisitCalculationLine & { amount: string })[] } & ConfirmedVisitBalance)
+  | ({ state: "confirmed"; lines: (VisitCalculationLine & { amount: string })[];
+      price_correction?: { id: number; original_total: string; change: string } } & ConfirmedVisitBalance)
   | ({ state: "booked"; service_name: string } & ConfirmedVisitBalance);
 
+export type VisitPriceCorrection = VisitCalculationScope & {
+  source_version: number; expected_total: string; new_total: string; reason: string;
+};
+type CorrectedVisit = Extract<VisitCalculation, { state: "confirmed" }>;
+
 const path = "/api/client-payments/";
+export type PaymentDocumentLayout = "thermal" | "duplicate";
+
 export const paymentsApi = {
+  preliminaryReceipt: async (business: number, appointment: number, language: string, signal?: AbortSignal) =>
+    (await apiClient.get<Blob>(`${path}preliminary-receipt/`, { params: { business, appointment, language }, responseType: "blob", signal })).data,
+  patientReconciliation: async (business: number, client: number, start: string, end: string, language: string, signal?: AbortSignal) =>
+    (await apiClient.get<Blob>(`${path}patient-reconciliation/`, { params: { business, client, start, end, language }, responseType: "blob", signal })).data,
   visitDebt: async (params: VisitCalculationScope, signal?: AbortSignal) =>
     (await apiClient.get<{ remaining: string | null }>(`${path}visit-debt/`, { params, signal })).data,
-  document: async (business: number, payment: number, language: string) =>
+  document: async (business: number, payment: number, language: string, signal?: AbortSignal, layout?: PaymentDocumentLayout) =>
     (await apiClient.get<Blob>(`${path}${payment}/document/`, {
-      params: { business, language }, responseType: "blob",
+      params: { business, language, layout }, responseType: "blob", signal,
     })).data,
   visitCalculation: async (params: VisitCalculationScope, signal?: AbortSignal) =>
     (await apiClient.get<VisitCalculation>(`${path}visit-calculation/`, { params, signal })).data,
+  correctVisitPrice: async (data: VisitPriceCorrection, idempotencyKey: string) => {
+    const { data: result, status } = await apiClient.post<CorrectedVisit>(`${path}visit-price-correction/`, data, {
+      headers: { "Idempotency-Key": idempotencyKey },
+    });
+    // A missing or unrelated reply is not confirmation. Keep the original command for retry.
+    const money = (value: unknown) => typeof value === "string" && /^\d+\.\d{2}$/.test(value);
+    if ((status !== 200 && status !== 201) || result?.state !== "confirmed" ||
+        result.source_version !== data.source_version || result.currency !== "KZT" ||
+        result.total !== data.new_total || !Array.isArray(result.lines) || !result.price_correction?.id ||
+        !money(result.price_correction.original_total) || !/^-\d+\.\d{2}$/.test(result.price_correction.change) ||
+        !money(result.paid) || !money(result.remaining) || !money(result.overpaid)) {
+      throw new Error("Unconfirmed visit price correction");
+    }
+    return result;
+  },
   confirmVisitCalculation: async (data: VisitCalculationScope & { source_version: number; consent: boolean; reason?: string;
     amounts: { procedure_id: string; amount: string }[] }) =>
     (await apiClient.post<VisitCalculation>(`${path}visit-calculation/`, data)).data,
@@ -63,7 +90,7 @@ export const paymentsApi = {
     if (!Array.isArray(data.totals)) throw new AppointmentPaymentsUnavailable();
     return data;
   },
-  list: async (params: { business: number; client?: number; page: number; q: string; kind: string;
+  list: async (params: { business: number; client?: number; page: number; page_size?: number; q: string; kind: string;
     appointment?: number; payment?: string; method?: string; start?: string; end?: string }, signal?: AbortSignal) => {
     const { data } = await apiClient.get<PaginatedResponse<Payment>>(path, { params, signal });
     return data;

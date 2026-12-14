@@ -4,7 +4,7 @@ import { localCalendarDay } from "../../../components/ui/calendarText";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { medicalRecordRegistry, type RegistryFilters } from "../../../api/medicalRecordRegistry";
 import { normalizeAppError } from "../../../api/appError";
 import { Button } from "../../../components/ui/Button";
@@ -15,7 +15,7 @@ import { formatDateTime } from "../../../lib/format";
 import { useI18n } from "../../../lib/i18n";
 import { useAuth } from "../../auth/AuthProvider";
 import { localeByLanguage } from "../../calendar/calendarConstants";
-import { DocumentPdf } from "./DocumentPdf";
+import { documentViewerPath } from "./documentViewerRoute";
 
 const pageSize = 20;
 
@@ -97,6 +97,13 @@ function RecordDirectory({ businessId }: { businessId: number }) {
               <ChevronDown size={18} aria-hidden="true" className={open ? "rotate-180" : undefined} />
             </button>
             <div id={panel} hidden={!open}>
+              {open && record.reservation && <p className="break-words px-4 pt-2 text-sm text-platforma-subtle">
+                {t("medical.registry.numberReserved", {
+                  number: record.reservation.number,
+                  date: formatDateTime(record.reservation.reserved_at, undefined, false, localeByLanguage[language]),
+                })} {record.reservation.number !== record.number &&
+                  t("medical.registry.numberImported", { number: record.number })}
+              </p>}
               {open && <ExamList businessId={businessId} recordId={record.id} from={filters.date_from} to={filters.date_to} />}
             </div>
           </li>;
@@ -111,8 +118,8 @@ function ExamList({ businessId, recordId, from, to, initialOffset = 0, exactVers
 }) {
   const { t, language } = useI18n();
   const { user } = useAuth();
+  const location = useLocation();
   const [offset, setOffset] = useState(initialOffset);
-  const [pdfError, setPdfError] = useState<unknown>(null);
   const query = useQuery({
     queryKey: ["medical-record-exams", user?.id, businessId, recordId, from, to, offset],
     retry: false, gcTime: 0,
@@ -131,21 +138,22 @@ function ExamList({ businessId, recordId, from, to, initialOffset = 0, exactVers
               <p className="text-sm text-platforma-subtle">{[exam.clinician, exam.branch_name].filter(Boolean).join(" · ")}</p>
             </div>
             <Link className="entity-text-link platforma-focus-ring py-2"
-              state={{ examReturnTo: "/app/documents/patients" }}
+              state={{ examReturnTo: "/app/documents/records" }}
               to={`/app/appointments/${exam.appointment_id}?tab=timeline&exam=${exam.version_id}`}>
               {t("medical.registry.appointment")}
             </Link>
           </div>
           {exam.form_058_versions?.filter(version => !exactVersion || version.version_id === exactVersion).map(version => <div key={version.version_id} className="space-y-2">
             <p className="text-sm">058/у · {t("medical.form058.savedVersion", { revision: version.revision })}</p>
-            <DocumentPdf scope={{ business_id: businessId, patient_id: version.patient_id,
-              participation_id: version.participation_id }} versionId={version.version_id}
-              title="058/у" compact pdfLanguage="ru" allowPrintWithoutExport onDenied={error => { setPdfError(error); void query.refetch(); }} />
+            <Link className="entity-text-link platforma-focus-ring min-h-11"
+              to={documentViewerPath({ patient_id: version.patient_id, appointment_id: version.appointment_id, participation_id: version.participation_id }, version.version_id, { form058: true })}
+              state={{ documentReturnTo: location.pathname + location.search }}>
+              {t("medical.registry.openVersion")}
+            </Link>
           </div>)}
         </li>)}
       </ul> : <p role="status" className="text-sm text-platforma-subtle">{t(exactVersion ? "medical.formy.form058NoSaved" : "medical.registry.examsEmpty")}</p>}
-    {pdfError ? <ErrorState error={pdfError} /> : null}
-    {!exactVersion && <RegistryPagination offset={offset} next={query.data?.next_offset} onChange={page => { setPdfError(null); setOffset(page); }} />}
+    {!exactVersion && <RegistryPagination offset={offset} next={query.data?.next_offset} onChange={setOffset} />}
   </div>;
 }
 

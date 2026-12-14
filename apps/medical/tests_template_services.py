@@ -5,6 +5,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import BusinessCapability, BusinessMember, RolePermission
 from apps.core.domain_errors import InvalidTransition, ModuleDisabled
 from apps.core.idempotency import CRMCommandConflict
@@ -27,6 +28,7 @@ class PersonalTemplateServiceTests(TestCase):
         for action in ("create", "update", "view"):
             RolePermission.objects.create(business_role=cls.role, resource="medical_documents",
                 action=action, scope="own", is_allowed=True)
+            import_employee_fixtures()
 
     def save(self, **overrides):
         return save_personal_template_draft(**(dict(actor=self.doctor, business_id=self.business.pk,
@@ -74,11 +76,12 @@ class PersonalTemplateServiceTests(TestCase):
             self.save(template_id=first.template_id, expected_revision=999, idempotency_key="stale")
         self.assertEqual(MedicalDocumentTemplateRevision.objects.count(), 1)
 
-    def test_owner_and_assistant_cannot_use_clinician_personal_drafts(self):
+    def test_ungranted_employee_and_assistant_cannot_use_clinician_personal_drafts(self):
         with self.assertRaises(PermissionDenied):
-            self.save(actor=self.owner)
+            self.save(actor=ungranted_employee(self.business))
         self.assignment.kind = "assistant"
         self.assignment.save(update_fields=["kind"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.save()
         self.assertFalse(MedicalDocumentTemplateRevision.objects.exists())
@@ -87,6 +90,7 @@ class PersonalTemplateServiceTests(TestCase):
         first, _ = self.save()
         self.assignment.revoked_at = timezone.now()
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         for operation in (self.save, self.listing, lambda: self.read(first)):
             with self.assertRaises(PermissionDenied):
                 operation()
@@ -95,6 +99,7 @@ class PersonalTemplateServiceTests(TestCase):
     def test_missing_document_permission_or_disabled_module_denies_access(self):
         first, _ = self.save()
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="view").delete()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.read(first)
         BusinessCapability.objects.filter(business=self.business, module_key="medical_records").update(is_enabled=False)

@@ -6,6 +6,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.branches.models import Branch
 from apps.businesses.models import Business, BusinessMember, RolePermission
 from apps.clients.models import Client
@@ -26,6 +27,7 @@ class OwnParticipationEndTests(TestCase):
     def setUpTestData(cls):
         fixtures.setUpTestData.__func__(cls)
         RolePermission.objects.create(business_role=cls.role, resource="medical_participation", action="update", scope="own")
+        import_employee_fixtures()
 
     propose = fixtures.propose
     respond = fixtures.respond
@@ -80,11 +82,14 @@ class OwnParticipationEndTests(TestCase):
             with self.subTest(actor=actor.pk), self.assertRaises(PermissionDenied):
                 self.end(item, actor=actor)
         self.target_role.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.end(item)
         self.target_role.branches.add(self.first)
+        import_employee_fixtures()
         self.end(item)
         MedicalRoleAssignment.objects.filter(pk=self.target_role.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.end(item)
 
@@ -126,9 +131,11 @@ class OwnParticipationEndTests(TestCase):
     def test_missing_update_and_inactive_member_do_not_end_participation(self):
         item = self.active()
         RolePermission.objects.filter(business_role=self.role, resource="medical_participation", action="update").update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.end(item)
         RolePermission.objects.filter(business_role=self.role, resource="medical_participation", action="update").update(is_allowed=True)
+        import_employee_fixtures()
         BusinessMember.objects.filter(pk=self.target.pk).update(is_active=False)
         with self.assertRaises(PermissionDenied):
             self.end(item)

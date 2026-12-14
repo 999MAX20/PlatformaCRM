@@ -6,13 +6,14 @@ from unittest.mock import patch
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
 from apps.activities.models import ActivityEvent
 from apps.activities.serializers import ActivityEventSerializer
 from apps.bots.models import Bot, BotConversation
-from apps.businesses.models import Business, BusinessCapability, BusinessMember, BusinessRole, RolePermission
+from apps.businesses.models import Business, BusinessCapability, BusinessMember
 from apps.clients.models import Client
 from apps.clients.duplicate_visibility import project_duplicate_rows
 from apps.clients.serializers import DuplicateCheckSerializer
@@ -33,12 +34,8 @@ class DuplicateVisibilityTests(TestCase):
         self.actor = User.objects.create_user(username="duplicate-visibility-creator", email="duplicate-creator@example.invalid", role="business_operator")
         self.business = Business.objects.create(owner=self.owner, name="Duplicate A", slug="duplicate-visibility-a")
         self.other = Business.objects.create(owner=self.owner, name="Duplicate B", slug="duplicate-visibility-b")
-        self.role = BusinessRole.objects.create(business=self.business, name="Create without read")
-        BusinessMember.objects.create(business=self.business, user=self.actor, role="operator", business_role=self.role)
-        RolePermission.objects.create(business_role=self.role, resource="clients", action="create", scope="business")
-        self.read_permission = RolePermission.objects.create(business_role=self.role, resource="clients", action="view", scope="none", is_allowed=False)
-        for action in ["view", "update"]:
-            RolePermission.objects.create(business_role=self.role, resource="conversations", action=action, scope="business")
+        self.member = BusinessMember.objects.create(business=self.business, user=self.actor, role="operator",
+            crm_access={"clients": {"create": "business"}, "conversations": {"view": "business", "update": "business"}})
         self.name = "PRIVATE_DUPLICATE_907"
         self.phone = "+77015550907"
         self.email = "private907@example.invalid"
@@ -49,9 +46,11 @@ class DuplicateVisibilityTests(TestCase):
         self.api.force_authenticate(self.actor)
 
     def grant(self, allowed=True, scope="business"):
-        self.read_permission.is_allowed = allowed
-        self.read_permission.scope = scope
-        self.read_permission.save()
+        if allowed:
+            self.member.crm_access["clients"]["view"] = scope
+        else:
+            self.member.crm_access["clients"].pop("view", None)
+        self.member.save(update_fields=["crm_access"])
 
     def check(self, **identity):
         return self.api.post("/api/clients/check-duplicates/", {"business": self.business.pk, **identity}, format="json")
@@ -114,7 +113,8 @@ class DuplicateVisibilityTests(TestCase):
         self.assertEqual(self.check(business=self.other.pk, phone=self.phone).status_code, 400)
 
     def test_create_denial_still_denies_check(self):
-        self.role.permissions.filter(resource="clients", action="create").update(is_allowed=False)
+        self.member.crm_access["clients"].pop("create")
+        self.member.save(update_fields=["crm_access"])
         self.assertEqual(self.check(phone=self.phone).status_code, 403)
 
     def test_import_create_response_masks_existing_db_contact_but_keeps_upload(self):
@@ -164,6 +164,11 @@ class DuplicateVisibilityTests(TestCase):
     def test_import_confirmation_still_matches_existing_client(self):
         job = self.job()
         job = build_import_preview(job, request=self.request)
+        with self.assertRaises(PermissionDenied):
+            confirm_import(job, self.request)
+        job.refresh_from_db()
+        self.member.crm_access["clients"]["update"] = "business"
+        self.member.save(update_fields=["crm_access"])
         result = confirm_import(job, self.request)
         self.assertEqual(Client.objects.filter(business=self.business, normalized_phone=self.customer.normalized_phone).count(), 1)
         self.assertEqual(result.preview_json["import_summary"]["created"], 0)

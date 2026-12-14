@@ -10,7 +10,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
-from apps.analytics.manual_finance import ACCRUAL_KINDS, ACCRUAL_REVERSAL, can_view_manual_accruals
+from apps.analytics.manual_finance import ACCRUAL_KINDS, ACCRUAL_REDUCTIONS, can_view_manual_accruals
 from apps.businesses.access import Actions, Resources, can
 from apps.businesses.models import Business, RolePermission
 from apps.core.audit import write_actor_audit_log
@@ -83,7 +83,8 @@ def _report(period, rows):
         "unreconciled_payment_date": min(conflict_dates).isoformat() if conflict_dates else None,
         "receipts": format(totals[FinancialEvent.Kinds.RECEIPT], ".2f"),
         "refunds": format(totals[FinancialEvent.Kinds.REFUND], ".2f"),
-        "charges": format(sum(totals[kind] for kind in ACCRUAL_KINDS) - totals[ACCRUAL_REVERSAL], ".2f"),
+        "charges": format(sum(totals[kind] for kind in ACCRUAL_KINDS)
+                          - sum(totals[kind] for kind in ACCRUAL_REDUCTIONS), ".2f"),
         "allocations": format(totals[FinancialEvent.Kinds.ALLOCATION] - totals[FinancialEvent.Kinds.ALLOCATION_REVERSED], ".2f"),
         "revision": canonical_request_hash([period.business_id, period.pk, period.start, period.end, rows]),
     } | ({"expenses": format(totals[FinancialEvent.Kinds.EXPENSE], ".2f")} if totals[FinancialEvent.Kinds.EXPENSE] else {})

@@ -4,6 +4,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business
 from . import tests_encounter_open as fixtures
 from . import tests_patient_services as crypto_fixtures
@@ -59,5 +60,6 @@ class RecordRegistryTests(TestCase):
         foreign = Business.objects.create(owner=self.owner, name="Foreign registry", slug="foreign-registry")
         self.assertEqual(self.request(business_id=foreign.pk, record_id=self.record.pk).status_code, 403)
         self.assignment.branches.clear()
+        import_employee_fixtures()
         self.assertEqual(self.request().data["results"], [])
         self.assertEqual(self.request(record_id=self.record.pk).status_code, 404)

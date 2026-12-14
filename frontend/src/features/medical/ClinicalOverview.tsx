@@ -4,6 +4,8 @@ import { medicalClinicalApi, type AppointmentClinicalContext, type ClinicalReadS
 import { getApiErrorMessage } from "../../api/client";
 import { Button } from "../../components/ui/Button";
 import { ErrorState, LoadingState } from "../../components/ui/StateViews";
+import { hasPermission } from "../../lib/permissions";
+import { useAuth } from "../auth/AuthProvider";
 import { useI18n } from "../../lib/i18n";
 import { formatDateTime } from "../../lib/format";
 import { localeByLanguage } from "../calendar/calendarConstants";
@@ -15,14 +17,16 @@ export function ClinicalOverview({ context, onDenied, onNavigate }: {
   onNavigate: (tab: "encounter" | "history" | "plan" | "orders" | "documents") => void;
 }) {
   const { t } = useI18n();
+  const { user } = useAuth();
   const scope = useMemo(() => ({ business_id: context.business_id, patient_id: context.patient.id,
     appointment_id: context.appointment.id }), [context]);
   return <ClinicalOverviewRead scope={scope} onDenied={onDenied} onHistory={() => onNavigate("history")} actions={<>
     <Button size="lg" onClick={() => onNavigate("encounter")}>{t("medical.clinical.note")}</Button>
     <Button size="lg" variant="secondary" onClick={() => onNavigate("plan")}>{t("medical.clinical.plan")}</Button>
     {context.encounter ? <>
-      <Button size="lg" variant="secondary" onClick={() => onNavigate("orders")}>{t("medical.orders.title")}</Button>
-      <Button size="lg" variant="secondary" onClick={() => onNavigate("documents")}>{t("medical.documents.title")}</Button>
+      {context.sections?.orders && <Button size="lg" variant="secondary" onClick={() => onNavigate("orders")}>{t("medical.orders.title")}</Button>}
+      {hasPermission(user, context.business_id, "medical_documents") &&
+        <Button size="lg" variant="secondary" onClick={() => onNavigate("documents")}>{t("medical.documents.title")}</Button>}
     </> : null}
   </>} />;
 }

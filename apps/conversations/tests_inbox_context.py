@@ -7,6 +7,7 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.businesses.tests_crm_scopes import grant_fixture_access, sync_fixture_role
 from apps.accounts.models import User
 from apps.activities.models import ActivityEvent
 from apps.activities.taxonomy import ActivityEvents
@@ -34,8 +35,8 @@ class InboxContextTests(TestCase):
             ensure_default_roles(business)
         for user, business, role in ((cls.owner, cls.business, "owner"), (cls.operator, cls.business, "operator"),
                                      (cls.other_owner, cls.other, "owner")):
-            BusinessMember.objects.create(business=business, user=user, role=role,
-                business_role=BusinessRole.objects.get(business=business, preset_key=role))
+            grant_fixture_access(BusinessMember.objects.create(business=business, user=user, role=role,
+                business_role=BusinessRole.objects.get(business=business, preset_key=role)))
         cls.customer = Client.objects.create(business=cls.business, full_name="Context Customer", phone="+77001112233",
                                            email="context@example.test", notes="Private client note")
         cls.lead = Lead.objects.create(business=cls.business, client=cls.customer, message="Book a consultation", responsible_user=cls.owner)
@@ -93,6 +94,7 @@ class InboxContextTests(TestCase):
         role = BusinessRole.objects.get(business=self.business, preset_key="operator")
         RolePermission.objects.update_or_create(business_role=role, resource=resource, action=action,
                                                 defaults={"is_allowed": allowed, "scope": scope})
+        sync_fixture_role(role)
 
     def appointment(self, **overrides):
         data = dict(business=self.business, client=self.customer, lead=self.lead, service=self.service,

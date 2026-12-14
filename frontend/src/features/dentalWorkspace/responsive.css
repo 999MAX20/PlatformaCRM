@@ -1,0 +1,303 @@
+/* The same navigation remains available via the header menu on these two detail pages. */
+@media (max-width: 759px) {
+  body:has(.pv-work .actions-ui:not(:empty)) nav:has([data-testid="bottom-mobile-menu-trigger"]) { display: none; }
+}
+@media (min-width: 760px) and (max-width: 1023px) {
+  [data-workspace-content]:has(.pv-work) { padding-bottom: calc(82px + env(safe-area-inset-bottom)); }
+}
+@scope (.pv-ui) to (.pv-native) {
+  .provider-mobile { display:none }
+  @media(max-width:1240px) {
+    .pv-work { --gap:16px }
+    .pv-work { padding-inline:18px }
+    .block-ui { padding-inline:16px }
+    .context { flex-basis:160px }
+    .visit-line { gap:14px }
+    .visit-time { padding-right:14px }
+    .visit-time b { font-size:20px }
+    .compact .record { grid-template-columns:110px 1fr auto 16px }
+    .compact .rec-provider { display:none }
+    .person-head .meta { row-gap:4px }
+    .current-who .meta span+span:before { display:none }
+    .current-who .meta { gap:3px 10px }
+    .current-who .meta span { font-size:12px }
+    .actions-ui>.act,.actions-ui>.pv-slot>.act { padding-inline:12px }
+    .inline-facts { gap:0 14px }
+   }
+  @media(max-width:1100px) {
+    .overview-grid,.visit-grid { grid-template-columns:minmax(0,1fr) 292px }
+    .split:not(.overview-grid,.visit-grid,.chronology) { grid-template-columns:minmax(0,1fr) 282px }
+    .pv-work { padding-inline:16px }
+    .entity { gap:10px }
+    h1 { font-size:23px }
+    .meta { gap:3px 12px }
+    .meta span+span:before { display:none }
+    .inline-facts { grid-template-columns:minmax(0,1fr) }
+    .tooth { padding-inline:0 }
+    .tooth span { font-size:12px; min-width:0; padding:2px 4px }
+    .legend { gap:8px 14px }
+    .record { grid-template-columns:120px 1fr 1fr auto 16px; gap:10px }
+    .rec-provider strong { font-size:13px }
+    .overview-chart .date-label { display:none }
+    .purpose strong { font-size:15px }
+    .visit-aside .pairs>div { font-size:13px }
+    .next-line .grow { display:none }
+    .next-line b { margin-left:auto }
+   }
+  @media(max-width:959px) {
+    .pv-work { --rail:0px; --top:52px }
+   }
+  @media(max-width:919px) {
+    .split,.split:not(.overview-grid,.visit-grid,.chronology) { grid-template-columns:minmax(0,1fr) }
+    .overview-grid { display:flex; flex-direction:column; align-items:stretch }
+    .overview-grid .left-flow,.overview-grid .right-flow { display:contents }
+    .overview-grid .current-visit { order:-7 }
+    .overview-grid .notice.alert { order:-6; display:flex; align-items:center }
+    .overview-grid .contacts { order:-5 }
+    .overview-grid .tasks { order:1 }
+    .overview-grid .events { order:2 }
+    .account-summary { grid-row:1 }
+    .account-summary,.visit-aside { grid-template-columns:repeat(2,minmax(0,1fr)) }
+    .actions-ui>.desktop-act { display:none }
+    .inline-facts { grid-template-columns:repeat(2,minmax(0,1fr)) }
+    .compact .record { grid-template-columns:120px 1.6fr 1fr auto 16px }
+    .compact .rec-provider { display:inline-flex }
+    .teeth-ui .tooth { min-height:86px }
+   }
+  @media(max-width:759px) {
+    .pv-work { --gap:12px; --top:50px }
+    .pv-work { font-size:15px; line-height:1.44 }
+    .desk-only,.date-label,.desktop-act { display:none }
+    .portrait.sm { width:32px; height:32px }
+    .pv-work { padding:5px 14px calc(92px + env(safe-area-inset-bottom)) }
+    .crumb { margin:0 0 3px }
+    .crumb .act { min-height:36px; font-size:13px }
+    .crumb-id { font-size:12px }
+    h1 { font-size:22px; line-height:1.24; letter-spacing:-.38px }
+    h2 { font-size:17px }
+    h3 { font-size:15px }
+    .person-head { gap:10px; align-items:flex-start; width:100% }
+    .portrait.big { height:40px; width:40px; font-size:15px }
+    .entity { align-items:start; flex-direction:column; min-height:0; margin:0 0 6px }
+    .heading { gap:4px 8px }
+    .verified { font-size:12px; padding:3px 6px }
+    .heading .inline-arrow { min-height:44px; gap:6px }
+    .heading .verified { position:relative }
+    .heading .verified:after { content:""; position:absolute; inset:-6px 0 }
+    .meta { margin-top:5px; gap:3px 10px }
+    .meta span { font-size:13px; line-height:1.38 }
+    .entity .meta span:last-child:nth-child(3) { color:var(--muted) }
+    .actions-ui { position:fixed; z-index:18; inset:auto 0 0; display:flex; align-items:center; justify-content:flex-end; background:var(--page); border-top:1px solid var(--edge); box-shadow:var(--elevate); padding:10px 14px calc(10px + env(safe-area-inset-bottom)); gap:8px }
+    .actions-ui>.act,.actions-ui>.pv-slot>.act,.actions-ui>.dropdown>.act { min-height:44px }
+    .actions-ui>.act,.actions-ui>.pv-slot>.act { padding:8px 10px; font-size:14px; gap:6px }
+    .actions-ui>.primary,.actions-ui>.pv-slot>.primary { flex:1 }
+    .actions-ui .outline-icon,.act.icon,.act.outline-icon { width:44px; height:44px }
+    .actions-ui .dropdown .options { inset:auto 0 calc(100% + 12px) auto }
+    .options button { min-height:44px; font-size:15px }
+    .crumb .act,.contacts .link,.tasks .link,.balance .link,.group-title .link { min-height:40px }
+    .act { min-height:44px; font-size:14px }
+    .visit-acts:has(.primary:first-child) { justify-content:stretch }
+    .tabs-ui { font-size:14px; min-height:44px; justify-content:flex-start; gap:0; max-width:100%; width:100% }
+    .tabs-ui>button,.tabs-ui>button:first-child,.tabs-ui>.dropdown>.act { min-height:44px; padding:4px 11px }
+    .tabs-ui.folded>button,.tabs-ui.small-tabs>button { padding-inline:6px; flex:1 1 auto }
+    .tabs-ui .dropdown { margin-left:auto }
+    .tabs-ui>.dropdown>.act { padding-inline:7px }
+    .tabs-ui .options { right:0 }
+    .tabs-ui .options button { padding:10px }
+    .tabs-ui>button[aria-current]::after { inset-inline:6px }
+    .small-tabs>button:first-child { padding-inline:8px }
+    .small-tabs>button[aria-current]::after { display:none }
+    .tabs-ui.small-tabs { width:100%; margin-bottom:12px }
+    .tabs-actions .tabs-ui { width:auto }
+    .mini-links small { font-size:12px }
+    .work-content { padding-top:12px }
+    .stack { gap:12px }
+    .block-ui { padding:12px 14px }
+    .group-title { gap:6px 12px; min-height:32px; margin-bottom:8px }
+    .group-title .grow { flex:1 1 auto }
+    .group-title>.act.icon { margin-right:0 }
+    .current-visit { padding:14px }
+    .visit-brow { gap:5px 8px }
+    .visit-brow h2 { font-size:16px }
+    .visit-brow .flex { gap:6px; flex-wrap:wrap }
+    .visit-brow .refnum { font-size:12px }
+    .visit-line { display:grid; grid-template-columns:1fr auto; gap:8px; margin:10px 0 }
+    .visit-time { padding-right:0; border:0; grid-column:1 }
+    .visit-time b { font-size:21px; letter-spacing:-.4px }
+    .visit-time small { margin:0 }
+    .current-who { grid-column:1/-1 }
+    .current-who .meta { margin-top:4px }
+    .current-who .meta span { font-size:13px }
+    .visit-line .see-book { grid-column:2; grid-row:1; justify-self:end }
+    .next-line { gap:6px; font-size:13px; padding-top:10px; white-space:normal }
+    .next-line b { margin-left:auto }
+    .notice { padding:10px 12px; gap:6px 8px }
+    .notice .grow { flex:1 1 145px }
+    .notice.alert:not(.short) { gap:5px }
+    .notice.short .link,.notice .link { min-height:32px; padding:0 }
+    .notice.alert:not(.short) p { font-size:12px }
+    .notice.alert:not(.short) .link { grid-column:2 }
+    .pinned-row .line-item { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px }
+    .pinned-row .line-item .grow { display:contents }
+    .pinned-row .line-item>.grow strong { grid-column:1; grid-row:1; font-size:14px }
+    .pinned-row .line-item>.grow small { grid-column:1/-1; grid-row:2; font-size:13px }
+    .pinned-row .line-item .badge { grid-column:2; grid-row:1 }
+    .pinned-row .line-item>svg { display:none }
+    .contacts { padding-block:8px 12px }
+    .contacts .group-title { margin-bottom:0 }
+    .contacts .phone-row .act,.contacts .email .act { margin-right:0 }
+    .email { margin:0 }
+    .personal-note { margin-top:6px; padding-top:10px }
+    .contacts .spread { margin-top:2px }
+    .tooth span { padding:3px 6px }
+    .teeth-switch { display:flex; width:100% }
+    .teeth-switch button { flex:1 }
+    .tooth-image,.mini-teeth .tooth-image { height:80px; max-width:34px }
+    .legend { gap:6px 12px; padding:12px 0 4px }
+    .tasks>.link,.events>.link { margin:6px 0 -4px }
+    .flex.email { font-size:14px }
+    .account-summary,.visit-aside { grid-template-columns:minmax(0,1fr) }
+    .inline-facts { grid-template-columns:minmax(0,1fr) }
+    .inline-facts button { min-height:44px }
+    .brief-mobile { padding:0 2px }
+    .inputbox input,.inputbox textarea,.inputbox select { min-height:44px; font-size:16px }
+    .inputbox textarea { min-height:78px }
+    .inputbox .selectbox select { padding-right:30px }
+    .inputbox label { font-size:14px }
+    .tick { min-height:44px }
+    .switch button { min-height:38px; padding:6px 10px }
+    .switch { align-self:auto }
+    .filterline { gap:8px; flex-wrap:wrap }
+    .filterline .inputbox { flex:1 }
+    .toolbar { margin-bottom:12px }
+    .toolbar>.act { min-height:40px }
+    .record,.compact .record { display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto auto; gap:6px 8px; padding:12px 0 }
+    .record .right-chev,.record .rec-provider,.compact .rec-provider { display:none }
+    .record .rec-date { grid-column:1/-1; grid-row:1; display:flex; align-items:center; flex-wrap:wrap; gap:0 8px }
+    .record .rec-date strong,.record .rec-date small { font-size:13px; line-height:1.5; margin:0 }
+    .record .rec-date strong { font-size:14px }
+    .record .rec-desc { grid-row:2; grid-column:1 }
+    .record .provider-extra { display:none }
+    .record .provider-mobile { display:block; grid-row:3; grid-column:1/-1; font-size:12px; line-height:1.4; margin:0 }
+    .rec-desc small:has(.provider-extra) { display:none }
+    .record .rec-desc strong { font-size:14px }
+    .record .badge { grid-column:2; grid-row:2; align-self:center; white-space:normal; text-align:center; max-width:112px }
+    .record-line { gap:2px }
+    .record-line>.icon { margin-right:0 }
+    .table-sheet .record-line { padding:0 4px }
+    .doc-row { display:grid; grid-template-columns:1fr auto; gap:4px }
+    .doc-row .doc-link { grid-column:1/-1; padding-block:4px }
+    .doc-row { grid-template-columns:minmax(0,1fr) auto }
+    .pv-file-tools .inputbox { flex:1 1 99px; min-width:0 }
+    .pv-doc-state { min-width:0; margin-left:0 }
+    .pv-doc-exports { max-width:145px }
+    .doc-row>.badge { justify-self:start; margin-left:28px }
+    .doc-row>.flex { justify-self:end }
+    .doc-row>.flex>.icon { margin-right:0 }
+    .doc-page .entity>.flex { margin-top:6px; flex-wrap:wrap }
+    .print-area { padding:10px }
+    .paper-ui { padding:18px; min-height:480px }
+    .read-exam .pairs>div { display:block }
+    .read-exam .pairs dt { margin-bottom:3px }
+    .profile-actions { flex-wrap:wrap }
+    .form-area .form-grid { margin-top:14px }
+    .profile-actions .act { flex-shrink:1 }
+    .sheet-ui,.sheet-ui.wide-sheet { margin:auto 0 0; width:100%; max-width:100%; max-height:92dvh; border-radius:16px 16px 0 0 }
+    .sheet-ui .sheet-wrap { max-height:92dvh }
+    .sheet-ui.drawer,.sheet-ui.drawer .sheet-wrap { margin:0; inset:0; height:100dvh; max-height:100dvh; border-radius:0 }
+    .sheet-header,.sheet-content,.sheet-actions,.error-row { padding-inline:16px }
+    .sheet-header { padding-block:10px }
+    .sheet-content { padding-block:14px }
+    .sheet-actions { padding-bottom:calc(12px + env(safe-area-inset-bottom)) }
+    .sheet-actions .flex { flex-wrap:wrap; justify-content:flex-end }
+    .sheet-actions .act { padding-inline:10px; min-height:44px; font-size:14px }
+    .sheet-actions,.sheet-actions>.flex { gap:6px }
+    .sheet-header .act.icon { margin-right:0 }
+    .sheet-content .line-item { gap:8px }
+    .actions-ui.patient-acts:has([aria-label="Отменить правки"])>.act:first-child { padding-inline:10px }
+    .feedback { bottom:calc(78px + env(safe-area-inset-bottom)) }
+    .find-row { flex-wrap:wrap }
+    .find-row .inputbox { flex-basis:170px }
+   }
+  @media(max-width:600px) {
+    .mini-links small { display:none }
+    .tabs-actions .tabs-ui { flex:1 }
+    .tabs-actions .tabs-ui>button { flex:1 }
+    .entity .person-head:has(.portrait) { display:grid; grid-template-columns:40px minmax(0,1fr) }
+    .entity .person-head:has(.portrait) .meta { margin-left:-50px; margin-top:10px }
+    .heading:has(.verified) { gap:5px 10px }
+    .heading:has(.verified) h1 { flex-basis:100% }
+    .visit-brow .refnum { display:none }
+    .visit-time small { display:flex; gap:6px }
+    .current-who .meta { display:grid; grid-template-columns:max-content minmax(0,1fr) }
+    .current-who .meta span:first-child { grid-column:1/-1; font-weight:600; color:var(--ink) }
+    .current-who .meta span:last-child { padding-left:10px; border-left:1px solid var(--edge) }
+    .heading:has(.inline-arrow) { gap:6px }
+    .inline-facts button { flex-wrap:wrap; padding-block:10px; gap:4px 8px }
+    .inline-facts button strong { text-align:left; flex:1 1 60% }
+    .inline-facts button svg { margin-left:auto }
+    .inline-facts button:has(strong:not(:empty)) { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; text-align:left }
+    .inline-facts button svg { grid-column:2; grid-row:1/3 }
+    .inline-facts button strong { grid-column:1; grid-row:2; font-size:14px; color:var(--ink) }
+    .inline-facts button:has(.unfilled) strong { color:var(--green) }
+    .form-grid:not(.phone-inputs) { grid-template-columns:minmax(0,1fr) }
+    .phone-inputs { gap:6px }
+    .profile-actions { align-items:stretch }
+    .hero-id { display:none }
+    .work-content .switch:not(.teeth-switch) { flex-wrap:wrap }
+    .doc-page .entity .act { font-size:14px }
+    .journal .inputbox { max-width:100% }
+    .visit-acts:has(.act:first-child:not(.primary))>.act { font-size:13px }
+    .visit-acts:has(.act:first-child:not(.primary))>.act svg,.visit-acts>.pv-slot>.act svg { display:none }
+    .visit-acts>.pv-slot>.act { font-size:13px }
+   }
+  @media(max-width:399px) {
+    .visit-line .see-book { padding-inline:11px }
+    .meta span { font-size:12px }
+    .record .badge { font-size:11px; padding-inline:6px }
+    .tabs-ui>button,.tabs-ui>.dropdown>.act { font-size:13px; padding-inline:5px }
+    .act.primary { font-size:14px }
+    .tabs-ui.small-tabs>button,.tabs-ui.small-tabs>button:first-child { white-space:normal; line-height:1.25; font-size:13px }
+    .notice.alert .link { font-size:12px }
+    .tabs-ui>.dropdown>.act { gap:3px }
+    .switch button { font-size:13px; padding-inline:8px }
+    .sheet-actions .act { font-size:13px }
+   }
+  @media(max-width:369px) {
+    .pv-work { padding-inline:10px }
+    .block-ui { padding-inline:12px }
+    .record .badge { max-width:111px }
+    .overview-grid .contacts { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:8px }
+    .contacts .group-title { grid-area:1 / 2 }
+    .contacts .group-title .grow { position:absolute; left:0; clip-path:inset(50%); width:max-content; height:1px; overflow:clip }
+    .contacts .phone-row { grid-area:1 / 1; gap:6px }
+    .contacts .phone-row strong { font-size:15px; letter-spacing:0 }
+    .contacts .phone-row small { line-height:1.35 }
+    .contacts .group-title:not(:has(button)) { min-height:0 }
+    .contacts .email,.contacts .spread,.contacts .personal-note { grid-column:1/-1 }
+    .overview-grid .notice.alert { padding-block:8px; gap:6px }
+    .notice.alert:not(.short) p { display:none }
+    .current-visit .visit-brow h2 { font-size:14px }
+    .current-visit .visit-brow .badge { font-size:11px; padding-inline:5px; gap:3px }
+    .current-visit .current-who .meta { grid-template-columns:1fr 1fr }
+    .entity .person-head:has(.portrait) .meta { margin-top:6px }
+    .work-content { padding-top:8px }
+    .current-visit .next-line { flex-wrap:wrap; font-size:12px }
+    .current-visit .next-line b { font-size:12px }
+    .actions-ui { padding-inline:10px; gap:6px }
+    .actions-ui>.act,.actions-ui>.pv-slot>.act { padding-inline:8px; font-size:13px }
+    .actions-ui .outline-icon { width:40px }
+    .visit-acts>.act,.visit-acts>.pv-slot>.act { padding-inline:6px }
+    .act.primary svg { display:none }
+    .sheet-ui .act { white-space:normal }
+   }
+  @media(max-height:690px) and (min-width:760px) {
+    .pv-work { padding-top:6px }
+    .crumb { margin-bottom:2px }
+    .work-content { padding-top:12px }
+    .entity { margin-bottom:4px }
+   }
+  @media(max-height:500px) {
+    .sheet-ui,.sheet-wrap { max-height:98dvh }
+   }
+}

@@ -1,10 +1,15 @@
 from unittest.mock import patch
+from io import BytesIO
 
 from django.test import TestCase, override_settings
 from django.utils import timezone
+from pypdf import PdfReader
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business, RolePermission
+from apps.core.models import AuditLog
 from . import tests_access_basis_combinations as fixtures
 from . import tests_patient_services as crypto
 from .correction_access_services import request_correction_access, review_correction_access
@@ -17,6 +22,32 @@ from .models import MedicalDocument, MedicalRoleAssignment
 @override_settings(MEDICAL_DATA_KEYS={"test": crypto.key(7)}, MEDICAL_DATA_ACTIVE_KEY_ID="test",
                    MEDICAL_IDENTITY_INDEX_KEY=crypto.key(8))
 class DocumentArtifactAccessTests(TestCase):
+    def test_booking_printables_select_exact_record_and_marked_exam_and_recheck_export(self):
+        api = APIClient()
+        api.force_authenticate(self.doctor)
+        permissions = api.get("/api/auth/me/").data["capabilities"][str(self.business.pk)]["medical_workspace"]
+        self.assertTrue(permissions["booking_printables"])
+        path = "/api/medical/encounters/booking-printable/"
+        scope = {"business_id": self.business.pk, "appointment_id": self.appointment.pk}
+        chart = api.post(path, scope | {"kind": "chart", "language": "kk"}, format="json")
+        self.assertEqual(chart.status_code, 200, getattr(chart, "data", None))
+        self.assertIn("no-store", chart["Cache-Control"])
+        self.assertIn("Пациент картасы", PdfReader(BytesIO(chart.content)).pages[0].extract_text())
+        self.assertEqual(api.post(path, scope | {"kind": "initial-exam"}, format="json").status_code, 404)
+        type(self.appointment).objects.filter(pk=self.appointment.pk).update(booking_first_visit=True)
+        exam = api.post(path, scope | {"kind": "initial-exam"}, format="json")
+        self.assertEqual(exam.status_code, 200, getattr(exam, "data", None))
+        text = PdfReader(BytesIO(exam.content)).pages[0].extract_text()
+        self.assertIn("Первичный осмотр", text)
+        self.assertIn("Черновик", text)
+        self.assertTrue(AuditLog.objects.filter(business=self.business, action=AuditLog.Actions.DOWNLOAD,
+                         metadata__document_type="initial_exam", entity_id=str(self.first_version.pk)).exists())
+        RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="export").update(is_allowed=False)
+        import_employee_fixtures()
+        self.assertEqual(api.post(path, scope | {"kind": "chart"}, format="json").status_code, 403)
+        permissions = api.get("/api/auth/me/").data["capabilities"][str(self.business.pk)]["medical_workspace"]
+        self.assertNotIn("booking_printables", permissions)
+
     def test_export_audit_accepts_exact_version_for_every_current_basis(self):
         for basis in ("appointment", "participation", "correction", "head"):
             context = self.access(basis, action="export")
@@ -33,6 +64,7 @@ class DocumentArtifactAccessTests(TestCase):
         for action in ("view", "create", "update", "export"):
             RolePermission.objects.create(business_role=cls.role, resource="medical_documents", action=action,
                                           scope="business", is_allowed=True)
+            import_employee_fixtures()
 
     def setUp(self):
         fixtures.AccessBasisCombinationTests.setUp(self)
@@ -66,6 +98,7 @@ class DocumentArtifactAccessTests(TestCase):
     def test_document_export_is_separate_from_view_and_file_export(self):
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="export").update(is_allowed=False)
         RolePermission.objects.create(business_role=self.role, resource="medical_files", action="export", scope="business")
+        import_employee_fixtures()
         for basis in ("appointment", "participation", "correction", "head"):
             with self.subTest(basis=basis):
                 self.access(basis)
@@ -86,17 +119,25 @@ class DocumentArtifactAccessTests(TestCase):
                 self.access("correction")
             self.access("participation")
 
-    def test_head_branch_scope_and_nonmedical_owner_are_not_bypasses(self):
+    def test_head_scope_and_owner_reads_use_their_own_access_basis(self):
         with self.assertRaises(PermissionDenied):
             self.access("head", head_branch_id=self.second.pk)
         with self.assertRaises(PermissionDenied):
             self.access("head", actor=self.doctor)
-        for basis in ("appointment", "participation", "correction", "head"):
+        owner_view = self.access("appointment", actor=self.owner)
+        self.assertEqual(owner_view.version.pk, self.version.pk)
+        owner_export = self.access("appointment", actor=self.owner, action="export")
+        self.assertEqual(owner_export.version.pk, self.version.pk)
+        for basis in ("participation", "correction"):
             with self.subTest(basis=basis), self.assertRaises(PermissionDenied):
                 self.access(basis, actor=self.owner)
+        Business.objects.filter(pk=self.business.pk).update(business_type=Business.BusinessTypes.OTHER)
+        with self.assertRaises(PermissionDenied):
+            self.access("appointment", actor=self.owner)
 
     def test_revocation_blocks_every_basis_and_invalid_ids_do_not_resolve(self):
         MedicalRoleAssignment.objects.filter(pk__in=[self.assignment.pk, self.head_assignment.pk]).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         for basis in ("appointment", "participation", "correction", "head"):
             with self.subTest(basis=basis), self.assertRaises(PermissionDenied):
                 self.access(basis)

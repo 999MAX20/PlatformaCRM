@@ -7,6 +7,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import BusinessCapability, RolePermission
 from apps.businesses.models import Business
 from apps.clients.models import Client
@@ -26,6 +27,7 @@ class PatientUpdateTests(TestCase):
         fixtures.PatientCreationTests.setUpTestData.__func__(cls)
         RolePermission.objects.create(business_role=cls.assignment.business_role, resource="medical_patients",
                                       action="update", scope="business")
+        import_employee_fixtures()
 
     def setUp(self):
         self.patient, _ = fixtures.PatientCreationTests.create(self)
@@ -77,10 +79,11 @@ class PatientUpdateTests(TestCase):
             self.update()
         self.assertFalse(PatientIdentityRevision.objects.exists())
 
-    def test_owner_and_missing_update_permission_denied(self):
+    def test_ungranted_employee_and_missing_update_permission_denied(self):
         with self.assertRaises(PermissionDenied):
-            self.update(actor=self.owner)
+            self.update(actor=ungranted_employee(self.business))
         RolePermission.objects.filter(action="update", business_role=self.assignment.business_role).delete()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.update()
 
@@ -88,6 +91,7 @@ class PatientUpdateTests(TestCase):
         self.update()
         self.assignment.revoked_at = timezone.now()
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.update()
 

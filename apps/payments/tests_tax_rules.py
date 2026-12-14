@@ -102,6 +102,30 @@ class TaxRuleDraftTests(TaxRuleFixtures, TestCase):
         self.assertEqual(self.api.get(self.url, self.scope).status_code, 403)
         self.assertEqual(self.revise(owner_rule, key="admin-denied").status_code, 403)
 
+    def test_current_employee_position_supersedes_old_accountant_label_and_reporting_is_read_only(self):
+        owner_rule = self.create_rule().data["rule"]
+        permissions = {resource: {"view": "business"}
+                       for resource in ("payments", "clients", "analytics", "appointments", "billing")}
+        member = BusinessMember.objects.create(business=self.business, user=self.other_owner,
+            role=BusinessMember.Roles.ACCOUNTANT, crm_access=permissions)
+        BranchAccess.objects.create(member=member, all_branches=True)
+        self.api.force_authenticate(self.other_owner)
+        self.assertEqual(self.api.get(self.url, self.scope).status_code, 200)
+        director = APIClient()
+        director.force_authenticate(self.owner)
+        url = f"/api/team/members/{member.pk}/individual-access/"
+        for position, cells in [
+            ("doctor", []),
+            ("accountant", [{"resource": "cash_accounting_reports", "action": "view", "scope": "business"}]),
+        ]:
+            result = director.post(url, {"expected_updated_at": member.updated_at.isoformat(),
+                "staff_position": position, "cells": cells}, format="json")
+            self.assertEqual(result.status_code, 200, result.data)
+            member.refresh_from_db()
+            self.assertEqual(member.staff_position, position)
+            self.assertEqual(self.api.get(self.url, self.scope).status_code, 403)
+            self.assertEqual(self.revise(owner_rule, key="position-" + position).status_code, 403)
+
     def test_vat_example_reads_exact_draft_without_posting_or_assuming_terms(self):
         rule = self.create_rule().data["rule"]
         new = self.revise(rule, key="excluded", rate="12", vat_price="excluded")

@@ -3,7 +3,7 @@ import { Input } from "../../../components/ui/Input";
 import { Select } from "../../../components/ui/Select";
 import { ErrorState } from "../../../components/ui/StateViews";
 import { useI18n } from "../../../lib/i18n";
-import type { BranchAccessSelection, BusinessInvitation, StaffPosition, TeamMember } from "../../../types";
+import type { BranchAccessSelection, BusinessInvitation, Id, StaffPosition, TeamMember } from "../../../types";
 import type { ColleagueGrant } from "../../../types/identity";
 import { BranchAccessFields } from "./TeamBranchAccess";
 import { ColleagueGrantFields } from "./ColleagueGrantFields";
@@ -19,7 +19,9 @@ export type InvitationFields = {
   colleagueAccess: ColleagueGrant[];
 };
 
-export function EmployeeInvitationFields({ value, positions, busy, canGrant, branches, employees, error, onChange, onSubmit }: {
+export function EmployeeInvitationFields({ value, positions, busy, canGrant, branches, employees, directorId, allowCharts, error, onChange, onSubmit }: {
+  directorId: Id;
+  allowCharts: boolean;
   value: InvitationFields;
   positions: readonly StaffPosition[];
   busy: boolean;
@@ -51,16 +53,18 @@ export function EmployeeInvitationFields({ value, positions, busy, canGrant, bra
         value={value.phone} onChange={event => onChange({ ...value, phone: event.target.value })} />}
       {value.delivery === "telegram" && <Input label="Telegram" required
         value={value.telegram} onChange={event => onChange({ ...value, telegram: event.target.value })} />}
-      {canGrant && <fieldset className="min-w-0">
+      {value.position === "accountant" && <p className="text-xs text-platforma-subtle">{t("settings.table.accountingArea")}</p>}
+      {value.position === "assistant" && <p className="text-xs text-platforma-subtle">{t("settings.table.assistantArea")}</p>}
+      {canGrant && value.position !== "accountant" && <fieldset className="min-w-0">
         <legend className="mb-1 text-sm font-semibold">{t("branches.access")}</legend>
         <BranchAccessFields value={value.branches} branches={branches} canGrantAll
           onChange={next => onChange({ ...value, branches: next.all_branches ? { ...next, branch_ids: [] } : next })} />
       </fieldset>}
-      {canGrant && <details className="min-w-0">
+      {canGrant && value.position !== "accountant" && <details className="min-w-0">
         <summary className="platforma-focus-ring min-h-10 cursor-pointer content-center text-sm font-semibold">
           {t("medical.colleagues.grant")}
         </summary>
-        <ColleagueGrantFields employees={employees} value={value.colleagueAccess}
+        <ColleagueGrantFields employees={employees} directorId={directorId} allowCharts={allowCharts} value={value.colleagueAccess}
           onChange={colleagueAccess => onChange({ ...value, colleagueAccess })} />
       </details>}
       {Boolean(error) && <ErrorState error={error} />}

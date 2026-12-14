@@ -45,14 +45,31 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework import status
 
 
+def _bot_queryset():
+    from django.db.models import Exists, OuterRef, Q
+    from apps.ai_core.models import BusinessKnowledgeItem
+
+    visible = BusinessKnowledgeItem.objects.filter(
+        business_id=OuterRef("business_id"), is_active=True, customer_visible=True,
+    ).filter(Q(bot_id=OuterRef("pk")) | Q(bot__isnull=True, connected_agents=OuterRef("pk")))
+    return Bot.objects.select_related("business").annotate(_public_knowledge=Exists(visible))
+
+
 class BotViewSet(TenantModelViewSet):
-    queryset = Bot.objects.select_related("business").prefetch_related(
+    queryset = _bot_queryset().prefetch_related(
         "channels",
         "agent_profiles",
-        "business__knowledge_items",
     )
     serializer_class = BotSerializer
     access_resource = Resources.AI_AUTOMATION
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        if self.action == "list" and "business" in self.request.query_params:
+            business_ids = self.parse_query_id_list("business")
+            return queryset.filter(business_id__in=business_ids) if business_ids else queryset.none()
+        return queryset
+
     action_permission_map = {
         **TenantModelViewSet.action_permission_map,
         "activate": Actions.MANAGE,
@@ -67,8 +84,10 @@ class BotViewSet(TenantModelViewSet):
         delete_agent(bot=self.get_object(), actor=request.user)
         return Response(status=204)
 
+    @transaction.atomic
     def perform_create(self, serializer):
-        business = serializer.validated_data["business"]
+        from apps.bots.lifecycle import lock_agent_owner
+        business = lock_agent_owner(business_id=serializer.validated_data["business"].pk, actor=self.request.user)
         assert_entitlement_allows(business, EntitlementMetrics.BOTS)
         self._enforce_business_access(serializer)
         data = dict(serializer.validated_data)

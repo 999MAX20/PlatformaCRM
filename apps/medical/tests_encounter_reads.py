@@ -6,6 +6,7 @@ from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business
 from apps.clients.models import Client
 from . import tests_encounter_content as fixtures
@@ -102,15 +103,19 @@ class TreatingClinicianReadTests(TestCase):
             decrypt.assert_not_called()
         self.assertFalse(MedicalAuditEvent.objects.exists())
 
-    def test_owner_assistant_and_revoked_role_cannot_read(self):
-        with self.assertRaises(PermissionDenied):
-            self.read(actor=self.owner)
+    def test_owner_reads_only_in_appointment_context_assistant_and_revoked_role_denied(self):
+        self.assertEqual(self.read(actor=self.owner)["revision"], self.version.revision)
+        with self.assertRaises(ValidationError) as missing_basis:
+            self.read(actor=self.owner, appointment_id=None)
+        self.assertIn("basis", missing_basis.exception.detail)
         self.assignment.kind = "assistant"
         self.assignment.save(update_fields=["kind"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.read()
         self.assignment.kind, self.assignment.revoked_at = "doctor", timezone.now()
         self.assignment.save(update_fields=["kind", "revoked_at"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.read()
 

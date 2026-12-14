@@ -4,6 +4,7 @@ from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.utils import timezone
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import BusinessMember, BusinessRole
 from apps.scheduling.models import Appointment
 from .models import AppointmentAssistant, MedicalRoleAssignment
@@ -19,10 +20,11 @@ class AssistantInvitationIntegrityTests(TestCase):
         role = BusinessRole.objects.create(business=cls.business, name="Synthetic assistant")
         cls.assistant_role = MedicalRoleAssignment.objects.create(member=cls.assistant_member,
             business_role=role, kind="assistant", granted_by=cls.owner)
+        import_employee_fixtures()
 
     def invitation(self, **changes):
         return AppointmentAssistant(**({"business": self.business, "patient": self.patient,
-            "appointment": self.appointment, "branch": self.first, "assignment": self.assistant_role,
+            "appointment": self.appointment, "branch": self.first, "assistant": self.assistant_member,
             "primary_clinician": self.member, "invited_by": self.doctor} | changes))
 
     def test_pending_invitation_preserves_scope_and_does_not_grant_doctor_basis(self):
@@ -45,7 +47,7 @@ class AssistantInvitationIntegrityTests(TestCase):
 
     def test_invitation_must_match_current_appointment_branch_and_clinician(self):
         for changes in ({"branch": self.second}, {"primary_clinician": self.assistant_member},
-                        {"assignment": self.assignment}):
+                        {"assistant": self.member}):
             with self.subTest(changes=list(changes)), self.assertRaises(ValidationError):
                 self.invitation(**changes).full_clean()
 

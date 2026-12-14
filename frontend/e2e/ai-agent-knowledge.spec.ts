@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { crmSession } from "./support/crm-workspace";
+import { crmSession } from "./support/agent-session";
 import type { Bot, BusinessKnowledgeItem } from "../src/types";
 
 const cleanup: Array<() => Promise<void>> = [];

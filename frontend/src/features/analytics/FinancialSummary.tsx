@@ -52,7 +52,7 @@ export function FinancialSummary({ report, comparison }: { report: FinancialRepo
   const coverage = report.accrual_coverage;
   const sourceName = report.source?.provider === "manual" ? t("aiHistory.manual") : report.source?.name;
 
-  return <div className="space-y-3">
+  return <div className="fin-stack">
     <Surface as="section" padding="md" data-testid="financial-summary">
       <h2 className="text-base font-semibold text-platforma-ink">{t("analyticsWorkspace.cashMovement")}</h2>
       {report.state !== "available" ? <div className="mt-3" data-testid="financial-prerequisite">
@@ -68,12 +68,12 @@ export function FinancialSummary({ report, comparison }: { report: FinancialRepo
         {report.last_successful_sync_at && <span>{t("finance.asOf", { at: formatDateTime(report.last_successful_sync_at, business?.timezone, true, language) })}</span>}
         {report.last_recorded_at && <span>{t("aiHistory.lastRecorded", { at: formatDateTime(report.last_recorded_at, business?.timezone, true, language) })}</span>}
       </div>}
-      {report.state !== "unavailable" && <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1.3fr)_repeat(2,minmax(0,1fr))]">
+      {report.state !== "unavailable" && <dl className="fin-stats fin-totals mt-3">
         {(["net_receipts", "receipts", "refunds"] as const).map(key => {
           const change = comparison?.available ? comparison.financial_changes[key] : null;
           const previous = comparison?.available ? comparison.financial[key] : null;
           const isNet = key === "net_receipts";
-          return <div key={key} className={`min-w-0 rounded-control border border-platforma-border p-2.5 sm:p-3 ${isNet ? "col-span-2 bg-surface-muted sm:col-span-1" : ""}`}>
+          return <div key={key} className="fin-figure">
             <dt className="text-sm font-medium text-platforma-subtle">{t(`finance.${key}`)}</dt>
             <dd className={`mt-1 break-words font-semibold tabular-nums text-platforma-ink ${isNet ? "text-2xl" : "text-lg sm:text-xl"}`}>
               {report[key] == null ? "—" : formatMoney(report[key], report.currency, language)}

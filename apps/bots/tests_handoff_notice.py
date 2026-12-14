@@ -75,7 +75,10 @@ class HandoffNoticeTests(TestCase):
     def test_provider_failure_still_has_deterministic_notice(self):
         result, _, reply, _ = self.process(provider_failure=True)
         self.assertIsNotNone(result.reply_message)
-        self.assertEqual(result.reply_message.text, safety_text(self.conversation, "handoff"))
+        self.assertEqual(result.reply_message.text, safety_text(self.conversation, "service_unavailable"))
+        self.assertEqual(result.reply_message.payload_json["customer_handoff_offer"], "service_unavailable")
+        self.conversation.refresh_from_db()
+        self.assertFalse(self.conversation.handoff_required)
         reply.assert_not_called()
 
     def test_limit_reached_between_classification_and_reply_still_acknowledges_handoff(self):
@@ -149,7 +152,11 @@ class HandoffNoticeTests(TestCase):
                      patch("apps.bots.outbound_delivery.send_message", return_value={"ok": True}):
                     result = maybe_run_auto_pipeline(conversation=self.conversation, message=message)
                 self.assertEqual(reply.call_count, int(scenario in {"reply_failure", "unsafe_output", "empty_reply"}))
-                self.assertEqual(result.reply_message.text, safety_text(self.conversation, "handoff"))
+                offered = scenario in {"reply_failure", "empty_reply"}
+                expected = "service_unavailable" if offered else "handoff"
+                self.assertEqual(result.reply_message.text, safety_text(self.conversation, expected))
+                self.conversation.refresh_from_db()
+                self.assertEqual(self.conversation.handoff_required, not offered)
 
     @override_settings(OUTBOUND_MESSAGES_RUN_INLINE=False)
     def test_followup_while_waiting_does_not_duplicate_or_cancel_the_pending_notice(self):

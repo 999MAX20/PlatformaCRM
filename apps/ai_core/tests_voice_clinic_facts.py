@@ -15,9 +15,8 @@ from apps.ai_core.tests_conversation_execution import output
 from apps.branches.models import Branch, BranchAccess, BranchService, ScheduleDay, SpecialistAbsence, SpecialistBranch
 from apps.businesses.access import Actions, Resources
 from apps.businesses.capabilities import apply_business_type_defaults
-from apps.businesses.models import Business, BusinessCapability, BusinessMember, BusinessRole
+from apps.businesses.models import Business, BusinessCapability, BusinessMember
 from apps.clients.models import Client
-from apps.medical.models import MedicalRoleAssignment
 from apps.scheduling.models import Resource, WorkingHours
 from apps.services.models import Service
 
@@ -61,12 +60,9 @@ class ClinicFactsTests(TestCase):
 
     def doctor(self, name, business, branch):
         user = User.objects.create_user(username=name, email=f"{name}@example.test", role=User.Roles.STAFF)
-        member = BusinessMember.objects.create(business=business, user=user, role=BusinessMember.Roles.STAFF)
-        role, _ = BusinessRole.objects.get_or_create(business=business, name="Physician")
-        assignment = MedicalRoleAssignment.objects.create(member=member, business_role=role,
-            kind=MedicalRoleAssignment.Kinds.DOCTOR, granted_by=business.owner)
-        assignment.branches.add(branch)
-        return assignment
+        member = BusinessMember.objects.create(business=business, user=user, staff_position="doctor")
+        BranchAccess.objects.create(member=member).branches.add(branch)
+        return member
 
     def ask(self, text, key="facts", branch=None, thread=None):
         data = {"message": text, "idempotency_key": key}
@@ -77,7 +73,7 @@ class ClinicFactsTests(TestCase):
     def test_exact_questions_use_live_data_without_a_provider(self):
         self.doctor("doctor-visible", self.business, self.branch)
         deleted = self.doctor("doctor-revoked", self.business, self.other_branch)
-        MedicalRoleAssignment.objects.filter(pk=deleted.pk).update(revoked_at=timezone.now())
+        BusinessMember.objects.filter(pk=deleted.pk).update(is_active=False)
         self.doctor("foreign-doctor", self.other_business, self.foreign_branch)
         Client.objects.create(business=self.business, full_name="Synthetic patient")
         Client.objects.create(business=self.business, full_name="Archived patient", is_archived=True)
@@ -129,7 +125,7 @@ class ClinicFactsTests(TestCase):
         now = datetime(2030, 12, 4, 12, 0, tzinfo=ZoneInfo("Asia/Qyzylorda"))
         Branch.objects.filter(pk=self.branch.pk).update(uses_business_defaults=True)
         doctor = self.doctor("default-branch-doctor", self.business, self.branch)
-        resource = Resource.objects.create(business=self.business, name="Default branch doctor", linked_user=doctor.member.user)
+        resource = Resource.objects.create(business=self.business, name="Default branch doctor", linked_user=doctor.user)
         WorkingHours.objects.create(business=self.business, weekday=now.weekday(), start_time=time(11), end_time=time(17))
         WorkingHours.objects.create(business=self.business, resource=resource, weekday=now.weekday(), start_time=time(10), end_time=time(16))
         with patch("django.utils.timezone.now", return_value=now):
@@ -162,8 +158,8 @@ class ClinicFactsTests(TestCase):
                 ("Wrong branch doctor", "09:00", "15:00", self.other_branch, False)):
             role = self.doctor(name.replace(" ", "-"), self.business, branch)
             if name == "Current doctor":
-                BusinessMember.objects.filter(pk=role.member_id).update(is_active=False)
-            resource = Resource.objects.create(business=self.business, name=name, linked_user=role.member.user)
+                BusinessMember.objects.filter(pk=role.pk).update(is_active=False)
+            resource = Resource.objects.create(business=self.business, name=name, linked_user=role.user)
             SpecialistBranch.objects.create(business=self.business, branch=self.branch, resource=resource)
             ScheduleDay.objects.create(business=self.business, branch=self.branch, resource=resource, date=date,
                                        intervals=[{"start": start, "end": stop}])

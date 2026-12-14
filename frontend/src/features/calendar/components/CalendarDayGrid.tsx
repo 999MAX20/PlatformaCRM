@@ -15,8 +15,8 @@ import { useCalendarSlotSelection, type CalendarSelection } from "./useCalendarS
 
 const toMinutes = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
 const time = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
-const blocking = (visit: Appointment) => visit.status !== "cancelled" && visit.status !== "no_show";
-const clinicBlocking = (visit: Appointment) => visit.status !== "cancelled" && visit.status !== "rescheduled";
+const blocking = (visit: CalendarGridVisit) => visit.status !== "cancelled" && visit.status !== "no_show";
+const clinicBlocking = (visit: CalendarGridVisit) => visit.status !== "cancelled" && visit.status !== "rescheduled";
 const clinicRoomWidth = 176;
 const clinicAxisWidth = 38;
 const clinicCardStatusIcons = { created: Clock3, confirmed: Check, rescheduled: RotateCcw, cancelled: X,
@@ -25,8 +25,12 @@ const shiftColors = ["#008b67", "#6653b4", "#206fbd", "#ad5c10", "#a83d75", "#14
 
 export type ClinicBranchSchedule = { id: number; name: string; canBook: boolean; catalog: BranchCatalog };
 export type ClinicGridSelection = CalendarSelection & { branch: number; room: number; roomName: string; resource: number };
+type CalendarGridVisit = Pick<Appointment, "id" | "start_at" | "end_at" | "status"> &
+  Partial<Pick<Appointment, "reserved_resources" | "resource" | "resource_name" | "second_resource" |
+    "second_resource_name" | "second_room" | "client_name" | "lead_title" | "service_name" | "visit_status" |
+    "booking_profile" | "notes" | "business" | "client" | "branch_name">> & { title?: string };
 type Shift = { start: number; end: number; resource: number; name: string; color: string };
-type VisitRange = { visit: Appointment; start: number; end: number };
+type VisitRange = { visit: CalendarGridVisit; start: number; end: number };
 
 function currentShift(shifts: Shift[], minute: number) {
   const matching = shifts.filter(shift => shift.start <= minute && minute < shift.end);
@@ -78,7 +82,7 @@ function TimeAxis({ side, ticks, layout, currentMinute, compact = false }: {
   </div>;
 }
 
-function visitRanges(appointments: Appointment[], date: string, timeZone: string, formatter: Intl.DateTimeFormat) {
+function visitRanges<T extends CalendarGridVisit>(appointments: T[], date: string, timeZone: string, formatter: Intl.DateTimeFormat) {
   return appointments.flatMap(visit => {
     const start = dateInTimeZone(visit.start_at, timeZone) === date ? toMinutes(formatter.format(new Date(visit.start_at))) : 0;
     const end = dateInTimeZone(visit.end_at, timeZone) === date ? toMinutes(formatter.format(new Date(visit.end_at))) : 1440;
@@ -120,11 +124,11 @@ function bookableRoomSlots(catalog: BranchCatalog, room: number, date: string, s
   return slots;
 }
 
-export function getClinicRoomAlternatives(booking: ClinicGridSelection, catalog: BranchCatalog, appointments: Appointment[],
-  date: string, today: string, timeZone: string, startAt: string, duration: number) {
+export function getClinicRoomAlternatives(booking: Pick<ClinicGridSelection, "resource" | "room">, catalog: BranchCatalog, appointments: Appointment[],
+  date: string, today: string, timeZone: string, startAt: string | null, duration: number) {
   if (!catalog.physical_resources?.some(room => room.id === booking.room && room.resource_type === "room" && room.is_active)) return [];
   const formatter = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-  const start = toMinutes(formatter.format(new Date(startAt)));
+  const start = startAt ? toMinutes(formatter.format(new Date(startAt))) : null;
   const earliest = date < today ? 1440 : date === today ? toMinutes(formatter.format(new Date())) + 1 : 0;
   const slots = bookableRoomSlots(catalog, booking.room, date, roomShifts(catalog, date).get(booking.room) || [],
     Array.from({ length: 1440 / quarter }, (_, index) => index * quarter), visitRanges(appointments, date, timeZone, formatter),
@@ -137,13 +141,14 @@ export function getClinicRoomAlternatives(booking: ClinicGridSelection, catalog:
   });
 }
 
-export function CalendarDayGrid({ date, today, timeZone, catalog, appointments, resourceId, branchSelected,
-  group, loading, onAppointment, onSlot, clinicBranches, onClinicSlot, bookableDoctors, roomPosition, practice = false, t }: {
-  date: string; today: string; timeZone: string; catalog?: BranchCatalog; appointments: Appointment[];
+export function CalendarDayGrid<T extends CalendarGridVisit>({ date, today, timeZone, catalog, appointments, resourceId, branchSelected,
+  group, loading, onAppointment, onSlot, clinicBranches, assignedRooms, onClinicSlot, bookableDoctors, roomPosition, practice = false, t }: {
+  date: string; today: string; timeZone: string; catalog?: BranchCatalog; appointments: T[];
   resourceId: number | null; branchSelected: boolean; group: "rooms" | "staff"; loading: boolean;
-  onAppointment: (appointment: Appointment) => void;
+  onAppointment: (appointment: T) => void;
   onSlot?: (minute: number, resource: number) => void; t: CalendarTranslate;
   clinicBranches?: ClinicBranchSchedule[];
+  assignedRooms?: ReadonlyMap<number, string>;
   onClinicSlot?: (range: ClinicGridSelection) => void;
   bookableDoctors?: ReadonlySet<number>;
   roomPosition?: RefObject<CalendarRoomPosition | null>;
@@ -158,18 +163,18 @@ export function CalendarDayGrid({ date, today, timeZone, catalog, appointments, 
     return () => window.clearInterval(timer);
   }, [date, today, practice]);
   const formatter = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-  const clinic = clinicBranches !== undefined;
+  const clinic = clinicBranches !== undefined || assignedRooms !== undefined;
   const clinicDoctor = clinic ? resourceId : null;
-  const hasSummary = clinic && !practice;
+  const hasSummary = clinicBranches !== undefined && !practice;
   const roomBranches = new Map(clinicBranches?.flatMap(branch => (branch.catalog.physical_resources || [])
     .filter(room => room.resource_type === "room").map(room => [room.id, branch] as const)));
   const roomList = (clinicBranches?.flatMap(branch => branch.catalog.physical_resources || [])
     ?? catalog?.physical_resources ?? []).filter(room => room.resource_type === "room");
-  const rooms = new Map(roomList.map(room => [room.id, room.name]));
+  const rooms = assignedRooms ?? new Map(roomList.map(room => [room.id, room.name]));
   const staff = new Map(catalog?.assignments.filter(item => item.is_active && (!resourceId || item.resource === resourceId))
     .map(item => [item.resource, item.resource_name]));
   const columns = new Map<number | null, string>(group === "rooms"
-    ? roomList.filter(room => room.is_active).map(room => [room.id, room.name])
+    ? assignedRooms ?? roomList.filter(room => room.is_active).map(room => [room.id, room.name])
     : staff);
   const dayVisits = visitRanges(appointments, date, timeZone, formatter);
   const visible = clinicDoctor ? dayVisits.filter(({ visit }) =>
@@ -184,12 +189,12 @@ export function CalendarDayGrid({ date, today, timeZone, catalog, appointments, 
   const shiftsByRoom = clinicDoctor ? new Map([...allShiftsByRoom].map(([room, shifts]) =>
     [room, shifts.filter(shift => shift.resource === clinicDoctor)] as const)) : allShiftsByRoom;
   const allowedBookingDoctors = clinicDoctor ? new Set([clinicDoctor].filter(id => !bookableDoctors || bookableDoctors.has(id))) : bookableDoctors;
-  const summaryVisit = summary.target && visible.find(row => row.visit.id === summary.target?.appointmentId);
+  const summaryVisit = hasSummary && summary.target && visible.find(row => row.visit.id === summary.target?.appointmentId);
   const visitsByColumn = new Map<number | null, typeof visible>();
   for (const row of visible) {
     const reservations = (row.visit.reserved_resources || []).filter(item => rooms.has(item.resource)
       && (!clinicDoctor || (row.visit.resource === clinicDoctor ? item.resource !== row.visit.second_room : item.resource === row.visit.second_room)));
-    const placements = group === "staff" ? [[row.visit.resource, row.visit.resource_name || t("calendar.dayUnassignedStaff")] as const,
+    const placements = group === "staff" ? [[row.visit.resource ?? null, row.visit.resource_name || t("calendar.dayUnassignedStaff")] as const,
       ...(row.visit.second_resource ? [[row.visit.second_resource, row.visit.second_resource_name || t("medical.booking.secondStaff")] as const] : [])]
       : reservations.length ? reservations.map(item => [item.resource, item.resource_name] as const)
       : [[null, t("calendar.dayUnassignedRoom")]] as const;
@@ -219,7 +224,9 @@ export function CalendarDayGrid({ date, today, timeZone, catalog, appointments, 
   const roomPickerLabel = roomEntries.length > 1 ? t("calendar.jumpToRoom") : "";
   return <div className="flex min-w-0 flex-col xl:h-full" data-testid="calendar-day-grid">
       {!branchSelected && <p className="rounded-card border border-platforma-border bg-surface-card p-3 text-sm xl:flex-1">{t("calendar.dayChooseBranch")}</p>}
-      {branchSelected && !loading && !hasColumns && <p className="rounded-card border border-platforma-border bg-surface-card p-3 text-sm xl:flex-1">{t(clinic ? "calendar.dayNoRooms" : "calendar.dayEmpty")}</p>}
+      {branchSelected && !loading && !hasColumns && <p role="status" className="rounded-card border border-platforma-border bg-surface-card p-3 text-sm xl:flex-1">
+        {t(clinicBranches ? "calendar.dayNoRooms" : "calendar.dayEmpty")}
+      </p>}
       {branchSelected && !loading && roomPickerLabel && <div className="mx-4 mb-2 min-w-0 sm:mx-6 lg:hidden">
         <Select aria-label={roomPickerLabel} value="" portal
           options={[{ value: "", label: roomPickerLabel }, ...roomEntries.map(([id, label]) => {
@@ -311,7 +318,7 @@ export function CalendarDayGrid({ date, today, timeZone, catalog, appointments, 
                   style={layout.range(minute, minute + quarter)}>{time(minute)}–{time(minute + quarter)}</div>)}
               </>}
               {arranged.map(({ visit, start: from, end: to, lane }) => {
-                const name = visit.client_name || visit.lead_title || visit.service_name || `#${visit.id}`;
+                const name = visit.title || visit.client_name || visit.lead_title || visit.service_name || `#${visit.id}`;
                 const other = group === "rooms" ? (visit.second_room === id ? visit.second_resource_name : visit.resource_name) : (visit.reserved_resources || [])
                   .filter(item => rooms.has(item.resource)).map(item => item.resource_name).join(", ");
                 const period = `${time(from)}–${time(to)}`;
@@ -384,7 +391,8 @@ export function CalendarDayGrid({ date, today, timeZone, catalog, appointments, 
           {clinic && <TimeAxis side="right" ticks={axisTicks} layout={layout} currentMinute={currentMinute} compact />}
         </div>
       </div>}
-      {summary.target && summaryVisit && <CalendarAppointmentSummary appointment={summaryVisit.visit} target={summary.target}
+      {summary.target && summaryVisit && summaryVisit.visit.business !== undefined &&
+        <CalendarAppointmentSummary appointment={{ ...summaryVisit.visit, business: summaryVisit.visit.business }} target={summary.target}
         period={`${time(summaryVisit.start)}–${time(summaryVisit.end)}`} id={summary.id} panel={summary.panel} onLeave={summary.leave} />}
   </div>;
 }

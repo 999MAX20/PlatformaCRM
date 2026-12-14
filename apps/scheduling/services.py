@@ -320,7 +320,8 @@ def add_appointment_note(*, appointment, actor, text, request=None):
 
 @transaction.atomic
 def reschedule_appointment(*, appointment, actor, start_at, resource=None, branch=None, reason="", request=None,
-                           expected_updated_at=None, expected_end_at=None, use_service_duration=False, room_id=None):
+                           expected_updated_at=None, expected_end_at=None, use_service_duration=False, room_id=None,
+                           duration_minutes=None):
     Business.objects.select_for_update().get(pk=appointment.business_id)
     from apps.scheduling.plan_lifecycle import lock_appointment_plan, touch_appointment_plan
     plan = lock_appointment_plan(appointment)
@@ -352,7 +353,17 @@ def reschedule_appointment(*, appointment, actor, start_at, resource=None, branc
     if snapshot["branch"] and actor:
         assert_branch_access(actor, appointment.business, snapshot["branch"], active=True)
 
-    if use_service_duration and appointment.service_id:
+    if duration_minutes is None and appointment.business.business_type == Business.BusinessTypes.DENTISTRY:
+        # A visit may have started while the service-duration form was open.
+        from .dental_reschedule import assert_visit_not_started
+
+        assert_visit_not_started(appointment)
+    if duration_minutes is not None:
+        from .dental_reschedule import validate_calendar_edit
+
+        validate_calendar_edit(appointment=appointment, branch=snapshot["branch"], resource=resource,
+                               start=start_at, minutes=duration_minutes, room_id=room_id)
+    elif use_service_duration and appointment.service_id:
         _, duration_minutes, _ = booking_terms(appointment.business, appointment.service, resource, snapshot["branch"])
     else:
         duration_minutes = appointment_duration_minutes(appointment)
@@ -453,6 +464,10 @@ def reschedule_appointment(*, appointment, actor, start_at, resource=None, branc
                 "from": previous_status,
                 "to": appointment.status,
                 "previous_start_at": previous_start_at.isoformat(),
+                "previous_end_at": previous_end_at.isoformat(),
+                "end_at": appointment.end_at.isoformat(),
+                "previous_physical_resource_ids": previous_physical_resources,
+                "physical_resource_ids": [item.pk for item in physical_resources],
                 "start_at": appointment.start_at.isoformat(),
                 "previous_resource_id": previous_resource_id,
                 "previous_branch_id": previous_branch_id,

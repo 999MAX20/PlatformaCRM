@@ -4,6 +4,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business, RolePermission
 from . import tests_document_template_source as fixtures
 from . import tests_patient_services as crypto_fixtures
@@ -89,6 +90,7 @@ class DocumentAPITests(TestCase):
 
     def test_record_permission_does_not_replace_document_view(self):
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="view").delete()
+        import_employee_fixtures()
         self.assertEqual(self.read(encounter_id=self.encounter_record.pk).status_code, 403)
         self.assertEqual(self.private(self.api.get("/api/medical/encounters/workspace/", self.scope)).status_code, 200)
 
@@ -98,7 +100,7 @@ class DocumentAPITests(TestCase):
         self.assertEqual(response.data["actions"], dict(view=True, create=True, update=True))
         self.assertEqual(self.read("workspace-access/").status_code, 400)
         self.assertEqual(self.read("workspace-access/", encounter_id=self.encounter_record.pk, create=True).status_code, 400)
-        self.api.force_authenticate(self.owner)
+        self.api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(self.read("workspace-access/", encounter_id=self.encounter_record.pk).status_code, 403)
 
     def test_strict_fields_no_raw_template_or_client_approval(self):
@@ -124,16 +126,17 @@ class DocumentAPITests(TestCase):
         with patch("apps.medical.document_services.write_patient_audit", side_effect=MedicalAuditUnavailable):
             self.assertEqual(self.read().status_code, 503)
 
-    def test_owner_tenant_and_revoked_access_denied(self):
+    def test_ungranted_employee_tenant_and_revoked_access_denied(self):
         first = self.command().data
         other = Business.objects.create(owner=self.owner, name="Other", slug="document-api-other")
         self.assertEqual(self.read(business_id=other.pk).status_code, 403)
-        self.api.force_authenticate(self.owner)
+        self.api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(self.command().status_code, 403)
         for path in ("", f"{first['id']}/revisions/", f"versions/{first['version_id']}/"):
             self.assertEqual(self.read(path).status_code, 403)
         self.api.force_authenticate(self.doctor)
         self.assignment.branches.clear()
+        import_employee_fixtures()
         self.assertEqual(self.command().status_code, 403)
         self.assertEqual(self.read().status_code, 403)
         self.api.force_authenticate(None)

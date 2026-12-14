@@ -6,6 +6,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business, RolePermission
 from apps.clients.models import Client
 from .audit import MedicalAuditUnavailable
@@ -23,6 +24,7 @@ class PatientSearchTests(TestCase):
         fixtures.PatientCreationTests.setUpTestData.__func__(cls)
         RolePermission.objects.create(business_role=cls.assignment.business_role, resource="medical_patients",
                                       action="view", scope="business")
+        import_employee_fixtures()
         cls.patient, _ = create_patient_profile(actor=cls.reception, business_id=cls.business.pk,
             client_id=cls.patient_client.pk, branch_id=cls.branch.pk,
             demographics={"date_of_birth": "2000-01-02", "address": "Synthetic private address"},
@@ -74,13 +76,14 @@ class PatientSearchTests(TestCase):
         with self.assertRaises(PermissionDenied):
             self.search(business_id=other.pk)
 
-    def test_owner_branch_and_revoked_assignment_are_denied(self):
+    def test_ungranted_employee_branch_and_revoked_assignment_are_denied(self):
         with self.assertRaises(PermissionDenied):
-            self.search(actor=self.owner)
+            self.search(actor=ungranted_employee(self.business))
         with self.assertRaises(PermissionDenied):
             self.search(branch_id=self.branch.pk + 1000)
         self.assignment.revoked_at = timezone.now()
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.search()
 

@@ -1,7 +1,7 @@
 """Validation and persistence for optional details of a dental booking."""
 from datetime import date
 
-from django.db.models import F, Q
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
@@ -23,12 +23,11 @@ def booking_assistants(branch):
     if (branch.business.business_type != Business.BusinessTypes.DENTISTRY or
             not branch.is_active or branch.archived_at):
         return BusinessMember.objects.none()
-    return BusinessMember.objects.filter(business=branch.business, is_active=True, user__is_active=True,
-        medical_role_assignment__kind="assistant", medical_role_assignment__revoked_at__isnull=True,
-        medical_role_assignment__business_role_id=F("business_role_id"), business_role__is_active=True,
-    ).filter(
-        Q(medical_role_assignment__all_branches=True) | Q(medical_role_assignment__branches=branch),
-    ).distinct()
+    from apps.medical.role_access import staff_in_clinical_branch
+
+    employees = BusinessMember.objects.filter(business=branch.business, is_active=True, user__is_active=True,
+        staff_position="assistant", crm_access__medical_records__view__in=("business", "own", "team"))
+    return staff_in_clinical_branch(employees, branch)
 
 
 def booking_assistant_options(actor, branch):

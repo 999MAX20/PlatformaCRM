@@ -5,6 +5,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business, RolePermission
 from apps.payments.models import Payment
 from apps.scheduling.models import Appointment, Resource
@@ -79,6 +80,7 @@ class ReceptionAPITests(TestCase):
             self.assertIn(self.api.get(self.url + "catalog/", scope | changes).status_code, [403, 404])
         self.assignment.revoked_at = timezone.now()
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         denied = self.api.get(self.url + "catalog/", scope)
         self.assertEqual(denied.status_code, 403)
         self.assertEqual(denied["Cache-Control"], "no-store, private")
@@ -113,6 +115,7 @@ class ReceptionAPITests(TestCase):
         self.assertTrue(repeated.data["replayed"])
         self.assertEqual(booked.data["appointment_id"], repeated.data["appointment_id"])
         self.assertEqual(Appointment.objects.count(), 2)
+        self.reception_member.refresh_from_db(fields=["crm_access"])
         del self.reception_member.crm_access["appointments"]["view"]
         self.reception_member.save(update_fields=["crm_access"])
         hidden = self.api.get(self.url, self.scope).data["results"][0]
@@ -249,6 +252,7 @@ class ReceptionAPITests(TestCase):
         self.assertEqual(self.api.post(self.url, self.data, format="json", HTTP_IDEMPOTENCY_KEY="reception-create").status_code, 403)
         self.reception_assignment.revoked_at = timezone.now()
         self.reception_assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         response = self.api.get(self.url, self.scope)
         self.assertEqual(response.status_code, 403)
         self.assertEqual(response["Cache-Control"], "no-store, private")
@@ -259,6 +263,7 @@ class ReceptionAPITests(TestCase):
         self.assertEqual(self.api.get(self.url, self.scope | {"branch_id": self.second.pk}).status_code, 403)
         foreign = Business.objects.create(owner=self.owner, name="Foreign API", slug="foreign-reception-api")
         self.assertEqual(self.api.get(self.url, self.scope | {"business_id": foreign.pk}).status_code, 403)
+        self.reception_member.refresh_from_db(fields=["crm_access"])
         self.reception_member.crm_access["clients"]["view"] = "own"
         self.reception_member.save(update_fields=["crm_access"])
         response = self.api.get(self.url, self.scope)
@@ -270,6 +275,7 @@ class ReceptionAPITests(TestCase):
         self.api.force_authenticate(self.reception)
         RolePermission.objects.filter(business_role=self.reception_member.business_role,
             resource="medical_patients", action="update").update(is_allowed=False)
+        import_employee_fixtures()
         response = self.api.get(self.url, self.scope | {"limit": 1})
         self.assertEqual(response.status_code, 200)
         self.assertFalse(any(response.data["results"][0]["actions"].values()))
@@ -279,6 +285,7 @@ class ReceptionAPITests(TestCase):
     def test_existing_appointment_link_http_contract(self):
         identifier = self.create()
         self.api.force_authenticate(self.reception)
+        self.reception_member.refresh_from_db(fields=["crm_access"])
         self.reception_member.crm_access["appointments"]["update"] = "business"
         self.reception_member.save(update_fields=["crm_access"])
         claim = self.api.post(f"{self.url}{identifier}/claim/", {"business_id": self.business.pk,

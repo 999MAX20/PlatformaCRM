@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { crmSession } from "./support/crm-workspace";
+import { crmSession, setAgentLanguage } from "./support/agent-session";
 import { ai as ru } from "../src/lib/i18n/ru/ai";
 import { ai as kk } from "../src/lib/i18n/kk/ai";
 import { ai as en } from "../src/lib/i18n/en/ai";
@@ -32,7 +32,7 @@ for (const [language, copy, labels] of [["ru", ru, agentsRu], ["kk", kk, agentsK
     const session = await crmSession(page);
     const bot = await fixture(page, session, `Explanation ${language}`);
     await session.create("ai/agent-profiles", { bot: bot.id, name: "QA", is_active: true, system_prompt: "Use saved business facts" });
-    await page.evaluate(lang => localStorage.setItem("ai_smb_language", lang), language);
+    await setAgentLanguage(page, session, language);
     await page.goto(`/app/ai-agents/${bot.id}/instructions`);
     const instruction = page.getByRole("textbox", { name: labels["aiAgents.instructions.full"], exact: true });
     await expect(instruction).toHaveValue("Use saved business facts");
@@ -131,7 +131,7 @@ test("Inbox profile saves distinct greeting languages and preview uses saved tex
   const session = await crmSession(page);
   const bot = await fixture(page, session, "Greeting settings");
   await session.create("ai/agent-profiles", { bot: bot.id, name: "Greeting settings", is_active: true, system_prompt: "Use clinic facts" });
-  await page.evaluate(() => localStorage.setItem("ai_smb_language", "ru"));
+  await setAgentLanguage(page, session, "ru");
   await page.goto(`/app/ai-agents/${bot.id}/profile`);
   const language = page.getByRole("combobox", { name: /^Язык приветствия/ });
   const greeting = page.getByRole("textbox", { name: "Текст приветствия", exact: true });
@@ -229,6 +229,25 @@ test("CRM gaps and saved preview cover price, booking confirmation and handoff",
   await expect(panel.getByText(/8\s000/)).toBeVisible();
   await expect(checklist.getByText("Пройдено", { exact: true })).toBeVisible();
   await panel.getByRole("button", { name: "Новый тест" }).click();
+  // The price is public while launch is blocked. Slots require a complete clinic.
+  const api = process.env.E2E_API_BASE_URL;
+  const patch = async (path: string, data: Record<string, unknown>) => {
+    const res = await page.request.patch(`${api}/api/${path}/`, { headers: session.headers, data });
+    expect(res.ok(), await res.text()).toBeTruthy();
+  };
+  const before = await session.read(`bots/${bot.id}`);
+  expect(before.readiness.clinic_missing).toEqual(expect.arrayContaining(["addresses", "prices", "specialists"]));
+  await patch(`branches/${branch.id}`, { address: "Улица Весенняя, 14" });
+  await patch(`businesses/${session.business}`, { ai_booking_responsible_user: session.userId });
+  for (const service of [missing.id, secondMissing.id]) {
+    await session.action(`branches/${branch.id}/offers`, { service, duration_minutes: 30, price_from: "6500", is_active: true });
+  }
+  await session.action(`branches/${branch.id}/assignments`, {
+    resource: doctor.id, service_ids: [priced.id, missing.id, secondMissing.id], is_active: true,
+  });
+  const ready = await session.read(`bots/${bot.id}`);
+  expect(ready.readiness.clinic_missing).toEqual([]);
+  expect(ready.readiness.booking.setup_ready).toBe(true);
   await panel.getByRole("button", { name: "Проверить запись с ФИО" }).click();
   await submit("Хочу записаться на консультацию завтра [e2e-preview-booking]");
   const slot = panel.getByRole("button", { name: /^2\. Консультация.*09:30/ });
@@ -274,12 +293,19 @@ test("CRM gaps and saved preview cover price, booking confirmation and handoff",
   await panel.getByRole("button", { name: "Проверить передачу сотруднику" }).click();
   await submit("Позовите администратора, пожалуйста.");
   await expect(checklist.getByText(/Пройдено · В прошлый раз — Пройдено/)).toBeVisible();
+  await expect(checklist.getByText(/^Предыдущая версия /)).toBeVisible();
+  await expect(checklist.getByText(agentsRu["aiAgents.comparison.lifetime"])).toBeVisible();
+  await expect(checklist.getByText(agentsRu["aiAgents.comparison.same"])).toBeVisible();
   await panel.getByRole("button", { name: "Новый тест" }).click();
   await submit("Подскажите подробнее про консультацию [e2e-preview-model-outage]");
-  await expect(panel.getByText(agentsRu["aiAgents.previewOutcome.handoff"], { exact: true })).toBeVisible();
-  await expect(panel.getByRole("textbox", { name: "Сообщение" })).toBeDisabled();
+  await expect(panel.getByText(/напишите «да»/)).toBeVisible();
+  await expect(panel.getByText(agentsRu["aiAgents.previewOutcome.handoff"], { exact: true })).toHaveCount(0);
+  await expect(panel.getByRole("textbox", { name: "Сообщение" })).toBeEnabled();
   await panel.getByText(ru["aiSetup.explanation"], { exact: true }).click();
   await expect(panel.getByText(ru["aiSetup.result.provider.unavailable"], { exact: true })).toBeVisible();
+  await submit("Да");
+  await expect(panel.getByText(agentsRu["aiAgents.previewOutcome.handoff"], { exact: true })).toBeVisible();
+  await expect(panel.getByRole("textbox", { name: "Сообщение" })).toBeDisabled();
   await expect(await readVisits()).toEqual([]);
   await page.screenshot({ path: info.outputPath("preview-provider-handoff.png") });
 

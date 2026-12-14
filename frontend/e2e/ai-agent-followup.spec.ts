@@ -1,6 +1,6 @@
 import { openAgentSection } from "./support/agent-navigation";
 import { expect, test } from "@playwright/test";
-import { crmSession } from "./support/crm-workspace";
+import { cleanupCreatedAgents, crmSession, setAgentLanguage } from "./support/agent-session";
 import type { Bot } from "../src/types";
 
 test.beforeEach(({ page }) => {
@@ -13,14 +13,16 @@ test("deleting legacy inbox agents updates the list without a false error", asyn
   const session = await crmSession(page);
   const first = await session.create<Bot>("bots", { name: "Legacy one" });
   const second = await session.create<Bot>("bots", { name: "Legacy two" });
-  await page.goto(`/app/ai-agents/${first.id}/profile`);
   for (const bot of [first, second]) {
+    await page.goto(`/app/ai-agents/${bot.id}/profile`);
     const editor = page.getByTestId("ai-agent-editor");
     await expect(editor.getByRole("textbox", { name: "Название", exact: true })).toHaveValue(bot.name);
+    await openAgentSection(page, "Дополнительно");
     await editor.getByRole("button", { name: "Удалить агента", exact: true }).click();
     const removed = page.waitForResponse(r => r.request().method() === "DELETE" && r.url().endsWith(`/api/bots/${bot.id}/`));
     await page.getByRole("dialog").getByRole("button", { name: "Удалить агента", exact: true }).click();
     expect((await removed).status()).toBe(204);
+    await expect.poll(() => session.list<Bot>("bots").then(rows => rows.some(item => item.id === bot.id))).toBe(false);
     await expect(page.getByTestId("agent-navigation").getByText(bot.name, { exact: true })).toHaveCount(0);
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(page).not.toHaveURL(new RegExp(`/ai-agents/${bot.id}/`));
@@ -51,7 +53,7 @@ test("existing CRM profile survives reload; deletion confirms and recovers", asy
     : route.continue());
   await remove.click();
   await confirmation.getByRole("button", { name: "Удалить агента", exact: true }).click();
-  await expect(editor.getByRole("alert").first()).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Не удалось получить ответ" })).toBeVisible();
   await openAgentSection(page, "Профиль");
   await expect(editor.getByRole("textbox", { name: "Название", exact: true })).toHaveValue("Unsaved rename");
   await openAgentSection(page, "Дополнительно");
@@ -76,7 +78,7 @@ test("keyboard creation and deletion cancellation remain usable in RU KK EN", as
     ["kk", "Агентті жою", "Агент жасау"],
     ["en", "Delete agent", "Create agent"],
   ]) {
-    await page.evaluate(value => localStorage.setItem("ai_smb_language", value), locale);
+    await setAgentLanguage(page, session, locale);
     await page.goto(`/app/ai-agents/${bot.id}/advanced`);
     const remove = page.getByTestId("ai-agent-editor").getByRole("button", { name: removeLabel, exact: true });
     await remove.click();
@@ -94,3 +96,5 @@ test("keyboard creation and deletion cancellation remain usable in RU KK EN", as
     await expect(dialog).toHaveCount(0);
   }
 });
+
+cleanupCreatedAgents();

@@ -18,6 +18,7 @@ from apps.branches.schedule import appointment_snapshot, resolve_branch
 from apps.branches.access import assert_branch_access
 from .booking_preparation_serializers import BookingPreparationInput
 from .booking_profile import BookingProfileInput, booking_profile_changes, update_booking_patient_status
+from apps.medical.allergy_probes import AllergyProbeInput
 
 
 class ResourceSerializer(serializers.ModelSerializer):
@@ -164,7 +165,7 @@ class AppointmentListSerializer(serializers.ListSerializer):
         from django.db.models import Manager, prefetch_related_objects
         from apps.medical.appointment_lifecycle import appointment_visit_statuses
         items = list(data.all() if isinstance(data, Manager) else data)
-        prefetch_related_objects(items, "reserved_resources")
+        prefetch_related_objects(items, "reserved_resources__resource")
         states = appointment_visit_statuses(items)
         for item in items:
             item._visit_status_for_serialization = states.get(item.pk)
@@ -175,6 +176,7 @@ class AppointmentSerializer(ClientProjectionMixin, serializers.ModelSerializer):
     client_private_copies = ("booking_reminder", "booking_reason", "booking_source")
     booking_profile = BookingProfileInput(required=False, write_only=True)
     reserved_resources = ReservedResourceSerializer(many=True, read_only=True)
+    primary_room = serializers.SerializerMethodField()
     second_resource = serializers.PrimaryKeyRelatedField(read_only=True)
     second_room = serializers.PrimaryKeyRelatedField(read_only=True)
     second_resource_name = serializers.CharField(source="second_resource.name", read_only=True, allow_null=True)
@@ -216,7 +218,7 @@ class AppointmentSerializer(ClientProjectionMixin, serializers.ModelSerializer):
             "resource",
             "resource_name",
             "resource_type",
-            "reserved_resources",
+            "reserved_resources", "primary_room",
             "second_resource", "second_room", "second_resource_name", "second_room_name", "booking_reminder",
             "booking_assistant", "booking_assistant_name", "booking_reason", "booking_source", "booking_first_visit", "booking_profile",
             "start_at",
@@ -237,6 +239,11 @@ class AppointmentSerializer(ClientProjectionMixin, serializers.ModelSerializer):
 
     def get_service_duration_minutes(self, obj):
         return obj.booked_duration_minutes or (obj.service.duration_minutes if obj.service_id else None)
+
+    def get_primary_room(self, obj):
+        return next((row.resource_id for row in obj.reserved_resources.all()
+                     if row.resource_id != obj.second_room_id and row.resource.business_id == obj.business_id
+                     and row.resource.resource_type == Resource.ResourceTypes.ROOM), None)
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
@@ -409,6 +416,7 @@ class RecordCreateSerializer(serializers.Serializer):
     expected_price = serializers.DecimalField(max_digits=10, decimal_places=2, required=False, allow_null=True)
     expected_duration_minutes = serializers.IntegerField(min_value=1, required=False)
     calendar_booking = CalendarBookingInput(required=False)
+    booking_allergy_probe = AllergyProbeInput(required=False)
     booking_contacts = BookingContactsInput(required=False)
     booking_reminder = BookingReminderInput(required=False)
     second_assignment = SecondAssignmentInput(required=False)
@@ -432,6 +440,8 @@ class AppointmentCompleteSerializer(AppointmentVersionSerializer):
 
 class AppointmentRescheduleSerializer(AppointmentVersionSerializer):
     start_at = serializers.DateTimeField()
+    duration_minutes = serializers.IntegerField(min_value=15, max_value=1425, required=False)
+    room = serializers.IntegerField(min_value=1, required=False)
     use_service_duration = serializers.BooleanField(required=False)
     expected_end_at = serializers.DateTimeField(required=False)
     resource = serializers.PrimaryKeyRelatedField(queryset=Resource.objects.all(), required=False, allow_null=True)
@@ -440,6 +450,13 @@ class AppointmentRescheduleSerializer(AppointmentVersionSerializer):
 
     def validate(self, attrs):
         appointment = self.context["appointment"]
+        if "room" in attrs and "duration_minutes" not in attrs:
+            raise serializers.ValidationError({"duration_minutes": "Provide the interval for the selected room."})
+        if "duration_minutes" in attrs:
+            if attrs.get("use_service_duration"):
+                raise serializers.ValidationError({"duration_minutes": "Select one duration mode."})
+            if not attrs.get("expected_updated_at") or not attrs.get("expected_end_at"):
+                raise serializers.ValidationError({"expected_updated_at": "Review the current appointment and slot."})
         resource = attrs.get("resource", appointment.resource)
         if resource and resource.business_id != appointment.business_id:
             raise serializers.ValidationError("Resource must belong to the selected business.")

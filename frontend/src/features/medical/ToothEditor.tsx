@@ -15,7 +15,13 @@ import { useUnsavedEntryWarning } from "../auth/useUnsavedEntryWarning";
 import type { ClinicalDraftControl } from "./ClinicalDraftForm";
 import "./appointmentReference.css";
 
-export function ToothEditor({ context, tooth, revisions, control, onSaved, onDenied, onReload, compact = false, initial, onDirtyChange, statusMenu }: {
+import { createPortal } from "react-dom";
+import { Field } from "../dentalWorkspace/controls";
+import { Banner, Button as Action, Sheet } from "../dentalWorkspace/elements";
+
+export function ToothEditor({ context, tooth, revisions, control, onSaved, onDenied, onReload, compact = false, initial, drawer,
+  onDirtyChange, statusMenu }: {
+  drawer?: { rows: ToothObservation[]; footer: HTMLDivElement | null };
   statusMenu?: { anchor: HTMLElement; sequence: number };
   compact?: boolean; initial?: ToothObservation; onDirtyChange?: (dirty: boolean) => void;
   context: AppointmentClinicalContext; tooth: number; revisions: ReadonlyMap<string, number>; control: Ref<ClinicalDraftControl>;
@@ -25,19 +31,22 @@ export function ToothEditor({ context, tooth, revisions, control, onSaved, onDen
   const { t, language } = useI18n();
   const surfaceHelpId = useId();
   const [surface, setSurface] = useState("");
+  const [discard, setDiscard] = useState(false);
   const initialStatus = initial?.tooth_status ?? (initial ? "observation" : "not_examined");
   const [saved, setSaved] = useState(() => ({
     status: initialStatus, diagnosis: initial?.diagnosis ?? "", observation: initial?.observation ?? "",
     revision: revisions.get("") ?? 0,
   }));
-  const [toothStatus, setToothStatus] = useState<ToothStatus | undefined>(compact ? initialStatus : undefined);
-  const [diagnosis, setDiagnosis] = useState(compact ? initial?.diagnosis ?? "" : "");
+  const original = drawer?.rows.find(row => row.surface === surface);
+  const wholeStatus = initial && initialStatus !== "not_examined" && initialStatus !== "no_findings" ? initialStatus : undefined;
+  const [toothStatus, setToothStatus] = useState<ToothStatus | undefined>(compact ? initialStatus : drawer ? wholeStatus : undefined);
+  const [diagnosis, setDiagnosis] = useState(compact || drawer ? initial?.diagnosis ?? "" : "");
   const [options, setOptions] = useState<ToothSurfaceOptions | null>(null);
   const [optionsError, setOptionsError] = useState<unknown>(null);
   const [optionsAttempt, setOptionsAttempt] = useState(0);
   const [loadedContext, setFresh] = useState<AppointmentClinicalContext | null>(null);
   const fresh = compact ? context : loadedContext;
-  const [observation, setObservation] = useState(compact ? initial?.observation ?? "" : "");
+  const [observation, setObservation] = useState(compact || drawer ? initial?.observation ?? "" : "");
   const [reason, setReason] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
@@ -47,7 +56,10 @@ export function ToothEditor({ context, tooth, revisions, control, onSaved, onDen
   const dirtyNow = useRef(false);
   const controller = useRef(new AbortController());
   const request = useRef<{ fingerprint: string; key: string } | null>(null);
-  const dirty = compact ? observation !== saved.observation || diagnosis !== saved.diagnosis || toothStatus !== saved.status || Boolean(reason)
+  const dirty = drawer ?
+    observation !== (original?.observation ?? "") || diagnosis !== (original?.diagnosis ?? "")
+      || (!surface && toothStatus !== wholeStatus) || Boolean(reason)
+    : compact ? observation !== saved.observation || diagnosis !== saved.diagnosis || toothStatus !== saved.status || Boolean(reason)
     : Boolean(observation || reason || toothStatus || diagnosis);
   dirtyNow.current = dirty;
   useEffect(() => { onDirtyChange?.(dirty || pending); return () => onDirtyChange?.(false); }, [dirty, pending, onDirtyChange]);
@@ -72,7 +84,7 @@ export function ToothEditor({ context, tooth, revisions, control, onSaved, onDen
     setFresh(null); setError(null);
     medicalClinicalApi.appointmentContext({ business_id: context.business_id, appointment_id: context.appointment.id }, active.signal)
       .then(value => { if (!active.signal.aborted) {
-        if (value.patient.id !== context.patient.id) onDenied(new Error("The appointment patient changed. Reload the medical workspace."));
+        if (value.patient.id !== context.patient.id || (drawer && value.encounter?.id !== context.encounter?.id)) onDenied(new Error("The appointment patient changed. Reload the medical workspace."));
         else setFresh(value);
       } })
       .catch(cause => { if (!active.signal.aborted) {
@@ -81,6 +93,16 @@ export function ToothEditor({ context, tooth, revisions, control, onSaved, onDen
       } });
     return () => active.abort();
   }, [context.business_id, context.patient.id, context.appointment.id, attempt, onDenied, compact]);
+  const focusStatus = !!drawer && !!fresh?.actions.save_draft;
+  useEffect(() => {
+    if (!focusStatus) return;
+    const form = document.getElementById(surfaceHelpId);
+    const current = document.activeElement;
+    const dialog = form?.closest("dialog");
+    if (dialog && (current === dialog || current === document.body || current === dialog.querySelector(".sheet-header button"))) {
+      form?.querySelector("select")?.focus({ preventScroll: true });
+    }
+  }, [focusStatus, surfaceHelpId]);
   useImperativeHandle(control, () => ({ save, isPending: () => saving.current, isDirty: () => dirtyNow.current }));
   async function save(): Promise<boolean> {
     if (saving.current || conflict || !fresh?.actions.save_draft || !fresh.encounter) return false;
@@ -102,7 +124,7 @@ export function ToothEditor({ context, tooth, revisions, control, onSaved, onDen
       const payload = { business_id: current.business_id, patient_id: current.patient.id, encounter_id: current.encounter.id,
         tooth, expected_patient_revision: current.patient.revision, expected_encounter_revision: current.encounter.revision,
         expected_tooth_revision: compact ? saved.revision : (revisions.get(surface) ?? 0), observation, reason,
-        ...(compact || diagnosis ? { diagnosis } : {}),
+        ...(compact || drawer || diagnosis ? { diagnosis } : {}),
         ...(!surface && toothStatus ? { tooth_status: toothStatus } : {}),
         ...(surface ? { surface, surface_reference: options!.reference! } : {}) };
       const fingerprint = JSON.stringify(payload);
@@ -125,6 +147,54 @@ export function ToothEditor({ context, tooth, revisions, control, onSaved, onDen
   }
   if (!fresh) return error ? <ErrorState message={getApiErrorMessage(error)} action={<Button size="lg" variant="secondary" onClick={() => setAttempt(x => x + 1)}>{t("common.retry")}</Button>} /> : <LoadingState />;
   if (!fresh.actions.save_draft || !fresh.encounter) return <p className="text-sm text-platforma-subtle">{t("medical.tooth.readOnly")}</p>;
+  if (drawer) {
+    const saveButton = <Action type="submit" form={surfaceHelpId} kind="primary"
+      disabled={pending || !dirty || !validContent || conflict}>{t(pending ? "dental.page.examSaving" : "medical.tooth.save")}</Action>;
+    const states = toothStatuses.filter(value => value !== "not_examined" && value !== "no_findings"
+      && (value !== "treated" || saved.status === "caries" || saved.status === "treated"));
+    return <form id={surfaceHelpId} data-testid="tooth-editor" autoComplete="off" className="stack"
+      onSubmit={event => { event.preventDefault(); void save(); }}>
+      {!surface && <Field label={t("dental.page.toothStatus")} value={toothStatus ?? ""} disabled={pending || conflict}
+        options={[...(wholeStatus ? [] : [["", t(initial ? "medical.tooth.status." + initialStatus : "medical.tooth.status.not_examined")] as const]),
+          ...states.map(value => [value, t(`medical.tooth.status.${value}`)] as const)]}
+        onChange={value => setToothStatus(states.find(item => item === value))} />}
+      <Field label={t("medical.tooth.surface")} value={surface} disabled={!options || dirty || pending || conflict}
+        hint={dirty && options?.surfaces.length ? t("medical.tooth.surfaceLocked") : undefined}
+        options={[["", t("medical.tooth.whole")], ...(options?.surfaces ?? []).map(item => [item.code, item.labels[language] || item.code] as const)]}
+        onChange={value => {
+          if (dirtyNow.current || saving.current || conflict) return;
+          const source = drawer.rows.find(row => row.surface === value);
+          setSurface(value);
+          setDiagnosis(source?.diagnosis ?? "");
+          setObservation(source?.observation ?? "");
+          setReason("");
+          setError(null);
+        }} />
+      {!!optionsError && <Banner kind="alert" title={getApiErrorMessage(optionsError)}>
+        <Action onClick={() => setOptionsAttempt(x => x + 1)}>{t("common.retry")}</Action></Banner>}
+      <Field label={t("dental.page.examDiagnosis")} value={diagnosis} maxLength={2000} disabled={pending} readOnly={conflict}
+        onChange={setDiagnosis} />
+      <Field label={t("dental.page.toothComment")} value={observation} maxLength={32768} rows={3}
+        disabled={pending} readOnly={conflict} onChange={setObservation} />
+      <details open={reason ? true : undefined} className="pv-reason">
+        <summary>{t("medical.tooth.reason")}</summary>
+        <Field label={t("medical.tooth.reason")} value={reason} rows={2} onChange={setReason}
+          maxLength={2000} disabled={pending} readOnly={conflict} />
+      </details>
+      {!!error && <Banner role="alert" kind="alert" title={conflict ? t("medical.clinical.conflict") : getApiErrorMessage(error)}>
+        {conflict && <Action onClick={() => setDiscard(true)}>{t("medical.clinical.reload")}</Action>}
+      </Banner>}
+      {saved.status === "caries" && toothStatus === "treated" && !surface &&
+        <p role="status">{t("medical.tooth.treatedPending")}</p>}
+      <small>{t("dental.page.toothSaveHint")}</small>
+      {drawer.footer ? createPortal(saveButton, drawer.footer) : saveButton}
+      {discard && <Sheet title={t("dental.page.toothRefresh")} onClose={() => setDiscard(false)}
+        footer={<><Action onClick={() => setDiscard(false)}>{t("common.cancel")}</Action>
+        <Action kind="primary" onClick={onReload}>{t("medical.clinical.reload")}</Action></>}>
+        <p>{t("medical.clinical.discard")}</p>
+      </Sheet>}
+    </form>;
+  }
   return <form autoComplete="off" className={compact ? "appointment-inline-tooth-editor" : "space-y-4 border-t border-platforma-border pt-4"} data-testid="tooth-editor" onSubmit={event => { event.preventDefault(); void save(); }}>
     {!compact && <h3 className="font-medium">{t("medical.tooth.new")}</h3>}
     {!compact && <Select label={t("medical.tooth.surface")} value={surface} aria-describedby={dirty ? surfaceHelpId : undefined}

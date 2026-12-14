@@ -3,7 +3,8 @@ from unittest.mock import patch
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
-from apps.businesses.models import Business, BusinessRole, RolePermission
+from apps.medical.employee_test_data import import_employee_fixtures
+from apps.businesses.models import Business, RolePermission
 
 from . import tests_document_finalization as fixtures
 from .audit import MedicalAuditUnavailable
@@ -20,12 +21,9 @@ class DocumentHeadGapsTests(TestCase):
     def setUpTestData(cls):
         fixtures.DocumentFinalizationTests.setUpTestData.__func__(cls)
         member = cls.head_assignment.member
-        cls.crm_role = BusinessRole.objects.create(business=cls.business, name="Head CRM read access")
-        member.business_role = cls.crm_role
-        member.save(update_fields=["business_role"])
-        for resource in ("clients", "appointments"):
-            RolePermission.objects.create(business_role=cls.crm_role, resource=resource, action="view",
-                scope="business", is_allowed=True)
+        member.refresh_from_db()
+        member.crm_access.update(clients={"view": "business"}, appointments={"view": "business"})
+        member.save(update_fields=["crm_access"])
 
     setUp = fixtures.DocumentFinalizationTests.setUp
     rules = fixtures.DocumentFinalizationTests.rules
@@ -127,19 +125,23 @@ class DocumentHeadGapsTests(TestCase):
         self.missing_rule()
         self.assertEqual(self.gaps(self.doctor).status_code, 403)
         self.head_assignment.branches.set([self.second])
+        import_employee_fixtures()
         self.assertEqual(self.statuses(), {})
         self.head_assignment.branches.set([self.first])
+        import_employee_fixtures()
         other = Business.objects.create(owner=self.owner, name="Other clinic", slug="head-gaps-foreign")
         self.assertEqual(self.gaps(business_id=other.pk).status_code, 403)
         self.assertEqual(self.gaps(branch=self.second.pk).status_code, 400)
-        permission = RolePermission.objects.get(business_role=self.crm_role, resource="appointments")
-        permission.scope = "own"
-        permission.save(update_fields=["scope"])
+        member = self.head_assignment.member
+        member.refresh_from_db()
+        member.crm_access["appointments"]["view"] = "own"
+        member.save(update_fields=["crm_access"])
         self.assertEqual(self.statuses(), {})
-        permission.scope = "business"
-        permission.save(update_fields=["scope"])
+        member.crm_access["appointments"]["view"] = "business"
+        member.save(update_fields=["crm_access"])
         RolePermission.objects.filter(business_role=self.head_assignment.business_role, resource="medical_records",
             action="view").update(is_allowed=False)
+        import_employee_fixtures()
         self.assertEqual(self.gaps().status_code, 403)
 
     def test_audit_or_invalid_signature_evidence_does_not_emit_summary(self):

@@ -1,5 +1,5 @@
 """Reconcile existing confirmed cash payments into one physical drawer shift."""
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -9,17 +9,21 @@ from django.db.models import Exists, F, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
+from rest_framework.exceptions import APIException, NotFound, PermissionDenied, ValidationError
 
 from apps.branches.access import accessible_branches, assert_branch_access
-from apps.businesses.access import Actions, Resources, can, can_view_sensitive_field
-from apps.businesses.models import Business, RolePermission
+from apps.branches.models import Branch
+from apps.businesses.access import Actions, Resources, can, can_view_sensitive_field, employee_scope
+from apps.businesses.capabilities import assert_resource_enabled
+from apps.businesses.models import Business, BusinessMember, RolePermission
+from apps.businesses.dental_access import position_for
 from apps.core.audit import write_actor_audit_log
 from apps.core.domain_errors import InvalidTransition
 from apps.core.idempotency import CRMCommandResult, canonical_request_hash
 from apps.core.models import AuditLog
 
 from .cash_models import CashRegister, CashShift, CashShiftPayment
+from .cashflow_report import EXPENSE, MAX_MOVEMENTS, posted_cash_movements
 from .finance_expense_models import FinanceExpenseDraft
 from .models import Payment
 from .selectors import payment_at_branch, payment_business, payment_queryset
@@ -39,6 +43,19 @@ def cash_business(actor, business_id, action=Actions.VIEW):
             or not can_view_sensitive_field(actor, business, Resources.PAYMENTS, "amount")):
         raise PermissionDenied("Business financial access is required.")
     return business
+
+
+def cash_accounting_business(actor, business_id):
+    member = BusinessMember.objects.select_related("business", "user").filter(
+        user=actor, business_id=business_id, is_active=True, user__is_active=True,
+        business__business_type=Business.BusinessTypes.DENTISTRY, business__currency="KZT",
+    ).first()
+    if (not settings.DENTAL_FINANCIAL_EVENTS_ENABLED or member is None or member.user.is_platform_user
+            or (member.business.owner_id != actor.pk and (position_for(member) != "accountant"
+                or employee_scope(member, Resources.CASH_ACCOUNTING_REPORTS, Actions.VIEW) != RolePermission.Scopes.BUSINESS))):
+        raise PermissionDenied("Accounting report access is required.")
+    assert_resource_enabled(member.business, Resources.PAYMENTS)
+    return member.business
 
 
 def registers_for(actor, business):
@@ -104,8 +121,8 @@ class ShiftHistoryChanged(APIException):
     default_detail = "Refresh cash shift history before downloading."
 
 
-def history_queryset(actor, business, *, branch_id=None, register_id=None, state=None, opened_from=None,
-                     opened_to=None, opened_by_id=None):
+def _shift_filters(business, *, branch_id=None, register_id=None, state=None, opened_from=None,
+                   opened_to=None, opened_by_id=None):
     filters = {}
     if branch_id is not None:
         filters["register__branch_id"] = branch_id
@@ -120,6 +137,11 @@ def history_queryset(actor, business, *, branch_id=None, register_id=None, state
         filters["opened_at__gte"] = datetime.combine(opened_from, time.min, tzinfo=zone)
     if opened_to is not None:
         filters["opened_at__lt"] = datetime.combine(opened_to + timedelta(days=1), time.min, tzinfo=zone)
+    return filters
+
+
+def history_queryset(actor, business, **scope):
+    filters = _shift_filters(business, **scope)
     expenses = FinanceExpenseDraft.objects.filter(posted_shift=OuterRef("pk"), business=business).order_by().values(
         "posted_shift").annotate(amount=Sum("amount")).values("amount")
     return shifts_for(actor, business).filter(**filters).annotate(
@@ -129,6 +151,68 @@ def history_queryset(actor, business, *, branch_id=None, register_id=None, state
                     filter=Q(payment_links__payment__kind=Payment.Kinds.REFUND)),
         expenses=Coalesce(Subquery(expenses), ZERO),
     ).order_by(F("closed_at").desc(nulls_first=True), "-opened_at", "-pk")
+
+
+def cash_accounting_snapshot(business, filters):
+    """Return one version of posted facts attached to shifts in the selected clinic."""
+    scope = dict(filters)
+    shift_id = scope.pop("shift_id", None)
+    branch_id, register_id = scope.get("branch_id"), scope.get("register_id")
+    branches = list(Branch.objects.filter(business=business).order_by("name", "pk").values("id", "name"))
+    registers = [register_data(register) for register in CashRegister.objects.filter(branch__business=business)
+                 .select_related("branch").order_by("branch__name", "name", "pk")]
+    if branch_id is not None and not any(branch["id"] == branch_id for branch in branches):
+        raise ValidationError({"branch_id": "Select a branch of this clinic."})
+    if register_id is not None and not any(register["id"] == register_id and
+            (branch_id is None or register["branch"] == branch_id) for register in registers):
+        raise ValidationError({"register_id": "Select a register available in this selection."})
+    shifts = CashShift.objects.filter(register__branch__business=business, **_shift_filters(business, **scope))
+    if shift_id is not None:
+        shifts = shifts.filter(pk=shift_id)
+    selected = list(shifts.select_related("register__branch").order_by("-opened_at", "-pk")[:MAX_MOVEMENTS + 1])
+    if shift_id is not None and not selected:
+        raise NotFound("Cash shift not found in this selection.")
+    if len(selected) > MAX_MOVEMENTS:
+        return {"state": "too_many", "limit": MAX_MOVEMENTS}
+
+    by_id = {shift.pk: shift for shift in selected}
+    today = timezone.localdate(timezone=ZoneInfo(business.timezone))
+    facts = posted_cash_movements(business, start=date.min, end=today, branch=branch_id,
+                                  method=Payment.Methods.CASH).filter(
+        Q(kind=EXPENSE, expense__posted_shift_id__in=by_id,
+          expense__posted_shift__register_id=F("expense__cash_register_id"),
+          expense__posted_shift__register__branch_id=F("branch_id"))
+        | Q(kind__in=(Payment.Kinds.RECEIPT, Payment.Kinds.REFUND), payment__cash_shift_link__shift_id__in=by_id,
+            payment__cash_shift_link__shift__register__branch_id=F("branch_id"))
+    ).order_by("posting_day", "pk").values_list(
+        "pk", "kind", "amount", "effective_date", "posting_day", "payment_id", "expense_id",
+        "payment__original_id", "payment__cash_shift_link__shift_id", "expense__posted_shift_id",
+    )
+    facts = list(facts[:MAX_MOVEMENTS + 1])
+    if len(facts) > MAX_MOVEMENTS:
+        return {"state": "too_many", "limit": MAX_MOVEMENTS}
+
+    amounts = {Payment.Kinds.RECEIPT: ZERO, Payment.Kinds.REFUND: ZERO, EXPENSE: ZERO}
+    rows = []
+    for pk, kind, amount, effective, posting, payment, expense, original, payment_shift, expense_shift in facts:
+        shift = by_id[expense_shift if kind == EXPENSE else payment_shift]
+        amounts[kind] += amount
+        rows.append({
+            "id": pk, "kind": kind, "amount": format(amount, ".2f"), "source_date": effective.isoformat(),
+            "posting_date": posting.isoformat(), "payment_id": payment, "expense_id": expense,
+            "original_payment_id": original, "shift_id": shift.pk, "register_id": shift.register_id,
+            "branch_id": shift.register.branch_id,
+        })
+    receipts, refunds, expenses = amounts[Payment.Kinds.RECEIPT], amounts[Payment.Kinds.REFUND], amounts[EXPENSE]
+    payload = {
+        "state": "ready", "business": business.pk, "currency": business.currency, "timezone": business.timezone,
+        "filters": filters, "count": len(rows), "rows": rows,
+        "totals": {"receipts": format(receipts, ".2f"), "refunds": format(refunds, ".2f"),
+                   "expenses": format(expenses, ".2f"), "net": format(receipts - refunds - expenses, ".2f")},
+        "shifts": [{"id": shift.pk, "register": register_data(shift.register), "state": shift.state,
+                    "opened_at": shift.opened_at, "closed_at": shift.closed_at} for shift in selected],
+    }
+    return payload | {"revision": canonical_request_hash(payload), "branches": branches, "registers": registers}
 
 
 def history_snapshot(business, filters, shifts, *, opener=None):

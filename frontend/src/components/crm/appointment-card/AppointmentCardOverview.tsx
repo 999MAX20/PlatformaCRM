@@ -1,5 +1,7 @@
+import { VisitNotesToggle } from "../../forms/BookingVisit";
+import { BookingSecondary } from "../../forms/BookingControls";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { appointmentsApi, type AppointmentUpdatePayload } from "../../../api/appointments";
 import { branchesApi } from "../../../api/branches";
@@ -18,10 +20,11 @@ import { ErrorState } from "../../ui/StateViews";
 import { Textarea } from "../../ui/Textarea";
 import { formatTimelineEventText } from "../drawers/timelineHelpers";
 
-export function AppointmentNotesEditor({ appointment, canEdit, onDirtyChange, onPendingChange, label, footer, onSavedAndClose, booking }: {
+export function AppointmentNotesEditor({ appointment, canEdit, onDirtyChange, onPendingChange, label, footer, onSavedAndClose, saveBlocked, booking }: {
   appointment: NonNullable<CrmCardPayload["appointment"]>; canEdit: boolean;
   onDirtyChange: (value: boolean) => void; onPendingChange: (value: boolean) => void;
   label?: string; footer?: HTMLElement | null; onSavedAndClose?: () => void;
+  saveBlocked?: boolean;
   booking?: { reasonTarget: HTMLElement | null; statusTarget: HTMLElement | null; canViewPatient: boolean;
     canEditPatientStatus: boolean; profileEnabled: boolean; source?: string; patientNote?: string; patientStatus?: string };
 }) {
@@ -34,6 +37,7 @@ export function AppointmentNotesEditor({ appointment, canEdit, onDirtyChange, on
   const [source, setSource] = useState<string>();
   const [patientNoteOpen, setPatientNoteOpen] = useState(false);
   const [bookingChanges, setBookingChanges] = useState<BookingProfile>({});
+  const saveInFlight = useRef(false);
   const notes = draft ?? appointment.notes ?? "";
   const initialSource = appointment.booking_source ?? booking?.source ?? "";
   const visitReason = reason ?? appointment.booking_reason ?? "";
@@ -55,25 +59,31 @@ export function AppointmentNotesEditor({ appointment, canEdit, onDirtyChange, on
       notify({ message: t("common.saved"), tone: "success" });
       if (close) onSavedAndClose?.();
     },
+    onSettled: () => { saveInFlight.current = false; },
   });
-  useEffect(() => { onDirtyChange(dirty); return () => onDirtyChange(false); }, [dirty, onDirtyChange]);
-  useEffect(() => { onPendingChange(mutation.isPending); return () => onPendingChange(false); }, [mutation.isPending, onPendingChange]);
-  const save = (close = false) => mutation.mutate({ close, payload: { notes,
-    ...(reason !== undefined ? { booking_reason: visitReason } : {}),
-    ...(source !== undefined ? { booking_source: visitSource } : {}),
-    ...(Object.keys(bookingChanges).length ? { booking_profile: bookingChanges } : {}),
-  } });
-  const actions = canEdit && (!footer || dirty || mutation.isPending) && <div className="flex flex-wrap justify-end gap-1.5">
-    {footer && onSavedAndClose && <Button size="sm" type="button" variant="secondary" disabled={!dirty || invalid || mutation.isPending}
-      onClick={() => save(true)}>{t("calendar.saveAndClose")}</Button>}
-    <Button size={footer ? "sm" : undefined} type="button" variant={footer && dirty ? "primary" : "secondary"} disabled={!dirty || invalid}
-      isLoading={mutation.isPending} onClick={() => save()}>{t("clients.save")}</Button>
+  useLayoutEffect(() => { onDirtyChange(dirty); return () => onDirtyChange(false); }, [dirty, onDirtyChange]);
+  useLayoutEffect(() => { onPendingChange(mutation.isPending); return () => onPendingChange(false); }, [mutation.isPending, onPendingChange]);
+  const save = (close = false) => {
+    if (!canEdit || !dirty || invalid || saveBlocked || saveInFlight.current || mutation.isPending) return;
+    saveInFlight.current = true;
+    mutation.mutate({ close, payload: { notes,
+      ...(reason !== undefined ? { booking_reason: visitReason } : {}),
+      ...(source !== undefined ? { booking_source: visitSource } : {}),
+      ...(Object.keys(bookingChanges).length ? { booking_profile: bookingChanges } : {}),
+    } });
+  };
+  const saveDisabled = !dirty || invalid || saveBlocked || mutation.isPending;
+  const actions = canEdit && <div className="flex flex-wrap justify-end gap-1.5">
+    {footer && onSavedAndClose && <BookingSecondary><Button size="sm" variant="secondary" type="button" disabled={saveDisabled}
+      isLoading={mutation.isPending && mutation.variables?.close} onClick={() => save(true)}>{t("calendar.card.saveAndExit")}</Button></BookingSecondary>}
+    <Button size={footer ? "sm" : undefined} type="button" variant={footer ? "primary" : "secondary"} className={footer ? "min-h-11 sm:min-h-9" : undefined}
+      disabled={saveDisabled} isLoading={mutation.isPending && !mutation.variables?.close} onClick={() => save()}>{t("clients.save")}</Button>
   </div>;
   const reasonField = editDetails ? <BookingCatalogPicker business={appointment.business} kind="reason" label={t("medical.booking.reason")}
     value={visitReason} onChange={setReason} disabled={mutation.isPending}
     error={invalid ? t("medical.booking.catalog.reasonRequired") : undefined} />
     : <Input label={t("medical.booking.reason")} value={visitReason} readOnly />;
-  return <section className={booking ? "space-y-2" : "space-y-3"}>
+  return <section className={booking ? "bk-note visit-stack" : "space-y-3"}>
       {booking?.canViewPatient && booking.reasonTarget && createPortal(reasonField, booking.reasonTarget)}
       {booking?.profileEnabled && booking.canViewPatient && booking.statusTarget && createPortal(<BookingPatientStatus business={appointment.business}
         value={patientStatus} disabled={mutation.isPending} onChange={canEdit && booking.canEditPatientStatus
@@ -84,18 +94,14 @@ export function AppointmentNotesEditor({ appointment, canEdit, onDirtyChange, on
       {booking?.profileEnabled && booking.canViewPatient && <BookingLinksFields business={appointment.business} patientId={appointment.client}
         curators={branch.error ? undefined : branch.data?.booking_curators} value={{ ...initialProfile, ...bookingChanges }} disabled={mutation.isPending}
         onChange={editDetails ? changes => setBookingChanges(current => ({ ...current, ...changes })) : undefined} />}
-      {!!booking?.patientNote && <div role="group" aria-label={t("appointment.notes")} className="flex gap-1">
-        <Button type="button" size="sm" variant={patientNoteOpen ? "ghost" : "secondary"} aria-pressed={!patientNoteOpen}
-          onClick={() => setPatientNoteOpen(false)}>{label}</Button>
-        <Button type="button" size="sm" variant={patientNoteOpen ? "secondary" : "ghost"} aria-pressed={patientNoteOpen}
-          onClick={() => setPatientNoteOpen(true)}>{t("calendar.card.patientNotes")}</Button>
-      </div>}
-      {patientNoteOpen ? <Textarea rows={2} className="min-h-14 py-1.5 min-[1080px]:!min-h-12" aria-label={t("calendar.card.patientNotes")} value={booking?.patientNote || ""} readOnly />
-        : <Textarea rows={booking ? 2 : undefined} className={booking ? "min-h-14 py-1.5 min-[1080px]:!min-h-12" : undefined}
-          label={booking?.patientNote ? undefined : label ?? t("appointment.notes")} aria-label={label ?? t("appointment.notes")}
+      {booking?.patientNote !== undefined && <VisitNotesToggle patient={patientNoteOpen} onChange={setPatientNoteOpen} />}
+      {patientNoteOpen ? <Textarea label={t("booking.visitUI.permanentNote")} rows={2} className="py-1.5" aria-label={t("calendar.card.patientNotes")} value={booking?.patientNote || ""} readOnly />
+        : <Textarea rows={booking ? 4 : undefined} placeholder={booking ? t("booking.addNote") : undefined} className={booking ? "py-1.5" : undefined}
+          label={booking?.patientNote !== undefined ? t("booking.onlyVisit") : label ?? t("appointment.notes")} aria-label={label ?? t("appointment.notes")}
           value={notes} readOnly={!canEdit} disabled={mutation.isPending} onChange={event => setDraft(event.target.value)} />}
       {footer === undefined ? actions : footer && createPortal(actions, footer)}
-      {mutation.error && <ErrorState error={mutation.error} action={<Button variant="secondary" disabled={invalid} onClick={() => save(mutation.variables?.close)}>{t("common.retry")}</Button>} />}
+      {mutation.error && <ErrorState inFlow={footer !== undefined} error={mutation.error}
+        action={<Button variant="secondary" disabled={saveDisabled} onClick={() => save(mutation.variables?.close)}>{t("common.retry")}</Button>} />}
     </section>;
 }
 

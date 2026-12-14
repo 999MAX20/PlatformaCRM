@@ -48,12 +48,12 @@ def read_local_appointment_overview(*, actor, business_id, appointment_id):
         return {"assistants": [], "documents": []}
 
     assistants = AppointmentAssistant.objects.filter(business=business, appointment=appointment,
-        branch_id=appointment.branch_id, patient=patient, assignment__member__business=business,
-        primary_clinician__business=business).order_by("pk").values("id", "state", "assignment__member__user__full_name")
+        branch_id=appointment.branch_id, patient=patient, assistant__business=business,
+        primary_clinician__business=business).order_by("pk").values("id", "state", "assistant__user__full_name")
     documents = MedicalDocument.objects.filter(business=business, encounter__business=business,
         encounter__appointment=appointment, encounter__patient=patient, encounter__branch_id=appointment.branch_id,
         encounter__record__business=business, encounter__record__patient=patient).order_by("pk")
     write_patient_audit(actor=actor, business=business, patient=patient, action="read")
-    return {"assistants": [{"id": row["id"], "state": row["state"], "name": row["assignment__member__user__full_name"]}
+    return {"assistants": [{"id": row["id"], "state": row["state"], "name": row["assistant__user__full_name"]}
                            for row in assistants],
             "documents": list(documents.values("id", "template_code", "state"))}

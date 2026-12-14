@@ -1,20 +1,25 @@
 import { SlidersHorizontal, X } from "lucide-react";
-import { useId, useState, type FormEventHandler, type ReactNode } from "react";
+import { useId, useState, type FormEventHandler, type ReactNode, type Ref } from "react";
 
+import { cn } from "../../lib/cn";
 import { useI18n } from "../../lib/i18n";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Overlay";
 
-export function CrmListWorkspace({ children, title, backLink, actions, testId, busy }: {
+export function CrmListWorkspace({ children, title, backLink, actions, testId, busy, ref, ariaLabel, headingClassName }: {
   children: ReactNode;
   title: string;
   backLink?: ReactNode;
   actions?: ReactNode;
   testId: string;
   busy?: boolean;
+  ref?: Ref<HTMLElement>;
+  ariaLabel?: string;
+  headingClassName?: string;
 }) {
-  return <section className="flex min-w-0 flex-col gap-3 pt-2" data-testid={testId} aria-busy={busy}>
-    <div className={actions ? "flex flex-wrap items-center justify-between gap-2" : backLink ? "flex items-center justify-between gap-2 lg:justify-start" : "lg:sr-only"}>
+  return <section ref={ref} tabIndex={ref ? -1 : undefined} className="flex min-w-0 flex-col gap-3 pt-2" data-testid={testId}
+    aria-label={ariaLabel} aria-busy={busy}>
+    <div className={cn(actions ? "flex flex-wrap items-center justify-between gap-2" : backLink ? "flex items-center justify-between gap-2 lg:justify-start" : "lg:sr-only", headingClassName)}>
       <div className={actions ? "flex min-w-0 flex-wrap items-center gap-2" : "contents"}>
         <h1 className="min-w-0 text-lg font-semibold leading-snug lg:sr-only">{title}</h1>
         {backLink}
@@ -25,22 +30,23 @@ export function CrmListWorkspace({ children, title, backLink, actions, testId, b
   </section>;
 }
 
-export function CrmListToolbar({ children, testId, onSubmit, compactFilters }: {
+export function CrmListToolbar({ children, testId, onSubmit, compactFilters, className }: {
   children: ReactNode;
-  testId: string;
+  testId?: string;
   onSubmit?: FormEventHandler<HTMLFormElement>;
   compactFilters?: boolean;
+  className?: string;
 }) {
   if (onSubmit) {
     return <form data-testid={testId} onSubmit={onSubmit}
-      className={compactFilters
+      className={cn(compactFilters
         ? "grid min-w-0 grid-cols-2 items-end gap-2 sm:flex sm:flex-wrap"
-        : "grid min-w-0 items-end gap-2 min-[360px]:grid-cols-2 sm:grid-cols-3 xl:w-fit xl:grid-flow-col xl:grid-cols-none xl:auto-cols-[minmax(9rem,11rem)]"}>
+        : "grid min-w-0 items-end gap-2 min-[360px]:grid-cols-2 sm:grid-cols-3 xl:w-fit xl:grid-flow-col xl:grid-cols-none xl:auto-cols-[minmax(9rem,11rem)]", className)}>
       {children}
     </form>;
   }
 
-  return <div data-testid={testId} className="flex min-w-0 flex-wrap items-center gap-2">
+  return <div data-testid={testId} className={cn("flex min-w-0 flex-wrap items-center gap-2", className)}>
     {children}
   </div>;
 }

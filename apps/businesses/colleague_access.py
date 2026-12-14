@@ -28,15 +28,10 @@ class ColleagueAccessField(serializers.ListSerializer):
 
 
 def active_colleague_doctors(business):
-    from apps.medical.role_access import with_current_medical_kind
-
     members = BusinessMember.objects.filter(
         business=business, is_active=True, user__is_active=True, user__is_superuser=False,
     ).exclude(user__role__in=("platform_admin", "platform_manager"))
-    return with_current_medical_kind(members).filter(
-        Q(staff_position=StaffPosition.DOCTOR) |
-        Q(staff_position="", current_medical_kind__in=("doctor", "head")),
-    )
+    return members.filter(Q(staff_position=StaffPosition.DOCTOR) | Q(user_id=business.owner_id))
 
 
 def available_colleague_access(business, rows, *, employee_id=None):

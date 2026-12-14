@@ -90,15 +90,15 @@ class OwnerMedicalReadTests(TestCase):
         BusinessCapability.objects.filter(business=self.business, module_key="medical_records").update(is_enabled=False)
         self.assertEqual(self.api.get(url, self.scope).status_code, 403)
 
-    def test_owner_cannot_mutate_or_export_using_read_basis(self):
+    def test_director_can_attach_and_export_without_impersonating_author(self):
         with self.assertRaises(PermissionDenied):
             save_primary_encounter_draft(actor=self.owner, business_id=self.business.pk,
                 patient_id=self.patient.pk, encounter_id=self.version.encounter_id, expected_revision=1,
                 content={"complaints": "Changed by owner"}, idempotency_key="owner-denied")
-        with self.assertRaises(PermissionDenied):
-            document_artifact_access(actor=self.owner, version_id=self.document.pk, action="export", **self.scope)
-        with self.assertRaises(PermissionDenied):
-            medical_file_context(actor=self.owner, action="create", **self.scope)
+        exported = document_artifact_access(actor=self.owner, version_id=self.document.pk, action="export", **self.scope)
+        self.assertEqual(exported.version.pk, self.document.pk)
+        for action in ("create", "export"):
+            self.assertEqual(medical_file_context(actor=self.owner, action=action, **self.scope).patient, self.patient)
         with patch("apps.medical.encounter_reads.write_patient_audit", side_effect=MedicalAuditUnavailable):
             response = self.api.get(f"/api/medical/encounters/versions/{self.version.pk}/", self.scope)
         self.assertNotContains(response, "Private synthetic clinical text", status_code=503)

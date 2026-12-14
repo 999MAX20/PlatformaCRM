@@ -216,6 +216,7 @@ export type CrmCardPayload = {
   lead: Lead | null;
   deal: Deal | null;
   appointment: Appointment | null;
+  appointment_creator_name?: string;
   leads: Lead[];
   deals: Deal[];
   appointments: Appointment[];

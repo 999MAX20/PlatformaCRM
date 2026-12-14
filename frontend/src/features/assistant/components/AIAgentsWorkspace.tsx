@@ -42,6 +42,7 @@ export function AIAgentsWorkspace({
   botDraft,
   businessId,
   canManage,
+  canCreate,
   canManageChannels,
   canSuggest,
   canViewChannels,
@@ -90,6 +91,7 @@ export function AIAgentsWorkspace({
   botDraft: BotDraftState;
   businessId: Id;
   canManage: boolean;
+  canCreate: boolean;
   canManageChannels: boolean;
   canSuggest: boolean;
   canViewChannels: boolean;
@@ -275,14 +277,14 @@ export function AIAgentsWorkspace({
         ) : (
             <div className="min-w-0 w-full space-y-3">
               {mutationError ? <ErrorState error={mutationError} message={getApiErrorMessage(mutationError)} /> : null}
-              <EmptyAgentsState canManage={canManage} onCreate={onOpenCreate} />
+              <EmptyAgentsState canManage={canCreate} onCreate={onOpenCreate} />
             </div>
         )}
       </div>
 
       <CreateAgentModal
         open={createOpen}
-        canManage={canManage}
+        canManage={canCreate}
         error={createError}
         name={newAgentName}
         onNameChange={onSetNewAgentName}

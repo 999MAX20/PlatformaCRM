@@ -25,7 +25,7 @@ def _catalog_service(actor, business_id, service_id, *, write=False):
     assert_all_branch_access(actor, business)
     allowed = accessible_branches(actor, business, active_only=True)
     if not context.all_branches:
-        allowed = allowed.filter(medical_assignments__pk=context.assignment_id)
+        allowed = allowed.filter(pk__in=context.branch_ids)
     if scope.scope != "business" or Branch.objects.filter(business=business, is_active=True,
             archived_at__isnull=True).exclude(pk__in=allowed.values("pk")).exists():
         raise PermissionDenied()

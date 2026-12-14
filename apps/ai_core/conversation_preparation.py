@@ -155,6 +155,10 @@ def prepare_actions(turn, plan, memory, language, *, continuation=None):
                             "status": AgentTurn.Statuses.CLARIFYING}
         references.extend(payload_references(proposal["payload"]))
         prepared.append({"step": index, **proposal})
+    if action_draft:
+        action_draft.update(card=turn.context_json.get("current_entity"), branch=turn.context_json.get("current_branch"))
+    if action_draft and prepared and action_draft["entity"] == "tasks" and prepared[0]["tool"] == "crm_create":
+        action_draft["has_proposal"] = True
     if question and action_draft and not clarification:
         clarification = {"kind": "record", "field": action_draft["entity"], "question": re.sub(r"\s*\(#\d+\)|(?<!\w)#\d+", "", question), "options": []}
         if action_draft["target_id"]:
@@ -172,28 +176,8 @@ def prepare_actions(turn, plan, memory, language, *, continuation=None):
     return {"plan": plan, "prepared": prepared, "references": references, "question": question,
             "response": question or conversation_text("review", language),
             "status": AgentTurn.Statuses.CLARIFYING if question else AgentTurn.Statuses.AWAITING_CONFIRMATION,
-            "context": {"formy_action_draft": action_draft, "formy_clarification": clarification} if question and action_draft else {}}
+            "context": {"formy_action_draft": action_draft, "formy_clarification": clarification} if action_draft and (question or action_draft.get("has_proposal")) else {}}
 
-
-def _voice_price_answer(turn, memory, language):
-    from apps.bots.customer_facts import minimum_price_label, priced_service
-    from apps.bots.customer_intent import DIRECT_PRICE_QUESTION, REFERENTIAL_PRICE
-
-    question = re.sub(r"^(?:(?:formy|в\s+форме|форм[аеиы]|а|скажи|подскажи)[,\s]+)+", "", turn.message.strip().casefold())
-    if not (DIRECT_PRICE_QUESTION.fullmatch(question) or REFERENTIAL_PRICE.fullmatch(question)):
-        return None
-    thread = turn.conversation
-    currency = thread.business.currency
-    services = [{**row, "price_from": str(row["price_from"]) if row["price_from"] is not None else None}
-                for row in scoped_service_prices(thread.business, thread.owner)]
-    previous = (memory.get("messages") or [{}])[-1].get("text", "")
-    service = priced_service(question, {"services": services, "currency": currency}, previous_text=previous)
-    if not service:
-        return None
-    amount = minimum_price_label(service["price_from"], currency, language)
-    source_id = f"SERVICE-{service['id']}"
-    return {"response": f"{service['name']} — {amount}.",
-            "sources": [{"id": source_id, "label": service["name"]}], "context": {"provider_state": "local"}}
 
 
 def prepare_answer(turn, plan, memory, language):
@@ -207,21 +191,41 @@ def prepare_answer(turn, plan, memory, language):
                                  end=date.fromisoformat(plan["period"]["end"]), question=turn.message, conversation_memory=memory)
         return {"response": result["answer"] or conversation_text("no_data", language), "sources": result["sources"],
                 "request_log_id": result.get("log_id"), "context": {"provider_state": result["provider_state"], "period": plan["period"]}}
-    context = build_crm_context(thread.business, user=user)
-    if thread.kind == "voice" and "services" in context:
-        price_reply = _voice_price_answer(turn, memory, language)
+    if thread.kind == "voice":
+        from apps.ai_core.formy_prices import price_answer
+        price_reply = price_answer(turn, memory, language)
         if price_reply:
             return price_reply
-        from apps.bots.customer_facts import minimum_price_label
-        currency = thread.business.currency
-        for service in context["services"]:
-            if currency and service["price_from"] is not None:
-                service["price_display"] = minimum_price_label(service["price_from"], currency, language)
+        if plan.get("intent") == "unavailable":
+            return {"response": conversation_text("voice_unavailable", language),
+                    "context": {"provider_state": "unavailable"}}
+        config = assert_workflow_enabled(thread.business, "employee")
+        sources = effective_sources(thread.business, user, config)
+        context = {"timezone": thread.business.timezone, "summary": {},
+                   "disabled_sources": sorted(set(ENTITIES) - set(sources))}
+        if re.search(r"\b(?:прайс\w*|цен\w*|стоимост\w*|price\w*|баға\w*)\b", turn.message, re.I) and "appointments" in sources:
+            from apps.bots.customer_facts import minimum_price_label
+            currency = thread.business.currency
+            context["business"] = {"currency": currency}
+            context["services"] = [
+                {"id": row["id"], "name": row["name"], "price_display": minimum_price_label(str(row["price_from"]), currency, language)}
+                for row in scoped_service_prices(thread.business, user).order_by("name", "pk")[:50] if row["price_from"] is not None and currency]
+        memory = {}
+    else:
+        context = build_crm_context(thread.business, user=user)
     answer_contract = None
     if plan.get("read"):
         entity = plan["read"]["entity"]
         archive = plan["read"].get("archive", "active")
         ids = explicit_target_ids(turn.message, entity)
+        if thread.kind == "voice":
+            requested = turn.message.casefold()
+            query = plan["read"].get("query", "").strip().casefold()
+            if ((query and query not in requested)
+                    or (archive != "active" and not re.search(r"\b(?:архив\w*|archiv\w*|мұрағат\w*)", requested))):
+                return {"response": conversation_text("formy_record_missing", language),
+                        "status": AgentTurn.Statuses.CLARIFYING,
+                        "question": conversation_text("formy_record_missing", language)}
         entity_id = next(iter(ids)) if len(ids) == 1 else None
         found = read_entities(business=thread.business, user=user, entity=entity,
                               query="" if entity_id else plan["read"].get("query", ""), entity_id=entity_id,
@@ -234,8 +238,17 @@ def prepare_answer(turn, plan, memory, language):
             total = total.filter(is_archived=True)
         key = {"leads": "latest_leads", "appointments": "upcoming_appointments"}.get(entity, entity)
         context[key] = found["results"]
+        if thread.kind == "voice":
+            allowed = {"id", "status", "start_at", "due_at", "is_archived"}
+            if entity == "tasks":
+                allowed.add("title")
+            if entity == "clients" and (entity_id or plan["read"].get("query", "").strip()):
+                allowed.add("full_name")
+            # A count alone does not justify sending sample records.
+            context[key] = [{k: v for k, v in row.items() if k in allowed} for row in found["results"]
+                            if entity_id or query]
         context["summary"]["search"] = {"entity": entity, "query": plan["read"].get("query", ""),
-                                         "count": found["count"], "shown": len(found["results"]), "has_more": found["has_more"],
+                                         "count": found["count"], "shown": len(context[key]), "has_more": found["has_more"],
                                          "total_count": total.count(),
                                          "coverage": {"active": "permitted_non_archived_records", "archived": "permitted_archived_records",
                                                       "all": "permitted_active_and_archived_records"}[archive]}
@@ -258,6 +271,9 @@ def prepare_answer(turn, plan, memory, language):
     result, log = run_ai_request(business=thread.business, user=user, prompt_type="crm_assistant", user_input=turn.message,
                                 input_json={"crm_context": context, "conversation_memory": memory}, response_language=language,
                                 response_contract=answer_contract)
+    if thread.kind == "voice" and getattr(result, "is_mock", False):
+        return {"response": conversation_text("voice_unavailable", language),
+                "context": {"provider_state": "unavailable"}}
     prefixes = {"CLIENT": "clients", "LEAD": "leads", "DEAL": "deals", "TASK": "tasks", "APPOINTMENT": "appointments"}
     references = []
     for source in result.sources:
@@ -382,6 +398,20 @@ def prepare_agent_turn(turn_id):
                 language = getattr(getattr(thread.owner, "preferences", None), "language", "ru")
                 if language not in {"ru", "kk", "en"}:
                     language = "ru"
+                from apps.ai_core.voice_consent import no_change_answer
+                readonly = no_change_answer(turn.message, language)
+                if readonly:
+                    saved, _ = _commit_preparation(turn.pk, thread.owner, readonly)
+                    return {"turn_id": saved.pk, "status": saved.status}
+                from apps.ai_core.schedule_answer import is_today_request, today_schedule_answer
+                if turn.mode == "work" and is_today_request(turn.message):
+                    saved, _ = _commit_preparation(turn.pk, thread.owner, today_schedule_answer(turn, language))
+                    return {"turn_id": saved.pk, "status": saved.status}
+                from apps.ai_core.formy_notes import note_request
+                note = note_request(turn, language)
+                if note:
+                    saved, _ = _commit_preparation(turn.pk, thread.owner, note)
+                    return {"turn_id": saved.pk, "status": saved.status}
                 from apps.ai_core.voice_callback import callback_request
                 callback = callback_request(turn, language)
                 if callback:
@@ -429,6 +459,12 @@ def prepare_agent_turn(turn_id):
                 saved, _ = _commit_preparation(turn.pk, thread.owner, prepare_clinic_fact(turn, clinic_fact, language))
                 return {"turn_id": saved.pk, "status": saved.status}
             memory = staff_memory(thread=thread, user=thread.owner, query=turn.message, before_sequence=turn.sequence)
+            if thread.kind == "voice" and turn.mode == "work" and "appointments" in effective_sources(thread.business, thread.owner, config):
+                from apps.ai_core.formy_prices import price_answer
+                quote = price_answer(turn, memory, language)
+                if quote:
+                    saved, _ = _commit_preparation(turn.pk, thread.owner, quote)
+                    return {"turn_id": saved.pk, "status": saved.status}
             continuation = None
             if thread.kind == "voice" and turn.mode == "work" and turn.context_json.get("schedule_parent"):
                 from apps.ai_core.formy_action_draft import repeated_question, resume_formy_plan

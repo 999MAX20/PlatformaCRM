@@ -7,6 +7,7 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business, RolePermission
 from apps.clients.models import Client
 from . import tests_participation_closure as fixtures
@@ -25,7 +26,11 @@ class ParticipationReadTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         fixtures.ParticipationClosureTests.setUpTestData.__func__(cls)
+        cls.member.refresh_from_db(fields=["crm_access"])
+        cls.member.crm_access["clients"] = {"view": "business"}
+        cls.member.save(update_fields=["crm_access"])
         RolePermission.objects.create(business_role=cls.role, resource="medical_participation", action="view", scope="business")
+        import_employee_fixtures()
 
     propose = fixtures.ParticipationClosureTests.propose
     respond = fixtures.ParticipationClosureTests.respond
@@ -44,7 +49,7 @@ class ParticipationReadTests(TestCase):
         self.assertEqual(read_participation_patient_context(**scope), {
             "business_id": self.business.pk, "branch_id": self.first.pk, "patient_id": self.patient.pk})
         self.assertEqual(MedicalAuditEvent.objects.latest("pk").patient_id, self.patient.pk)
-        for changes in ({"actor": self.recipient}, {"actor": self.owner}, {"branch_id": self.second.pk}):
+        for changes in ({"actor": self.recipient}, {"actor": ungranted_employee(self.business)}, {"branch_id": self.second.pk}):
             with self.subTest(changes=changes), self.assertRaises(PermissionDenied):
                 read_participation_patient_context(**(scope | changes))
         with patch("apps.medical.participation_reads.write_patient_audit", side_effect=MedicalAuditUnavailable):
@@ -81,12 +86,14 @@ class ParticipationReadTests(TestCase):
         doctor = read_participation_workspace_access(actor=self.recipient, business_id=self.business.pk)
         self.assertFalse(doctor["branches"][0]["actions"]["manage"])
         RolePermission.objects.filter(business_role=self.role, resource="medical_participation", action="approve").update(is_allowed=False)
+        import_employee_fixtures()
         self.assertFalse(read_participation_workspace_access(**scope)["branches"][0]["actions"]["approve"])
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             read_participation_workspace_access(**scope)
         with self.assertRaises(PermissionDenied):
-            read_participation_workspace_access(actor=self.owner, business_id=self.business.pk)
+            read_participation_workspace_access(actor=ungranted_employee(self.business), business_id=self.business.pk)
 
     def test_own_list_retains_accepted_and_ended_without_exposing_another_doctors_participation(self):
         item, _ = self.propose()
@@ -98,6 +105,7 @@ class ParticipationReadTests(TestCase):
         self.close(item)
         self.assertEqual(read_own_participations(**scope)["results"][0]["state"], "ended")
         self.target_role.branches.clear()
+        import_employee_fixtures()
         self.assertEqual(read_own_participations(**scope)["results"], [])
 
     def test_own_list_audit_failure_rejects_read_and_access_has_no_patient_data(self):
@@ -108,7 +116,7 @@ class ParticipationReadTests(TestCase):
         context = read_participation_workspace_access(actor=self.recipient, business_id=self.business.pk)
         self.assertEqual(set(context), {"business_id", "member_id", "kind", "branches"})
 
-    def test_workspace_and_mine_http_are_strict_private_and_deny_owner(self):
+    def test_workspace_and_mine_http_are_strict_private_and_deny_ungranted_employee(self):
         self.propose()
         client = APIClient()
         client.force_authenticate(self.recipient)
@@ -118,7 +126,7 @@ class ParticipationReadTests(TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response["Cache-Control"], "no-store, private")
             self.assertEqual(client.get(url, {"business_id": self.business.pk, "unknown": 1}).status_code, 400)
-        client.force_authenticate(self.owner)
+        client.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(client.get("/api/medical/participations/workspace-access/", {"business_id": self.business.pk}).status_code, 403)
 
     def test_recipient_sees_pending_metadata_without_clinical_basis_or_reasons(self):
@@ -148,8 +156,10 @@ class ParticipationReadTests(TestCase):
     def test_incoming_branch_intersection_and_effective_time(self):
         item, _ = self.propose()
         self.target_role.branches.clear()
+        import_employee_fixtures()
         self.assertEqual(self.invitations()["results"], [])
         self.target_role.branches.add(self.first)
+        import_employee_fixtures()
         from apps.branches.models import BranchAccess
         BranchAccess.objects.filter(member=self.target).update(all_branches=False)
         self.assertEqual(self.invitations()["results"], [])
@@ -157,23 +167,26 @@ class ParticipationReadTests(TestCase):
         TreatmentParticipation.objects.filter(pk=item.pk).update(proposed_at=timezone.now() + timedelta(days=1))
         self.assertEqual(self.invitations()["results"], [])
 
-    def test_head_is_branch_scoped_and_doctor_owner_are_not_head(self):
+    def test_head_is_branch_scoped_and_doctor_ungranted_employee_are_not_head(self):
         self.propose()
-        for actor in (self.recipient, self.owner):
+        for actor in (self.recipient, ungranted_employee(self.business)):
             with self.subTest(actor=actor.pk), self.assertRaises(PermissionDenied):
                 self.managed(actor=actor)
         with self.assertRaises(PermissionDenied):
             self.managed(branch_id=self.second.pk)
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.managed()
 
     def test_role_revocation_and_missing_view_deny_including_empty_list(self):
         self.propose()
         MedicalRoleAssignment.objects.filter(pk=self.target_role.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.invitations()
         RolePermission.objects.filter(business_role=self.role, resource="medical_participation", action="view").update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.managed()
 

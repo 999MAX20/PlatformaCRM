@@ -5,11 +5,12 @@ from zoneinfo import ZoneInfo
 
 from django.db.models import Count, Exists, OuterRef, Prefetch, Q, Sum
 
-from apps.analytics.manual_finance import ACCRUAL_KINDS, ACCRUAL_REVERSAL, business_period
+from apps.analytics.manual_finance import ACCRUAL_KINDS, ACCRUAL_REDUCTIONS, business_period
 from apps.payments.journal_report import journal_visit_scope, posted_journal_facts
 from apps.scheduling.models import AppointmentResource
 from .stock_lots import return_origins
 from .stock_models import LOT_STOCK_IN, StockLotAllocation, StockMovement
+from .visit_material_usage import visit_material_usage
 
 
 MAX_MOVEMENTS = 1500
@@ -20,7 +21,7 @@ def add_visit_revenue(business, rows, *, start, end, branch):
     if not rows:
         return
     charges = Q(kind__in=ACCRUAL_KINDS)
-    reversals = Q(kind=ACCRUAL_REVERSAL)
+    reversals = Q(kind__in=ACCRUAL_REDUCTIONS)
     scope = posted_journal_facts(business, start=start, end=end, branch=branch).filter(charges | reversals)
     amounts = journal_visit_scope(scope, business).filter(
         source_visit_id__in={row["visit"] for row in rows},
@@ -110,3 +111,26 @@ def material_visit_costs(business, *, start, end, branch, visit, status, client=
         "known_cost": format(sum(costs, ZERO), "f") if costs else None,
         "incomplete_visits": len({row["visit"] for row in rows if row["status"] != "known"}),
     }
+
+
+def add_period_usage(payload):
+    """Enrich only the selected financial report, before its revision is calculated."""
+    for row in payload["rows"]:
+        # Quantities belong to the selected movements, not the lifetime of the visit.
+        # A return whose issue falls outside the selection cannot prove net usage.
+        row["period_usage"] = [
+            {"material_id": item["material_id"], "unit": item["unit"],
+             "quantity": format(item["actual_quantity"], "f") if item["actual_quantity"] is not None else None}
+            for item in visit_material_usage([row])
+        ]
+
+    if not payload["rows"]:
+        status = None
+    elif payload["known_cost"] is None:
+        status = "unknown"
+    elif payload["incomplete_visits"]:
+        status = "partial"
+    else:
+        status = "known"
+    payload["cost_status"] = status
+    payload["total_cost"] = payload["known_cost"] if status == "known" else None

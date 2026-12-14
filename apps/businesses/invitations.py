@@ -14,6 +14,7 @@ from apps.billing.entitlements import EntitlementMetrics, assert_entitlement_all
 from apps.businesses.access import Actions, Resources, assert_can
 from apps.businesses.models import Business, BusinessInvitation, BusinessMember
 from .individual_crm_access import access_cells, with_access_cells
+from .dental_access import validate_dental_grants
 from .colleague_access import validate_colleague_access
 from apps.core.audit import write_audit_log
 from apps.core.domain_errors import InvalidTransition
@@ -35,9 +36,10 @@ def assert_available(invitation):
         raise ValidationError("This user is already an active member of the business.")
     if invitation.branch_access is not None:
         assert_invitation_branch_access(invitation.business, invitation.invited_by, invitation.branch_access)
-    if invitation.colleague_access and (not invitation.invited_by or not invitation.invited_by.is_active
+    validate_dental_grants(invitation.business, invitation.staff_position, invitation.crm_access, invitation.colleague_access)
+    if (invitation.colleague_access or invitation.crm_access) and (not invitation.invited_by or not invitation.invited_by.is_active
             or invitation.invited_by.is_platform_user or invitation.invited_by_id != invitation.business.owner_id):
-        raise PermissionDenied("Only the current director can authorize colleague access.")
+        raise PermissionDenied("Only the current director can authorize employee access.")
 
 
 def assert_invitation_branch_access(business, actor, access):
@@ -70,6 +72,7 @@ def issue_invitation(request, serializer):
     colleagues = serializer.validated_data.get("colleague_access", [])
     if (grants or colleagues) and (business.owner_id != request.user.pk or request.user.is_platform_user):
         raise PermissionDenied("Only the business owner can grant employee access.")
+    validate_dental_grants(business, serializer.validated_data.get("staff_position", ""), grants, colleagues)
     validate_colleague_access(business, colleagues)
     branch_access = serializer.validated_data.get("branch_access")
     if branch_access is not None:

@@ -12,6 +12,7 @@ from rest_framework.test import APIClient
 
 from apps.accounts.models import User
 from apps.branches.models import Branch, BranchAccess
+from apps.businesses.access import Actions, Resources, can
 from apps.businesses.models import Business, BusinessCapability, BusinessMember
 from apps.clients.models import Client
 from apps.core.models import AuditLog
@@ -19,6 +20,8 @@ from apps.integrations.models import BusinessConnector
 from apps.scheduling.models import Appointment
 
 from .cash_models import CashRegister, CashShift, CashShiftPayment
+from .finance_expense_models import ExpenseCategory, FinanceExpenseDraft
+from .financial_events import record_cash_expense_event, record_manual_payment_event
 from .models import FinancialEvent, Payment
 
 
@@ -77,6 +80,138 @@ class CashShiftTests(TestCase):
         self.assertEqual(response["Cache-Control"], "private, no-store")
         self.assertTrue(response.content.startswith(b"\xef\xbb\xbf"))
         return csv.DictReader(StringIO(response.content.decode("utf-8-sig")))
+
+    def change_accounting_grant(self, member, scope, *, expected=200):
+        owner = APIClient()
+        owner.force_authenticate(self.owner)
+        member.refresh_from_db()
+        result = owner.post(f"/api/team/members/{member.pk}/individual-access/", {
+            "expected_updated_at": member.updated_at.isoformat(),
+            "cells": [{"resource": Resources.CASH_ACCOUNTING_REPORTS, "action": Actions.VIEW, "scope": scope}],
+        }, format="json")
+        self.assertEqual(result.status_code, expected, result.data)
+
+    def test_accountant_report_keeps_the_complete_selected_shift_in_every_format(self):
+        from openpyxl import load_workbook
+        from pypdf import PdfReader
+
+        user = User.objects.create_user(username="cash-accountant")
+        accountant = BusinessMember.objects.create(business=self.business, user=user, role="accountant")
+        BranchAccess.objects.create(member=accountant).branches.add(self.main)
+        self.change_accounting_grant(accountant, "business")
+        first_register = CashRegister.objects.create(branch=self.main, name="Main drawer")
+        second_register = CashRegister.objects.create(branch=self.second, name="Second drawer")
+        past = timezone.now() - timedelta(hours=2)
+        first = CashShift.objects.create(register=first_register, opened_by=self.owner, opening_amount=25,
+            state=CashShift.States.CLOSED, expected_amount=100, counted_amount=100, counted_at=past,
+            counted_by=self.owner, closed_at=past, closed_by=self.owner)
+        first_register_next = CashShift.objects.create(register=first_register, opened_by=self.owner, opening_amount=100)
+        other_branch = CashShift.objects.create(register=second_register, opened_by=self.owner, opening_amount=50)
+        receipt = self.payment("130.00")
+        refund = self.payment("4.00", original=receipt)
+        for payment in (receipt, refund):
+            CashShiftPayment.objects.create(shift=first, payment=payment, linked_by=self.owner)
+        receipt_event = record_manual_payment_event(receipt)
+        refund_event = record_manual_payment_event(refund)
+        record_manual_payment_event(self.payment("12.00"))  # Recorded payment outside any shift.
+        day = timezone.localdate(timezone=ZoneInfo(self.business.timezone))
+        category = ExpenseCategory.objects.create(business=self.business, name="Supplies", name_key="supplies")
+
+        def expense(shift):
+            return FinanceExpenseDraft.objects.create(business=self.business, branch=shift.register.branch,
+                cash_register=shift.register, category=category, posted_shift=shift, title="Supplies",
+                source_date=day, amount=Decimal("1.00"), currency="KZT", created_by=self.owner)
+
+        now = timezone.now()
+        posted = [record_cash_expense_event(expense(first), actor=self.owner, occurred_at=now) for _ in range(51)]
+        for shift in (first_register_next, other_branch):
+            record_cash_expense_event(expense(shift), actor=self.owner, occurred_at=now)
+        expense(first)  # No posted accounting fact.
+
+        route = f"{self.root}accounting-report/"
+        self.client.force_authenticate(user)
+        clinic = self.client.get(route, self.scope)
+        self.assertEqual(clinic.status_code, 200, clinic.data)
+        self.assertEqual({row["id"] for row in clinic.data["branches"]}, {self.main.pk, self.second.pk})
+        self.assertEqual({row["id"] for row in clinic.data["registers"]}, {first_register.pk, second_register.pk})
+        self.assertEqual({row["id"] for row in clinic.data["shifts"]}, {first.pk, first_register_next.pk, other_branch.pk})
+        self.assertEqual(clinic.data["count"], 55)
+        for filters, ids in (({"branch_id": self.second.pk}, {other_branch.pk}),
+                             ({"register_id": first_register.pk}, {first.pk, first_register_next.pk})):
+            response = self.client.get(route, self.scope | filters)
+            self.assertEqual({row["shift_id"] for row in response.data["rows"]}, ids)
+
+        params = self.scope | {"shift_id": first.pk, "branch_id": self.main.pk}
+        preview = self.client.get(route, params)
+        self.assertEqual(preview.status_code, 200, preview.data)
+        report = preview.data
+        event_ids = [receipt_event.pk, refund_event.pk, *(event.pk for event in posted)]
+        self.assertEqual([row["id"] for row in report["rows"]], event_ids)
+        self.assertEqual({row["shift_id"] for row in report["rows"]}, {first.pk})
+        self.assertEqual(report["rows"][1]["original_payment_id"], receipt.pk)
+        self.assertEqual(report["totals"], {"receipts": "130.00", "refunds": "4.00", "expenses": "51.00", "net": "75.00"})
+        download = params | {"revision": report["revision"]}
+        csv_response = self.client.get(route, download | {"export_format": "csv"})
+        csv_rows = list(self.read_csv(csv_response))
+        self.assertEqual([int(row["id"]) for row in csv_rows], event_ids)
+        self.assertEqual({row["revision"] for row in csv_rows}, {report["revision"]})
+        self.assertEqual(self.client.get(route, download | {"export_format": "csv"}).content, csv_response.content)
+        xlsx = self.client.get(route, download | {"export_format": "xlsx"})
+        self.assertEqual(xlsx.status_code, 200)
+        with BytesIO(xlsx.content) as stream:
+            workbook = load_workbook(stream, read_only=True)
+            self.assertEqual([int(row[0]) for row in list(workbook["Movements"].values)[1:]], event_ids)
+            self.assertEqual(dict(workbook["Summary"].values)["expenses"], 51)
+            workbook.close()
+        pdf = self.client.get(route, download | {"export_format": "pdf", "export_language": "en"})
+        self.assertEqual(pdf.status_code, 200)
+        pages = PdfReader(BytesIO(pdf.content)).pages
+        source_lines = [line.strip() for page in pages for line in page.extract_text().splitlines()]
+        self.assertEqual([int(line.removeprefix("Fact #")) for line in source_lines if line.startswith("Fact #")], event_ids)
+        self.assertRegex(" ".join(source_lines), r"Expense 51\.00.*Movements 53")
+        self.assertTrue(AuditLog.objects.filter(business=self.business,
+                        metadata__entity_type="cash_accounting_report", metadata__count=53).exists())
+
+        before = FinancialEvent.objects.count()
+        record_cash_expense_event(expense(first), actor=self.owner, occurred_at=now)
+        self.assertEqual(self.client.get(route, download | {"export_format": "csv"}).status_code, 409)
+        self.assertEqual(FinancialEvent.objects.count(), before + 1)
+
+    def test_accountant_report_requires_the_explicit_current_clinic_grant(self):
+        route = f"{self.root}accounting-report/"
+        user = User.objects.create_user(username="read-only-accountant")
+        accountant = BusinessMember.objects.create(business=self.business, user=user, role="accountant")
+        foreign = Business.objects.create(owner=self.owner, name="Other clinic", slug="acct-other", business_type="dentistry")
+        foreign_branch = Branch.objects.create(business=foreign, name="Other branch")
+        foreign_shift = CashShift.objects.create(register=CashRegister.objects.create(branch=foreign_branch, name="Other drawer"),
+                                                opened_by=self.owner, opening_amount=100)
+        self.client.force_authenticate(user)
+        self.assertEqual(self.client.get(route, self.scope).status_code, 403)
+        self.change_accounting_grant(accountant, "business")
+        allowed = self.client.get(route, self.scope)
+        self.assertEqual((allowed.status_code, allowed.data["count"]), (200, 0))
+        self.assertEqual(self.client.get(route, {"business": foreign.pk}).status_code, 403)
+        self.assertEqual(self.client.get(route, self.scope | {"shift_id": foreign_shift.pk}).status_code, 404)
+        self.assertEqual(self.client.get(route, self.scope | {"branch_id": foreign_branch.pk}).status_code, 400)
+        for resource, action in ((Resources.PAYMENTS, Actions.CREATE), (Resources.TEAM, Actions.MANAGE),
+                                 (Resources.CLIENTS, Actions.VIEW_NOTES)):
+            self.assertFalse(can(user, self.business, resource, action).allowed)
+
+        download = self.scope | {"revision": allowed.data["revision"], "export_format": "pdf"}
+        self.assertEqual(self.client.get(route, download).status_code, 200)
+        self.change_accounting_grant(accountant, "none")
+        response = self.client.get(route, download)
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn("Content-Disposition", response)
+        self.assertEqual(self.client.get(route, self.scope).status_code, 403)
+        self.change_accounting_grant(accountant, "business")
+        BusinessMember.objects.filter(pk=accountant.pk).update(is_active=False)
+        self.assertEqual(self.client.get(route, download).status_code, 403)
+        self.client.force_authenticate(self.cashier)
+        self.change_accounting_grant(self.member, "business", expected=400)
+        self.assertEqual(self.client.get(route, self.scope).status_code, 403)
+        ordinary = self.history_preview()
+        self.assertEqual(self.download(ordinary).status_code, 200)
 
     def test_opener_filter_uses_visible_history_and_keeps_occupied_register_unavailable(self):
         shared_name = "Cashier Test"

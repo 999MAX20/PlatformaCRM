@@ -5,6 +5,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.branches.models import BranchAccess
 from apps.businesses.models import Business, BusinessMember, BusinessRole, RolePermission
 from apps.core.domain_errors import InvalidTransition
@@ -24,10 +25,12 @@ def reception_member(business, owner, branch, suffix):
     assignment = MedicalRoleAssignment.objects.create(member=member, business_role=role,
         kind="reception", granted_by=owner)
     assignment.branches.add(branch)
+    import_employee_fixtures()
     BranchAccess.objects.create(member=member, all_branches=True)
     for action in ("view", "update"):
         RolePermission.objects.create(business_role=role, resource="medical_patients", action=action,
             scope="business", is_allowed=True)
+        import_employee_fixtures()
     return user, member, assignment
 
 
@@ -65,8 +68,8 @@ class ReceptionClaimTests(TestCase):
         item.refresh_from_db()
         self.assertEqual(item.assignee_id, self.reception_member.pk)
 
-    def test_owner_doctor_and_foreign_request_are_denied(self):
-        for actor in (self.owner, self.doctor):
+    def test_ungranted_employee_doctor_and_foreign_request_are_denied(self):
+        for actor in (ungranted_employee(self.business), self.doctor):
             with self.subTest(actor=actor.pk), self.assertRaises(PermissionDenied):
                 self.claim(actor=actor)
         foreign = Business.objects.create(owner=self.owner, name="Foreign queue", slug="foreign-queue")
@@ -75,13 +78,16 @@ class ReceptionClaimTests(TestCase):
 
     def test_medical_and_crm_branch_and_client_scope_are_required(self):
         self.reception_assignment.branches.set([self.second])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.claim()
         self.reception_assignment.branches.set([self.first])
+        import_employee_fixtures()
         BranchAccess.objects.filter(member=self.reception_member).update(all_branches=False)
         with self.assertRaises(PermissionDenied):
             self.claim()
         BranchAccess.objects.filter(member=self.reception_member).update(all_branches=True)
+        self.reception_member.refresh_from_db(fields=["crm_access"])
         self.reception_member.crm_access["clients"]["view"] = "own"
         self.reception_member.save(update_fields=["crm_access"])
         with self.assertRaises(PermissionDenied):
@@ -91,6 +97,7 @@ class ReceptionClaimTests(TestCase):
         self.claim()
         self.reception_assignment.revoked_at = timezone.now()
         self.reception_assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.claim()
 
@@ -131,10 +138,12 @@ class ReceptionClaimTests(TestCase):
         self.assertEqual(notice_access(self.doctor, item), "doctor")
         self.assignment.revoked_at = now
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             notice_access(self.doctor, item)
         self.assignment.revoked_at = None
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         participation.state, participation.closed_at, participation.closed_by = "ended", now, self.doctor
         participation.save()
         with self.assertRaises(PermissionDenied):

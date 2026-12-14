@@ -5,6 +5,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from .tests_tooth_services import PrimaryToothObservationTests
 from .tests_patient_services import key
 from .models import DentalToothHistory, MedicalAuditEvent
@@ -92,12 +93,13 @@ class ToothObservationAPITests(TestCase):
         self.assertEqual(self.save(token="stale", **values).status_code, 409)
         self.assignment.revoked_at = timezone.now()
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         self.assertEqual(self.save(**values).status_code, 403)
         self.assertEqual(self.read(first.data["history_id"]).status_code, 403)
 
-    def test_anonymous_and_owner_denied(self):
+    def test_anonymous_and_ungranted_employee_denied(self):
         saved = self.save()
-        for actor in (None, self.owner):
+        for actor in (None, ungranted_employee(self.business)):
             self.api.force_authenticate(actor)
             for response in (self.read(saved.data["history_id"]), self.save()):
                 self.assertIn(response.status_code, (401, 403), response.data)
@@ -107,6 +109,7 @@ class ToothObservationAPITests(TestCase):
         saved = self.save()
         self.assignment.revoked_at = timezone.now()
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         for response in (self.read(saved.data["history_id"]), self.save()):
             self.assertEqual(response.status_code, 403, response.data)
             self.private(response)

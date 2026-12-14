@@ -1,3 +1,4 @@
+from apps.medical.employee_test_data import ungranted_employee
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
@@ -47,7 +48,7 @@ class TemplateSearchAPITests(TestCase):
         shared = self.api.get(self.root + "common/", params)
         self.assertEqual(shared.status_code, 200, shared.data)
         self.assertEqual(shared.data["results"][0]["version_id"], common.pk)
-        self.api.force_authenticate(self.owner)
+        self.api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(self.api.get(self.root + "approved/", params).status_code, 403)
 
     def test_invalid_search_is_strict_and_does_not_enable_other_routes(self):

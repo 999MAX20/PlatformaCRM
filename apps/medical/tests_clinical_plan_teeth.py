@@ -9,6 +9,7 @@ from rest_framework.test import APIClient
 
 from . import tests_encounter_services as fixtures
 from . import tests_patient_services as crypto_fixtures
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from .audit import MedicalAuditUnavailable
 from .clinical_plan_teeth import read_tooth_plan_steps
 from .encounter_content import read_encounter_revision, validate_clinical_draft
@@ -98,9 +99,10 @@ class ClinicalPlanTeethTests(TestCase):
         self.assertNotEqual(first.data["results"][0]["id"], second.data["results"][0]["id"])
         self.assertIsNone(second.data["next_before_id"])
         self.assertEqual(api.get(url, scope | {"tooth": 19}).status_code, 400)
-        api.force_authenticate(self.owner)
+        api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(api.get(url, scope).status_code, 403)
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             read_tooth_plan_steps(**self.scope)
         with self.assertRaises(PermissionDenied):

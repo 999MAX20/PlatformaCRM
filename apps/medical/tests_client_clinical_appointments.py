@@ -7,6 +7,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework.exceptions import PermissionDenied
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business
 from apps.clients.models import Client
 from apps.scheduling.models import Appointment, Resource
@@ -18,7 +19,8 @@ class ClientClinicalAppointmentsTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         fixtures.AppointmentMedicalBasisTests.setUpTestData.__func__(cls)
-        cls.member.crm_access = {"appointments": {"view": "own"}, "clients": {"view": "business"}}
+        cls.member.refresh_from_db()
+        cls.member.crm_access |= {"appointments": {"view": "own"}, "clients": {"view": "business"}}
         cls.member.save(update_fields=["crm_access"])
 
     def setUp(self):
@@ -79,6 +81,7 @@ class ClientClinicalAppointmentsTests(TestCase):
         self.assertNotIn("participation", response.data)
         self.assignment.revoked_at = timezone.now()
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         self.assertEqual(self.read().status_code, 403)
 
     def test_valid_booking_without_profile_can_be_selected_for_existing_context_flow(self):
@@ -113,13 +116,16 @@ class ClientClinicalAppointmentsTests(TestCase):
     def test_assistant_revoked_role_and_branch_deny_without_audit(self):
         self.assignment.kind = "assistant"
         self.assignment.save(update_fields=["kind"])
+        import_employee_fixtures()
         self.assertEqual(self.read().status_code, 403)
         self.assignment.kind, self.assignment.revoked_at = "doctor", timezone.now()
         self.assignment.save(update_fields=["kind", "revoked_at"])
+        import_employee_fixtures()
         self.assertEqual(self.read().status_code, 403)
         self.assignment.revoked_at = None
         self.assignment.save(update_fields=["revoked_at"])
         self.assignment.branches.clear()
+        import_employee_fixtures()
         self.assertEqual(self.read().status_code, 403)
         self.assertFalse(MedicalAuditEvent.objects.exists())
 

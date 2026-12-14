@@ -3,7 +3,7 @@ import hashlib
 import json
 import re
 
-from django.db.models import F, Q
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
@@ -16,10 +16,10 @@ from apps.branches.access import accessible_branches, assert_all_branch_access
 from apps.branches.schedule import branch_opening_hours
 from apps.businesses.access import Actions, Resources, assert_can
 from apps.businesses.capabilities import assert_resource_enabled
-from apps.businesses.models import RolePermission
+from apps.businesses.models import BusinessMember, RolePermission
 from apps.businesses.profiles import profile_spec
 from apps.core.domain_errors import ModuleDisabled
-from apps.medical.models import MedicalRoleAssignment
+from apps.medical.role_access import staff_in_clinical_branch
 from apps.scheduling.availability import business_zone
 
 
@@ -144,15 +144,11 @@ def _doctor_assignments(business, user, *, require_active_login=True):
     if permission.scope != RolePermission.Scopes.BUSINESS:
         raise PermissionDenied()
     assert_resource_enabled(business, "medical_records")
-    assignments = MedicalRoleAssignment.objects.filter(
-        kind=MedicalRoleAssignment.Kinds.DOCTOR,
-        member__business=business,
-        member__user__is_superuser=False, business_role__business=business,
-        business_role__is_active=True, revoked_at__isnull=True, granted_at__lte=timezone.now(),
-    ).exclude(member__user__role__in=(User.Roles.PLATFORM_ADMIN, User.Roles.PLATFORM_MANAGER)).exclude(
-        granted_by_id=F("member__user_id"))
+    assignments = BusinessMember.objects.filter(
+        business=business, staff_position="doctor", user__is_superuser=False,
+    ).exclude(user__role__in=(User.Roles.PLATFORM_ADMIN, User.Roles.PLATFORM_MANAGER))
     if require_active_login:
-        assignments = assignments.filter(member__is_active=True, member__user__is_active=True)
+        assignments = assignments.filter(is_active=True, user__is_active=True)
     return assignments
 
 
@@ -165,8 +161,8 @@ def _doctor_count(turn, user):
     if branch is None:
         assert_all_branch_access(user, business)
     if branch:
-        assignments = assignments.filter(Q(all_branches=True) | Q(branches=branch))
-    return {"count": assignments.values("member_id").distinct().count(),
+        assignments = staff_in_clinical_branch(assignments, branch)
+    return {"count": assignments.values("pk").distinct().count(),
             "branch": branch.name if branch else ""}
 
 

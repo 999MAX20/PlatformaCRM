@@ -1,12 +1,12 @@
+import { FinanceScreen, Records } from "../analytics/finance/FinancePanels";
+import { Figure, FinanceBranch } from "../analytics/finance/FinanceControls";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router";
 import { normalizeAppError } from "../../api/appError";
 
 import { budgetKinds, budgetScenarios, type BudgetKind, type Forecast } from "../../api/budgetScenarios";
-import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
-import { Surface } from "../../components/ui/Card";
 import { Select } from "../../components/ui/Select";
 import { EmptyState, ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { StatusNotice } from "../../components/ui/StatusNotice";
@@ -31,12 +31,11 @@ export default function BudgetScenariosPage() {
 
 function BudgetWorkspace({ business, user }: { business: Business; user: Id }) {
   const { t } = useI18n();
-  const { setPageHeader } = usePageHeader();
   const client = useQueryClient();
   const [kind, setKind] = useState<BudgetKind>();
   const [branch, setBranch] = useState<Id>();
   const [pages, setPages] = useState<(Id | undefined)[]>([undefined]);
-  const [selected, setSelected] = useState<Id>();
+  const [choice, setSelected] = useState<Id>();
   const [revision, setRevision] = useState<number>();
   const [editing, setEditing] = useState<"create" | Forecast>();
   const prefix = ["budget-scenarios", business.id, user] as const;
@@ -45,6 +44,7 @@ function BudgetWorkspace({ business, user }: { business: Business; user: Id }) {
     queryFn: ({ signal }) => budgetScenarios.list(business.id, { kind, branch, before: pages.at(-1) }, signal),
     retry: false, gcTime: 0,
   });
+  const selected = choice ?? (list.data?.state === "ready" ? list.data.items[0]?.id : undefined);
   const detail = useQuery({
     queryKey: [...prefix, "detail", selected, revision], enabled: selected !== undefined && list.isSuccess,
     queryFn: ({ signal }) => budgetScenarios.detail(business.id, selected!, revision, signal),
@@ -53,10 +53,6 @@ function BudgetWorkspace({ business, user }: { business: Business; user: Id }) {
   const download = useMutation({
     mutationFn: (row: Forecast) => budgetScenarios.export(business.id, row.id, row.revision, row.cash_activity?.revision),
   });
-  useEffect(() => {
-    setPageHeader({ title: t("budget.title") });
-    return () => setPageHeader(null);
-  }, [setPageHeader, t]);
   const data = list.isSuccess ? list.data : undefined;
   const forecast = detail.isSuccess ? detail.data : undefined;
   const select = (id?: Id, version?: number) => {
@@ -65,37 +61,27 @@ function BudgetWorkspace({ business, user }: { business: Business; user: Id }) {
     download.reset();
   };
   const resetList = () => { setPages([undefined]); select(); };
-  return <section className="min-w-0 space-y-4">
-    <h1 className="text-xl font-semibold lg:sr-only">{t("budget.title")}</h1>
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <Link className={linkStyle} to="/app/finance">{t("financeOverview.title")}</Link>
+  return <FinanceScreen title={t("budget.title")} busy={list.isFetching} actions={<>
       {data?.can_manage && <Button onClick={() => setEditing("create")}>{t("budget.new")}</Button>}
-    </div>
-    <p className="text-sm text-platforma-subtle">{t("budget.scope")}</p>
+  </>}>
     {list.isPending && <LoadingState />}
     {list.isError && <ErrorState error={list.error} onReadRetry={() => list.refetch()} />}
     {data?.state === "setup_required" && <StatusNotice tone="info" title={t("budget.setup")} />}
     {data?.state === "ready" && <>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="fin-tools">
+        <FinanceBranch value={branch?.toString()} branches={data.branches} disabled={list.isFetching}
+          onApply={value => { setBranch(Number(value) || undefined); resetList(); }} />
         <Select label={t("budget.kind")} value={kind ?? ""}
           options={[{ value: "", label: t("budget.allKinds") }, ...budgetKinds.map(value => ({ value, label: t(`budget.${value}`) }))]}
           onChange={event => {
             setKind(budgetKinds.find(value => value === event.target.value));
             resetList();
           }} />
-        <Select label={t("branches.branch")} value={branch ?? ""}
-          options={[{ value: "", label: t("branches.all") }, ...data.branches.map(item => ({ value: item.id, label: item.name }))]}
-          onChange={event => { setBranch(Number(event.target.value) || undefined); resetList(); }} />
+        {!!data.items.length && <Select label={t("fin.scenario")} value={selected ?? ""}
+          options={data.items.map(item => ({ value: item.id, label: item.title + " · " + (item.branch_name ?? t("budget.network")) }))}
+          onChange={event => select(Number(event.target.value))} />}
       </div>
-      {data.items.length === 0 ? <EmptyState title={t("budget.empty")} /> : <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {data.items.map(item => <li key={item.id}>
-          <Surface padding="md" className="h-full min-w-0 space-y-1 break-words">
-            <p className="text-sm text-platforma-subtle">{t(`budget.${item.kind}`)} · {item.branch_name ?? t("budget.network")}</p>
-            <Button variant="secondary" aria-pressed={selected === item.id} className="h-auto whitespace-normal text-start"
-              onClick={() => select(item.id)}>{item.title}</Button>
-          </Surface>
-        </li>)}
-      </ul>}
+      {!data.items.length && <EmptyState title={t("budget.empty")} />}
       {(pages.length > 1 || data.next !== null) && <div className="flex flex-wrap gap-2">
         <Button variant="secondary" disabled={pages.length < 2}
           onClick={() => { setPages(pages.slice(0, -1)); select(); }}>{t("pagination.previous")}</Button>
@@ -120,7 +106,10 @@ function BudgetWorkspace({ business, user }: { business: Business; user: Id }) {
           void client.invalidateQueries({ queryKey: prefix });
         }} />}
     </>}
-  </section>;
+    <div className="fin-info"><p>{t("budget.scope")}</p>
+      <Link className={linkStyle} to="/app/finance">{t("financeOverview.title")}</Link>
+    </div>
+  </FinanceScreen>;
 }
 
 function ForecastPanel({ row, onSelect, onEdit, onExport, exporting, exportError, onRefresh }: {
@@ -132,33 +121,35 @@ function ForecastPanel({ row, onSelect, onEdit, onExport, exporting, exportError
   const date = (value: string) => formatDate(value, "UTC", language);
   const changed = normalizeAppError(exportError).status === 409;
   const actual = row.cash_activity;
-  return <Surface as="section" padding="md" className="min-w-0 space-y-4">
-    <h2 className="break-words text-lg font-semibold">{row.title}</h2>
+  return <div className="fin-stack">
+    <div className="fin-tools justify-between">
+      <div><h2 className="fin-subtitle">{row.title}</h2>
     <p className="text-sm text-platforma-subtle">{date(row.starts_on)} – {date(row.ends_on)} · {t("budget.draft")}</p>
-    <p className="whitespace-pre-wrap break-words text-sm">{row.assumptions}</p>
-    <div className="flex flex-wrap items-end gap-3">
+      </div><div className="fin-tools">
       <Select label={t("budget.revision")} value={row.revision} options={row.revisions.map(item => ({
         value: item.revision, label: t("budget.revisionNumber", { number: item.revision }),
       }))} onChange={event => onSelect(Number(event.target.value))} />
       {onEdit && <Button variant="secondary" onClick={onEdit}>{t("budget.newRevision")}</Button>}
       <Button variant="secondary" isLoading={exporting} disabled={changed} onClick={onExport}>{t("financeCashflow.export")}</Button>
+      </div>
     </div>
+    <details className="fin-group fin-fold"><summary>{t("fin.assumptions")}</summary>
+    <p className="whitespace-pre-wrap break-words text-sm">{row.assumptions}</p>
+    <StatusNotice tone="info" title={t("budget.noObligations")} />
+    </details>
     {Boolean(exportError) && (changed
       ? <StatusNotice tone="warning" title={t("financeBalances.changed")}
           action={<Button variant="secondary" onClick={onRefresh}>{t("common.retry")}</Button>} />
       : <ErrorState error={exportError} />)}
-    <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="fin-stats fin-totals">
       {([
         ["receipt", row.forecast_receipts], ["expense", row.forecast_expenses],
         ["net", row.forecast_net], ["closing", row.closing_estimate],
-      ] as const).map(([key, amount]) => <div className="min-w-0" key={key}>
-        <dt className="text-sm">{t(`budget.${key}`)}</dt>
-        <dd className="break-words font-semibold tabular-nums">{amount === null ? t("budget.unknown") : money(amount)}</dd>
-      </div>)}
-    </dl>
+      ] as const).map(([key, amount]) => <Figure key={key} title={t(`budget.${key}`)}
+        value={amount === null ? t("budget.unknown") : money(amount)} />)}
+    </div>
     {row.first_deficit && <StatusNotice tone="warning" title={t("budget.deficit", { date: date(row.first_deficit) })} />}
     {row.opening_estimate === null && <StatusNotice tone="info" title={t("budget.missingOpening")} />}
-    <StatusNotice tone="info" title={t("budget.noObligations")} />
     {actual?.state === "ready" ? <section className="space-y-2 border-t border-platforma-border pt-3">
       <h3 className="font-semibold">{t("budget.cashActivity")}</h3>
       <p className="text-sm text-platforma-subtle">{date(actual.start)} – {date(actual.end)}</p>
@@ -188,12 +179,12 @@ function ForecastPanel({ row, onSelect, onEdit, onExport, exporting, exportError
     </section> : <StatusNotice tone="info" title={actual
       ? t(`budget.cashStates.${actual.state}`, { limit: actual.state === "too_many" ? actual.limit : 0 })
       : t("budget.noActuals")} />}
-    {!!row.calendar.length && <div className="space-y-2">
-      <h3 className="font-semibold">{t("budget.calendar")}</h3>
-      <ul className="divide-y divide-platforma-border">{row.calendar.map(day => {
-        const entries = row.lines.filter(line => line.day === day.day);
-        return <li key={`${row.id}:${row.revision}:${day.day}`} className="py-2 text-sm">
-          <details>
+    {!!row.calendar.length && <section className="fin-group">
+      <div className="fin-bar"><h3 className="fin-subtitle">{t("budget.calendar")}</h3></div>
+      <Records label={t("budget.calendar")} rows={row.calendar} rowKey={day => day.day} columns={[
+        { title: t("fin.date"), width: "34%", cell: day => {
+          const entries = row.lines.filter(line => line.day === day.day);
+          return <details>
             <summary className="platforma-focus-ring cursor-pointer rounded-control">
               <span className="font-medium">{date(day.day)}</span>
               <span className="ms-2 text-platforma-subtle">{t("budget.plannedEntries", { count: entries.length })}</span>
@@ -204,14 +195,12 @@ function ForecastPanel({ row, onSelect, onEdit, onExport, exporting, exportError
                 <p className="text-platforma-subtle">{t(`budget.${entry.direction}`)} · {money(entry.amount)}</p>
               </li>)}
             </ul>
-          </details>
-          <div className="mt-2 grid gap-2 sm:grid-cols-3">
-            <p>{t("budget.receipt")} · {money(day.receipt)}</p>
-            <p>{t("budget.expense")} · {money(day.expense)}</p>
-            <p>{t("budget.balance")} · {day.balance === null ? t("budget.unknown") : money(day.balance)}</p>
-          </div>
-        </li>;
-      })}</ul>
-    </div>}
-  </Surface>;
+          </details>;
+        } },
+        { title: t("budget.receipt"), numeric: true, cell: day => money(day.receipt) },
+        { title: t("budget.expense"), numeric: true, cell: day => money(day.expense) },
+        { title: t("budget.balance"), numeric: true, cell: day => day.balance === null ? t("budget.unknown") : money(day.balance) },
+      ]} />
+    </section>}
+  </div>;
 }

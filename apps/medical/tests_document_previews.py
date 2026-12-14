@@ -4,6 +4,7 @@ from unittest.mock import patch
 from django.test import SimpleTestCase, TestCase, override_settings
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.clients.models import Client
 from apps.core.domain_errors import InvalidTransition
 from . import tests_document_template_source as fixtures
@@ -138,6 +139,7 @@ class DocumentPreviewTests(TestCase):
                 self.preview(**changes)
             self.assertIn(getattr(caught.exception, "status_code", None), (403, 404))
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.preview()
 

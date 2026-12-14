@@ -22,10 +22,13 @@ class MemberDeactivationFlowTests(TestCase):
         cls.business = Business.objects.create(owner=cls.owner, name="Departure", slug="departure")
         cls.other = Business.objects.create(owner=cls.foreign_owner, name="Other", slug="departure-other")
         BusinessMember.objects.create(business=cls.business, user=cls.owner, role=BusinessMember.Roles.OWNER)
-        cls.membership = BusinessMember.objects.create(business=cls.business, user=cls.staff, role=BusinessMember.Roles.MANAGER)
-        BusinessMember.objects.create(business=cls.business, user=cls.replacement, role=BusinessMember.Roles.MANAGER)
+        cls.membership = BusinessMember.objects.create(business=cls.business, user=cls.staff, role=BusinessMember.Roles.MANAGER,
+            crm_access={"clients": {"view": "business"}})
+        BusinessMember.objects.create(business=cls.business, user=cls.replacement, role=BusinessMember.Roles.MANAGER,
+            crm_access={key: {"assign": "business", "view": "business"} for key in ("leads", "tasks", "deals")})
         BusinessMember.objects.create(business=cls.other, user=cls.foreign_owner, role=BusinessMember.Roles.OWNER)
-        BusinessMember.objects.create(business=cls.other, user=cls.staff, role=BusinessMember.Roles.MANAGER)
+        BusinessMember.objects.create(business=cls.other, user=cls.staff, role=BusinessMember.Roles.MANAGER,
+            crm_access={"clients": {"view": "business"}})
         cls.customer = Client.objects.create(business=cls.business, full_name="Retained customer")
         cls.other_customer = Client.objects.create(business=cls.other, full_name="Other customer")
         cls.lead = Lead.objects.create(business=cls.business, client=cls.customer, responsible_user=cls.staff)

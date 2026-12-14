@@ -6,30 +6,21 @@ import { useBlocker, useSearchParams } from "react-router";
 import axios from "axios";
 import { medicalAssistantsApi as api, type AssistantInvitation } from "../../api/medicalAssistants";
 import { getApiErrorMessage } from "../../api/client";
-import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
-import { ErrorState, ForbiddenState, LoadingState } from "../../components/ui/StateViews";
-import { useActiveBusiness } from "../../hooks/useBusiness";
+import { ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { useI18n } from "../../lib/i18n";
 import { formatDateTime } from "../../lib/format";
 import { localeByLanguage } from "../calendar/calendarConstants";
-import { useAuth } from "../auth/AuthProvider";
 import { useUnsavedEntryWarning } from "../auth/useUnsavedEntryWarning";
 import { medicalRoleDenied } from "./roles/useMedicalRolePage";
 import type { RoleDraftState } from "./roles/MedicalRoleCommand";
 import { AssistantDraftWorkspace } from "./AssistantDraftWorkspace";
 
-export function AssistantAppointmentsPage() {
-  const { business, isLoading, error } = useActiveBusiness();
-  const { user } = useAuth();
-  const { t } = useI18n();
+export function AssistantAppointments({ businessId }: { businessId: number }) {
   const [params, setParams] = useSearchParams();
   const invitation = params.get("invitation");
   const invitationId = invitation && /^[1-9]\d*$/.test(invitation) && Number.isSafeInteger(Number(invitation)) ? Number(invitation) : null;
-  const { setPageHeader } = usePageHeader();
-  useEffect(() => { setPageHeader({ title: t("medical.assistants.mine") }); return () => setPageHeader(null); }, [setPageHeader, t]);
-  if (!business || !user) return isLoading ? <LoadingState /> : error ? <ErrorState error={error} /> : <ForbiddenState />;
-  return <AssistantInbox key={`${business.id}:${user.id}:${invitationId}`} businessId={Number(business.id)} initialInvitation={invitationId}
+  return <AssistantInbox key={`${businessId}:${invitationId}`} businessId={businessId} initialInvitation={invitationId}
     clearInvitation={() => setParams(previous => {
       const next = new URLSearchParams(previous);
       next.delete("invitation");
@@ -108,7 +99,7 @@ function AssistantInbox({ businessId, initialInvitation, clearInvitation }: {
       retry={() => sectionRetry.retry(sectionError, () => load())} />;
   }
   return <section className="min-w-0 max-w-5xl space-y-4" data-testid="assistant-inbox">
-    <h1 className="text-xl font-semibold">{t("medical.assistants.mine")}</h1>
+    <h2 className="text-xl font-semibold">{t("medical.home.assistant")}</h2>
     {selected ? <>
       <Button size="lg" variant="secondary" disabled={draft.pending} onClick={back}>{t("medical.assistants.back")}</Button>
       <AssistantDraftWorkspace key={selected} businessId={businessId} invitationId={selected} guard={guard} onDraft={onDraft} onDenied={denied} />

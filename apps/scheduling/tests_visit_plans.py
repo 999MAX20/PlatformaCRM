@@ -7,8 +7,8 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
-from apps.businesses.access import Actions, Resources, ensure_default_roles
-from apps.businesses.models import Business, BusinessMember, BusinessRole, RolePermission
+from apps.businesses.access import ensure_default_roles
+from apps.businesses.models import Business, BusinessMember, BusinessRole
 from apps.clients.models import Client
 from apps.core.domain_errors import InvalidTransition, IdempotencyConflict
 from apps.core.models import CRMCommandIdempotency
@@ -112,12 +112,13 @@ class VisitPlanTests(TestCase):
                 self.make(**overrides)
         self.assertFalse(VisitPlan.objects.exists())
 
-    def permissions(self):
-        for action in (Actions.VIEW, Actions.CREATE, Actions.UPDATE):
-            RolePermission.objects.update_or_create(business_role=self.role, resource=Resources.APPOINTMENTS,
-                action=action, defaults={"is_allowed": True, "scope": "own"})
-        RolePermission.objects.update_or_create(business_role=self.role, resource=Resources.CLIENTS,
-            action=Actions.VIEW, defaults={"is_allowed": True, "scope": "business"})
+    def permissions(self, scope="own", *, create=True, clients=True):
+        rights = {"appointments": {"view": scope, "update": scope}}
+        if create:
+            rights["appointments"]["create"] = scope
+        if clients:
+            rights["clients"] = {"view": "business"}
+        BusinessMember.objects.filter(business=self.business, user=self.staff).update(crm_access=rights)
 
     def test_own_cannot_gain_access_from_responsible_or_empty_plan(self):
         self.permissions()
@@ -247,7 +248,7 @@ class VisitPlanTests(TestCase):
         from apps.scheduling.plan_selectors import readable_plans
         self.permissions()
         for scope in ("own", "team"):
-            RolePermission.objects.filter(business_role=self.role, resource=Resources.APPOINTMENTS).update(scope=scope)
+            self.permissions(scope)
             plan, _ = self.make(actor=self.staff, steps=[{"service": self.service, "resource": self.resource}], idempotency_key=scope)
             self.assertEqual(len(visible_steps(plan, self.staff)), 1)
             self.assertTrue(readable_plans(business=self.business, actor=self.staff).filter(pk=plan.pk).exists())
@@ -273,7 +274,7 @@ class VisitPlanTests(TestCase):
     def test_replay_rechecks_creation_permission_and_current_projection(self):
         self.permissions()
         plan, _ = self.make(actor=self.staff, steps=[{"service": self.service, "resource": self.resource}])
-        RolePermission.objects.filter(business_role=self.role, resource=Resources.APPOINTMENTS, action=Actions.CREATE).update(is_allowed=False)
+        self.permissions(create=False)
         with self.assertRaises(PermissionDenied):
             self.make(actor=self.staff, steps=[{"service": self.service, "resource": self.resource}])
         self.assertEqual(VisitPlan.objects.count(), 1)
@@ -296,7 +297,7 @@ class VisitPlanTests(TestCase):
         appointment = plan.steps.get().appointment
         self.assertEqual(appointment_crm_card(appointment, actor=self.owner)["appointment"]["visit_plan"], plan.pk)
         self.permissions()
-        RolePermission.objects.filter(business_role=self.role, resource=Resources.CLIENTS, action=Actions.VIEW).update(is_allowed=False)
+        self.permissions(clients=False)
         self.assertIsNone(appointment_crm_card(appointment, actor=self.staff)["appointment"]["visit_plan"])
 
     def test_history_is_paginated_and_never_exposes_audit_snapshots(self):

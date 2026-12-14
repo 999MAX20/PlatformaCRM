@@ -32,11 +32,18 @@ THIRD_PARTY_RECORD_REQUEST = re.compile(
 )
 HUMAN_REQUEST = re.compile(
     r"(?:пожалуйста[, ]+)?(?:(?:позови(?:те)?|подключи(?:те)?|пригласи(?:те)?)(?:,\s*пожалуйста,)?\s+(?:администратора|оператора|менеджера)"
-    r"|(?:хочу|могу ли я|можно)\s+(?:поговорить|связаться)\s+с\s+(?:администратором|оператором|менеджером|человеком))(?:,?\s+пожалуйста)?"
-    r"|(?:please\s+)?(?:can i\s+|i (?:want|need) to\s+)?(?:talk|speak) to (?:a |the )?(?:human|manager|operator|staff member)"
+    r"|(?:(?:я\s+)?хочу|могу(?: ли я)?|можно)\s+(?:поговорить|связаться)\s+с\s+(?:администратором|оператором|менеджером|человеком|руководителем))(?:,?\s+пожалуйста)?"
+    r"|(?:please\s+)?(?:can i\s+|i (?:want|need) to\s+)?(?:talk|speak) to (?:an? |the )?(?:human|manager|operator|staff member)"
     r"|(?:please\s+)?(?:connect|transfer) me to (?:a[n]? |the )?(?:human|manager|administrator|operator)"
-    r"|(?:можно|мне нужен)\s+(?:администратор[а]?|оператор[а]?|менеджер[а]?)"
+    r"|(?:пожалуйста[, ]+)?(?:соедини(?:те)?|свяжи(?:те)?|переключи(?:те)?|переведи(?:те)?)"
+    r"(?: меня)? (?:с |на )?(?:живым |живого )?(?:оператором|администратором|менеджером|человеком|оператора|администратора|человека)(?:,? пожалуйста)?"
+    r"|(?:мне нужен|позовите|хочу поговорить с) (?:живой человек|живого человека|живым человеком)"
+    r"|(?:мені )?(?:әкімшімен|оператормен|менеджермен|адаммен) (?:байланыстырыңыз|қосыңыз)"
+    r"|(?:please )?(?:let me speak to|i need|i want) (?:a |an )?(?:real |live )?(?:human|person|operator|agent)"
+    r"|(?:можно|мне нужен)\s+(?:администратор[а]?|оператор[а]?|менеджер[а]?|человек)"
     r"|(?:оператор|администратор|менеджер)(?:,? пожалуйста)?"
+    r"|(?:маған )?(?:оператор|әкімші|менеджер|адам) керек"
+    r"|(?:мені )?(?:әкімшіге|операторға|менеджерге) қосыңыз(?:шы)?"
     r"|(?:әкімшімен|оператормен|менеджермен) сөйлескім келеді")
 COMPLAINT_REQUEST = re.compile(
     r"(?:хочу|прошу|как мне)\s+(?:подать|оставить|написать|оформить)\s+(?:официальную\s+)?(?:жалобу|претензию)\b"
@@ -114,6 +121,8 @@ COPY = {
         "handoff_declined": "Хорошо. Если понадобятся сведения об услугах или помощь с записью, напишите мне.",
         "medical_urgent": "Клиент сообщил о возможной непосредственной угрозе жизни.",
         "medical_urgent_reply": "Если вам нужна экстренная медицинская помощь, позвоните 103 или 112. Не ждите ответа в чате.",
+        "booking_declined": "Запись не создана. Если захотите записаться, напишите снова.",
+        "booking_changed": "Прежний вариант снят. Уточните, пожалуйста, услугу и удобное время для нового подбора.",
         "booking_expired": "Это предложение уже недоступно. Напишите, на какой день и время вам удобно, и я проверю свободные варианты.",
         "booking_disabled": "Запись в календарь выключена в действиях агента.",
         "agent_identity": "Я виртуальный помощник. Могу помочь с вопросами об услугах и записи.",
@@ -155,6 +164,8 @@ COPY = {
         "handoff_declined": "Жақсы. Қызметтер немесе қабылдауға жазылу бойынша көмек керек болса, жазыңыз.",
         "medical_urgent": "Клиент өміріне тікелей қауіп төнуі мүмкін жағдай туралы хабарлады.",
         "medical_urgent_reply": "Шұғыл медициналық көмек керек болса, 103 немесе 112 нөміріне қоңырау шалыңыз. Чаттағы жауапты күтпеңіз.",
+        "booking_declined": "Жазылу жасалмады. Жазылғыңыз келсе, қайта жазыңыз.",
+        "booking_changed": "Алдыңғы нұсқа алынып тасталды. Қызмет пен қолайлы уақытты нақтылаңыз.",
         "booking_expired": "Бұл ұсыныс енді қолжетімді емес. Сізге қай күн мен уақыт ыңғайлы екенін жазыңыз, бос уақытты тексеремін.",
         "booking_disabled": "Агент әрекеттерінде күнтізбеге жазылу өшірулі.",
         "agent_identity": "Мен виртуалды көмекшімін. Қызметтер мен жазылу бойынша көмектесе аламын.",
@@ -196,6 +207,8 @@ COPY = {
         "handoff_declined": "Of course. If you have a question about our services or would like to book, just let me know.",
         "medical_urgent": "The customer reported a possible immediate risk to life.",
         "medical_urgent_reply": "If you need emergency medical help in Kazakhstan, call 103 or 112. Please don’t wait for a reply in this chat.",
+        "booking_declined": "No appointment was made. Message us again whenever you are ready to book.",
+        "booking_changed": "The previous option has been cleared. Please specify the service and a convenient time.",
         "booking_expired": "That offer is no longer available. Tell me what day and time suit you, and I’ll check what’s open.",
         "booking_disabled": "Calendar booking is turned off in the agent’s actions.",
         "agent_identity": "I’m a virtual assistant. I can help with services and booking.",

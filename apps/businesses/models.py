@@ -152,6 +152,7 @@ class StaffPosition(models.TextChoices):
     ADMINISTRATOR = "administrator", "Administrator"
     DOCTOR = "doctor", "Doctor"
     ASSISTANT = "assistant", "Assistant"
+    ACCOUNTANT = "accountant", "Accountant"
 
 
 class BusinessMember(TimeStampedModel):

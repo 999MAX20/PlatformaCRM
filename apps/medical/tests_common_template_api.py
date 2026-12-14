@@ -3,6 +3,7 @@ from unittest.mock import patch
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import RolePermission
 from . import tests_common_templates as fixtures
 from . import tests_patient_services as crypto_fixtures
@@ -71,9 +72,9 @@ class CommonTemplateAPITests(TestCase):
         history = self.request(f"common/{draft['id']}/revisions/")
         self.assertEqual([row["revision"] for row in history.data["results"]], [2, 1])
 
-    def test_owner_and_doctor_cannot_manage_common(self):
+    def test_ungranted_employee_and_doctor_cannot_manage_common(self):
         draft = self.create()
-        for actor in (self.owner, self.doctor):
+        for actor in (ungranted_employee(self.business), self.doctor):
             self.api.force_authenticate(actor)
             for path in ("common/", "common/workspace-access/",
                          f"common/{draft['id']}/revisions/", f"common/versions/{draft['version_id']}/"):
@@ -89,6 +90,7 @@ class CommonTemplateAPITests(TestCase):
         draft = self.create()
         RolePermission.objects.filter(business_role=self.head_role, resource="medical_documents",
                                       action="update").update(is_allowed=False)
+        import_employee_fixtures()
         self.assertFalse(self.request("common/workspace-access/").data["actions"]["update"])
         self.assertEqual(self.request(f"common/{draft['id']}/draft/",
             {"title": "Denied", "text": "", "expected_revision": 1}, "update").status_code, 403)

@@ -271,7 +271,8 @@ for (const mode of ["book", "link", "recovery", "handover", "handover_kk", "hand
     await receptionPage.locator('form button[type="submit"]').click();
     const receptionHeaders = { Authorization: `Bearer ${(await (await receptionLogin).json()).access}` };
     await expect(receptionPage).toHaveURL(/\/app\//);
-    await receptionPage.getByTestId("desktop-sidebar").getByRole("link", { name: t["medical.reception.queue"], exact: true }).click();
+    await expect(receptionPage).toHaveURL(/\/app\/dashboard$/);
+    await receptionPage.getByRole("button", { name: t["medical.home.reception"], exact: true }).click();
     const queue = receptionPage.getByTestId("reception-queue");
     const row = queue.getByTestId(`reception-request-${requestId}`);
     await expect(row).toContainText(context.patient.full_name);

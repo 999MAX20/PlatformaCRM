@@ -14,7 +14,8 @@ class InvitationPreviewAccessTests(TestCase):
         ensure_default_roles(self.business)
         self.role = BusinessRole.objects.get(business=self.business, preset_key="operator")
         self.invite = BusinessInvitation.objects.create(business=self.business, email="recipient@example.invalid", role="operator",
-            business_role=self.role, expires_at=timezone.now() + timedelta(hours=24))
+            business_role=self.role, invited_by=owner, crm_access={"clients": {"view": "own"}},
+            expires_at=timezone.now() + timedelta(hours=24))
         self.api = APIClient()
 
     def preview(self):
@@ -31,7 +32,7 @@ class InvitationPreviewAccessTests(TestCase):
         self.assertIn({"resource": "clients", "action": "view", "scope": "own"}, data["access_summary"])
         self.assertFalse(any(p["resource"] == "appointments" and p["action"] == "view" for p in data["access_summary"]))
         self.assertTrue(all(set(p) == {"resource", "action", "scope"} for p in data["access_summary"]))
-        self.assertIsNone(data["role_name"])
+        self.assertNotIn("role_name", data)
 
     def test_terminal_and_inactive_roles_do_not_advertise_access(self):
         self.role.is_active = False
@@ -43,14 +44,15 @@ class InvitationPreviewAccessTests(TestCase):
         self.invite.save(update_fields=["revoked_at"])
         self.assertEqual(self.preview()["access_summary"], [])
 
-    def test_custom_role_name_and_foreign_role_isolation(self):
+    def test_legacy_custom_role_not_published_and_foreign_role_isolated(self):
         self.role.is_system = False
         self.role.name = "Custom reception"
         self.role.save(update_fields=["is_system", "name"])
-        self.assertEqual(self.preview()["role_name"], "Custom reception")
+        self.assertNotIn("role_name", self.preview())
+        self.assertEqual(self.preview()["access_summary"], [{"resource": "clients", "action": "view", "scope": "own"}])
         other = Business.objects.create(owner=self.business.owner, name="Other", slug="preview-other")
         self.role.business = other
         self.role.save(update_fields=["business"])
         data = self.preview()
         self.assertEqual(data["access_summary"], [])
-        self.assertIsNone(data["role_name"])
+        self.assertNotIn("role_name", data)

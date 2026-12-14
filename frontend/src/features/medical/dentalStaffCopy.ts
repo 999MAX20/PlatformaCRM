@@ -8,6 +8,8 @@ const receptionWorkspace: Record<Language, string> = {
 
 const byLocale = {
   ru: {
+    "permissions.forbidden": "Нет разрешения на {action} в разделе «{resource}». Попросите директора проверить ваши права в разделе «Сотрудники».",
+    "routeError.forbidden": "Попросите директора проверить ваши права в разделе «Сотрудники».",
     "branches.ownerAccessFixed": "Директор сохраняет доступ ко всем филиалам.",
     "teamAccess.disableText": "Отключить доступ сотрудника {name} к клинике? История, задачи и приёмы сохранятся. Если нужно, директор переназначит работу вручную.",
     "medical.reception.duty": "Дежурные администраторы",
@@ -17,6 +19,8 @@ const byLocale = {
     "settings.securityHiddenText": "Журнал доступен директору и сотрудникам с правом просмотра журнала действий.",
   },
   kk: {
+    "permissions.forbidden": "«{resource}» бөлімінде {action} рұқсатыңыз жоқ. Директордан «Қызметкерлер» бөліміндегі құқықтарыңызды тексеруді сұраңыз.",
+    "routeError.forbidden": "Директордан «Қызметкерлер» бөліміндегі құқықтарыңызды тексеруді сұраңыз.",
     "branches.ownerAccessFixed": "Директордың барлық филиалдарға қолжетімділігі сақталады.",
     "teamAccess.disableText": "{name} қызметкерінің клиникаға кіруін өшіресіз бе? Тарихы, тапсырмалары және қабылдаулары сақталады. Қажет болса, директор жұмысты қолмен қайта тағайындайды.",
     "medical.reception.duty": "Кезекші әкімшілер",
@@ -26,6 +30,8 @@ const byLocale = {
     "settings.securityHiddenText": "Журнал директорға және әрекеттер журналын көру құқығы бар қызметкерлерге қолжетімді.",
   },
   en: {
+    "permissions.forbidden": "You don’t have permission to {action} “{resource}”. Ask the clinic director to check your permissions under Employees.",
+    "routeError.forbidden": "Ask the clinic director to check your permissions under Employees.",
     "branches.ownerAccessFixed": "The director keeps access to all branches.",
     "teamAccess.disableText": "Disable clinic access for {name}? History, tasks and appointments are kept. The director can reassign work manually if needed.",
     "medical.reception.duty": "Administrators on duty",

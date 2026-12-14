@@ -26,7 +26,7 @@ class DentalSignupTests(TestCase):
     def signup(self, **changes):
         return self.client.post("/api/auth/signup/owner/", {**self.payload, **changes}, format="json")
 
-    def test_signup_persists_module_after_login_without_medical_authority(self):
+    def test_dental_signup_grants_director_full_access_without_second_assignment(self):
         foreign = User.objects.create_user(username="foreign", email="foreign@example.com")
         existing = Business.objects.create(owner=foreign, name="Existing", slug="existing", business_type="other")
         response = self.signup()
@@ -42,8 +42,12 @@ class DentalSignupTests(TestCase):
         me = self.client.get("/api/auth/me/")
         self.assertTrue(me.data["capabilities"][str(business.pk)]["modules"]["medical_records"])
         self.assertNotIn(str(existing.pk), me.data["capabilities"])
-        denied = self.client.get("/api/medical/document-templates/workspace-access/", {"business_id": business.pk})
-        self.assertEqual(denied.status_code, 403)
+        self.assertTrue(me.data["capabilities"][str(business.pk)]["medical_workspace"]["director"])
+        access = self.client.get("/api/medical/document-templates/workspace-access/", {"business_id": business.pk})
+        self.assertEqual(access.status_code, 200, access.data)
+        self.assertEqual(access.data["actions"], {"view": True, "create": True, "update": True, "approve": True})
+        self.assertEqual(self.client.get("/api/medical/document-templates/workspace-access/",
+                                         {"business_id": existing.pk}).status_code, 403)
         self.assertEqual(self.client.get(f"/api/businesses/{existing.pk}/").status_code, 404)
         existing.refresh_from_db()
         self.assertIsNone(existing.profile_key)

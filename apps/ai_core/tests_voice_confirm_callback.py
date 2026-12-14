@@ -13,7 +13,6 @@ from apps.ai_core.models import ApprovalRequest
 from apps.ai_core.tests_voice_callback import seed_callback_clinic
 from apps.branches.models import BranchAccess
 from apps.businesses.models import BusinessMember
-from apps.medical.models import MedicalRoleAssignment
 from apps.scheduling.availability import business_zone
 from apps.scheduling.models import Appointment
 from apps.tasks.models import Task
@@ -31,11 +30,8 @@ def seed_confirm_callback(suffix, password=None):
     south_actor = User.objects.create_user(username=f"reception-south-{suffix}",
         email=f"reception-south-{suffix}@example.test", password=password, role=User.Roles.BUSINESS_OPERATOR)
     south_member = BusinessMember.objects.create(business=business, user=south_actor, role="operator",
-        business_role=north_member.business_role, crm_access=north_member.crm_access)
+        staff_position="administrator", crm_access=north_member.crm_access)
     BranchAccess.objects.create(member=south_member).branches.add(south.branch)
-    north_assignment = MedicalRoleAssignment.objects.get(member=north_member, kind="reception")
-    MedicalRoleAssignment.objects.create(member=south_member, business_role=south_member.business_role,
-        kind="reception", granted_by=north_assignment.granted_by).branches.add(south.branch)
     return business, (north_actor, north), (south_actor, south), north_member
 
 

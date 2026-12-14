@@ -1,12 +1,12 @@
+import { FinanceScreen, Records, Segments } from "./finance/FinancePanels";
+import { FinancePeriod, FinanceBranch } from "./finance/FinanceControls";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { saveCsv } from "../../api/analyticsExports";
 import { normalizeAppError } from "../../api/appError";
 import { profitLossApi, profitLossLines, type ProfitLossFilters, type ProfitLossPeriod } from "../../api/profitLoss";
-import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
-import { Surface } from "../../components/ui/Card";
 import { DateRangePicker, isCalendarDate } from "../../components/ui/DateRangePicker";
 import { Select } from "../../components/ui/Select";
 import { ErrorState, LoadingState } from "../../components/ui/StateViews";
@@ -19,7 +19,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { exactFinanceAmounts } from "./financeAmounts";
 import { TaxExampleDialog } from "./TaxExampleDialog";
 
-const linkStyle = "platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4";
+const linkStyle = "fin-ctrl";
 const comparisonOptions = ["none", "previous", "custom"] as const;
 type ComparisonOption = typeof comparisonOptions[number];
 const resultViews = [
@@ -44,7 +44,6 @@ export default function ProfitLossPage() {
 
 function ProfitLossWorkspace({ business, user }: { business: Business; user: Id }) {
   const { t } = useI18n();
-  const { setPageHeader } = usePageHeader();
   const [params, setParams] = useSearchParams();
   const today = dateInTimeZone(new Date(), business.timezone);
   const [filters] = useState<ProfitLossFilters>(() => {
@@ -89,25 +88,14 @@ function ProfitLossWorkspace({ business, user }: { business: Business; user: Id 
     const file = await profitLossApi.export(business.id, filters, revision);
     saveCsv(file, `accrual-profit-loss-${filters.start}-${filters.end}.csv`);
   }});
-  useEffect(() => {
-    setPageHeader({ title: t("profitLoss.title") });
-    return () => setPageHeader(null);
-  }, [setPageHeader, t]);
   if (report.error && ["permission", "authentication"].includes(normalizeAppError(report.error).category)) {
     return <ErrorState error={report.error} />;
   }
   const valid = validRange(draft.start, draft.end, today)
     && (comparison !== "custom" || validRange(draft.compare_start ?? "", draft.compare_end ?? "", today));
   const data = report.isPlaceholderData || report.error ? undefined : report.data;
-  return <section className="min-w-0 space-y-4">
-    <h1 className="text-xl font-semibold lg:sr-only">{t("profitLoss.title")}</h1>
-    <Link className={linkStyle} to="/app/finance">{t("financeOverview.title")}</Link>
-    <Surface as="section" padding="md" className="space-y-3">
-      <p className="text-sm text-platforma-subtle">{t("profitLoss.scope")}</p>
-      <form className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"
-        onSubmit={event => {
-          event.preventDefault();
-          if (!valid) return;
+  const busy = report.isFetching || download.isPending;
+  function apply(draft: ProfitLossFilters, comparison: ComparisonOption) {
           download.reset();
           const next = new URLSearchParams({ start: draft.start, end: draft.end });
           if (draft.branch) next.set("branch", String(draft.branch));
@@ -118,87 +106,88 @@ function ProfitLossWorkspace({ business, user }: { business: Business; user: Id 
           }
           if (next.toString() === params.toString()) void report.refetch();
           else setParams(next);
-        }}>
-        <DateRangePicker label={t("analyticsWorkspace.period")} today={today} max={today} allowClear={false}
-          value={{ from: draft.start, to: draft.end }} onChange={({ from, to }) => setDraft({ ...draft, start: from, end: to })} />
-        <Select label={t("branches.branch")} value={draft.branch ?? ""} options={[
-          { value: "", label: t("branches.all") }, ...(report.data?.branches ?? []).map(row => ({ value: row.id, label: row.name })),
-        ]} onChange={event => setDraft({ ...draft, branch: event.target.value || undefined })} />
+  }
+  return <FinanceScreen title={t("fin.profit")} scope={filters} busy={report.isFetching} actions={<>
+      <FinancePeriod value={filters} today={today} disabled={busy} onApply={period => apply({ ...filters, ...period }, comparison)} />
+      <FinanceBranch value={filters.branch} branches={report.data?.branches ?? []} disabled={busy} onApply={branch => apply({ ...filters, branch }, comparison)} />
         <Select label={t("profitLoss.comparison")} value={comparison}
           options={comparisonOptions.map(value => ({ value,
             label: t(value === "previous" ? "profitLoss.compare" : `profitLoss.comparisonOptions.${value}`),
           }))}
-          onChange={event => setComparison(event.target.value as ComparisonOption)} />
+          disabled={busy} onChange={event => {
+            const mode = event.target.value as ComparisonOption;
+            setComparison(mode);
+            if (mode !== "custom") apply(filters, mode);
+          }} />
+      {data && <Button variant="secondary" isLoading={download.isPending}
+          disabled={report.isFetching || normalizeAppError(download.error).status === 409}
+          onClick={() => download.mutate(data.revision)}>{t("financeCashflow.export")}</Button>}
+    </>}>
+    {comparison === "custom" && <form className="fin-form" onSubmit={event => {
+      event.preventDefault();
+      if (valid && !busy) apply(draft, comparison);
+    }}>
         {comparison === "custom" && <DateRangePicker label={t("profitLoss.comparisonPeriod")} today={today} max={today}
           allowClear={false} value={{ from: draft.compare_start ?? "", to: draft.compare_end ?? "" }}
           onChange={({ from, to }) => setDraft({ ...draft, compare_start: from, compare_end: to })} />}
         <Button type="submit" isLoading={report.isFetching} disabled={!valid || download.isPending}>{t("financeOverview.show")}</Button>
-      </form>
-      <div role="group" aria-label={t("profitLoss.resultView")} className="flex flex-wrap gap-2">
-        {resultViews.map(({ line, label }) => <Button key={line} type="button"
-          variant={line === resultLine ? "primary" : "secondary"} aria-pressed={line === resultLine}
-          onClick={() => {
+      </form>}
+    <div className="fin-tools justify-between">
+      <Segments label={t("profitLoss.resultView")} value={resultLine}
+        options={resultViews.map(({ line, label }) => ({ value: line, label: t(label) }))}
+        onChange={line => {
             setResultLine(line);
             try {
               localStorage.setItem(resultPreference, line);
             } catch {
               // Keep the active view for this visit.
             }
-          }}>{t(label)}</Button>)}
-      </div>
-    </Surface>
+        }} />
+        {data && <Button variant="secondary" onClick={() => setShowTaxExample(true)}>{t("taxExample.title")}</Button>}
+    </div>
     {report.isFetching && !data && <LoadingState />}
     {report.error && <ErrorState error={report.error} onReadRetry={() => report.refetch()} />}
     {data && <>
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button variant="secondary" onClick={() => setShowTaxExample(true)}>{t("taxExample.title")}</Button>
-        <Button variant="secondary" isLoading={download.isPending}
-          disabled={report.isFetching || normalizeAppError(download.error).status === 409}
-          onClick={() => download.mutate(data.revision)}>{t("financeCashflow.export")}</Button>
-      </div>
       {download.error && (normalizeAppError(download.error).status === 409
         ? <StatusNotice tone="warning" title={t("financeBalances.changed")} /> : <ErrorState error={download.error} />)}
       {filters.compare && !data.previous && <StatusNotice tone="info" title={t("profitLoss.noComparison")} />}
-      <div className={data.previous ? "grid gap-3 xl:grid-cols-2" : "grid gap-3"}>
-        <ProfitLossFigures period={data.current} branch={data.branch} resultLine={resultLine} title={t("profitLoss.current")} />
-        {data.previous && <ProfitLossFigures period={data.previous} branch={data.branch} resultLine={resultLine}
-          title={t(data.comparison_mode === "custom" ? "profitLoss.comparisonPeriod" : "profitLoss.previous")} />}
-      </div>
+      {data.current.lines[resultLine].state === "unknown" && <StatusNotice tone="warning" title={t("profitLoss.unknown")} />}
+      <ProfitLossFigures current={data.current} previous={data.previous} branch={data.branch} resultLine={resultLine}
+        comparison={t(data.comparison_mode === "custom" ? "profitLoss.comparisonPeriod" : "profitLoss.previous")} />
     </>}
     {showTaxExample && <TaxExampleDialog business={business.id} close={() => setShowTaxExample(false)} />}
-  </section>;
+    <div className="fin-info"><p>{t("profitLoss.scope")}</p>
+      <Link className={linkStyle} to="/app/finance">{t("financeOverview.title")}</Link></div>
+  </FinanceScreen>;
 }
 
-function ProfitLossFigures({ period, branch, title, resultLine }: {
-  period: ProfitLossPeriod; branch: Id | null; title: string; resultLine: ResultLine;
+function ProfitLossFigures({ current, previous, branch, comparison, resultLine }: {
+  current: ProfitLossPeriod; previous?: ProfitLossPeriod | null; branch: Id | null; comparison: string; resultLine: ResultLine;
 }) {
   const { t, language } = useI18n();
   const { money } = exactFinanceAmounts(language);
-  const periodParams = new URLSearchParams({ start: period.start, end: period.end });
-  if (branch !== null) periodParams.set("branch", String(branch));
-  const lines = [resultLine, ...profitLossLines.filter(key => key !== resultLine)];
-  return <Surface as="section" padding="md" className="min-w-0 space-y-3">
-    <div>
-      <h2 className="font-semibold">{title}</h2>
-      <p className="text-sm text-platforma-subtle">{formatDate(period.start, "UTC", language)} – {formatDate(period.end, "UTC", language)}</p>
-    </div>
-    <dl className="divide-y divide-platforma-border">
-      {lines.map(key => {
+  const periods = previous ? [current, previous] : [current];
+  return <section className="fin-group">
+    <div className="fin-bar"><h2>{t("fin.resultLines")}</h2></div>
+    <Records rows={profitLossLines} rowKey={key => key} label={t("fin.resultLines")} columns={[
+      { title: t("fin.item"), cell: key => <strong className={key === resultLine ? "fin-gain" : ""}>{t(`profitLoss.${key}`)}</strong> },
+      ...periods.map((period, i) => {
+        const periodParams = new URLSearchParams({ start: period.start, end: period.end });
+        if (branch !== null) periodParams.set("branch", String(branch));
+        const dates = formatDate(period.start, "UTC", language) + " – " + formatDate(period.end, "UTC", language);
+        return { title: (i ? comparison : t("profitLoss.current")) + " · " + dates, numeric: true, cell: (key: typeof profitLossLines[number]) => {
         const line = period.lines[key];
         const source = key === "material_costs" ? `/app/finance/costs?${periodParams}`
           : key === "reversals" ? `/app/finance/operations?${periodParams}&kind=plan_charge_reversal`
             : key === "charges" || key === "recognized_net" ? `/app/finance/operations?${periodParams}&kind=${key === "charges" ? "charges" : "accruals"}` : null;
-        return <div key={key} className={`grid min-w-0 gap-x-4 gap-y-1 py-2.5 sm:grid-cols-[minmax(0,1fr)_auto]${
-          key === resultLine ? " rounded-control bg-surface-muted px-3" : ""
-        }`}>
-          <dt className="break-words font-medium">{t(`profitLoss.${key}`)}</dt>
-          <dd className="break-words font-semibold tabular-nums">{money(line.amount)}</dd>
-          <dd className="text-sm text-platforma-subtle">{t(line.state === "unknown" ? "profitLoss.unknown" : `financeOverview.${line.state}`)}
-            {!!line.unknown && <> · {t("financeOverview.unknown", { count: line.unknown })}</>}
-          </dd>
-          {source && line.state !== "access_limited" && <dd><Link className={linkStyle} to={source}>{t("financeOverview.report")}</Link></dd>}
-        </div>;
-      })}
-    </dl>
-  </Surface>;
+          return <div className={key === resultLine ? "fin-gain" : ""}>{money(line.amount)}
+            <p className="fin-caption-line">{t(line.state === "unknown" ? "profitLoss.unknown" : `financeOverview.${line.state}`)}
+              {!!line.unknown && <> · {t("financeOverview.unknown", { count: line.unknown })}</>}
+            </p>
+            {source && line.state !== "access_limited" && <Link className={linkStyle} to={source}>{t("financeOverview.report")}</Link>}
+          </div>;
+        } };
+      }),
+    ]} />
+  </section>;
 }

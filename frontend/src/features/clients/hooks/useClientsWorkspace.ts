@@ -54,7 +54,7 @@ export function useClientsWorkspace({
   const location = useLocation();
   const queryClient = useQueryClient();
   const patientPath = usePatientRoute();
-  const listRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLElement>(null);
   const returnQueryKey = (key: string) => ["client-list-return", businessId, currentUserId, key];
   const referencedKey = typeof location.state?.clientListReturnKey === "string" ? location.state.clientListReturnKey : location.key;
   const savedList = queryClient.getQueryData<ClientListReturn>(returnQueryKey(location.key))

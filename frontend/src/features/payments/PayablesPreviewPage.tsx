@@ -1,11 +1,10 @@
+import { FinanceScreen } from "../analytics/finance/FinancePanels";
+import { Calculator } from "lucide-react";
 import { useMutation } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { Link } from "react-router";
+import { useState } from "react";
 import { normalizeAppError } from "../../api/appError";
 import { payablesPreviewApi, type PayablesInputs } from "../../api/payablesPreview";
-import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
-import { Surface } from "../../components/ui/Card";
 import { Input } from "../../components/ui/Input";
 import { ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { useActiveBusiness } from "../../hooks/useBusiness";
@@ -27,20 +26,12 @@ export default function PayablesPreviewPage() {
   const { business, isLoading, error } = useActiveBusiness();
   const { user } = useAuth();
   const { t } = useI18n();
-  const { setPageHeader } = usePageHeader();
-  useEffect(() => {
-    setPageHeader({ title: t("payablesPreview.title") });
-    return () => setPageHeader(null);
-  }, [setPageHeader, t]);
   if (isLoading) return <LoadingState scope="page" />;
   if (error) return <ErrorState error={error} />;
   if (!business || !user) return null;
-  return <section className="min-w-0 space-y-4">
-    <h1 className="text-xl font-semibold lg:sr-only">{t("payablesPreview.title")}</h1>
-    <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
-      to="/app/finance">{t("financeOverview.title")}</Link>
+  return <FinanceScreen title={t("fin.supply")} actions={<span className="fin-tag">{t("fin.preview")}</span>}>
     <PayablesForm business={business.id} key={`${business.id}:${user.id}`} />
-  </section>;
+  </FinanceScreen>;
 }
 
 function PayablesForm({ business }: { business: Id }) {
@@ -65,10 +56,10 @@ function PayablesForm({ business }: { business: Id }) {
       }} />;
   }
 
-  return <>
-    <Surface as="section" padding="md" className="space-y-3">
-      <p className="text-sm text-platforma-subtle">{t("payablesPreview.scope")}</p>
-      <form className="space-y-4" onSubmit={event => {
+  return <div className="fin-pair items-start">
+    <section className="fin-group fin-pad fin-stack">
+      <h2 className="fin-subtitle">{t("fin.contractTerms")}</h2>
+      <form className="fin-editor space-y-4" onSubmit={event => {
         event.preventDefault();
         if (pending) return;
         const number = (value: string) => value.replace(",", ".");
@@ -88,13 +79,23 @@ function PayablesForm({ business }: { business: Id }) {
           <legend className="mb-3 font-semibold">{t("payablesPreview.settlement")}</legend>
           {amounts.map(name => field(name, true))}
         </fieldset>
+        <div className="fin-tools">
         <Button type="submit" disabled={pending} isLoading={calculation.isPending}>
           {t("payablesPreview.calculate")}
         </Button>
+          <Button type="button" variant="ghost" disabled={pending} onClick={() => {
+            setDraft(initial); calculation.reset(); download.reset();
+          }}>{t("common.reset")}</Button>
+        </div>
       </form>
       {calculation.error && Object.keys(fieldErrors).length === 0 && <ErrorState error={calculation.error} />}
-    </Surface>
-    {result && <Surface as="section" padding="md" className="space-y-3" aria-live="polite">
+    </section>
+    <section className="fin-group fin-pad fin-stack" aria-live="polite">
+      {!result ? <div className="fin-stack">
+        <h2 className="fin-subtitle">{t("payablesPreview.result")}</h2>
+        <div className="fin-estimate"><Calculator size={32} aria-hidden /><strong>{t("fin.preview")}</strong>
+          <p className="fin-note">{t("payablesPreview.scope")}</p></div>
+      </div> : <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-semibold">{t("payablesPreview.result")}</h2>
         <Button variant="secondary" isLoading={download.isPending} onClick={() => {
@@ -117,6 +118,7 @@ function PayablesForm({ business }: { business: Id }) {
         </div>)}
       </dl>
       {download.error && <ErrorState error={download.error} />}
-    </Surface>}
-  </>;
+      <p className="fin-note">{t("payablesPreview.scope")}</p></>}
+    </section>
+  </div>;
 }

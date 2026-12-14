@@ -1,3 +1,4 @@
+import { dentalWorkspace } from "./en/dentalWorkspace";
 import { medical } from "./en/medical";
 import { timeline } from "./en/timeline";
 import { googleSheets } from "./en/googleSheets";
@@ -31,6 +32,7 @@ import { deals } from "./en/deals";
 export const en: Record<string, string> = {
   ...ru,
   ...medical,
+  ...dentalWorkspace,
   ...googleSheets,
   ...importWorkspace,
   ...voice,

@@ -2,7 +2,6 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { previewKpiTarget, type TargetEstimate, type TargetInputs } from "../../api/kpiTargetPreview";
 import { Button } from "../../components/ui/Button";
-import { Surface } from "../../components/ui/Card";
 import { Input } from "../../components/ui/Input";
 import { ErrorState } from "../../components/ui/StateViews";
 import { useI18n } from "../../lib/i18n";
@@ -21,14 +20,14 @@ export function KpiTargetPreview({ business }: { business: Id }) {
     target: inputs.target.replace(",", "."), actual: inputs.actual.replace(",", "."),
     rate: inputs.rate.replace(",", "."), bonus: inputs.bonus.replace(",", "."),
   }) });
-  return <Surface as="section" padding="md" className="max-w-3xl space-y-3">
+  return <div className="fin-pair items-start">
+    <section className="fin-group fin-pad fin-stack">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="font-semibold">{t("kpiTarget.title")}</h2>
       <Button type="button" variant="secondary" disabled={estimate.isPending} onClick={() => {
         setForm(sample); estimate.mutate(sample);
       }}>{t("kpiTarget.controlExample")}</Button>
     </div>
-    <p className="text-sm text-platforma-subtle">{t("kpiTarget.scope")}</p>
     <form className="space-y-3" onSubmit={event => {
       event.preventDefault(); if (!estimate.isPending) estimate.mutate(form);
     }}>
@@ -40,11 +39,22 @@ export function KpiTargetPreview({ business }: { business: Id }) {
             setForm({ ...form, [key]: event.target.value });
           }} />)}
       </fieldset>
+      <div className="fin-tools">
       <Button type="submit" isLoading={estimate.isPending}>{t("kpiTarget.calculate")}</Button>
+        <Button type="button" disabled={estimate.isPending} variant="ghost" onClick={() => {
+          setForm({ target: "", actual: "", rate: "", bonus: "" }); estimate.reset();
+        }}>{t("common.reset")}</Button>
+      </div>
     </form>
     {estimate.error && <ErrorState error={estimate.error} />}
-    {estimate.data && <KpiTargetResults result={estimate.data} />}
-  </Surface>;
+    </section>
+    <section className="fin-group fin-pad fin-stack">
+      <h2 className="fin-subtitle">{t("payablesPreview.result")}</h2>
+      {estimate.data ? <KpiTargetResults result={estimate.data} /> : <div className="fin-estimate">
+        <strong>{t("fin.preview")}</strong><p className="fin-note">{t("kpiTarget.scope")}</p>
+      </div>}
+    </section>
+  </div>;
 }
 
 export function KpiTargetResults({ result }: { result: TargetEstimate }) {

@@ -13,7 +13,9 @@ export type Bot = {
     profile_ready: boolean;
     channel_ready: boolean;
     knowledge_ready: boolean;
-    missing: Array<"profile" | "channel" | "knowledge">;
+    missing: Array<"profile" | "channel" | "knowledge" | "clinic" | "booking">;
+    clinic_missing?: string[];
+    capabilities?: { reply: boolean; offer_slots: boolean; automatic_booking: boolean; handoff: boolean };
     configured_ready?: boolean;
     legacy_channel_actions?: boolean;
     analytics_enabled?: boolean;

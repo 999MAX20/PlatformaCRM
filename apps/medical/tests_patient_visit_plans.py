@@ -6,6 +6,7 @@ from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import BusinessCapability, RolePermission
 from apps.clients.models import Client
 from apps.scheduling.models import VisitPlan, VisitPlanStep
@@ -92,6 +93,7 @@ class PatientVisitPlanTests(TestCase):
         with self.assertRaises(NotFound):
             self.read(patient_id=self.patient.pk + 1000)
         RolePermission.objects.filter(business_role=self.role, resource="medical_records", action="view").update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.read()
 
@@ -114,5 +116,5 @@ class PatientVisitPlanTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Cache-Control"], "no-store, private")
         self.assertEqual(api.get(url, self.scope | {"client_id": 123}).status_code, 400)
-        api.force_authenticate(self.owner)
+        api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(api.get(url, self.scope).status_code, 403)

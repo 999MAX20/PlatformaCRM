@@ -1,5 +1,6 @@
 import csv
 import io
+import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from decimal import Decimal
@@ -20,6 +21,7 @@ from rest_framework.test import APIClient
 from apps.branches.models import Branch, BranchAccess
 from apps.businesses.models import Business, BusinessMember
 from apps.clients.models import Client
+from apps.core.logging import JsonLogFormatter
 from apps.core.models import AuditLog
 from apps.integrations.models import BusinessEvent, FINANCE_ACTIVITY_OUTBOX_SOURCE
 from apps.medical.models import DentalMedicalRecord, MedicalEncounter, MedicalEncounterRevision, PatientProfile
@@ -1828,16 +1830,20 @@ class InternalStockTests(TestCase):
                        "lines": [self.line(priced, "2"), self.line(unpriced, "1")]}
         events = BusinessEvent.all_events.filter(business=self.business, source=FINANCE_ACTIVITY_OUTBOX_SOURCE,
             event_type=EVENT_TYPE)
-        with patch("apps.procurement.stock_consumption_outbox.acknowledge_activity_delivery",
-                   side_effect=RuntimeError("Synthetic stock delivery unavailable")):
+        logger_name = "zani.stock_consumption_audit"
+        with (patch("apps.procurement.stock_consumption_outbox.acknowledge_activity_delivery",
+                    side_effect=RuntimeError("Synthetic stock delivery unavailable")),
+              self.assertNoLogs(logger_name, level="INFO"), self.captureOnCommitCallbacks(execute=True)):
             self.post(visit_route, consumption, key="df06-issue", expect=500)
         self.assertFalse(events.exists())
         self.assertFalse(StockMovement.objects.filter(appointment=self.visit).exists())
         self.assertFalse(StockLotAllocation.objects.exists())
         self.assertFalse(AuditLog.objects.filter(business=self.business, metadata__kind="stock_consumption").exists())
 
-        issued = self.post(visit_route, consumption, key="df06-issue")
-        self.assertEqual(self.post(visit_route, consumption, key="df06-issue"), issued)
+        with self.assertLogs(logger_name, level="INFO") as recorded, self.captureOnCommitCallbacks(execute=True):
+            issued = self.post(visit_route, consumption, key="df06-issue")
+            self.assertEqual(self.post(visit_route, consumption, key="df06-issue"), issued)
+        self.assertEqual([record.audit_delivery_result for record in recorded.records], ["recorded"])
         movements = StockMovement.objects.filter(appointment=self.visit)
         self.assertEqual(movements.count(), 2)
         self.assertEqual(set(movements.values_list("pk", flat=True)), {row["id"] for row in issued["items"]})
@@ -1867,10 +1873,18 @@ class InternalStockTests(TestCase):
             call_command("replay_dental_stock_consumption", business_id=self.business.pk, movement_id=source_id)
         self.assertFalse(audit.exists())
         events.update(payload_json=envelope.payload_json)
-        for _ in range(2):
-            call_command("replay_dental_stock_consumption", business_id=self.business.pk, movement_id=source_id)
+        events.update(occurred_at=timezone.now() - timedelta(minutes=30))
+        with self.assertLogs(logger_name, level="INFO") as replay, self.captureOnCommitCallbacks(execute=True):
+            for _ in range(2):
+                call_command("replay_dental_stock_consumption", business_id=self.business.pk, movement_id=source_id)
+        formatted = [JsonLogFormatter().format(record) for record in replay.records]
+        payloads = [json.loads(record) for record in formatted]
+        self.assertEqual([event["audit_delivery_result"] for event in payloads], ["restored", "already_present"])
+        self.assertTrue(all(event["event_age_ms"] >= 30 * 60 * 1000 for event in payloads))
+        self.assertTrue(all({"movement_ids", "business_id", "appointment_id", "unit_cost"}.isdisjoint(event) for event in payloads))
         restored = audit.get()
         self.assertEqual((restored.created_at, restored.actor_id), (original.created_at, original.actor_id))
+        self.assertEqual(events.get().processed_at, envelope.processed_at)
         self.assertEqual(restored.metadata["movement_ids"], movement_ids)
         self.assertEqual(set(movements.values_list("pk", flat=True)), set(movement_ids))
         self.assertEqual(set(allocations.values_list("pk", flat=True)), {known_part.pk, unknown_part.pk})
@@ -2749,9 +2763,13 @@ class StockConcurrencyTests(TransactionTestCase):
             fields={"name": "Replay stock", "sku": "", "barcode": "", "category": "", "unit": "piece"},
             initial=Decimal(2)).resource
         opening = StockMovement.objects.get(material=material)
-        issue = stock.post_movements(actor=self.owner, business=self.business, branch=self.branch,
-            kind=StockMovement.Kinds.CONSUMPTION, appointment_id=self.visit.pk,
-            lines=[{"material": material.pk, "quantity": Decimal(1), "revision": opening.pk}]).resource
+        api = APIClient()
+        api.force_authenticate(self.owner)
+        issued = api.post(f"/api/stock/visit/{self.visit.pk}/", {
+            "business": self.business.pk, "lines": [{"material": material.pk, "quantity": "1", "revision": opening.pk}],
+        }, format="json", HTTP_IDEMPOTENCY_KEY=uuid4().hex)
+        self.assertEqual(issued.status_code, 201, issued.data)
+        issue = StockMovement.objects.get(pk=issued.data["items"][0]["id"])
         audit = AuditLog.objects.filter(business=self.business, entity_type="StockMovement", entity_id=str(issue.pk),
             metadata__kind="stock_consumption")
         audit.get().delete()

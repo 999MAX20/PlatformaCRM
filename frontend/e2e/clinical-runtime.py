@@ -22,9 +22,11 @@ files_fixture = os.environ.get("E2E_MEDICAL_FILES") == "1"
 plan_links_fixture = os.environ.get("E2E_MEDICAL_PLAN_LINKS") == "1"
 plan_booking_fixture = os.environ.get("E2E_MEDICAL_PLAN_BOOKING") == "1"
 rollout_fixture = os.environ.get("E2E_MEDICAL_ROLLOUT") == "1"
+booking_printables_fixture = os.environ.get("E2E_BOOKING_PRINTABLES") == "1"
 configure_browser_runtime()
 import django
 django.setup()
+from apps.medical.employee_test_data import import_employee_fixtures
 from django.conf import settings
 from django.core.management import call_command
 
@@ -34,8 +36,11 @@ if signing_fixture:
 if issuance_fixture:
     settings.MEDICAL_SYNTHETIC_ISSUANCE_ENABLED = True
 
-if rollout_fixture:
+if rollout_fixture or roles_fixture:
     settings.DENTAL_MEDICAL_RELEASE_ENABLED = True
+
+if booking_printables_fixture or roles_fixture:
+    settings.DENTAL_FINANCIAL_EVENTS_ENABLED = True
 
 directory = Path(settings.DATABASES["default"]["NAME"]).parent
 key_file = directory / "medical-browser-keys.json"
@@ -125,8 +130,9 @@ if not Business.objects.filter(slug="medical-role").exists():
     fixture.doctor.set_password(os.environ["E2E_PASSWORD"])
     fixture.doctor.full_name = "Synthetic clinician"
     fixture.doctor.save(update_fields=["password", "full_name"])
-    fixture.member.role = "admin"
-    fixture.member.save(update_fields=["role"])
+    fixture.member.refresh_from_db()
+    fixture.member.crm_access.update(clients={"view": "business"}, appointments={"view": "own"})
+    fixture.member.save(update_fields=["crm_access"])
     fixture.record.delete()
     for module in PROFILE_MODULES:
         BusinessCapability.objects.update_or_create(business=fixture.business, module_key=module, defaults={"is_enabled": True})
@@ -260,9 +266,8 @@ if proposal_fixture:
         assignment = MedicalRoleAssignment.objects.create(member=member, business_role=source.business_role,
             kind="doctor", granted_by=business.owner)
         assignment.branches.add(branch)
-if roles_fixture:
-    from django.contrib.auth import get_user_model
-    from apps.branches.models import Branch, BranchAccess
+import_employee_fixtures()
+if templates_fixture or roles_fixture or rollout_fixture:
     from apps.businesses.models import BusinessMember
     business = Business.objects.get(slug="medical-role")
     owner = business.owner
@@ -270,10 +275,16 @@ if roles_fixture:
     owner.full_name = "Synthetic owner"
     owner.save(update_fields=["password", "full_name"])
     BusinessMember.objects.get_or_create(business=business, user=owner, defaults={"role": "owner"})
-    for index in range(7):
-        user, _ = get_user_model().objects.get_or_create(username=f"medical-role-target-{index}",
+if roles_fixture:
+    from django.contrib.auth import get_user_model
+    from apps.branches.models import Branch, BranchAccess
+    for index in range(8):
+        user, created = get_user_model().objects.get_or_create(username=f"medical-role-target-{index}",
             defaults={"email": f"medical-role-target-{index}@example.test", "full_name": f"Synthetic role target {index}"})
-        member, _ = BusinessMember.objects.get_or_create(business=business, user=user, defaults={"role": "specialist"})
+        if created and index == 1:
+            user.set_password(os.environ["E2E_PASSWORD"])
+            user.save(update_fields=["password"])
+        member, _ = BusinessMember.objects.get_or_create(business=business, user=user, defaults={"role": "specialist", "staff_position": "doctor"})
         grant, _ = BranchAccess.objects.get_or_create(member=member, defaults={"all_branches": False})
         grant.branches.add(Branch.objects.get(business=business, name="First"))
 settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]["auth_login"] = "200/min"
@@ -361,7 +372,9 @@ if len(sys.argv) > 1 and sys.argv[1] == "reception-administrative-prepare":
     encounter=MedicalEncounter.objects.select_related("business__owner","branch").get(appointment_id=entry["appointment_id"])
     receptionist,member,_=reception_member(encounter.business,encounter.business.owner,encounter.branch,f"admin-{encounter.pk}")
     receptionist.set_password(os.environ["E2E_PASSWORD"]);receptionist.full_name="Synthetic referral author";receptionist.save()
-    RolePermission.objects.create(business_role=member.business_role,resource="appointments",action="view",scope="business",is_allowed=True)
+    member.refresh_from_db()
+    member.crm_access["appointments"] = {"view": "business"}
+    member.save(update_fields=["crm_access"])
     staff=Resource.objects.create(business=encounter.business,name="Synthetic specialist without login",resource_type="staff")
     Appointment.objects.filter(pk=entry["appointment_id"]).update(resource=staff)
     print(json.dumps(entry|{"email":receptionist.email,"business_id":encounter.business_id,"branch_id":encounter.branch_id,"staff_id":staff.pk}));sys.exit(0)
@@ -376,6 +389,41 @@ if len(sys.argv) > 2 and sys.argv[1] == "reception-duty-request":
         service_id=encounter.appointment.service_id,preferred_resource_id=encounter.appointment.resource_id,
         recommended_from=now.date(),recommended_until=now.date()+timedelta(days=14),patient_in_clinic=True,idempotency_key="synthetic-live-queue")
     print(json.dumps({"request_id":item.pk}));sys.exit(0)
+if files_fixture and len(sys.argv) > 1 and sys.argv[1] == "reception-ready-print":
+    from final_correction_fixture import prepare, finalize_fixture
+    from apps.branches.models import BranchAccess
+    from apps.businesses.models import BusinessMember
+    from apps.medical.models import MedicalDocumentFinalization, MedicalEncounter
+    from django.contrib.auth import get_user_model
+    # Only the isolated fixture process prepares a synthetic final document.
+    # The normal web server and the administrator do not receive signing access.
+    settings.MEDICAL_SYNTHETIC_SIGNING_ENABLED = True
+    entry = finalize_fixture(prepare())
+    from apps.medical.encounter_content import CLINICAL_FIELDS
+    from apps.medical.encounter_services import save_primary_encounter_draft
+    from apps.medical.encounter_completion import complete_primary_encounter
+    encounter = MedicalEncounter.objects.select_related("primary_clinician__user", "appointment", "business").get(
+        appointment_id=entry["appointment_id"])
+    scope = dict(actor=encounter.primary_clinician.user, business_id=entry["business_id"],
+                 patient_id=entry["patient_id"], encounter_id=encounter.pk)
+    exam, _ = save_primary_encounter_draft(**scope, expected_revision=encounter.revision,
+        content={field: "Synthetic completed care" for field in CLINICAL_FIELDS}, idempotency_key="finish-exam")
+    complete_primary_encounter(**scope, expected_revision=exam.revision,
+        expected_appointment_updated_at=encounter.appointment.updated_at, reason="Synthetic early finish",
+        idempotency_key="finish-visit")
+    artifact = MedicalDocumentFinalization.objects.get(version_id=entry["version_id"]).artifact
+    director = get_user_model().objects.create_user(username=f"print-owner-{encounter.pk}", role="business_owner",
+        email=f"print-owner-{encounter.pk}@example.test", password=os.environ["E2E_PASSWORD"])
+    encounter.business.owner = director
+    encounter.business.save(update_fields=["owner"])
+    BusinessMember.objects.create(user=director, business=encounter.business, role="owner")
+    admin = get_user_model().objects.create_user(username=f"print-desk-{encounter.pk}",
+        email=f"print-desk-{encounter.pk}@example.test", password=os.environ["E2E_PASSWORD"])
+    member = BusinessMember.objects.create(business=encounter.business, user=admin, staff_position="administrator",
+        crm_access={"clients": {"view": "business"}, "medical_documents": {"print_ready": "business"}})
+    BranchAccess.objects.create(member=member, all_branches=False).branches.add(encounter.branch)
+    print(json.dumps(entry | {"admin_email": admin.email, "director_email": director.email, "pdf_digest": artifact.sha256}))
+    sys.exit(0)
 if len(sys.argv) > 1 and sys.argv[1] == "reception-duty-prepare":
     from completion_fixture import prepare_completion
     from apps.medical.models import MedicalEncounter
@@ -426,6 +474,7 @@ if len(sys.argv) > 1 and sys.argv[1] == "issuance-prepare":
     encounter = MedicalEncounter.objects.select_related("business").get(appointment_id=entry["appointment_id"])
     role = MedicalRoleAssignment.objects.get(member=encounter.primary_clinician).business_role
     RolePermission.objects.create(business_role=role, resource="medical_documents", action="issue", scope="own")
+    import_employee_fixtures()
     print(json.dumps(entry | {"encounter_id": encounter.pk, "business_slug": encounter.business.slug}))
     sys.exit(0)
 if len(sys.argv) > 1 and sys.argv[1] == "final-correction-prepare":
@@ -484,6 +533,7 @@ if len(sys.argv) > 2 and sys.argv[1] in {"head-review-prepare", "signing-prepare
                                           (clinician, "issue", "own"), (head, "approve", "business")):
             RolePermission.objects.update_or_create(business_role=assignment.business_role,
                 resource="medical_documents", action=action, defaults={"scope": scope, "is_allowed": True})
+        import_employee_fixtures()
         print(json.dumps({"title": title}))
         sys.exit(0)
     version, _ = save_primary_document_draft(actor=actor, business_id=patient.business_id, patient_id=patient.pk,
@@ -496,6 +546,7 @@ if len(sys.argv) > 2 and sys.argv[1] in {"head-review-prepare", "signing-prepare
     assignment = MedicalRoleAssignment.objects.get(member__user__email="medical-participation-head@example.test")
     RolePermission.objects.update_or_create(business_role=assignment.business_role, resource="medical_documents",
         action="approve", defaults={"scope": "business", "is_allowed": True})
+    import_employee_fixtures()
     if signing:
         from django.test import override_settings
         from apps.medical.document_head_review import confirm_document_by_head
@@ -509,6 +560,7 @@ if len(sys.argv) > 2 and sys.argv[1] in {"head-review-prepare", "signing-prepare
         if signing_doctor:
             RolePermission.objects.update_or_create(business_role=clinician_assignment.business_role,
                 resource="medical_documents", action="export", defaults={"scope": "own", "is_allowed": True})
+        import_employee_fixtures()
         confirm_document_by_head(actor=assignment.member.user, business_id=patient.business_id, patient_id=patient.pk,
             version_id=version.pk, head_branch_id=encounter.branch_id, expected_state_revision=2,
             idempotency_key=f"signing-head-{patient.pk}")
@@ -603,6 +655,7 @@ if len(sys.argv) > 2 and sys.argv[1] in ("historical-orders-context", "historica
                                      ("medical_patients", "view"), ("medical_records", "view")):
                 RolePermission.objects.get_or_create(business_role=role, resource=resource, action=action,
                     defaults={"scope": "own", "is_allowed": True})
+            import_employee_fixtures()
             print(json.dumps({"client_id": patient.client_id, "appointment_id": appointment.pk,
                               "record_number": record.number,
                               "report_date": started_at.astimezone(ZoneInfo(patient.business.timezone)).date().isoformat()}))
@@ -696,6 +749,7 @@ if files_fixture and len(sys.argv) > 1 and sys.argv[1] == "reception-new-appoint
         grant, _ = BranchAccess.objects.get_or_create(member=assignment.member, defaults={"all_branches": False})
         if not grant.all_branches:
             grant.branches.add(branch)
+        import_employee_fixtures()
         client = Client.objects.create(business=business, full_name=f"Synthetic reception patient {marker}")
         PatientProfile.objects.create(business=business, client=client, created_by=business.owner,
             identity_status="verified", verified_at=timezone.now(), verified_by=business.owner,
@@ -735,6 +789,10 @@ if files_fixture and len(sys.argv) > 1 and sys.argv[1] == "reception-new-member"
                 scope="business", is_allowed=True)
     if len(sys.argv) > 3 and sys.argv[3] == "issue":
         RolePermission.objects.create(business_role=role, resource="medical_documents", action="issue", scope="business", is_allowed=True)
+    import_employee_fixtures()
+    member.refresh_from_db()
+    member.crm_access.update(clients={"view": "business"}, appointments=dict.fromkeys(("view", "create", "update"), "business"))
+    member.save(update_fields=["crm_access"])
     print(json.dumps({"email": receptionist.email, "name": receptionist.full_name,
         "member_id": member.pk, "branch_id": appointment.branch_id}))
     sys.exit(0)
@@ -760,6 +818,7 @@ if files_fixture and len(sys.argv) > 1 and sys.argv[1] == "assistant-new-member"
         for action in actions:
             RolePermission.objects.create(business_role=role, resource=resource, action=action,
                 scope="own", is_allowed=True)
+    import_employee_fixtures()
     print(json.dumps({"member_id": member.pk, "email": assistant.email, "name": assistant.full_name,
         "business_id": appointment.business_id, "patient_id": PatientProfile.objects.get(client=appointment.client).pk}))
     sys.exit(0)
@@ -771,8 +830,17 @@ if templates_fixture and len(sys.argv) > 1 and sys.argv[1] == "template-new-serv
     sys.exit(0)
 if len(sys.argv) > 1 and sys.argv[1] == "files-new-appointment":
     from django.db import transaction
+    from apps.businesses.models import BusinessMember
     with transaction.atomic():
         business = Business.objects.get(slug="medical-role")
+        # This fixture enters through the booking list. Clinical grants alone
+        # do not allow the assigned doctor to read the CRM card.
+        doctor = BusinessMember.objects.get(business=business, user__email="medical-role-doctor@example.test")
+        access = dict(doctor.crm_access or {})
+        for resource in ("clients", "appointments"):
+            access[resource] = {**access.get(resource, {}), "view": "business"}
+        doctor.crm_access = access
+        doctor.save(update_fields=["crm_access"])
         source = Appointment.objects.filter(business=business).order_by("pk").first()
         index = Appointment.objects.filter(business=business).order_by("-pk").values_list("pk", flat=True).first() + 1
         if len(sys.argv) > 2:
@@ -788,6 +856,36 @@ if len(sys.argv) > 1 and sys.argv[1] == "files-new-appointment":
             start_at=source.start_at + timedelta(days=index), end_at=source.end_at + timedelta(days=index))
     print(json.dumps({"appointment_id": appointment.pk, "client_id": client.pk}))
     sys.exit(0)
+if booking_printables_fixture and len(sys.argv) == 3 and sys.argv[1] == "booking-printable-fixture":
+    from uuid import uuid4
+    from apps.businesses.models import BusinessMember, RolePermission
+    from apps.medical.models import MedicalRoleAssignment
+    from apps.payments.financial_events import capture_booking_price, record_manual_payment_event
+    from apps.payments.models import Payment
+
+    visit = Appointment.objects.select_related("business__owner").get(
+        business__slug="medical-role", pk=int(sys.argv[2]))
+    business, owner = visit.business, visit.business.owner
+    business.financial_source_mode = "manual"
+    business.save(update_fields=["financial_source_mode"])
+    owner.set_password(os.environ["E2E_PASSWORD"])
+    owner.save(update_fields=["password"])
+    BusinessMember.objects.get_or_create(business=business, user=owner, defaults={"role": "owner"})
+    visit.booked_price = 15000
+    visit.booking_first_visit = True
+    visit.save(update_fields=["booked_price", "booking_first_visit"])
+    capture_booking_price(visit)
+    assignment = MedicalRoleAssignment.objects.get(member__business=business, member__user__email="medical-role-doctor@example.test")
+    for action in ("view", "export"):
+        RolePermission.objects.update_or_create(business_role=assignment.business_role, resource="medical_documents",
+            action=action, defaults={"scope": "business", "is_allowed": True})
+    import_employee_fixtures()
+    receipt = Payment.objects.create(business=business, client_id=visit.client_id, kind="receipt",
+        amount=1200, currency="KZT", occurred_at=timezone.now(), method="cash", created_by=owner,
+        submission_id=uuid4(), request_hash="booking-printables-e2e")
+    assert record_manual_payment_event(receipt)
+    print(json.dumps({"date": visit.start_at.date().isoformat(), "client_id": visit.client_id, "owner": owner.email}))
+    sys.exit(0)
 if files_fixture and len(sys.argv) == 3 and sys.argv[1] == "form-058-diary":
     from django.db import transaction
     from apps.businesses.models import RolePermission
@@ -802,6 +900,7 @@ if files_fixture and len(sys.argv) == 3 and sys.argv[1] == "form-058-diary":
         RolePermission.objects.update_or_create(
             business_role=selected.primary_clinician.medical_role_assignment.business_role,
             resource="medical_documents", action="export", defaults={"scope": "own", "is_allowed": True})
+        import_employee_fixtures()
         for days, description, closed in (
             (1, "Учебный повторный осмотр", True),
             (3, "Учебный первичный осмотр", True),
@@ -830,6 +929,7 @@ if files_fixture and len(sys.argv) > 1 and sys.argv[1] in ("head-documents-revok
         assignment.branches.remove(branch)
     else:
         assignment.branches.add(branch)
+    import_employee_fixtures()
     sys.exit(0)
 if files_fixture and len(sys.argv) > 1 and sys.argv[1] == "document-correction-prepare":
     from apps.medical.models import MedicalDocument
@@ -915,6 +1015,7 @@ if len(sys.argv) > 1 and sys.argv[1] in ("revoke", "restore"):
         appointment = Appointment.objects.select_related("resource").get(pk=int(sys.argv[2]), business__slug="medical-role")
         assignments = assignments.filter(member__user_id=appointment.resource.linked_user_id)
     assignments.update(revoked_at=timezone.now() if sys.argv[1] == "revoke" else None)
+    import_employee_fixtures()
     sys.exit(0)
 if files_fixture:
     from medical_assistance_fixture import install_synthetic_assistance
@@ -925,6 +1026,7 @@ if template_docx_fixture:
     head_role = MedicalRoleAssignment.objects.get(member__user__email="medical-template-head@example.test").business_role
     RolePermission.objects.get_or_create(business_role=head_role, resource="medical_documents",
         action="export", defaults={"scope": "business", "is_allowed": True})
+    import_employee_fixtures()
     with patch("apps.medical.template_docx.scan_stream", side_effect=clean_result):
         call_command("runserver", f"127.0.0.1:{os.environ['E2E_DJANGO_PORT']}", use_reloader=False,
                      use_threading=templates_fixture)

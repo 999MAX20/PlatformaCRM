@@ -1,6 +1,5 @@
-import { receptionPath, useReceptionAccess } from "../features/medical/useReceptionAccess";
 import { useSectionQueryFailure } from "../components/ui/SectionReadFailure";
-import { isValidElement, Suspense, useEffect, useState } from "react";
+import { isValidElement, lazy, Suspense, useEffect, useState } from "react";
 import { Link, Navigate, useLocation } from "react-router";
 import { PageFallback, PageFallbackLayout } from "../components/ui/FallbackSurfaces";
 import { normalizeAppError } from "../api/appError";
@@ -16,11 +15,15 @@ import { getAuthReturnPathFromState } from "../features/auth/authReturnPath";
 import { useActiveBusiness } from "../hooks/useBusiness";
 import { useI18n } from "../lib/i18n";
 import { canOpenFormy, canOpenSettings, hasPermission, permissionForbiddenMessage, stockSources } from "../lib/permissions";
+import { canViewAccountingReport } from "../lib/financePilot";
 import { getUserStartPath } from "../lib/startPage";
 import { BusinessAccessRevoked } from "../features/auth/BusinessAccessRevoked";
 import { PatientWorkspaceScope, useDentalWorkspace } from "../features/medical/PatientWorkspaceScope";
 import { useTemplateAccess } from "../features/medical/templates/useTemplateAccess";
 import { useCredentialAccess } from "../features/medical/credentials/useCredentialAccess";
+import { clinicHomePath, type ClinicHomeWorkspace } from "../features/medical/clinicHomePath";
+
+const ClinicHome = lazy(() => import("../features/medical/ClinicHome"));
 export function MerchantRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading, isMerchantUser, isPlatformUser, user } =
     useAuth();
@@ -114,6 +117,13 @@ export function PermissionRoute({
     </PermissionGate>
   );
 }
+export function CashShiftsAccessRoute({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  const { business } = useActiveBusiness();
+  const resource = canViewAccountingReport(user, business) ? "cash_accounting_reports" : "payments";
+  return <PermissionRoute resource={resource}>{children}</PermissionRoute>;
+}
+
 export function AIAgentsAccessRoute({ children }: { children: React.ReactNode }) {
   const dental = useDentalWorkspace();
   return dental ? <PermissionRoute resource="ai_automation">{children}</PermissionRoute> : <>{children}</>;
@@ -136,26 +146,33 @@ export function BusinessSettingsAccessRoute({ resource = "settings", children }:
 export function UserStartRedirect() {
   const { user } = useAuth();
   const { business, isLoading } = useActiveBusiness();
-  const reception = useReceptionAccess();
   if (isLoading) return <LoadingState scope="page" />;
-  if (business?.business_type === "dentistry") {
-    if (hasPermission(user, business.id, "appointments")) return <Navigate to="/app/dashboard" replace />;
-    if (reception.isLoading) return <LoadingState scope="page" />;
-    return <Navigate to={reception.allowed ? receptionPath : "/app/account"} replace />;
-  }
-  if (reception.isLoading) return <LoadingState scope="page" />;
-  if (reception.allowed) return <Navigate to={receptionPath} replace />;
-  return <Navigate to={getUserStartPath(user, business?.id)} replace />;
+  const clinic = business?.business_type === "dentistry" || user?.capabilities?.[String(business?.id)]?.modules.medical_records;
+  return <Navigate to={clinic ? "/app/dashboard" : getUserStartPath(user, business?.id)} replace />;
 }
 
-export function BusinessHomeRoute({ dentalHome, children }: { dentalHome: React.ReactNode; children: React.ReactNode }) {
+export function BusinessHomeRoute({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  const { search } = useLocation();
   const businessQuery = useActiveBusiness();
   const error = useSectionQueryFailure(businessQuery);
   if (error && !businessQuery.business) return error;
   if (businessQuery.isLoading) return <LoadingState scope="page" />;
-  return businessQuery.business?.business_type === "dentistry"
-    ? <PermissionRoute resource="appointments">{dentalHome}</PermissionRoute>
-    : children;
+  const dental = businessQuery.business?.business_type === "dentistry";
+  const medical = user?.capabilities?.[String(businessQuery.business?.id)]?.modules.medical_records;
+  const workspace = new URLSearchParams(search).get("workspace");
+  if (dental && !workspace && canViewAccountingReport(user, businessQuery.business)) {
+    return <Navigate to="/app/finance/shifts" replace />;
+  }
+  if (dental || medical || workspace === "assistant" || workspace === "reception") {
+    return <PageLoader><ClinicHome dental={dental} schedule={children} /></PageLoader>;
+  }
+  return children;
+}
+
+export function LegacyClinicHomeRedirect({ workspace }: { workspace: ClinicHomeWorkspace }) {
+  const { search, hash, state } = useLocation();
+  return <Navigate to={`${clinicHomePath(workspace, search)}${hash}`} state={state} replace />;
 }
 
 export function StockAccessRoute({ children }: { children: React.ReactNode }) {

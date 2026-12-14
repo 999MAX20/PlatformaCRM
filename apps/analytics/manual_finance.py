@@ -34,6 +34,7 @@ def period_payments(business, start_date, end_date):
 
 ACCRUAL_KINDS = (FinancialEvent.Kinds.CHARGE, FinancialEvent.Kinds.PLAN_CHARGE, FinancialEvent.Kinds.BOOKED_CHARGE)
 ACCRUAL_REVERSAL = FinancialEvent.Kinds.PLAN_CHARGE_REVERSED
+ACCRUAL_REDUCTIONS = (ACCRUAL_REVERSAL, FinancialEvent.Kinds.VISIT_PRICE_REDUCTION)
 
 
 def can_view_manual_accruals(business, user):
@@ -52,7 +53,7 @@ def can_view_manual_accruals(business, user):
 def posted_accruals(business, start_date, end_date):
     return FinancialEvent.objects.filter(
         business=business, currency="KZT", effective_date__range=(start_date, end_date),
-        kind__in=(*ACCRUAL_KINDS, ACCRUAL_REVERSAL),
+        kind__in=(*ACCRUAL_KINDS, *ACCRUAL_REDUCTIONS),
     )
 
 
@@ -61,7 +62,7 @@ def _accrual_coverage(business, user, start_date, end_date):
         return {}
     amounts = posted_accruals(business, start_date, end_date).aggregate(
         count=Count("pk"), additions=Sum("amount", filter=Q(kind__in=ACCRUAL_KINDS)),
-        reversals=Sum("amount", filter=Q(kind=ACCRUAL_REVERSAL)),
+        reversals=Sum("amount", filter=Q(kind__in=ACCRUAL_REDUCTIONS)),
     )
     zero = Decimal("0.00")
     amount = (amounts["additions"] or zero) - (amounts["reversals"] or zero)

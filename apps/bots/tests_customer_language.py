@@ -16,6 +16,19 @@ from apps.conversations.booking import format_booking_offer
 
 
 class LanguageSignalTests(SimpleTestCase):
+    def test_short_operator_requests_are_not_business_facts(self):
+        from apps.bots.safety_content import obvious_risk
+
+        for text, language in (
+            ("Оператор керек", "kk"), ("Мне нужен человек", "ru"),
+            ("Я хочу поговорить с менеджером", "ru"), ("Can I talk to an operator?", "en"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(language_signal(text), language)
+                self.assertEqual(obvious_risk(text), "human_request")
+        for text in ("Мне не нужен человек", "До скольки работает администратор?", "Is an operator available on Sundays?"):
+            self.assertNotEqual(obvious_risk(text), "human_request")
+
     def test_customer_language_and_explicit_switch(self):
         cases = {
             "Сәлеметсіз бе, бағасы қанша?": "kk",
@@ -64,7 +77,7 @@ class CustomerLanguageTests(TestCase):
             self.inbound(text)
             self.assertEqual(customer_reply_language(self.conversation), expected)
             self.assertEqual(safety_text(self.conversation, "handoff"), COPY[expected]["handoff"])
-            self.assertEqual(safety_text(self.conversation, "boundary"), COPY[expected]["boundary"])
+            self.assertEqual(safety_text(self.conversation, "boundary"), COPY[expected]["boundary"].replace("вашему", "Вашему"))
             self.assertTrue(format_booking_offer(self.conversation, []).startswith({
                 "ru": "Для записи", "kk": "Жазылу үшін", "en": "To book"}[expected]))
 

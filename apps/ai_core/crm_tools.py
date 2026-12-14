@@ -245,12 +245,14 @@ def prepare_command(*, business, user, tool, payload):
         prepared["expected_version"] = target_fingerprint(target)
         record = {"status": target.status} if _local_lead_start(tool, payload) else serialize_record(spec, target, user)
         preview_fields = set(payload.get("values", {}))
+        if payload["entity"] == "clients" and tool == "crm_update" and "notes" in preview_fields:
+            preview_fields.add("full_name")
         if payload["entity"] == "tasks" and tool in {"crm_update", "crm_transition"}:
             preview_fields.add("title")
         if tool == "crm_transition":
             preview_fields.update({"status", "stage", "owner", "assignee", "responsible_user", "start_at", "resource"})
         prepared["before"] = {key: value for key, value in record.items() if key in preview_fields}
-        if tool == "crm_transition" and payload["entity"] == "appointments":
+        if payload["entity"] == "appointments" and (tool == "crm_transition" or (tool == "crm_update" and "notes" in preview_fields)):
             from apps.ai_core.agent_runtime import voice_runtime
             if voice_runtime():
                 prepared["preview"] = {"start_at": record.get("start_at"), "client_name": ""}

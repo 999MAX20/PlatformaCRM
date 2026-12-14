@@ -4,6 +4,7 @@ from django.utils import timezone
 
 @transaction.atomic
 def prepare(*, with_head=False):
+    from apps.medical.employee_test_data import import_employee_fixtures
     from completion_fixture import prepare_completion
     from apps.businesses.models import RolePermission
     from apps.medical.models import MedicalEncounter, MedicalRoleAssignment, TreatmentParticipation
@@ -12,6 +13,7 @@ def prepare(*, with_head=False):
     role = MedicalRoleAssignment.objects.get(member=encounter.primary_clinician)
     for action in ("view", "update"):
         RolePermission.objects.create(business_role=role.business_role, resource="medical_participation", action=action, scope="own")
+    import_employee_fixtures()
     now = timezone.now()
     item = TreatmentParticipation.objects.create(patient=encounter.patient, member=encounter.primary_clinician,
         branch=encounter.branch, proposed_by=encounter.business.owner, proposed_at=now, accepted_at=now, state="active", revision=2)
@@ -29,6 +31,7 @@ def prepare(*, with_head=False):
         head.branches.add(encounter.branch)
         for action in ("view", "manage"):
             RolePermission.objects.create(business_role=head_role, resource="medical_participation", action=action, scope="business")
+        import_employee_fixtures()
         entry["email"] = email
     return entry | {"participation_id": item.pk, "patient_id": encounter.patient_id, "business_id": encounter.business_id}
 

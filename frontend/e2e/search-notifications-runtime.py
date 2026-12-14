@@ -12,6 +12,7 @@ from scripts.personal_sse_test_runtime import configure_personal_sse_runtime
 configure_personal_sse_runtime()
 import django
 django.setup()
+from apps.medical.employee_test_data import import_employee_fixtures
 from django.conf import settings
 from django.core.management import call_command
 from django.utils import timezone
@@ -40,6 +41,7 @@ if len(sys.argv) > 1 and sys.argv[1] == "ensure-tasks":
         for resource in ("medical_participation", "medical_records"):
             RolePermission.objects.update_or_create(business_role=role, resource=resource, action="view",
                 defaults={"scope": "own" if kind == "doctor" else "business", "is_allowed": True})
+    import_employee_fixtures()
     for index in range(65):
         Task.objects.get_or_create(business=business, title=f"Проверить запись {kind} {index}",
             defaults={"assignee": actor, "created_by": business.owner})
@@ -86,6 +88,7 @@ if not Business.objects.filter(slug="medical-role").exists():
             defaults={"scope": "business" if kind != "doctor" else "none", "is_allowed": kind != "doctor"})
         RolePermission.objects.update_or_create(business_role=role, resource="notifications", action="view",
             defaults={"scope": "none", "is_allowed": False})
+        import_employee_fixtures()
         for index in range(65):
             Task.objects.create(business=fixture.business, title=f"Проверить запись {kind} {index}", assignee=actor, created_by=fixture.owner)
 

@@ -28,9 +28,14 @@ export type ShiftHandoff = {
     items: { id: number; at: string | null; label: string }[];
   } | null>;
 };
+export type ScheduleEntry = { id: Id; start: string; end: string; service: string; specialist: string; branch: string;
+  status: string; patient: { id: Id; name: string } | null };
+export type SchedulePage = { changed?: false; date: string; branch: string | null; count: number; rows: ScheduleEntry[];
+  offset: number; next_offset: number | null };
 export type AgentTurn = {
   id: Id; sequence: number; status: TurnStatus; mode: ConversationMode; message: string; response: string;
-  presentation?: "visit_report" | null; visit_report?: VisitReport | null;
+  presentation?: "visit_report" | "schedule" | null; visit_report?: VisitReport | null;
+  schedule?: SchedulePage | { changed: true } | null;
   speech_language?: "ru" | "kk" | null;
   shift_handoff?: ShiftHandoff | null;
   clarification?: FormyClarification | null;
@@ -44,6 +49,9 @@ export type AgentTurn = {
 export type ConversationPage = { conversation: AgentConversation; turns: AgentTurn[]; has_more: boolean; next_before: number | null };
 const root = "/api/ai/conversations/";
 export const aiConversationsApi = {
+  async schedulePage(id: string, turn: Id, offset: number) {
+    return (await apiClient.get<AgentTurn>(`${root}${id}/`, { params: { schedule_turn: turn, schedule_offset: offset } })).data;
+  },
   async listVoice(params: { business: Id; offset?: number }) {
     return (await apiClient.get<{ results: AgentConversation[]; next_offset: number | null }>(root, { params: { ...params, kind: "voice" } })).data;
   },
@@ -53,8 +61,8 @@ export const aiConversationsApi = {
   async create(value: { business: Id; agent: Id; mode: ConversationMode; kind?: "staff" } | { business: Id; kind: "voice"; mode?: "work" }) {
     return (await apiClient.post<AgentConversation>(root, value)).data;
   },
-  async get(id: string, before?: number) {
-    return (await apiClient.get<ConversationPage>(`${root}${id}/`, { params: { before } })).data;
+  async get(id: string, before?: number, signal?: AbortSignal) {
+    return (await apiClient.get<ConversationPage>(`${root}${id}/`, { params: { before }, signal })).data;
   },
   async send(id: string, value: { message: string; idempotency_key: string; mode: ConversationMode; period?: { start: string; end: string }; origin?: "voice"; execution?: "review" | "direct"; current_branch?: number; current_entity?: VoiceCardReference; clarification_choice?: FormyChoice }) {
     return (await apiClient.post<AgentTurn>(`${root}${id}/turns/`, value)).data;

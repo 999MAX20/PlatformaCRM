@@ -2,6 +2,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business, RolePermission
 from . import tests_document_rules as fixtures
 from .models import MedicalDocumentRuleRevision
@@ -61,7 +62,7 @@ class DocumentRuleAPITests(TestCase):
 
     def test_denials_scope_revoke_and_read_only_head(self):
         created = self.post().data
-        for actor in (None, self.owner, self.doctor):
+        for actor in (None, ungranted_employee(self.business), self.doctor):
             self.api.force_authenticate(actor)
             for response in (self.api.get(self.url, self.scope), self.post(), self.api.get(
                     self.url + f"versions/{created['version_id']}/", self.scope)):
@@ -72,11 +73,13 @@ class DocumentRuleAPITests(TestCase):
         denied = self.api.get(self.url + f"versions/{created['version_id']}/", {"business_id": other.pk})
         self.assertEqual(denied.status_code, 403)
         RolePermission.objects.filter(business_role=self.head_role, action="approve").update(is_allowed=False)
+        import_employee_fixtures()
         self.assertEqual(self.post().status_code, 403)
         self.assertFalse(self.api.get(self.url + "workspace-access/", self.scope).data["actions"]["save"])
         self.assertEqual(self.api.get(self.url, self.scope).status_code, 200)
         self.head_assignment.revoked_at = timezone.now()
         self.head_assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         self.assertEqual(self.api.get(self.url, self.scope).status_code, 403)
         self.assertEqual(MedicalDocumentRuleRevision.objects.count(), 1)
 

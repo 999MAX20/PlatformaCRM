@@ -264,24 +264,27 @@ def _conflicts(business, branch, resource, start, end, *, exclude=None):
 
 
 def branch_available_slots(business, service, date, *, resource, branch, after_time=None, exclude_appointment=None,
-                           duration_minutes=None):
+                           duration_minutes=None, step_minutes=None):
     from apps.scheduling.availability import SLOT_STEP_MINUTES, business_zone
     branch, booked_minutes, _ = booking_terms(business, service, resource, branch, appointment=exclude_appointment)
     duration = timedelta(minutes=booked_minutes if duration_minutes is None else duration_minutes)
+    step = timedelta(minutes=step_minutes or SLOT_STEP_MINUTES)
     result = []
     for start, end in _windows(branch, resource, date):
         current = start
+        if step_minutes:
+            current += timedelta(minutes=(-current.minute) % step_minutes)
         if after_time:
             threshold = after_time if isinstance(after_time, datetime) else datetime.combine(date, after_time)
             if timezone.is_naive(threshold):
                 threshold = timezone.make_aware(threshold, business_zone(business))
             while current < threshold:
-                current += timedelta(minutes=SLOT_STEP_MINUTES)
+                current += step
         while current + duration <= end:
             finish = current + duration
             if not _conflicts(business, branch, resource, current, finish, exclude=exclude_appointment):
                 result.append(current)
-            current += timedelta(minutes=SLOT_STEP_MINUTES)
+            current += step
     return sorted(set(result))
 
 

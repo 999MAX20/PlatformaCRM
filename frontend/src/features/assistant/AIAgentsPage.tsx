@@ -39,7 +39,7 @@ function CustomerAgentsPage() {
   const { user } = useAuth();
   const { business, isLoading: isBusinessLoading } = useActiveBusiness();
   const canManage = hasPermission(user, business?.id, "ai_automation", "manage");
-  const canDelete = hasPermission(user, business?.id, "ai_automation", "delete");
+  const isOwner = Boolean(user && business && user.id === business.owner);
   const canViewChannels = hasPermission(user, business?.id, "integrations", "view");
   const canManageChannels = hasPermission(user, business?.id, "integrations", "manage");
   const canSuggest = hasPermission(user, business?.id, "ai_assistant", "suggest");
@@ -207,7 +207,7 @@ function CustomerAgentsPage() {
     <AgentNavigation
       bots={botList} profiles={profileList} selectedBot={selectedBot}
       isLoading={isPageLoading || Boolean(canonicalRoute) || isDeleting} error={bots.error || profiles.error}
-      canCreate={canManage} dirty={hasUserEdits} onCreate={() => setCreateOpen(true)}
+      canCreate={isOwner} dirty={hasUserEdits} onCreate={() => setCreateOpen(true)}
       onRetry={() => void Promise.all([bots.refetch(), profiles.refetch()])}
       onSelect={id => {
         const bot = botList.find(item => item.id === id);
@@ -273,7 +273,8 @@ function CustomerAgentsPage() {
         botDraft={botDraft}
         businessId={business.id}
         canManage={canManage}
-        deleteControl={selectedBot && canDelete ? <AgentDeleteControl key={selectedBot.id} bot={selectedBot}
+        canCreate={isOwner}
+        deleteControl={selectedBot && isOwner ? <AgentDeleteControl key={selectedBot.id} bot={selectedBot}
           onPendingChange={setIsDeleting}
           disabled={isSavingEditor || saveConfiguration.isPending}
           onDeleted={() => {
@@ -287,7 +288,7 @@ function CustomerAgentsPage() {
         canViewChannels={canViewChannels}
         createAgentPending={createBot.isPending}
         createError={createBot.error}
-        createOpen={createOpen}
+        createOpen={isOwner && createOpen}
         dirty={editorDirty}
         isSaving={isSavingEditor || saveConfiguration.isPending || isDeleting}
         knowledgeItems={(knowledge.data || []).filter(item => item.business === business.id)}

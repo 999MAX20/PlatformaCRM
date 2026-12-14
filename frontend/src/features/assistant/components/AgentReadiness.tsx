@@ -23,9 +23,10 @@ export function AgentReadiness({ bot, dirty, onRefresh }: { bot: Bot; dirty: boo
       <p>{t(`aiAgents.readiness.provider.${provider.state}`)}</p>
       {provider.model && <p className="break-words">{t("aiAgents.readiness.effectiveModel", { model: provider.model })}</p>}
       <p>{t("aiAgents.readiness.runtimeChecks")}</p>
-      {readiness.missing.map(item => <p key={item}><Link className="platforma-focus-ring underline" to={`/app/ai-agents/${bot.id}/${item === "channel" ? "channels" : item}`}>
+      {readiness.missing.map(item => <p key={item}><Link className="platforma-focus-ring underline" to={`/app/ai-agents/${bot.id}/${item === "channel" ? "channels" : item === "clinic" ? "knowledge" : item === "booking" ? "actions" : item}`}>
         {t(`aiAgents.readiness.missing.${item}`)}
       </Link></p>)}
+      {readiness.clinic_missing?.map(item => <p key={item}>{t(`aiAgents.clinic.${item}`)}</p>)}
       {readiness.booking?.missing.map(item => <p key={item}>{t(`aiAgents.readiness.booking.${item}`)}</p>)}
       <Button type="button" size="sm" variant="secondary" onClick={onRefresh}>{t("common.refresh")}</Button>
     </div>

@@ -41,7 +41,7 @@ def _context(actor, business_id, branch_id, patient_id, representative_client_id
         raise NotFound()
     branch = Branch.objects.filter(pk=branch_id, business=business).first()
     role = assert_medical_branch_permission(actor, business, "medical_patients", "approve", branch=branch)
-    if role.kind != MedicalRoleAssignment.Kinds.RECEPTION:
+    if not role.director and role.kind != MedicalRoleAssignment.Kinds.RECEPTION:
         raise PermissionDenied("Representation verification requires an authorized reception assignment.")
     patient_client_id = PatientProfile.objects.filter(pk=patient_id, business=business).values_list("client_id", flat=True).first()
     clients = Client.objects.select_for_update().filter(business=business, pk__in=[patient_client_id, representative_client_id]).order_by("pk")

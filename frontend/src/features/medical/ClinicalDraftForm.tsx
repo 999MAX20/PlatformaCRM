@@ -6,7 +6,7 @@ import { AppointmentExamOverview } from "./AppointmentExamOverview";
 import { AppointmentTreatmentTable } from "./AppointmentTreatmentTable";
 import { Modal } from "../../components/ui/Modal";
 import axios from "axios";
-import { clinicalFields, medicalClinicalApi, type AppointmentClinicalContext, type ClinicalContent } from "../../api/medicalClinical";
+import { clinicalFields, medicalClinicalApi, type AppointmentClinicalContext, type ClinicalContent, type ClinicalField } from "../../api/medicalClinical";
 import { getApiErrorMessage } from "../../api/client";
 import { Button } from "../../components/ui/Button";
 import { ClinicalSectionInput } from "./ClinicalSectionInput";
@@ -23,12 +23,16 @@ import { ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { useI18n } from "../../lib/i18n";
 import { useUnsavedEntryWarning } from "../auth/useUnsavedEntryWarning";
 
+import { ActiveExam } from "../dentalWorkspace/ActiveExam";
+import { VisitScope } from "../dentalWorkspace/VisitScope";
+
 export type ClinicalDraftControl = { save: () => Promise<boolean>; isPending: () => boolean; isDirty: () => boolean };
 
-export function ClinicalDraftForm({ context, onDirty, onDenied, onReload, onCompleted, draftControl, view = "encounter", pageLayout = false, chart, interactionBlocked = false, onOpenDocuments, saveErrorInDialog }: {
+export function ClinicalDraftForm({ context, onDirty, onDenied, onReload, onCompleted, draftControl, view = "encounter", pageLayout = false, chart, orders, extra, interactionBlocked = false, onOpenDocuments, canCreateDocument = false, saveErrorInDialog }: {
+  canCreateDocument?: boolean;
   onOpenDocuments?: (create?: boolean | number) => void;
   saveErrorInDialog: boolean;
-  pageLayout?: boolean; chart?: ReactNode; interactionBlocked?: boolean;
+  pageLayout?: boolean; chart?: ReactNode; orders?: ReactNode; extra?: ReactNode; interactionBlocked?: boolean;
   view?: "encounter" | "plan"; onCompleted: (versionId: number) => void;
   draftControl: Ref<ClinicalDraftControl>;
   context: AppointmentClinicalContext; onDirty: (value: boolean) => void; onDenied: (cause: unknown) => void; onReload: () => void;
@@ -36,6 +40,11 @@ export function ClinicalDraftForm({ context, onDirty, onDenied, onReload, onComp
   const confirmCrm = useCrmConfirm();
   const { t } = useI18n();
   const slots = useContext(ClinicalPageSlots);
+  const page = useContext(VisitScope);
+  const dental = page && pageLayout && view === "encounter";
+  const current = useRef<ClinicalContent>({});
+  const [opened, setOpened] = useState(false);
+  const [jump, setJump] = useState<{ field: ClinicalField } | null>(null);
   const form = useRef<HTMLFormElement & HTMLDivElement>(null);
   const FormRoot = pageLayout ? "div" : "form";
   const [content, setContent] = useState<ClinicalContent>({});
@@ -59,19 +68,25 @@ export function ClinicalDraftForm({ context, onDirty, onDenied, onReload, onComp
   const request = useRef<{ fingerprint: string; key: string } | null>(null);
   const controller = useRef(new AbortController());
   const dirty = JSON.stringify(content) !== JSON.stringify(baseline);
-  function changeReportFields(next: ClinicalContent) {
+  function changeSection(next: ClinicalContent) {
+    current.current = next;
     dirtyNow.current = JSON.stringify(next) !== JSON.stringify(baseline);
     setContent(next);
     setSaved(false);
   }
-  useUnsavedEntryWarning(dirty);
-  useEffect(() => onDirty(dirty || followUp || completion || pending), [dirty, followUp, completion, pending, onDirty]);
+  const update = dental ? page.revision : undefined;
+  const edited = dental ? page.edited : undefined;
+  useEffect(() => { update?.(loaded ? revision : null); }, [update, loaded, revision]);
+  useEffect(() => { edited?.(dirty); }, [edited, dirty]);
+  useEffect(() => () => { update?.(null); edited?.(false); }, [edited, update]);
+  useUnsavedEntryWarning(dirty || opened);
+  useEffect(() => onDirty(dirty || opened || followUp || completion || pending), [dirty, opened, followUp, completion, pending, onDirty]);
   useEffect(() => {
     const active = new AbortController(); controller.current = active;
     setLoading(true); setError(null);
     medicalClinicalApi.version(context.encounter!.version_id, { business_id: context.business_id,
       patient_id: context.patient.id, appointment_id: context.appointment.id }, active.signal)
-      .then(value => { if (!active.signal.aborted) { dirtyNow.current = false; setContent(value.content); setBaseline(value.content); setRevision(value.revision); setVersionId(context.encounter!.version_id); setConflict(false); setLoaded(true); } })
+      .then(value => { if (!active.signal.aborted) { dirtyNow.current = false; current.current = value.content; setContent(value.content); setBaseline(value.content); setRevision(value.revision); setVersionId(context.encounter!.version_id); setConflict(false); setLoaded(true); } })
       .catch(cause => { if (!active.signal.aborted) {
         if (axios.isAxiosError(cause) && [401, 403].includes(cause.response?.status ?? 0)) onDenied(cause);
         else setError(cause);
@@ -79,9 +94,9 @@ export function ClinicalDraftForm({ context, onDirty, onDenied, onReload, onComp
       .finally(() => { if (!active.signal.aborted) setLoading(false); });
     return () => active.abort();
   }, [context, refresh]); // Context changes remount the clinical scope through the parent.
-  useImperativeHandle(draftControl, () => ({ save, isPending: () => saving.current || followUp || completion, isDirty: () => dirtyNow.current }));
+  useImperativeHandle(draftControl, () => ({ save, isPending: () => saving.current || opened || followUp || completion, isDirty: () => dirtyNow.current }));
   async function save(): Promise<boolean> {
-    if (saving.current || followUp || conflict || interactionBlocked || !loaded || !context.actions.save_draft) return false;
+    if (saving.current || opened || followUp || conflict || interactionBlocked || !loaded || !context.actions.save_draft) return false;
     if (form.current) {
       const invalid = form.current.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("input:invalid, textarea:invalid, select:invalid");
       if (invalid) { const details = invalid.closest("details"); if (details) details.open = true; invalid.reportValidity(); return false; }
@@ -95,7 +110,13 @@ export function ClinicalDraftForm({ context, onDirty, onDenied, onReload, onComp
     const signal = controller.current.signal;
     try {
       const result = await medicalClinicalApi.saveDraft(context.encounter!.id, payload, request.current.key, signal);
-      if (!signal.aborted) { dirtyNow.current = false; setRevision(result.revision); setVersionId(result.version_id); setBaseline(content); setSaved(true); request.current = null; return true; }
+      if (!signal.aborted) {
+        const newer = current.current !== content && JSON.stringify(current.current) !== JSON.stringify(content);
+        dirtyNow.current = newer;
+        setRevision(result.revision); setVersionId(result.version_id); setBaseline(content); setSaved(true);
+        request.current = null;
+        return !newer;
+      }
     } catch (cause) {
       if (!signal.aborted) {
         const status = axios.isAxiosError(cause) ? cause.response?.status : undefined;
@@ -107,9 +128,16 @@ export function ClinicalDraftForm({ context, onDirty, onDenied, onReload, onComp
   }
   if (loading) return <LoadingState />;
   if (!loaded) return <ErrorState message={getApiErrorMessage(error)} action={<Button size="lg" variant="secondary" onClick={() => setRefresh(value => value + 1)}>{t("common.retry")}</Button>} />;
-  const completionPanel = completion ? <EncounterCompletion closeControl={pageLayout ? workflowClose : undefined} context={context} onCompleted={onCompleted} onDenied={onDenied}
-    onOpenDocuments={onOpenDocuments && (target => { setCompletion(false); onOpenDocuments(target); })} onBack={field => {
+  const completionPanel = completion && context.actions.complete ? <EncounterCompletion closeControl={pageLayout ? workflowClose : undefined} context={context} onCompleted={onCompleted} onDenied={onDenied}
+    draft={dental ? { content, revision, dirty, saving: pending, conflict, error: error ? getApiErrorMessage(error) : undefined,
+      save, reload: onReload } : undefined}
+    onOpenDocuments={onOpenDocuments && (target => {
+      setCompletion(false);
+      if (dental) requestAnimationFrame(() => onOpenDocuments(target));
+      else onOpenDocuments(target);
+    })} onBack={field => {
     setCompletion(false);
+    if (dental && field) { setJump({ field }); return; }
     requestAnimationFrame(() => {
       const input = field && form.current?.querySelector<HTMLTextAreaElement>(`[data-clinical-field="${field}"]`);
       if (input) { input.focus({ preventScroll: true }); input.scrollIntoView({ block: "center" }); }
@@ -125,10 +153,10 @@ export function ClinicalDraftForm({ context, onDirty, onDenied, onReload, onComp
   if (!pageLayout && followUpPanel) return followUpPanel;
   const followUpResults = context.actions.save_draft ? <details open={pageLayout ? undefined : true} className="appointment-follow-up"><summary hidden={!pageLayout}>{t("medical.reception.results")}</summary><ClinicalFollowUpResults scope={followUpScope} onDenied={onDenied} unsaved={dirty || pending} /></details> : null;
   const saveAction = context.actions.save_draft ? <Button type={pageLayout ? "button" : "submit"} onClick={pageLayout ? () => void save() : undefined} size="lg" isLoading={pending} disabled={!dirty || conflict || interactionBlocked}>{t(pageLayout ? "common.save" : "medical.clinical.save")}</Button> : null;
-  const completionAction = context.actions.save_draft && view === "encounter" ? <Button ref={completionButton} type="button" size="lg" variant={pageLayout ? "primary" : "secondary"}
+  const completionAction = context.actions.complete && view === "encounter" ? <Button ref={completionButton} type="button" size="lg" variant={pageLayout ? "primary" : "secondary"}
     disabled={pending || dirty || conflict || interactionBlocked} onClick={() => setCompletion(true)}>{t("medical.completion.title")}</Button> : null;
-  const workflowActions = <>{pageLayout && completionAction}
-      {onOpenDocuments && context.actions.save_draft && view === "encounter" ? <Button id="appointment-create-document" type="button" size="lg" variant="secondary"
+  const workflowActions = <>{pageLayout && !dental && completionAction}
+      {onOpenDocuments && canCreateDocument && context.actions.save_draft && view === "encounter" ? <Button id="appointment-create-document" type="button" size="lg" variant="secondary"
         disabled={pending || dirty || interactionBlocked} onClick={() => onOpenDocuments(true)}>{t("medical.documents.create")}</Button> : null}
       {context.actions.save_draft ? <Button ref={followUpButton} type="button" size="lg" variant="secondary"
         disabled={pending || dirty || conflict || interactionBlocked} title={dirty ? t("medical.plan.saveBeforeBooking") : undefined}
@@ -147,11 +175,46 @@ export function ClinicalDraftForm({ context, onDirty, onDenied, onReload, onComp
       }}>{t("medical.clinical.reload")}</Button> : null}
     </div>
   );
-  function changeSection(next: ClinicalContent) {
-    dirtyNow.current = JSON.stringify(next) !== JSON.stringify(baseline);
-    setContent(next);
-    setSaved(false);
+  function reports(content: ClinicalContent, change: (value: ClinicalContent) => void) {
+    return <>
+      <Form058ChildExamFields content={content} disabled={pending || interactionBlocked || conflict}
+        onChange={context.actions.save_draft ? change : undefined} />
+      <Form057VisitFields content={content} disabled={pending || interactionBlocked || conflict}
+        onChange={context.actions.save_draft ? change : undefined} />
+      {context.actions.save_draft
+        ? <Form057PreventionFields context={context} content={content} disabled={pending || interactionBlocked || conflict}
+          onChange={change} />
+        : <Form057PreventionRead content={content} />}
+      {context.actions.save_draft
+        ? <Form057CourseFields context={context} content={content} disabled={pending || interactionBlocked || conflict}
+          onChange={change} />
+        : <Form057CourseRead content={content} />}
+      <Form057OrthodonticFields content={content} disabled={pending || interactionBlocked || conflict}
+        onChange={context.actions.save_draft ? change : undefined} />
+      <Form057ProstheticFields content={content} disabled={pending || interactionBlocked || conflict}
+        onChange={context.actions.save_draft ? change : undefined} />
+    </>;
   }
+  if (dental) return <div className="pv-slot" ref={form}>
+    <ActiveExam context={context} content={content} baseline={baseline} change={changeSection} save={save}
+      dirty={dirty} saved={saved} revision={revision} versionId={versionId} conflict={conflict}
+      blocked={interactionBlocked || completion || followUp} pending={pending} onEditor={setOpened} jump={jump}
+      error={error && !saveErrorInDialog ? getApiErrorMessage(error) : undefined} reload={onReload}
+      chart={chart} startCompletion={() => setCompletion(true)} orders={orders} onDenied={onDenied}
+      reports={reports} extra={<>
+        {extra}
+        {(context.actions.save_draft || canCreateDocument) && <details className="block-ui">
+          <summary>{t("dental.page.moreExam")}</summary>
+          <div className="pv-native space-y-3"><div className="flex flex-wrap gap-2">{workflowActions}</div>
+            {followUpResults}</div>
+        </details>}
+      </>} />
+    {completionPanel}
+    {pageLayout && <Modal open={followUp} title={t("medical.reception.request")} onClose={() => workflowClose.current?.close()}
+      closeOnBackdrop={false} size="md" className="[&>header]:h-auto [&>header]:min-h-16 [&>header]:py-3 [&>header>h2]:whitespace-normal">
+      {followUpPanel}
+    </Modal>}
+  </div>;
   return <FormRoot ref={form} autoComplete="off" className={pageLayout ? "appointment-clinical-form space-y-4" : "space-y-4"} onInvalidCapture={event => { const details = (event.target as HTMLElement).closest("details"); if (details) details.open = true; }} onSubmit={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); void save(); }}>
     {pageLayout && slots?.context ? createPortal(feedback, slots.context) : feedback}
     {!context.actions.save_draft ? <p role="status" className="text-sm text-platforma-subtle">{t("medical.clinical.readOnly")}</p> : null}
@@ -174,26 +237,9 @@ export function ClinicalDraftForm({ context, onDirty, onDenied, onReload, onComp
       return <Fragment key={field}>{secondary ? <details className="appointment-secondary-field"><summary>{t(`medical.clinical.${field}`)}{content[field] ? <span>{content[field]}</span> : null}</summary>{input}</details> : input}
         {field === "complaints" && view === "encounter" ? chart : null}</Fragment>;
     })}
-    {view === "encounter" && <>
-      <Form058ChildExamFields content={content} disabled={pending || interactionBlocked || conflict}
-        onChange={context.actions.save_draft ? changeSection : undefined} />
-      <Form057VisitFields content={content} disabled={pending || interactionBlocked || conflict}
-        onChange={context.actions.save_draft ? changeReportFields : undefined} />
-      {context.actions.save_draft
-        ? <Form057PreventionFields context={context} content={content} disabled={pending || interactionBlocked || conflict}
-          onChange={changeReportFields} />
-        : <Form057PreventionRead content={content} />}
-      {context.actions.save_draft
-        ? <Form057CourseFields context={context} content={content} disabled={pending || interactionBlocked || conflict}
-          onChange={changeReportFields} />
-        : <Form057CourseRead content={content} />}
-      <Form057OrthodonticFields content={content} disabled={pending || interactionBlocked || conflict}
-        onChange={context.actions.save_draft ? changeReportFields : undefined} />
-      <Form057ProstheticFields content={content} disabled={pending || interactionBlocked || conflict}
-        onChange={context.actions.save_draft ? changeReportFields : undefined} />
-    </>}
+    {view === "encounter" && reports(content, changeSection)}
     {followUpResults}
-    {pageLayout && <Modal open={completion} title={t("medical.completion.title")} onClose={() => workflowClose.current?.close()} closeOnBackdrop={false} size="sm" className="appointment-completion-modal">{completionPanel}</Modal>}
+    {pageLayout && <Modal open={Boolean(completionPanel)} title={t("medical.completion.title")} onClose={() => workflowClose.current?.close()} closeOnBackdrop={false} size="sm" className="appointment-completion-modal">{completionPanel}</Modal>}
     {pageLayout && <Modal open={followUp} title={t("medical.reception.request")} onClose={() => workflowClose.current?.close()}
       closeOnBackdrop={false} size="md" className="[&>header]:h-auto [&>header]:min-h-16 [&>header]:py-3 [&>header>h2]:whitespace-normal">
       {followUpPanel}

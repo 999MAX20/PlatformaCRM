@@ -5,6 +5,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.core.file_scanning import FileQuarantined
 from apps.core.models import FileAttachment
 from apps.businesses.models import RolePermission
@@ -35,12 +36,14 @@ class DocumentArtifactPreviewTests(TestCase):
         body = self.mark_clean_fixture()
         RolePermission.objects.update_or_create(business_role=self.role, resource="medical_documents",
             action="export", defaults={"scope": "business", "is_allowed": False})
+        import_employee_fixtures()
         for purpose in ("download", "print"):
             with patch("apps.medical.document_artifact_services.open_clean_attachment", side_effect=AssertionError("Do not open")):
                 with self.assertRaises(PermissionDenied):
                     self.read(purpose=purpose)
         self.assertEqual(self.read(), body)
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="export").update(is_allowed=True)
+        import_employee_fixtures()
         for purpose, action in (("download", "document_exported"), ("print", "document_print_requested")):
             self.assertEqual(self.read(purpose=purpose), body)
             self.assertTrue(MedicalAuditEvent.objects.filter(action=action, document_version=self.version,
@@ -49,6 +52,7 @@ class DocumentArtifactPreviewTests(TestCase):
     def test_export_quarantine_and_audit_failure_never_release_bytes(self):
         RolePermission.objects.update_or_create(business_role=self.role, resource="medical_documents",
             action="export", defaults={"scope": "business", "is_allowed": True})
+        import_employee_fixtures()
         with self.assertRaises(FileQuarantined):
             self.read(purpose="download")
         self.mark_clean_fixture()
@@ -77,6 +81,7 @@ class DocumentArtifactPreviewTests(TestCase):
     def test_revocation_prevents_storage_open_even_for_previously_clean_pdf(self):
         self.mark_clean_fixture()
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         with patch("apps.medical.document_artifact_services.open_clean_attachment", side_effect=AssertionError("Do not open")):
             with self.assertRaises(PermissionDenied):
                 self.read()

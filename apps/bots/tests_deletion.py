@@ -107,6 +107,42 @@ class AgentDeletionTests(TestCase):
         self.assertNotEqual(replacement.pk, bot.pk)
         self.assertEqual(self.api.get("/api/ai/crm/read/", {"business": self.business.pk, "entity": "tasks", "agent": bot.pk}).status_code, 403)
 
+    def test_only_owner_creates_and_deletes_even_with_legacy_employee_grants(self):
+        from apps.businesses.tests_crm_scopes import grant_fixture_access
+        from rest_framework.exceptions import PermissionDenied
+        bot = self.create()
+        manager = get_user_model().objects.create_user(username="editor", email="editor@example.test")
+        membership = BusinessMember.objects.create(business=self.business, user=manager, role="admin")
+        grant_fixture_access(membership, ai_automation={
+            action: "business" for action in ("view", "manage", "create", "update", "delete")
+        })
+        self.api.force_authenticate(manager)
+        count = Bot.all_objects.count()
+        for scenario in ("inbox", "crm"):
+            response = self.api.post("/api/bots/", {"business": self.business.pk, "name": "Extra",
+                                                   "scenario": scenario}, format="json")
+            self.assertEqual(response.status_code, 403, response.data)
+        self.assertEqual(Bot.all_objects.count(), count)
+        with self.assertRaises(PermissionDenied):
+            delete_agent(bot=bot, actor=manager)
+        self.assertEqual(self.api.delete(f"/api/bots/{bot.pk}/").status_code, 403)
+        bot.refresh_from_db()
+        self.assertFalse(bot.is_deleted)
+        grant_fixture_access(membership, ai_automation={"view": "business", "manage": "business"})
+        url = f"/api/bots/{bot.pk}/configuration/"
+        changes = {"bot": {"name": "Reception"}, "profile": {"name": "Reception", "system_prompt": "Answer briefly."}}
+        result = self.api.put(url, changes, format="json")
+        self.assertEqual(result.status_code, 200, result.data)
+        bot.refresh_from_db()
+        self.assertEqual(bot.name, "Reception")
+        grant_fixture_access(membership, ai_automation={"view": "business"})
+        changes["bot"]["name"] = "Forbidden"
+        self.assertEqual(self.api.put(url, changes, format="json").status_code, 403)
+        bot.refresh_from_db()
+        self.assertEqual(bot.name, "Reception")
+        self.api.force_authenticate(self.owner)
+        self.assertEqual(self.api.delete(f"/api/bots/{bot.pk}/").status_code, 204)
+
     def test_delete_is_tenant_scoped_and_manager_denied(self):
         bot = self.create()
         member = get_user_model().objects.create_user(username="delete-manager", email="delete-manager@example.test")

@@ -6,6 +6,7 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import RolePermission, Business, BusinessRole
 from apps.core.domain_errors import InvalidTransition, ScheduleConflict
 from apps.core.models import AuditLog, CRMCommandIdempotency
@@ -27,17 +28,17 @@ class ActualVisitTests(TestCase):
         fixtures.PrimaryEncounterDraftTests.setUpTestData.__func__(cls)
         cls.first.uses_business_defaults = True
         cls.first.save(update_fields=["uses_business_defaults"])
-        cls.booking_role = BusinessRole.objects.create(business=cls.business, name="Actual visit booking role")
-        cls.member.business_role = cls.booking_role
-        cls.member.save(update_fields=["business_role"])
-        for resource, action, scope in [("clients", "view", "all"), ("appointments", "view", "own"),
-                ("appointments", "create", "own"), ("appointments", "update", "own")]:
-            RolePermission.objects.create(business_role=cls.booking_role, resource=resource, action=action, scope=scope, is_allowed=True)
+        cls.member.refresh_from_db(fields=["crm_access"])
+        cls.member.crm_access.update(clients={"view": "business"},
+                                     appointments={"view": "own", "create": "own", "update": "own"})
+        cls.member.save(update_fields=["crm_access"])
         RolePermission.objects.create(business_role=cls.role, resource="medical_records", action="create", scope="own", is_allowed=True)
+        import_employee_fixtures()
 
     def setUp(self):
         fixtures.PrimaryEncounterDraftTests.setUp(self)
         RolePermission.objects.create(business_role=self.role, resource="medical_patients", action="create", scope="own", is_allowed=True)
+        import_employee_fixtures()
         self.now = (timezone.now() + timedelta(days=1)).astimezone(business_zone(self.business)).replace(hour=12, minute=30, second=0, microsecond=0)
         clock = patch("django.utils.timezone.now", return_value=self.now)
         clock.start(); self.addCleanup(clock.stop)
@@ -81,6 +82,7 @@ class ActualVisitTests(TestCase):
             self.create(start_at=earlier)
         self.assignment.kind = "head"
         self.assignment.save(update_fields=["kind"])
+        import_employee_fixtures()
         with self.assertRaises(ValidationError):
             self.create(start_at=earlier, reason="")
         result = self.create(start_at=earlier)
@@ -88,7 +90,7 @@ class ActualVisitTests(TestCase):
 
     def test_role_branch_foreign_reference_revocation_and_stale_patient(self):
         with self.assertRaises(PermissionDenied):
-            self.create(actor=self.owner)
+            self.create(actor=ungranted_employee(self.business))
         other = Business.objects.create(owner=self.owner, name="Other actual-visit clinic")
         foreign = Resource.objects.create(business=other, name="Other clinician", linked_user=self.doctor)
         with self.assertRaises(PermissionDenied):
@@ -96,11 +98,14 @@ class ActualVisitTests(TestCase):
         with self.assertRaises(InvalidTransition):
             self.create(expected_patient_revision=999)
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.create()
         self.assignment.branches.add(self.first)
+        import_employee_fixtures()
         self.create()
         RolePermission.objects.filter(business_role=self.role, resource="medical_patients", action="create").update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.create()
 
@@ -149,12 +154,14 @@ class ActualVisitTests(TestCase):
         from apps.businesses.models import BusinessMember
         from .models import MedicalRoleAssignment
         reception = get_user_model().objects.create_user(username="actual-reception", email="actual-reception@example.test")
-        member = BusinessMember.objects.create(business=self.business, user=reception, role="admin")
+        member = BusinessMember.objects.create(business=self.business, user=reception, role="admin",
+            crm_access={"clients": {"view": "business"}, "appointments": {"view": "business", "create": "business"}})
         BranchAccess.objects.create(member=member, all_branches=True)
         role = BusinessRole.objects.create(business=self.business, name="Actual reception")
         assignment = MedicalRoleAssignment.objects.create(member=member, business_role=role, kind="reception", granted_by=self.owner)
         assignment.branches.add(self.first)
         RolePermission.objects.create(business_role=role, resource="medical_patients", action="create", scope="business", is_allowed=True)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.create(actor=reception, start_at=self.start - timedelta(days=1))
         self.create(actor=reception)

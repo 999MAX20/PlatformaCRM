@@ -20,7 +20,7 @@ class InvitationGuidanceTests(TestCase):
         self.api = APIClient()
         self.api.force_authenticate(self.owner)
         self.payload = {"business": self.business.pk, "email": "invited@example.invalid",
-                        "full_name": "Invited person", "role": "operator", "delivery_channel": "manual"}
+                        "full_name": "Invited person", "access_cells": [], "delivery_channel": "manual"}
         self.url = "/api/team/invitations/"
 
     def invitation(self, **extra):

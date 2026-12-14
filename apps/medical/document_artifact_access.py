@@ -42,14 +42,23 @@ def document_artifact_access(*, actor, business_id, patient_id, version_id, acti
     if any(type(value) is not int or value <= 0 for value in
            (business_id, patient_id, version_id, *(value for value in bases if value is not None))):
         raise ValidationError({"scope": "Provide positive medical scope identifiers."})
-    if action not in {"view", "export", "print"}:
+    if action not in {"view", "export", "print", "print_final"}:
         raise PermissionDenied()
     permission = "export" if action == "print" else action
     business = Business.objects.select_for_update().filter(pk=business_id).first()
     if business is None:
         raise NotFound()
-    owner_read = action == "view" and appointment_id is not None and can_read_medical_as_owner(actor, business)
-    if not owner_read:
+    owner_read = appointment_id is not None and can_read_medical_as_owner(actor, business)
+    final_print = False
+    if action == "print_final":
+        if appointment_id and not owner_read:
+            try:
+                final_print = assert_medical_role_permission(
+                    actor, business, "medical_documents", "print_ready").kind == "reception"
+            except PermissionDenied:
+                pass
+        action = permission = "export"
+    if not owner_read and not final_print:
         role = assert_medical_role_permission(actor, business, "medical_documents", permission)
         assert_medical_role_permission(actor, business, "medical_documents", "view")
         assert_medical_role_permission(actor, business, "medical_records", "view")
@@ -68,6 +77,10 @@ def document_artifact_access(*, actor, business_id, patient_id, version_id, acti
     document.clean()
     if version.revision > document.revision:
         raise PermissionDenied()
+    if final_print:
+        from .ready_documents import assert_ready_print
+        assert_ready_print(actor=actor, business=business, patient=patient, version=version, appointment_id=appointment_id)
+        return DocumentArtifactAccess(business, patient, version, None)
     if owner_read:
         owner_medical_appointment(business, appointment_id, patient=patient)
         return DocumentArtifactAccess(business, patient, version, None)

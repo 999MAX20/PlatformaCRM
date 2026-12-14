@@ -307,6 +307,7 @@ class TeamMemberManagementSerializer(serializers.ModelSerializer):
     teams = serializers.SerializerMethodField()
     branch_access = serializers.SerializerMethodField()
     suggested_staff_position = serializers.SerializerMethodField()
+    clinical_branch_ids = serializers.SerializerMethodField()
 
     class Meta:
         model = BusinessMember
@@ -319,6 +320,7 @@ class TeamMemberManagementSerializer(serializers.ModelSerializer):
             "staff_position",
             "colleague_access",
             "suggested_staff_position",
+            "clinical_branch_ids",
             "access_cells",
             "teams",
             "branch_access",
@@ -335,9 +337,14 @@ class TeamMemberManagementSerializer(serializers.ModelSerializer):
         return "owner" if obj.user_id == obj.business.owner_id else "employee"
 
     def get_suggested_staff_position(self, obj):
-        from apps.medical.role_access import suggested_staff_position
+        from .dental_access import position_for
 
-        return suggested_staff_position(obj)
+        return "" if obj.staff_position else position_for(obj)
+
+    def get_clinical_branch_ids(self, obj):
+        from .dental_access import clinical_branch_ids
+
+        return clinical_branch_ids(obj.crm_access)
 
     def get_access_cells(self, obj):
         return list(access_cells(obj.crm_access))
@@ -490,8 +497,14 @@ class BusinessInvitationAcceptSerializer(serializers.Serializer):
 
 
 class PermissionCatalogSerializer(serializers.Serializer):
+    dental_actions = serializers.SerializerMethodField()
     resources = serializers.SerializerMethodField()
     scopes = serializers.SerializerMethodField()
+
+    def get_dental_actions(self, obj):
+        from .dental_access import grant_catalog
+
+        return grant_catalog()
 
     def get_resources(self, obj):
         return [{"resource": resource, "actions": [*actions, *(

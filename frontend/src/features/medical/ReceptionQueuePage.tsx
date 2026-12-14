@@ -1,11 +1,10 @@
 import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
-import { SectionForbidden } from "../../app/routeGuards";
 import { useQuery } from "@tanstack/react-query";
+import { ArrowLeft } from "lucide-react";
 import { appointmentsApi } from "../../api/appointments";
 import { calendarText } from "../../components/ui/calendarText";
 import { Input } from "../../components/ui/Input";
 import { Tabs } from "../../components/ui/Tabs";
-import { hasPermission } from "../../lib/permissions";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 import { nextRecordDay } from "../calendar/recordFilters";
 import { getSectionErrorScene, SectionReadFailure, useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
@@ -15,52 +14,37 @@ import { useBlocker, useNavigate, useSearchParams } from "react-router";
 import axios from "axios";
 import { medicalReceptionApi as api, type ReceptionRequest, type ReceptionState } from "../../api/medicalReception";
 import { getApiErrorMessage } from "../../api/client";
-import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
 import { Select } from "../../components/ui/Select";
-import { ErrorState, ForbiddenState, LoadingState } from "../../components/ui/StateViews";
-import { useActiveBusiness } from "../../hooks/useBusiness";
+import { ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { useI18n } from "../../lib/i18n";
 import { formatDateTime, dateInTimeZone } from "../../lib/format";
 import { localeByLanguage } from "../calendar/calendarConstants";
-import { useAuth } from "../auth/AuthProvider";
-import { useReceptionAccess } from "./useReceptionAccess";
 import { ReceptionBookingForm } from "./ReceptionBookingForm";
 import { ReceptionExistingAppointment } from "./ReceptionExistingAppointment";
 import { ReceptionHandover } from "./ReceptionHandover";
 import { ReceptionContactForm } from "./ReceptionContactForm";
 import { useUnsavedEntryWarning } from "../auth/useUnsavedEntryWarning";
 
-export function ReceptionQueuePage() {
-  const { business } = useActiveBusiness();
-  const { user } = useAuth();
-  const { t } = useI18n();
-  const access = useReceptionAccess();
-  const [params] = useSearchParams();
-  const { setPageHeader } = usePageHeader();
-  useEffect(() => { setPageHeader({ title: t("medical.reception.workspace") }); return () => setPageHeader(null); }, [setPageHeader, t]);
-  const sectionFailure = useSectionQueryFailure(access);
-  if (sectionFailure) return sectionFailure;
-  if (access.isLoading) return <LoadingState />;
-  if (access.error) return <ErrorState error={access.error} action={<Button size="lg" onClick={() => void access.refetch()}>{t("common.retry")}</Button>} />;
-  if (!business || !user || !access.allowed) return <ForbiddenState />;
-  const requestedBranch = params.get("branch");
-  if (requestedBranch !== null && !access.data!.branches.some(branch => String(branch.id) === requestedBranch)) return <SectionForbidden />;
-  return <ReceptionQueue key={`${business.id}:${user.id}`} businessId={Number(business.id)}
-    timeZone={business.timezone} branches={access.data!.branches} userId={String(user.id)}
-    canViewAppointments={hasPermission(user, business.id, "appointments")}
-    canCreateAppointment={hasPermission(user, business.id, "appointments", "create")} />;
-}
-
-export function ReceptionQueue({ businessId, timeZone, branches, userId, canViewAppointments, canCreateAppointment }: {
+export function ReceptionQueue({ businessId, timeZone, branches, userId, canViewAppointments, canCreateAppointment, onBackToSchedule }: {
   businessId: number; timeZone: string; branches: { id: number; name: string }[];
   userId: string; canViewAppointments: boolean; canCreateAppointment: boolean;
+  onBackToSchedule?: () => void;
 }) {
   const confirmCrm = useCrmConfirm();
   const { t, language } = useI18n();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const targetRequest = Number(params.get("request")) || undefined;
+  function clearRequest(clearBranch = false) {
+    if (!params.has("request") && !(clearBranch && params.has("branch"))) return;
+    setParams(current => {
+      const next = new URLSearchParams(current);
+      next.delete("request");
+      if (clearBranch) next.delete("branch");
+      return next;
+    });
+  }
   const [branch, setBranch] = useState(branches.some(row => String(row.id) === params.get("branch")) ? params.get("branch")! : branches.length === 1 ? String(branches[0].id) : "");
   const [tab, setTab] = useState<"queue" | "appointments">("queue");
   const [state, setState] = useState<ReceptionState | "">("");
@@ -187,13 +171,18 @@ export function ReceptionQueue({ businessId, timeZone, branches, userId, canView
   }
 
   return <section className="min-w-0 space-y-4" data-testid="reception-queue">
-    <h1 className="text-xl font-semibold leading-tight lg:sr-only">{t("medical.reception.workspace")}</h1>
+    <div className="flex flex-wrap items-center gap-3">
+      {onBackToSchedule && <Button type="button" variant="secondary" disabled={busy} onClick={onBackToSchedule}>
+        <ArrowLeft size={16} aria-hidden="true" />{t("calendar.card.backToSchedule")}
+      </Button>}
+      <h2 className="text-xl font-semibold leading-tight">{t("medical.home.reception")}</h2>
+    </div>
     <div className="flex flex-wrap items-center justify-between gap-3 empty:hidden">
       {canViewAppointments ? <Tabs value={tab} options={[
         { value: "queue", label: t("medical.reception.queueShort") }, { value: "appointments", label: t("medical.reception.daily") },
       ]} onChange={value => { if (!selected && !busy) { setTab(value); setSearch(""); } }}
         ariaLabel={t("medical.reception.workspace")} appearance="underline" /> : null}
-      {canCreateAppointment ? <Button size="lg" disabled={busy || Boolean(selected)} onClick={() => {
+      {canCreateAppointment && !onBackToSchedule ? <Button size="lg" disabled={busy || Boolean(selected)} onClick={() => {
         const recordParams = new URLSearchParams({ create: "1", from: date });
         if (branch) recordParams.set("branch", branch);
         navigate(`/app/appointments?${recordParams}`);
@@ -202,7 +191,7 @@ export function ReceptionQueue({ businessId, timeZone, branches, userId, canView
     <div className="grid min-w-0 grid-cols-2 items-end gap-3 sm:grid-cols-[minmax(0,12rem)_minmax(0,12rem)_minmax(0,20rem)]">
       <Select label={t("medical.branch")} value={branch} disabled={!!selected || busy || Boolean(sectionRetry.retryError)} options={[
         { value: "", label: t("medical.selectBranch") }, ...branches.map(item => ({ value: item.id, label: item.name })),
-      ]} onChange={event => { setBranch(event.target.value); setPreviewId(null); setParams({}); }} />
+      ]} onChange={event => { setBranch(event.target.value); setPreviewId(null); clearRequest(true); }} />
       {tab === "appointments" ? <Input type="date" label={t("appointment.date")} value={date}
         onChange={event => { if (event.target.value) setDate(event.target.value); }} /> :
         <Select label={t("medical.reception.statusColumn")} value={state} disabled={!!selected || busy || Boolean(sectionRetry.retryError)}
@@ -217,7 +206,7 @@ export function ReceptionQueue({ businessId, timeZone, branches, userId, canView
       businessId={businessId} userId={userId} branch={branch} date={date} search={search} timeZone={timeZone} /> :
       <div className={current ? "grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" : "min-w-0"}>
         <div className="min-w-0 space-y-3 rounded-card border border-platforma-border bg-surface-card p-3 sm:p-4">
-          {targetRequest && !selected ? <Button size="sm" variant="secondary" onClick={() => setParams({})}>{t("medical.reception.queue")}</Button> : null}
+          {targetRequest && !selected ? <Button size="sm" variant="secondary" onClick={() => clearRequest()}>{t("medical.reception.queue")}</Button> : null}
           {sectionFailure || <>
             {error ? <ErrorState message={getApiErrorMessage(error)} onReadRetry={() => load()} retrying={loading} /> : null}
             {visibleRows.length > 0 ? <div className={`${rowGrid} max-md:hidden rounded-control bg-surface-muted px-3 py-2 text-xs font-semibold text-platforma-subtle `}>

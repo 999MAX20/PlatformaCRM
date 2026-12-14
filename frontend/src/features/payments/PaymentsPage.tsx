@@ -1,16 +1,18 @@
-import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
+import { normalizeAppError } from "../../api/appError";
+import { getSectionErrorScene, useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { ArrowDownLeft, Plus, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { paymentsApi, type Payment, type PaymentOption } from "../../api/payments";
-import { getApiErrorMessage } from "../../api/client";
 import { Link, useSearchParams } from "react-router";
 import { clientsApi } from "../../api/clients";
 import { ClientPicker } from "../../components/forms/ClientPicker";
-import { usePageHeader } from "../../components/layout/PageHeaderContext";
+import { FinanceScreen, FinanceSearch, FiltersDialog, Records } from "../analytics/finance/FinancePanels";
+import { Figure } from "../analytics/finance/FinanceControls";
+import { decimal, tiyn } from "../analytics/finance/financeModel";
+import { exactFinanceAmounts } from "../analytics/financeAmounts";
 import { Button } from "../../components/ui/Button";
 import { DateRangePicker } from "../../components/ui/DateRangePicker";
-import { Input } from "../../components/ui/Input";
 import { Select } from "../../components/ui/Select";
 import { EmptyState, ErrorState, ForbiddenState, LoadingState } from "../../components/ui/StateViews";
 import { useActiveBusiness } from "../../hooks/useBusiness";
@@ -25,7 +27,6 @@ import { PaymentForm } from "./PaymentForm";
 export function PaymentsPage() {
   const { business, isLoading, error } = useActiveBusiness();
   const { user } = useAuth();
-  const { t } = useI18n();
   const [params] = useSearchParams();
   const clientId = params.get("client");
   const payment = params.get("payment");
@@ -46,18 +47,18 @@ export function PaymentsPage() {
 }
 
 function PaymentsWorkspace({ client, payment }: { client?: PaymentOption; payment?: string }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { business } = useActiveBusiness();
   const { user } = useAuth();
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
-  const [kind, setKind] = useState("");
-  const [method, setMethod] = useState("");
-  const [pickedClient, setPickedClient] = useState("");
-  const [pickedAppointment, setPickedAppointment] = useState<PaymentOption | null>(null);
+  const empty = { kind: "", method: "", pickedClient: "", pickedAppointment: null as PaymentOption | null };
+  const [filters, setFilters] = useState(empty);
+  const [draft, setDraft] = useState(empty);
+  const { kind, method, pickedClient, pickedAppointment } = filters;
+  const draftClient = client?.id ?? (draft.pickedClient ? Number(draft.pickedClient) : undefined);
   const [range, setRange] = useState({ from: "", to: "" });
   const sentinel = useRef<HTMLDivElement>(null);
-  const { setPageHeader } = usePageHeader();
   const [form, setForm] = useState<"receipt" | Payment | null>(null);
   const [saved, setSaved] = useState(false);
   const canView = hasPermission(user, business?.id, "payments") && hasPermission(user, business?.id, "clients");
@@ -76,13 +77,9 @@ function PaymentsWorkspace({ client, payment }: { client?: PaymentOption; paymen
     queryFn: ({ pageParam, signal }) => paymentsApi.list({ business: business!.id, client: paymentClient, q: query, kind,
       page: pageParam, method, start: range.from || undefined, end: range.to || undefined, payment, appointment }, signal),
     getNextPageParam: (lastPage, _pages, pageParam) => lastPage.next ? pageParam + 1 : undefined,
-    enabled: canView,
+    enabled: canView, gcTime: 0, retry: false,
   });
   const { hasNextPage, isFetching, isError, fetchNextPage } = payments;
-  useEffect(() => {
-    setPageHeader({ title: t("payments.title") });
-    return () => setPageHeader(null);
-  }, [setPageHeader, t]);
   useEffect(() => {
     if (!sentinel.current || !hasNextPage || isFetching || isError) return;
     const observer = new IntersectionObserver(([entry]) => {
@@ -92,75 +89,107 @@ function PaymentsWorkspace({ client, payment }: { client?: PaymentOption; paymen
     return () => observer.disconnect();
   }, [hasNextPage, isFetching, isError, fetchNextPage]);
   const sectionFailure = useSectionQueryFailure(payments);
-  if (sectionFailure && !payments.isFetchNextPageError) return sectionFailure;
+  if (sectionFailure) return sectionFailure;
+  if (payments.error && normalizeAppError(payments.error).category === "authentication") {
+    return <ErrorState inFlow error={payments.error} />;
+  }
+  const retryNext = () => fetchNextPage({ cancelRefetch: false });
+  const nextPageUnavailable = payments.isFetchNextPageError && getSectionErrorScene(payments.error) === "503";
+  const rows = payments.data?.pages.flatMap(page => page.results) ?? [];
+  const count = payments.data?.pages[0]?.count;
+  const currency = rows[0]?.currency;
+  const singleCurrency = rows.length > 0 && rows.every(row => row.currency === currency && /^\d+(\.\d{1,2})?$/.test(row.amount));
+  const money = (value: string, unit: string) => unit === "KZT" ? exactFinanceAmounts(language).money(value) : value + " " + unit;
+  const sum = (type: Payment["kind"]) => rows.reduce((total, row) =>
+    row.kind === type ? total + tiyn(row.amount) : total, 0n);
+  const received = singleCurrency ? sum("receipt") : 0n, refunded = singleCurrency ? sum("refund") : 0n;
+  const scopeLabel = count !== rows.length ? `${t("fin.included")} (${rows.length})` : undefined;
+  const amount = (value: bigint) => singleCurrency ? money(decimal(value), currency) : "—";
+  const active = Boolean(kind || method || pickedClient || pickedAppointment);
+  const clear = () => { setDraft(empty); setFilters(empty); };
   return <>
-    <section data-testid="payments-journal" aria-label={t("payments.title")} className="min-w-0 space-y-4">
-      <h1 className="sr-only">{t("payments.title")}</h1>
-      {client && <p className="break-words text-sm text-platforma-muted">{client.label}</p>}
-      <div className="space-y-4">
-        {!canView ? <ForbiddenState /> : <>
-          <div data-testid="payments-toolbar" className="flex min-w-0 flex-wrap items-end gap-3 [&>*]:min-w-0">
-            {!client && business?.cash_shifts_enabled && <Link to="/app/finance/shifts"
-              className="platforma-focus-ring inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">{t("cashShifts.title")}</Link>}
-            <div className="w-full sm:w-64"><Input label={t("payments.search")} value={search} maxLength={200} onChange={(e) => setSearch(e.target.value)} /></div>
-            {!client && <div className="w-full sm:w-64">
-              <ClientPicker businessId={business!.id} value={pickedClient} showClientNumber onChange={value => {
-                setPickedClient(value);
-                setPickedAppointment(null);
-              }} />
-            </div>}
-            {canFilterAppointment && <div className="w-full sm:w-64">
-              <PaymentEntityPicker key={paymentClient} businessId={business!.id} kind="appointment" clientId={paymentClient}
-                value={pickedAppointment} onChange={setPickedAppointment} showSelectedId />
-              {pickedAppointment && <Button type="button" variant="ghost" className="mt-1"
-                aria-label={`${t("common.clearSelection")}: ${t("payments.appointment")}`} onClick={() => setPickedAppointment(null)}>
-                {t("common.clearSelection")}
-              </Button>}
-            </div>}
-            <div className="w-full sm:w-52"><Select label={t("payments.kind")} value={kind} onChange={(e) => { setKind(e.target.value); }} options={[
-              { value: "", label: t("payments.all") }, { value: "receipt", label: t("payments.receipt") }, { value: "refund", label: t("payments.refundKind") },
-            ]} /></div>
-            <div className="w-full sm:w-auto"><DateRangePicker label={t("analyticsWorkspace.period")} value={range}
-              today={dateInTimeZone(new Date(), business?.timezone)} onChange={setRange} /></div>
-            <div className="w-full sm:w-52"><Select label={t("payments.method")} value={method} onChange={event => setMethod(event.target.value)}
-              options={[{ value: "", label: t("payments.all") }, ...["cash", "card", "transfer", "other"].map(value => ({
-                value, label: t(`payments.method.${value}`),
-              }))]} /></div>
-            {canCreate && <Button type="button" className="min-h-11" onClick={() => { setForm("receipt"); setSaved(false); }} data-testid="payment-add"><Plus aria-hidden size={18} />{t("payments.add")}</Button>}
+    <FinanceScreen title={t("fin.payments")} testId="payments-journal" subtitle={client?.label}
+      actions={canCreate && <Button onClick={() => { setForm("receipt"); setSaved(false); }} data-testid="payment-add">
+        <Plus aria-hidden size={17} />{t("financePilot.accept")}</Button>}>
+      {payment && <Link className="fin-ctrl" to={client ? `/app/payments?client=${client.id}` : "/app/payments"}>{t("fin.allPayments")}</Link>}
+      {saved && <p role="status" className="text-sm text-platforma-success">{t("payments.saved")}</p>}
+      {rows.length > 0 && <div className="fin-stats fin-totals">
+        <Figure title={t("financeCashflow.receipts")} value={amount(received)} hint={scopeLabel} />
+        <Figure title={t("financeCashflow.refunds")} value={amount(refunded)} hint={scopeLabel} />
+        <Figure title={t("fin.netPaid")} value={amount(received - refunded)} hint={scopeLabel} accent />
+        <Figure title={t("fin.operations")} value={String(count ?? rows.length)} />
+      </div>}
+      <section className="fin-group">
+        <div className="fin-bar" data-testid="payments-toolbar">
+          <h2>{t("fin.register")}</h2>
+          <div className="fin-tools">
+            <FinanceSearch label={t("payments.search")} value={search} onChange={setSearch} />
+            <FiltersDialog applied={active} onOpen={() => setDraft(filters)} onReset={clear} onApply={() => setFilters(draft)}>
+              {!client && <ClientPicker businessId={business!.id} value={draft.pickedClient} showClientNumber
+                onChange={value => setDraft({ ...draft, pickedClient: value, pickedAppointment: null })} />}
+              {Boolean(draftClient && hasPermission(user, business?.id, "appointments")) && <div>
+                <PaymentEntityPicker key={draftClient} businessId={business!.id} kind="appointment" clientId={draftClient}
+                  value={draft.pickedAppointment} onChange={value => setDraft(prev => ({ ...prev, pickedAppointment: value }))} showSelectedId />
+                {draft.pickedAppointment && <Button type="button" variant="ghost" onClick={() => setDraft({ ...draft, pickedAppointment: null })}>
+                  {t("common.clearSelection")}</Button>}
+              </div>}
+              <Select label={t("payments.method")} value={draft.method} onChange={event => setDraft({ ...draft, method: event.target.value })}
+                options={[{ value: "", label: t("payments.all") }, ...["cash", "card", "transfer", "other"].map(value => ({
+                  value, label: t(`payments.method.${value}`),
+                }))]} />
+            </FiltersDialog>
           </div>
-          {payment && <Link to={client ? `/app/payments?client=${client.id}` : "/app/payments"}
-            className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4">{t("payments.title")} · {t("payments.all")}</Link>}
-          {saved && <p role="status" className="text-sm text-platforma-success">{t("payments.saved")}</p>}
-          {payments.isLoading && <LoadingState />}
-          {payments.error && !payments.isFetchNextPageError && <ErrorState error={payments.error} message={getApiErrorMessage(payments.error)} action={<Button variant="secondary" onClick={() => void payments.refetch()}>{t("common.retry")}</Button>} />}
-          {!payments.isFetching && !payments.error && payments.data?.pages[0]?.count === 0 && <EmptyState title={t("payments.empty")} description={t("payments.emptyText")} />}
-          {payments.data && <ul className="space-y-3" aria-label={t("payments.title")}>
-            {payments.data.pages.flatMap(page => page.results).map((payment) => <li key={payment.id} className="space-y-3 rounded-card border border-platforma-border bg-surface-card p-4" data-testid={`payment-row-${payment.id}`}>
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0"><p className="break-words font-semibold">{payment.client_name}</p><p className="text-sm text-platforma-muted">#{payment.id} · {t(payment.kind === "refund" ? "payments.refundKind" : payment.advance_branch ? "financePilot.advanceReceipt" : "payments.receipt")}{payment.original ? ` · #${payment.original}` : ""}</p></div>
-                <strong className="break-all text-lg tabular-nums">{payment.kind === "refund" ? "−" : "+"}{payment.amount} {payment.currency}</strong>
-              </div>
-              <dl className="grid gap-2 text-sm sm:grid-cols-2">
-                <div><dt className="text-platforma-muted">{t("payments.date")}</dt><dd>{formatDateTime(payment.occurred_at)}</dd></div>
-                <div><dt className="text-platforma-muted">{t("payments.method")}</dt><dd>{t(`payments.method.${payment.method}`)}</dd></div>
-                <div><dt className="text-platforma-muted">{t("payments.source")}</dt><dd>{t(payment.source === "manual" ? "payments.manual" : "payments.integration")}</dd></div>
-                <div><dt className="text-platforma-muted">{t("payments.actor")}</dt><dd className="break-words">{payment.actor_name || "—"} · {formatDateTime(payment.created_at)}</dd></div>
-                {payment.link && <div><dt className="text-platforma-muted">{t("payments.link")}</dt><dd>{t(payment.link.kind === "plan" ? "plans.plan" : `payments.${payment.link.kind}`)} #{payment.link.id}</dd></div>}
-                {Number(payment.refunded_amount) > 0 && <div><dt className="text-platforma-muted">{t("payments.refunded")}</dt><dd>{payment.refunded_amount} {payment.currency}</dd></div>}
-              </dl>
-              {(payment.note || payment.reason) && <p className="whitespace-pre-wrap break-words text-sm">{payment.reason || payment.note}</p>}
-              <div className="flex flex-wrap items-start gap-2">
-                {canDownloadDocument && payment.source === "manual" && <PaymentDocumentButton payment={payment} />}
-                {payment.can_refund && <Button type="button" variant="secondary" onClick={() => { setForm(payment); setSaved(false); }}>{t("payments.refund")}</Button>}
-              </div>
-            </li>)}
-          </ul>}
-          <div ref={sentinel} aria-hidden="true" className="h-px" />
-          {payments.isFetchingNextPage && <LoadingState />}
-          {payments.isFetchNextPageError && <ErrorState error={payments.error} action={<Button variant="secondary" onClick={() => void payments.fetchNextPage()}>{t("common.retry")}</Button>} />}
-        </>}
-      </div>
-    </section>
+        </div>
+        <div className="fin-bar">
+          <div className="fin-tools">
+            <DateRangePicker label={t("analyticsWorkspace.period")} value={range}
+              today={dateInTimeZone(new Date(), business?.timezone)} onChange={setRange} />
+            <Select label={t("payments.kind")} value={kind} onChange={event => setFilters({ ...filters, kind: event.target.value })}
+              options={[{ value: "", label: t("payments.all") }, { value: "receipt", label: t("payments.receipt") },
+                { value: "refund", label: t("payments.refundKind") }]} />
+          </div>
+          {active && <div className="fin-tools">
+            {pickedClient && <span>{t("common.client")} №{pickedClient}</span>}
+            {pickedAppointment && <span>{t("payments.appointment")} №{pickedAppointment.id}</span>}
+            {method && <span>{t(`payments.method.${method}`)}</span>}
+            <Button variant="ghost" onClick={clear}>{t("common.reset")}</Button>
+          </div>}
+        </div>
+        {payments.isLoading && <LoadingState />}
+        {!payments.isFetching && !payments.error && count === 0 && <EmptyState title={t("payments.empty")} description={t("payments.emptyText")} />}
+        {rows.length > 0 && <Records label={t("payments.title")} rows={rows} rowKey={row => row.id} rowTestId={row => `payment-row-${row.id}`}
+          columns={[
+            { title: t("fin.operation"), width: "23%", cell: row => <div className="fin-party">
+              {row.kind === "refund" ? <Undo2 size={17} className="fin-loss" aria-hidden /> : <ArrowDownLeft size={17} className="fin-gain" aria-hidden />}
+              <div><strong>{row.client_name}</strong>
+                <span className="fin-caption-line">{t(row.kind === "refund" ? "payments.refundKind" : row.advance_branch ? "financePilot.advanceReceipt" : "payments.receipt")} #{row.id}</span>
+                {row.original && <Link to={`/app/payments?client=${row.client}&payment=${row.original}`}>{t("payments.receipt")} #{row.original}</Link>}
+              </div></div> },
+            { title: t("payments.date"), width: "16%", cell: row => <>{formatDateTime(row.occurred_at, business?.timezone, true, language)}
+              <small className="fin-caption-line">{t("payments.actor")} {row.actor_name || "—"}<br/>{formatDateTime(row.created_at, business?.timezone, true, language)}</small></> },
+            { title: t("payments.method"), width: "13%", cell: row => <>{t(`payments.method.${row.method}`)}
+              <small className="fin-caption-line">{t("payments.source")} {t(row.source === "manual" ? "payments.manual" : "payments.integration")}</small></> },
+            { title: t("fin.basis"), cell: row => <>{row.link && <strong>{t(row.link.kind === "plan" ? "plans.plan" : `payments.${row.link.kind}`)} #{row.link.id}</strong>}
+              <span className="fin-caption-line whitespace-pre-wrap">{row.reason || row.note || (!row.link && "—")}</span></> },
+            { title: t("payments.amount"), numeric: true, width: "15%", cell: row => <>
+              <span className={row.kind === "refund" ? "fin-amount fin-loss" : "fin-amount fin-gain"}>
+                {row.kind === "refund" ? "−" : "+"}{money(row.amount, row.currency)}</span>
+              {/[1-9]/.test(row.refunded_amount) && <small className="fin-caption-line">{t("payments.refunded")} {money(row.refunded_amount, row.currency)}</small>}</> },
+            { title: t("fin.actions"), width: "17%", cell: row => <div className="fin-row-actions">
+              {canDownloadDocument && row.source === "manual" && <PaymentDocumentButton payment={row} />}
+              {row.can_refund && <Button type="button" variant="ghost" onClick={() => { setForm(row); setSaved(false); }}>{t("payments.refund")}</Button>}
+            </div> },
+          ]} />}
+        <div ref={sentinel} aria-hidden="true" className="h-px" />
+        {payments.isFetchingNextPage && <LoadingState />}
+        {payments.isFetchNextPageError && <ErrorState inFlow error={payments.error} retrying={isFetching}
+          title={nextPageUnavailable ? t("fin.morePaymentsFailed") : undefined}
+          message={nextPageUnavailable ? t("fin.morePaymentsHint") : undefined}
+          onReadRetry={retryNext}
+          action={nextPageUnavailable &&
+            <Button variant="secondary" isLoading={isFetching} onClick={retryNext}>{t("common.retry")}</Button>} />}
+      </section>
+    </FinanceScreen>
     {form && business && <PaymentForm businessId={business.id} currency={business.currency} initialClient={client}
       original={form === "receipt" ? undefined : form} canLinkDeal={hasPermission(user, business.id, "deals")}
       canLinkAppointment={hasPermission(user, business.id, "appointments")} onClose={() => setForm(null)}

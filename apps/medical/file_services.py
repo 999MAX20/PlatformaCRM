@@ -36,9 +36,14 @@ def medical_file_upload_target(*, actor, context, record_id, encounter_id=None):
         raise PermissionDenied()
     encounter = None
     if encounter_id is not None:
-        encounter = MedicalEncounter.objects.select_related("branch").filter(pk=encounter_id,
-            business=context.business, patient=context.patient, record=record,
-            branch=context.branch, primary_clinician_id=context.role.member_id).first()
+        encounters = MedicalEncounter.objects.select_related("branch").filter(pk=encounter_id,
+            business=context.business, patient=context.patient, record=record, branch=context.branch)
+        if context.role.director and context.appointment_id is not None:
+            # The director attaches a file as themselves to this appointment.
+            encounters = encounters.filter(appointment_id=context.appointment_id)
+        else:
+            encounters = encounters.filter(primary_clinician_id=context.role.member_id)
+        encounter = encounters.first()
         if encounter is None:
             raise PermissionDenied()
         encounter.clean()

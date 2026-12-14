@@ -114,7 +114,8 @@ for (const mode of ["ru", "kk", "denied", "core"] as const) test(`doctor complet
         headers: receptionHeaders, params: { business_id: appointment.business, appointment_id: entry.appointment_id },
       });
       expect(denied.status()).toBe(403);
-      await reception.getByTestId("desktop-sidebar").getByRole("link", { name: t["medical.reception.queue"], exact: true }).click();
+      await expect(reception).toHaveURL(/\/app\/dashboard$/);
+      await reception.getByRole("button", { name: t["medical.home.reception"], exact: true }).click();
       const row = reception.getByTestId(`reception-request-${followUpId}`);
       await expect(reception.getByTestId("reception-queue")).not.toContainText(`Synthetic follow-up plan ${entry.appointment_id}`);
       await row.getByRole("button", { name: t["medical.reception.claim"], exact: true }).click();

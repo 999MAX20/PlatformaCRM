@@ -17,6 +17,7 @@ RESOURCE_MODULES = {
     "medical_documents": "medical_records",
     "medical_prescriptions": "medical_records",
     "medical_files": "medical_records",
+    "medical_participation": "medical_records",
     "payments": "clients",
     "conversations": "inbox",
     "leads": "leads",

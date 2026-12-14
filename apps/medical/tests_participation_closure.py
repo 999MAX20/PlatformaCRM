@@ -6,6 +6,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import BusinessMember, RolePermission
 from apps.core.domain_errors import IdempotencyConflict, InvalidTransition
 from apps.core.models import CRMCommandIdempotency
@@ -26,6 +27,7 @@ class ParticipationClosureTests(TestCase):
         fixtures.ParticipationCommandTests.setUpTestData.__func__(cls)
         MedicalRoleAssignment.objects.filter(pk=cls.assignment.pk).update(kind="head")
         RolePermission.objects.create(business_role=cls.role, resource="medical_participation", action="manage", scope="business")
+        import_employee_fixtures()
 
     propose = fixtures.ParticipationCommandTests.propose
     respond = fixtures.ParticipationCommandTests.respond
@@ -60,23 +62,27 @@ class ParticipationClosureTests(TestCase):
         self.assertEqual(command.response_json, {})
         self.assertNotEqual(command.idempotency_key, "closure")
 
-    def test_owner_recipient_and_doctor_do_not_inherit_head_power(self):
+    def test_ungranted_employee_recipient_and_doctor_do_not_inherit_head_power(self):
         item = self.active()
-        for actor in (self.owner, self.recipient):
+        for actor in (ungranted_employee(self.business), self.recipient):
             with self.subTest(actor=actor.pk), self.assertRaises(PermissionDenied):
                 self.close(item, actor=actor)
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(kind="doctor")
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.close(item)
 
     def test_current_manage_branch_and_membership_required_including_replay(self):
         item = self.active()
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.close(item)
         self.assignment.branches.add(self.first)
+        import_employee_fixtures()
         self.close(item)
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.close(item)
 
@@ -97,6 +103,7 @@ class ParticipationClosureTests(TestCase):
         item = self.active()
         BusinessMember.objects.filter(pk=self.target.pk).update(is_active=False)
         MedicalRoleAssignment.objects.filter(pk=self.target_role.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         self.close(item)
 
     def test_pending_and_terminal_states_cannot_be_closed_with_new_command(self):
@@ -173,5 +180,6 @@ class ParticipationClosureTests(TestCase):
     def test_no_manage_permission_blocks_current_command(self):
         item = self.active()
         RolePermission.objects.filter(business_role=self.role, resource="medical_participation", action="manage").update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.close(item)

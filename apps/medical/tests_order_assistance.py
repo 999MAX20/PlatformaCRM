@@ -3,6 +3,7 @@ from django.test import TestCase,override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied,NotFound,ValidationError
 from rest_framework.test import APIClient
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import RolePermission
 from apps.core.domain_errors import InvalidTransition
 from apps.ai_core.tests_speech import audio_bytes
@@ -20,6 +21,7 @@ class OrderAssistanceTests(TestCase):
         MedicalAssistanceTests.setUp(self)
         for action in ("view","create","update"):
             RolePermission.objects.get_or_create(business_role=self.assignment.business_role,resource="medical_prescriptions",action=action,defaults={"scope":"own","is_allowed":True})
+            import_employee_fixtures()
         self.args.update(field="order_text",appointment_id=self.appointment.pk,expected_patient_revision=self.patient.revision)
     def create_order(self):
         version,_=save_order_draft(actor=self.doctor,business_id=self.business.pk,patient_id=self.patient.pk,encounter_id=self.encounter_record.pk,
@@ -38,6 +40,7 @@ class OrderAssistanceTests(TestCase):
         for changes in ({"actor":self.owner},{"patient_id":999999},{"business_id":999999},{"order_id":999999}):
             with self.assertRaises((PermissionDenied,NotFound)):suggest_format(**(args|changes))
         RolePermission.objects.filter(business_role=self.assignment.business_role,resource="medical_prescriptions",action="update").delete()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):suggest_format(**args)
     def test_missing_revision_stale_order_and_branch_deny_before_provider(self):
         version=self.create_order();args=self.args|{"order_id":version.order_id,"expected_order_revision":2}
@@ -45,6 +48,7 @@ class OrderAssistanceTests(TestCase):
         with self.assertRaises(InvalidTransition):suggest_format(**(self.args|{"expected_patient_revision":999}))
         with self.assertRaises(ValidationError):suggest_format(**(self.args|{"order_id":version.order_id}))
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):suggest_format(**self.args)
         from apps.businesses.models import Business
         from apps.clients.models import Client
@@ -71,5 +75,6 @@ class OrderAssistanceTests(TestCase):
             result=suggest_dictation(**args)
             self.assertEqual(accept_format(**(self.args|{"text":""}),suggestion=result["text"],receipt=result["receipt"])["text"],result["text"])
             self.assignment.revoked_at=timezone.now();self.assignment.save(update_fields=["revoked_at"])
+            import_employee_fixtures()
             with self.assertRaises(PermissionDenied):accept_format(**(self.args|{"text":""}),suggestion=result["text"],receipt=result["receipt"])
         self.assertFalse(MedicalOrderRevision.objects.exists())

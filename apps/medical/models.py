@@ -14,12 +14,15 @@ from .form_057_models import (Form057CatalogRevision, Form057CourseEvent, Form05
 from .procurement_prompt import MedicalProcurementPrompt
 from .document_finalization_models import MedicalDocumentFinalization
 from .signing_models import MedicalSigningSession, MedicalSigningEvent, MedicalPatientSigningInvite
+from .egov_signing_models import MedicalEgovSigningAttempt
 from .issuance_models import (MedicalDocumentGrant, MedicalDocumentGrantItem, MedicalDocumentGrantEvent,
     MedicalDocumentPortalSession, MedicalDocumentPortalAttempt)
 from .assistant_models import AppointmentAssistant
 from .actual_visit_models import MedicalActualVisit
 from .reception_models import ReceptionBookingRequest, ReceptionContactAttempt, ReceptionDuty, ReceptionNotice
 from .document_rule_models import MedicalDocumentKind, MedicalDocumentRuleRevision
+from .record_number_models import DentalRecordReservation
+from .allergy_models import PatientAllergyProbe
 
 
 class PatientProfile(TimeStampedModel):

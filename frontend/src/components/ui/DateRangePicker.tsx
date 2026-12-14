@@ -102,11 +102,15 @@ export function DateRangePicker({ label, value, onChange, today, range = true, i
     setMonth(day.slice(0, 7)); setFocusDay(day);
     requestAnimationFrame(() => grid.current?.querySelector<HTMLButtonElement>(`[data-date="${day}"]`)?.focus());
   }
-  if (!inline) return <div className="min-w-0 space-y-1.5">
+  // The booking date shares its row with two time fields. Size it by the cell, not the viewport.
+  if (!inline) return <div className={cn("min-w-0 space-y-1.5", !range && !longDate && "[.visit-time_&]:@container/booking-date")}>
     <span id={`${id}-label`} className={hideLabel ? "sr-only" : "block text-sm font-medium text-platforma-text"}>{label}</span>
     <Button ref={trigger} disabled={disabled} data-calendar-trigger type="button" variant="secondary" aria-labelledby={`${id}-label ${id}-value`} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
-      className={cn("min-h-11 max-w-full justify-between gap-2 text-left", range ? "w-[272px]" : longDate ? "w-auto" : "w-44")} onClick={() => setOpen(current => !current)}>
-      <span id={`${id}-value`} className="min-w-0 whitespace-normal text-sm">{display}</span><CalendarDays size={17} className="shrink-0 text-platforma-subtle" />
+      className={cn("min-h-11 max-w-full justify-between gap-2 text-left", range ? "w-[272px]" : longDate ? "w-auto"
+        : "w-44 @max-[132px]/booking-date:px-1.5! @max-[132px]/booking-date:gap-1! @max-[132px]/booking-date:flex-wrap")}
+      onClick={() => setOpen(current => !current)}>
+      <span id={`${id}-value`} className="min-w-0 whitespace-normal text-sm @max-[112px]/booking-date:text-[13px]">{display}</span>
+      <CalendarDays size={17} className="shrink-0 text-platforma-subtle @max-[132px]/booking-date:size-3.5" />
     </Button>
     {open && !disabled && <DatePickerPanel id={id} anchor={trigger} label={label} value={value} today={today} range={range} allowClear={allowClear} allowOpenEnded={allowOpenEnded} min={min} max={max} yearRange={yearRange} hideOutsideDays={hideOutsideDays}
       onApply={next => { onChange(next); close(); }} onClose={restore => { setOpen(false); if (restore !== false) trigger.current?.focus(); }} />}

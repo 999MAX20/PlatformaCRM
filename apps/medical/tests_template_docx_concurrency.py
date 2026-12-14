@@ -11,7 +11,8 @@ from apps.core.domain_errors import InvalidTransition
 from apps.core.models import AuditLog
 from . import tests_template_docx as fixtures
 from .document_rule_services import save_document_rules
-from .role_services import revoke_medical_role
+from types import SimpleNamespace
+from apps.businesses.individual_crm_access import change_employee_access
 from .tests_document_rules import default_rule
 from .tests_patient_services import key
 
@@ -69,6 +70,7 @@ class TemplateDocxConcurrencyTests(TransactionTestCase):
         self.during_scan(lambda: self.change_rules(False), PermissionDenied)
 
     def test_role_revocation_can_commit_during_scan_and_denies_export(self):
-        self.during_scan(lambda: revoke_medical_role(actor=self.owner, business_id=self.business.pk,
-            member_id=self.head_member.pk, expected_revision=self.head_assignment.revision,
-            idempotency_key="revoke-during-export", reason="Synthetic export revocation"), PermissionDenied)
+        self.head_member.refresh_from_db()
+        self.during_scan(lambda: change_employee_access(SimpleNamespace(user=self.owner, META={}), self.head_member,
+            expected_updated_at=self.head_member.updated_at,
+            cells=[{"resource": "medical_documents", "action": "export", "scope": "none"}]), PermissionDenied)

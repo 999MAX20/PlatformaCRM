@@ -4,6 +4,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business, RolePermission
 from apps.clients.models import Client
 from apps.core.file_scanning import scan_attachment
@@ -51,9 +52,11 @@ class MedicalFileAPITests(TestCase):
         self.assertIn("pdf", response.data["allowed_extensions"])
         self.assertGreater(response.data["max_bytes"], 0)
         RolePermission.objects.filter(business_role=self.role, resource="medical_files", action="create").update(is_allowed=False)
+        import_employee_fixtures()
         response = self.api.get(url, scope)
         self.assertEqual(response.data["actions"], {"upload": False, "export": True})
         RolePermission.objects.filter(business_role=self.role, resource="medical_files", action="create").update(is_allowed=True)
+        import_employee_fixtures()
         type(self.patient).objects.filter(pk=self.patient.pk).update(identity_status="unverified", verified_at=None,
             verified_by=None, verification_evidence_encrypted="")
         response = self.api.get(url, scope)
@@ -113,18 +116,28 @@ class MedicalFileAPITests(TestCase):
         self.assertEqual(exact.data["description"], "Synthetic description")
         self.assertTrue(MedicalAuditEvent.objects.filter(action="read", file_version_id=created.data["version_id"]).exists())
 
-    def test_owner_revoked_permission_and_foreign_patient_cannot_read_bytes(self):
+    def test_owner_preview_in_visit_only_revoked_export_and_foreign_patient_are_denied(self):
         created = self.upload()
         file_id = created.data["id"]
         self.clean(file_id)
         self.api.force_authenticate(self.owner)
-        self.assertEqual(self.api.get(f"/api/medical/files/{file_id}/preview/", self.scope()).status_code, 403)
+        preview = self.api.get(f"/api/medical/files/{file_id}/preview/", self.scope())
+        self.assertEqual(preview.status_code, 200)
+        self.assertIn("inline", preview["Content-Disposition"])
+        self.assertTrue(b"".join(preview.streaming_content) if preview.streaming else preview.content)
+        self.assertIn(self.api.get(f"/api/medical/files/{file_id}/preview/",
+            self.scope() | {"patient_id": self.patient.pk + 1000}).status_code, (403, 404))
+        download = self.api.get(f"/api/medical/files/{file_id}/download/", self.scope())
+        self.assertEqual(download.status_code, 200)
+        self.assertIn("attachment", download["Content-Disposition"])
+        self.assertTrue(b"".join(download.streaming_content) if download.streaming else download.content)
         self.assertTrue(MedicalAuditEvent.objects.filter(actor=self.owner, business=self.business,
             action="access_denied", result="denied", patient__isnull=True, file_version__isnull=True).exists())
         self.api.force_authenticate(self.doctor)
         self.assertIn(self.api.get(f"/api/medical/files/{file_id}/preview/",
             self.scope() | {"patient_id": self.patient.pk + 1000}).status_code, (403, 404))
         RolePermission.objects.filter(business_role=self.role, resource="medical_files", action="export").update(is_allowed=False)
+        import_employee_fixtures()
         self.assertEqual(self.api.get(f"/api/medical/files/{file_id}/download/", self.scope()).status_code, 403)
         self.api.force_authenticate(None)
         self.assertEqual(self.api.get(f"/api/medical/files/{file_id}/preview/", self.scope()).status_code, 401)

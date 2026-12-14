@@ -7,7 +7,9 @@ import type { ColleagueGrant, ColleagueSection } from "../../../types/identity";
 
 const sections = ["appointments", "payments", "medical_records"] as const;
 
-export function ColleagueGrantFields({ employees, recipient, value, onChange }: {
+export function ColleagueGrantFields({ employees, directorId, recipient, allowCharts, value, onChange }: {
+  directorId: Id;
+  allowCharts: boolean;
   employees: TeamMember[];
   recipient?: Id;
   value: ColleagueGrant[];
@@ -18,7 +20,8 @@ export function ColleagueGrantFields({ employees, recipient, value, onChange }: 
   const hint = useId();
   const selected = new Map(value.map(grant => [String(grant.member_id), grant]));
   const candidates = new Map(employees
-    .filter(employee => String(employee.id) !== String(recipient) && employee.is_active && memberPosition(employee) === "doctor")
+    .filter(employee => String(employee.id) !== String(recipient) && employee.is_active
+      && (memberPosition(employee) === "doctor" || String(employee.user.id) === String(directorId)))
     .map(employee => [String(employee.id), employee.user.full_name || employee.user.email]));
   const people = new Map(candidates);
   for (const id of selected.keys()) {
@@ -35,7 +38,9 @@ export function ColleagueGrantFields({ employees, recipient, value, onChange }: 
 
   return <fieldset aria-describedby={hint} className="min-w-0 space-y-3 rounded-control border border-platforma-border p-3">
     <legend className="px-1 font-semibold">{t("medical.colleagues.grant")}</legend>
-    <p id={hint} className="text-sm text-platforma-subtle">{t("medical.colleagues.grantHelp")}</p>
+    <p id={hint} className="text-sm text-platforma-subtle">{t("medical.colleagues.grantHelp")}
+      {!allowCharts && <> {t("medical.colleagues.chartRequirement")}</>}
+    </p>
     {people.size > 5 && <Input type="search" label={t("medical.colleagues.search")} value={search}
       onChange={event => setSearch(event.target.value)} />}
     {shown.length === 0 && <p className="text-sm text-platforma-subtle">{t("medical.colleagues.noDoctors")}</p>}
@@ -47,7 +52,7 @@ export function ColleagueGrantFields({ employees, recipient, value, onChange }: 
             const checked = Boolean(selected.get(id)?.[section]);
             const label = t(`medical.colleagues.${section}`);
             return <label key={section} className="flex min-h-10 items-center gap-2 text-sm">
-              <input type="checkbox" checked={checked} disabled={!checked && !candidates.has(id)}
+              <input type="checkbox" checked={checked} disabled={!checked && (!candidates.has(id) || (section === "medical_records" && !allowCharts))}
                 aria-label={`${name} — ${label}`} className="platforma-focus-ring h-4 w-4 accent-current text-brand-700"
                 onChange={event => toggle(id, section, event.target.checked)} />
               {label}

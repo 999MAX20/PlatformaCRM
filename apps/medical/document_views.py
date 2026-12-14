@@ -17,8 +17,9 @@ from .document_requirements import read_document_requirements
 from .document_head_review import confirm_document_by_head, read_document_head_review
 from .document_head_gaps import list_head_document_gaps
 from .document_head_queue import list_head_document_queue
-from .document_registry import find_registry_document
+from .document_registry import find_registry_document, list_registry_documents
 from .document_finalization_services import finalize_document, finalization_data
+from .egov_signing import invite_egov_signing, refresh_egov_invite, revoke_egov_invite, send_egov_invite
 from .signing_services import read_document_signing, read_signing_pdf, start_synthetic_signing, advance_synthetic_signing, signing_session_data
 from .document_artifact_services import prepare_document_signing_pdf
 from .file_audit import record_denied_file_access as record_denied_document_access
@@ -33,10 +34,34 @@ class DocumentScopeSerializer(StrictSerializer):
 class DocumentHeadQueueSerializer(StrictSerializer):
     business_id = serializers.IntegerField(min_value=1)
 
+class ReadyDocumentSerializer(DocumentHeadQueueSerializer):
+    client_id = serializers.IntegerField(min_value=1)
+    branch_id = serializers.IntegerField(min_value=1)
+    appointment_id = serializers.IntegerField(min_value=1, required=False)
+    before_id = serializers.IntegerField(min_value=1, required=False)
+
+
 class DocumentRegistrySerializer(DocumentHeadQueueSerializer):
     document_id = serializers.IntegerField(min_value=1, max_value=2**53 - 1)
     version_id = serializers.IntegerField(min_value=1, max_value=2**53 - 1, required=False)
     kind = serializers.ChoiceField(choices=("form_058", "other"), required=False)
+
+
+class DocumentRegistryListSerializer(DocumentHeadQueueSerializer):
+    client_id = serializers.IntegerField(min_value=1, max_value=2**53 - 1, required=False)
+    exclude_appointment_id = serializers.IntegerField(min_value=1, max_value=2**53 - 1, required=False)
+    query = serializers.CharField(max_length=128, required=False, allow_blank=True)
+    kind = serializers.ChoiceField(choices=("form_058", "other"), required=False)
+    state = serializers.ChoiceField(choices=("draft", "ready_for_review", "reviewed", "finalized"), required=False)
+    date_from = serializers.DateField(required=False)
+    date_to = serializers.DateField(required=False)
+    before_id = serializers.IntegerField(min_value=1, max_value=2**53 - 1, required=False)
+    limit = serializers.IntegerField(min_value=1, max_value=40, required=False)
+
+    def validate(self, attrs):
+        if "exclude_appointment_id" in attrs and "client_id" not in attrs:
+            raise serializers.ValidationError({"client_id": "Select a patient."})
+        return attrs
 
 
 class DocumentReadSerializer(DocumentScopeSerializer):
@@ -93,6 +118,14 @@ class DocumentSigningActionSerializer(DocumentRequirementsSerializer):
     action = serializers.ChoiceField(choices=("sign", "cancel"))
 
 
+class EgovInviteSerializer(DocumentRequirementsSerializer):
+    session_id = serializers.UUIDField()
+
+
+class EgovSendInviteSerializer(EgovInviteSerializer):
+    personally_verified = serializers.BooleanField()
+
+
 class DocumentListSerializer(DocumentScopedReadSerializer):
     encounter_id = serializers.IntegerField(min_value=1, required=False)
     source_appointment_id = serializers.IntegerField(min_value=1, required=False)
@@ -144,7 +177,8 @@ class MedicalDocumentViewSet(viewsets.GenericViewSet):
     http_method_names = ["get", "post", "head", "options"]
 
     def get_serializer_class(self):
-        return {"create": DocumentDraftSerializer, "draft": DocumentUpdateSerializer, "correct_document": DocumentCorrectionSerializer,
+        return {"ready_prints": ReadyDocumentSerializer,
+                "create": DocumentDraftSerializer, "draft": DocumentUpdateSerializer, "correct_document": DocumentCorrectionSerializer,
                 "list": DocumentListSerializer, "revisions": DocumentHistorySerializer,
                 "workspace_access": DocumentAccessSerializer, "preview": DocumentPreviewSerializer,
                 "prepare_pdf": DocumentArtifactSerializer, "pdf": DocumentArtifactSerializer,
@@ -154,10 +188,12 @@ class MedicalDocumentViewSet(viewsets.GenericViewSet):
                 "review_state": DocumentExportHistorySerializer,
                 "requirements": DocumentRequirementsSerializer,
                 "head_review": DocumentRequirementsSerializer, "head_queue": DocumentHeadQueueSerializer,
-                "head_gaps": DocumentHeadQueueSerializer, "registry_match": DocumentRegistrySerializer,
+                "head_gaps": DocumentHeadQueueSerializer, "registry_match": DocumentRegistrySerializer, "registry_list": DocumentRegistryListSerializer,
                 "head_confirm": DocumentHeadConfirmSerializer,
                 "signing": DocumentArtifactSerializer, "prepare_signing": DocumentArtifactSerializer,
                 "start_signing": DocumentSigningStartSerializer, "advance_signing": DocumentSigningActionSerializer,
+                "egov_invite": DocumentSigningStartSerializer, "egov_revoke": EgovInviteSerializer,
+                "egov_send": EgovSendInviteSerializer, "egov_refresh": EgovInviteSerializer,
                 "signing_pdf": DocumentSigningStartSerializer, "finalize_document": DocumentFinalizeSerializer,
                 "review_transition": DocumentReviewTransitionSerializer}.get(
                     self.action, DocumentScopedReadSerializer)
@@ -173,6 +209,11 @@ class MedicalDocumentViewSet(viewsets.GenericViewSet):
         serializer.is_valid(raise_exception=True)
         return Response(service(actor=request.user, **identity, **serializer.validated_data))
 
+    @action(detail=False, methods=["get"], url_path="ready-prints")
+    def ready_prints(self, request):
+        from .ready_documents import list_ready_documents
+        return self._read(request, list_ready_documents)
+
     def _command(self, request, document_id=None):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -187,6 +228,12 @@ class MedicalDocumentViewSet(viewsets.GenericViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         return Response(find_registry_document(actor=request.user, **serializer.validated_data))
+
+    @action(detail=False, methods=["post"], url_path="registry-list")
+    def registry_list(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response(list_registry_documents(actor=request.user, **serializer.validated_data))
 
     def create(self, request):
         return self._command(request)
@@ -321,6 +368,33 @@ class MedicalDocumentViewSet(viewsets.GenericViewSet):
     @action(detail=False, methods=["post"], url_path=r"versions/(?P<version_id>[0-9]+)/advance-signing")
     def advance_signing(self, request, version_id=None):
         return self._signing(request, version_id, "advance")
+
+    def _egov(self, request, version_id, service, **command):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            return Response(service(actor=request.user, version_id=int(version_id),
+                                    **serializer.validated_data, **command))
+        except (NotFound, PermissionDenied):
+            record_denied_document_access(actor=request.user, business_id=serializer.validated_data["business_id"])
+            raise
+
+    @action(detail=False, methods=["post"], url_path=r"versions/(?P<version_id>[0-9]+)/egov-invite")
+    def egov_invite(self, request, version_id=None):
+        return self._egov(request, version_id, invite_egov_signing,
+                          idempotency_key=request.headers.get("Idempotency-Key"))
+
+    @action(detail=False, methods=["post"], url_path=r"versions/(?P<version_id>[0-9]+)/egov-revoke")
+    def egov_revoke(self, request, version_id=None):
+        return self._egov(request, version_id, revoke_egov_invite)
+
+    @action(detail=False, methods=["post"], url_path=r"versions/(?P<version_id>[0-9]+)/egov-refresh")
+    def egov_refresh(self, request, version_id=None):
+        return self._egov(request, version_id, refresh_egov_invite)
+
+    @action(detail=False, methods=["post"], url_path=r"versions/(?P<version_id>[0-9]+)/egov-send")
+    def egov_send(self, request, version_id=None):
+        return self._egov(request, version_id, send_egov_invite)
 
     @action(detail=False, methods=["get"], url_path="workspace-access")
     def workspace_access(self, request):

@@ -8,6 +8,8 @@ import { normalizeAppError } from "../../api/appError";
 import { tasksApi } from "../../api/tasks";
 import { taskWorkspaceParams, taskWorkspaceQuery } from "./taskWorkspaceQueries";
 import { usePageHeader } from "../../components/layout/PageHeaderContext";
+import { CrmDataTable } from "../../components/crm/CrmDataTable";
+import { CrmListToolbar, CrmListWorkspace } from "../../components/crm/CrmListWorkspace";
 import { CrmPagination } from "../../components/crm/CrmPagination";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
@@ -94,17 +96,17 @@ function TaskQueue({ business, zone }: { business: Id; zone: string }) {
     { value: "week", label: t("taskWorkspace.nextSevenDays") },
     { value: "none", label: t("taskWorkspace.noDue") },
   ];
-  return <section data-testid="tasks-workspace-ready" className="w-full space-y-4 pt-2">
-    {appointmentId ? <Link className="platforma-focus-ring flex min-h-11 w-fit items-center gap-2 text-brand-700" to={`/app/appointments/${appointmentId}`}>
+  return <CrmListWorkspace title={t("tasks.title")} testId="tasks-workspace-ready"
+    backLink={appointmentId ? <Link className="platforma-focus-ring flex min-h-11 w-fit items-center gap-2 text-brand-700" to={`/app/appointments/${appointmentId}`}>
       {t("crmCard.appointmentNumber", { id: appointmentId })}<ArrowRight size={16} aria-hidden />
-    </Link> : null}
-    <div data-testid="tasks-toolbar" className="grid grid-cols-2 items-center gap-2 lg:flex lg:flex-wrap">
-    <div className="col-span-2 inline-flex w-fit max-w-full flex-wrap gap-1 rounded-control border border-platforma-border bg-surface-muted p-1 lg:shrink-0 lg:p-0.5" role="group" aria-label={t("tasks.title")}>
-      {["my", "all"].map(value => <Button key={value} variant={scope === value ? "primary" : "ghost"} className="min-h-11 lg:min-h-0 lg:h-[34px]"
-        aria-pressed={scope === value} onClick={() => updateFilters({ tab: value, assignee: "" })}>
-        {t(value === "all" ? "taskWorkspace.allAvailable" : "taskWorkspace.my")}
-      </Button>)}
-    </div>
+    </Link> : null}>
+    <CrmListToolbar testId="tasks-toolbar" className="max-lg:grid max-lg:grid-cols-2">
+      <div className="col-span-2 inline-flex w-fit max-w-full flex-wrap gap-1 rounded-control border border-platforma-border bg-surface-muted p-1 lg:shrink-0 lg:p-0.5" role="group" aria-label={t("tasks.title")}>
+        {["my", "all"].map(value => <Button key={value} variant={scope === value ? "primary" : "ghost"} className="min-h-11 lg:min-h-0 lg:h-[34px]"
+          aria-pressed={scope === value} onClick={() => updateFilters({ tab: value, assignee: "" })}>
+          {t(value === "all" ? "taskWorkspace.allAvailable" : "taskWorkspace.my")}
+        </Button>)}
+      </div>
       <div className="col-span-2 min-w-0 lg:w-72 lg:grow lg:max-w-sm">
         <Input className="lg:h-10 lg:min-h-10" leftIcon={<Search size={16} />} aria-label={t("taskWorkspace.search")} placeholder={t("taskWorkspace.search")} value={search} onChange={e => update("search", e.target.value)} />
       </div>
@@ -124,10 +126,13 @@ function TaskQueue({ business, zone }: { business: Id; zone: string }) {
           ]} />
       </div> : null}
       {hasFilters ? <Button className="col-span-2 min-h-11 justify-self-start" variant="ghost" onClick={reset}>{t("taskWorkspace.reset")}</Button> : null}
-    </div>
+    </CrmListToolbar>
     {assignees.error ? <ErrorState error={assignees.error} onReadRetry={() => assignees.refetch({ cancelRefetch: false })} retrying={assignees.isFetching} /> : null}
     {context.error ? <ErrorState message={context.error} /> : null}
-    <div className="overflow-hidden rounded-card border border-platforma-border bg-surface-card" aria-busy={list.isFetching}>
+    <CrmDataTable testId="tasks-results" busy={list.isFetching} footer={!!list.data?.count && <CrmPagination compact shown={tasks.length} total={list.data.count}
+      page={listParams.page || 1} pageSize={listParams.page_size || 20}
+      onPageChange={page => update("page", String(page))} onPageSizeChange={size => update("page_size", String(size))}
+      previousLabel={t("pagination.previous")} nextLabel={t("pagination.next")} />}>
       {list.isPending ? <div className="p-6"><LoadingState /></div> : list.error && !list.data ? <ErrorState error={list.error}
         onReadRetry={() => list.refetch({ cancelRefetch: false })} retrying={list.isFetching} /> : !tasks.length ? <div className="p-6">
         <EmptyState title={t(hasFilters ? "taskWorkspace.noResults" : "taskWorkspace.empty")} />
@@ -140,7 +145,7 @@ function TaskQueue({ business, zone }: { business: Id; zone: string }) {
             {tasks.map(task => {
               const relation = task.relations?.find(link => link.type === "client") || task.relations?.find(link => link.type === "appointment");
               const overdue = taskGroup(task, zone) === "overdue";
-              return <tr key={task.id} className={`grid grid-cols-2 items-start gap-x-3 gap-y-2 border-t border-platforma-border px-4 py-3 sm:table-row sm:align-middle ${selected === task.id ? "bg-brand-50" : "hover:bg-surface-hover"}`}>
+              return <tr key={task.id} className={`grid grid-cols-2 items-start gap-x-3 gap-y-1 border-t border-platforma-border px-4 py-2 sm:table-row sm:align-middle ${selected === task.id ? "bg-brand-50" : "hover:bg-surface-hover"}`}>
                 <td className="col-span-2 min-w-0 sm:w-1/2 sm:px-4 sm:py-2">
                   <button type="button" data-testid="task-row" data-focus-return-id={`task-row-${task.id}`} aria-haspopup="dialog"
                     onClick={() => update("task", String(task.id))} className="platforma-focus-ring inline-flex min-h-11 max-w-full items-center rounded-control break-words text-left font-semibold hover:text-brand-700 sm:min-h-7">
@@ -161,11 +166,7 @@ function TaskQueue({ business, zone }: { business: Id; zone: string }) {
           </tbody>
         </table>
       </>}
-    </div>
-    {!!list.data?.count && <CrmPagination compact shown={tasks.length} total={list.data.count}
-      page={listParams.page || 1} pageSize={listParams.page_size || 20}
-      onPageChange={page => update("page", String(page))} onPageSizeChange={size => update("page_size", String(size))}
-      previousLabel={t("pagination.previous")} nextLabel={t("pagination.next")} />}
+    </CrmDataTable>
     {selected ? <TaskInspector key={`${business}:${selected}`} id={selected} business={business} zone={zone} returnTo={`/app/tasks?${params}`}
       suspendGuard={creating} onBusyChange={setInspectorBusy} onClose={close} /> : null}
     {creating ? <TaskEditor business={business} zone={zone} initialClient={initialClient} initialAppointment={appointmentId}
@@ -176,5 +177,5 @@ function TaskQueue({ business, zone }: { business: Id; zone: string }) {
         setParams(current => { const next = new URLSearchParams(current); next.delete("focus"); next.set("task", String(task.id)); return next; }, { replace: true });
         void Promise.all(["tasks", "task-summary", "task-workload"].map(key => queryClient.invalidateQueries({ queryKey: [key] })));
       }} /> : null}
-  </section>;
+  </CrmListWorkspace>;
 }

@@ -173,6 +173,16 @@ def plan_command(*, business, user, entity, message, entity_id=None, conversatio
         original = source_message if source_message is not None else message
         grounding = pending_task_request(original, conversation_memory)
         clients, client_requested = task_clients(choices.get("client", []), original, source_context.get("current_entity"))
+        previous = (conversation_memory or {}).get("pending", {})
+        from apps.ai_core.task_plan_grounding import correction_fields
+        frozen = previous.get("task_values") if (
+            source_context.get("schedule_parent") == previous.get("turn_id")
+            and correction_fields(original.splitlines()[-1]) and "\n" in original
+            and (previous.get("formy_action_draft") or {}).get("card") == source_context.get("current_entity")
+        ) else None
+        if frozen and frozen.get("client"):
+            clients = [item for item in choices["client"] if item["id"] == frozen["client"]]
+            client_requested = True
         if not client_requested and grounding != original:
             clients, client_requested = task_clients(choices.get("client", []), grounding, None)
         choices["client"] = clients
@@ -187,6 +197,19 @@ def plan_command(*, business, user, entity, message, entity_id=None, conversatio
     if voice_task:
         context["task_grounding"] = {"client_link_requested": client_requested, "explicit_calendar_year": task_year,
             "rule": "Omit client unless explicitly requested and present in references.client. Preserve the explicit calendar year in task dates; do not substitute local_now.year."}
+    voice = (source_context or {}).get("origin") == "voice"
+    if voice:
+        if target:
+            context["selected_record"] = {k: v for k, v in context["selected_record"].items()
+                                          if k in {"id", "status", "start_at", "due_at"}}
+        requested = (source_message or message).casefold()
+        context["references"] = {
+            key: [row for row in rows if (key == "client" and voice_task and client_requested)
+                  or ((label := row.get("label") or row.get("name")) and label.casefold() in requested)]
+            for key, rows in choices.items() if key != "user_id"
+        }
+    if voice_task and previous.get("title_prompt"):
+        context["title_prompt"] = previous["title_prompt"]
     if expected_tool is not None:
         context["available_tools"] = [tool for tool in context["available_tools"] if tool == expected_tool]
     if source_message is not None:
@@ -200,7 +223,7 @@ def plan_command(*, business, user, entity, message, entity_id=None, conversatio
         "choices": list(getattr(fields[name], "choices", {}))} for name in spec.fields}
     result, request_log = run_ai_request(business=business, user=user, prompt_type="crm_action_plan",
         user_input=message,
-        input_json={"command_context": context, **({"conversation_memory": conversation_memory} if conversation_memory else {})},
+        input_json={"command_context": context, **({"conversation_memory": conversation_memory} if conversation_memory and not voice else {})},
         **({"response_language": language} if voice_appointment else {}),
         response_contract=plan_response_contract(entity, target, context["available_tools"], voice_appointment=voice_appointment))
     if result.is_mock:
@@ -256,6 +279,12 @@ def plan_command(*, business, user, entity, message, entity_id=None, conversatio
             preserve_task_title_prefix(values, (source_message if source_message is not None else message).strip(), conversation_memory)
             if voice_task:
                 from apps.ai_core.task_plan_grounding import preserve_task_year
+                if frozen:
+                    changed = correction_fields(original.splitlines()[-1])
+                    if changed:
+                        if not changed.issubset(values):
+                            return clarification(request_log=request_log, language=language, fields=changed)
+                        values = {**frozen, **{k: values[k] for k in changed}}
                 if not client_requested:
                     values.pop("client", None)
                 preserve_task_year(values, task_year, business)

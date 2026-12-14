@@ -13,7 +13,7 @@ class TreatmentMedicalBasis:
     participation_id: int
     patient_id: int
     branch_id: int
-    assignment_id: int
+    member_id: int
 
 
 def active_treatment_participations(*, actor, business):
@@ -39,4 +39,4 @@ def assert_treatment_medical_basis(*, actor, business, patient_id, participation
     context = assert_medical_branch_permission(actor, business, resource, action, branch=participation.branch)
     if context.kind not in (MedicalRoleAssignment.Kinds.DOCTOR, MedicalRoleAssignment.Kinds.HEAD):
         raise PermissionDenied()
-    return TreatmentMedicalBasis(participation.pk, patient_id, participation.branch_id, context.assignment_id)
+    return TreatmentMedicalBasis(participation.pk, patient_id, participation.branch_id, context.member_id)

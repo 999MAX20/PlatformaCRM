@@ -46,6 +46,8 @@ SEX_COPIES = {"женский": "female", "әйел": "female", "female": "femal
 def validate_booking_contact_fields(value):
     if not isinstance(value, list) or any(type(field) is not str or field not in FIELDS for field in value):
         raise ValidationError({"booking_contact_fields": "Select supported contact fields."})
+    if len(set(value)) != len(value):
+        raise ValidationError({"booking_contact_fields": "Select each contact field once."})
     if value and "full_name" not in value:
         raise ValidationError({"booking_contact_fields": "New clients need a first and last name."})
     return [field for field in FIELDS if field in value]
@@ -128,11 +130,17 @@ def parse_intake(conversation, text):
     if len(lines) != len(fields):
         return None
     data = dict(zip(fields, lines))
-    names = data["full_name"].split()
-    if not 2 <= len(names) <= 3 or any(len(name) > 80 or any(
-            not (char.isalpha() or char in "-'’") for char in name) or not any(char.isalpha() for char in name) for name in names):
+    from apps.conversations.booking_reply import contact_name
+    data["full_name"] = contact_name(data["full_name"])
+    if not data["full_name"]:
         return None
-    data["full_name"] = " ".join(names)
+    # A catalogue choice can look like a title-cased name. Compare locally
+    # so contact input is never used as a lookup parameter in SQL logs.
+    from apps.services.models import Service
+    services = Service.objects.filter(business_id=conversation.business_id, is_active=True, is_archived=False)
+    candidate = data["full_name"].casefold()
+    if any(" ".join(name.split()).casefold() == candidate for name in services.values_list("name", flat=True)):
+        return None
     data["phone"] = (sender_phone(conversation) or _phone(data.get("phone"))) if "phone" in intake_fields(conversation) else ""
     if "phone" in fields and not data["phone"]:
         return None

@@ -6,7 +6,8 @@ from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 from rest_framework.throttling import ScopedRateThrottle
 
-from apps.businesses.models import Business, BusinessCapability, BusinessRole, RolePermission
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
+from apps.businesses.models import Business, BusinessCapability
 from apps.branches.models import Branch
 from .models import MedicalAuditEvent
 from . import tests_patient_search as search_fixtures
@@ -47,6 +48,7 @@ class PatientSearchAPITests(TestCase):
     def test_entry_access_returns_only_intersection_of_active_crm_and_medical_branches(self):
         extra = Branch.objects.create(business=self.business, name="Synthetic excluded")
         self.assignment.branches.add(extra)
+        import_employee_fixtures()
         url = "/api/medical/patients/search-access/"
         scope = {"business_id": self.business.pk}
         response = self.api.get(url, scope)
@@ -58,16 +60,16 @@ class PatientSearchAPITests(TestCase):
         extra.save(update_fields=["is_active"])
         self.assertEqual(self.api.get(url, scope).data["branches"], response.data["branches"])
         self.assignment.branches.clear()
+        import_employee_fixtures()
         self.assertEqual(self.api.get(url, scope).data["branches"], [])
-        self.api.force_authenticate(self.owner)
+        self.api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(self.api.get(url, scope).status_code, 403)
         self.assertEqual(self.api.get(url, scope | {"query": "unexpected"}).status_code, 400)
 
     def test_crm_hidden_and_missing_iin_have_same_empty_projection(self):
-        role = BusinessRole.objects.create(business=self.business, name="Synthetic denied CRM")
-        RolePermission.objects.create(business_role=role, resource="clients", action="view", is_allowed=False)
-        self.member.business_role = role
-        self.member.save(update_fields=["business_role"])
+        self.member.refresh_from_db(fields=["crm_access"])
+        self.member.crm_access.pop("clients", None)
+        self.member.save(update_fields=["crm_access"])
         hidden = self.lookup()
         missing = self.lookup(query="999999999999")
         self.assertEqual((hidden.status_code, missing.status_code), (200, 200))
@@ -75,13 +77,13 @@ class PatientSearchAPITests(TestCase):
         self.assertEqual(hidden.data, missing.data)
         self.assertFalse(MedicalAuditEvent.objects.filter(patient=self.patient, action="read").exists())
 
-    def test_owner_and_disabled_module_denials_are_audited_without_patient_identity(self):
-        self.api.force_authenticate(self.owner)
+    def test_ungranted_employee_and_disabled_module_denials_are_audited_without_patient_identity(self):
+        self.api.force_authenticate(ungranted_employee(self.business))
         denied = self.lookup()
         self.assertEqual(denied.status_code, 403)
         self.private(denied)
         event = MedicalAuditEvent.objects.get(action="access_denied")
-        self.assertEqual(event.actor_id, self.owner.pk)
+        self.assertEqual(event.actor_id, ungranted_employee(self.business).pk)
         self.assertIsNone(event.patient_id)
         self.api.force_authenticate(self.reception)
         BusinessCapability.objects.filter(business=self.business, module_key="medical_records").update(is_enabled=False)

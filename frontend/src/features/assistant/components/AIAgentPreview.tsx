@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { LoaderCircle, RotateCcw, SendHorizontal } from "lucide-react";
@@ -14,7 +14,7 @@ import { useAuth } from "../../auth/AuthProvider";
 import { useDentalWorkspace } from "../../medical/PatientWorkspaceScope";
 import { checkPreviewStep, previewScenarios, previewSteps, type PreviewScenario, type StepResult } from "../previewScenarios";
 
-type ScenarioRun = { kind: PreviewScenario; prompt: string; results: StepResult[]; previous?: StepResult[]; selectedTime?: string };
+type ScenarioRun = { kind: PreviewScenario; prompt: string; results: StepResult[]; version: string; previousVersion?: string; previous?: StepResult[]; selectedTime?: string };
 type PreviewInput = { request: string; token?: string; isIntake?: boolean; selectedTime?: string; requestedName?: boolean };
 
 export function AIAgentPreview({ botId, version, businessId, blocked, canTest, fillHeight = false }: {
@@ -28,13 +28,13 @@ export function AIAgentPreview({ botId, version, businessId, blocked, canTest, f
   const [text, setText] = useState("");
   const [turns, setTurns] = useState<Array<{ request: string; result: AgentPreviewResponse; isIntake: boolean }>>([]);
   const [run, setRun] = useState<ScenarioRun>();
-  const lastRuns = useRef<Partial<Record<PreviewScenario, { prompt: string; results: StepResult[] }>>>({});
+  const lastRuns = useRef<Partial<Record<PreviewScenario, ScenarioRun>>>({});
   const examples = useQuery({ queryKey: ["agent-management-sources", businessId, botId],
     queryFn: () => botAiApi.managementSources(botId), enabled: canTest && !blocked && canOpenServices, select: data => data.example_services });
   const messages: AgentPreviewMessage[] = turns.flatMap(turn => [
     ...(!turn.isIntake ? [{ direction: "inbound" as const, text: turn.request }] : []),
     ...(turn.result.automatic_reply_enabled && turn.result.reply
-      ? [{ direction: "outbound" as const, text: turn.result.reply.slice(0, 2000) }] : []),
+      ? [{ direction: "outbound" as const, text: turn.result.reply }] : []),
   ]);
   const previousResult = turns.at(-1)?.result;
   const sessionToken = previousResult?.session_token;
@@ -57,7 +57,8 @@ export function AIAgentPreview({ botId, version, businessId, blocked, canTest, f
       const slot = selectedTime ?? run.selectedTime ?? result.booking_selected_at;
       const checked = checkPreviewStep(step, result, slot, requestedName);
       if (!checked) return;
-      const next = { ...run, prompt: run.results.length === 0 ? request : run.prompt, results: [...run.results, checked], selectedTime: slot };
+      const comparable = run.results.length > 0 || request === run.prompt;
+      const next = { ...run, previous: comparable ? run.previous : undefined, previousVersion: comparable ? run.previousVersion : undefined, prompt: run.results.length === 0 ? request : run.prompt, results: [...run.results, checked], selectedTime: slot };
       if (!checked.passed || next.results.length === previewSteps[run.kind].length) lastRuns.current[run.kind] = next;
       setRun(next);
     },
@@ -65,13 +66,20 @@ export function AIAgentPreview({ botId, version, businessId, blocked, canTest, f
   const sendPreview = (input: PreviewInput) => preview.mutate({ ...input, version });
   const disabled = blocked || !canTest || preview.isPending || handedOff;
   const intakeToken = bookingResult?.booking_intake_token;
+  const resetRef = useRef<HTMLButtonElement>(null);
+  const tooLong = Array.from(text.trim()).length > 8000;
+  useLayoutEffect(() => {
+    if (handedOff && (document.activeElement === document.body || inputRef.current?.closest("section")?.contains(document.activeElement))) {
+      resetRef.current?.focus({ preventScroll: true });
+    }
+  }, [handedOff]);
   const unavailable = !canTest ? t("aiSetup.previewForbidden") : blocked ? t("aiSetup.saveBeforeTest") : "";
   const chooseScenario = (kind: PreviewScenario) => {
     const previous = lastRuns.current[kind];
     const example = kind === "handoff" ? undefined : examples.data?.[kind];
     const prompt = previous?.prompt || (example ? t(`aiAgents.preview.scenario.prompt.${kind}`, { service: example }) : t(`aiSetup.example.${kind}`));
     setTurns([]);
-    setRun({ kind, prompt, results: [], previous: previous?.results });
+    setRun({ kind, prompt, version, results: [], previous: previous?.results, previousVersion: previous?.version });
     setText(prompt);
     preview.reset();
     inputRef.current?.focus();
@@ -94,17 +102,27 @@ export function AIAgentPreview({ botId, version, businessId, blocked, canTest, f
               passed: run.results.filter(step => step.passed).length, total: previewSteps[run.kind].length,
             })}</span>
           </summary>
+          <p className="mt-1 text-xs text-platforma-subtle">{t("aiAgents.comparison.version", { version: run.version })}</p>
+          {run.previousVersion && <p className="text-xs text-platforma-subtle">{t("aiAgents.comparison.previous", { version: run.previousVersion })}</p>}
+          <p className="text-xs text-platforma-subtle">{t("aiAgents.comparison.lifetime")}</p>
           <ol className="mt-2 space-y-2">
             {previewSteps[run.kind].map((step, index) => {
               const result = run.results[index];
               const previous = run.previous?.[index];
-              const changed = previous && result && (previous.passed !== result.passed || previous.outcome !== result.outcome || previous.detail !== result.detail);
+              const changed = previous && result && (previous.passed !== result.passed || previous.outcome !== result.outcome || previous.detail !== result.detail || previous.decision !== result.decision || previous.facts !== result.facts || previous.actions !== result.actions);
               return <li key={step}>
                 <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
                   <p className="font-medium">{t(`aiAgents.preview.scenario.step.${step}`)}</p>
                   <p className="text-xs text-platforma-subtle">{t(`aiAgents.preview.scenario.${result ? result.passed ? "passed" : "failed" : "pending"}`)}
                     {previous && ` · ${t("aiAgents.preview.scenario.previous", { status: t(`aiAgents.preview.scenario.${previous.passed ? "passed" : "failed"}`) })}`}</p>
                 </div>
+                {result?.facts && <p className="text-xs text-platforma-subtle">{t("aiAgents.comparison.facts", { facts: result.facts })}</p>}
+                {previous && result && <p className="text-xs text-platforma-subtle">{t(
+                  previous.actions !== result.actions ? "aiAgents.comparison.action"
+                    : previous.facts !== result.facts ? "aiAgents.comparison.data"
+                    : previous.decision !== result.decision || previous.outcome !== result.outcome ? "aiAgents.comparison.decision"
+                    : changed ? "aiAgents.comparison.wording" : "aiAgents.comparison.same"
+                )}</p>}
                 {changed && <p className="whitespace-pre-wrap break-words text-xs text-platforma-subtle">{t("aiAgents.preview.scenario.changed", { result: previous.detail || t(`aiAgents.previewOutcome.${previous.outcome}`) })}</p>}
               </li>;
             })}
@@ -114,7 +132,8 @@ export function AIAgentPreview({ botId, version, businessId, blocked, canTest, f
         className={`space-y-3 overflow-y-auto overscroll-contain ${fillHeight ? "min-h-0 flex-1" : "max-h-80"}`}>
         {turns.map(({ request, result }, index) => {
           const offer = result.booking_offer;
-          const price = result.price_source;
+          const facts = (result.sources || []).filter(item => item.fact === "price");
+          const prices = facts.length ? facts : result.price_source ? [{ ...result.price_source, branch_id: undefined }] : [];
           const reply = offer ? offer.intro : result.reply || result.summary;
           return <div key={index} className="space-y-3">
             <div className="border-b border-platforma-border pb-2">
@@ -128,9 +147,9 @@ export function AIAgentPreview({ botId, version, businessId, blocked, canTest, f
                 <p className="text-xs text-platforma-subtle">{t("aiAgents.preview.customerNotice")}</p>
                 <p className="whitespace-pre-wrap break-words">{result.customer_notice}</p>
               </div>}
-              {price && <p className="mt-2 text-xs text-platforma-subtle">{canOpenServices ?
-                <Link to="/app/business/services" className="platforma-focus-ring inline-flex min-h-9 items-center text-brand-800 underline">{t("aiAgents.preview.priceSource", { service: price.label })}</Link>
-                : t("aiAgents.preview.priceSource", { service: price.label })}</p>}
+              {prices.map(price => <p key={`${price.id}-${price.branch_id}`} className="mt-2 text-xs text-platforma-subtle">{canOpenServices ?
+                <Link to={`/app/business/services?service=${price.id}${price.branch_id ? `&branch=${price.branch_id}` : ""}`} className="platforma-focus-ring inline-flex min-h-9 items-center text-brand-800 underline">{t("aiAgents.preview.priceSource", { service: price.label })}</Link>
+                : t("aiAgents.preview.priceSource", { service: price.label })}</p>)}
               {offer && <div className="mt-2 space-y-2">
                 <ul className="space-y-1">
                   {offer.options.map((label, optionIndex) => <li key={label}>
@@ -150,7 +169,7 @@ export function AIAgentPreview({ botId, version, businessId, blocked, canTest, f
       </div>
       <form className="grid min-w-0 w-full shrink-0 gap-2" onSubmit={event => {
         event.preventDefault();
-        if (!disabled && text.trim()) {
+        if (!disabled && !tooLong && text.trim()) {
           const offer = bookingResult?.booking_offer;
           const numericChoice = /^[1-9]\d*$/.test(text.trim()) ? offer?.options[Number(text.trim()) - 1] : undefined;
           sendPreview({ request: text.trim(), token: intakeToken ?? offer?.token, isIntake: Boolean(intakeToken),
@@ -169,17 +188,18 @@ export function AIAgentPreview({ botId, version, businessId, blocked, canTest, f
         {unavailable && <p className="text-xs text-platforma-subtle" role="status">{unavailable}</p>}
         {handedOff && <p className="text-xs text-platforma-subtle" role="status">{t("aiAgents.preview.handoffPaused")}</p>}
         {preview.error && <p className="text-xs text-platforma-danger" role="alert">{getApiErrorMessage(preview.error)}</p>}
+        {(tooLong || text.length >= 1900) && <p role="status" className="text-xs text-platforma-subtle">{t("aiAgents.preview.limit")}</p>}
         <div className="flex min-w-0 items-end gap-2">
           <div className="min-w-0 flex-1">
             <Textarea ref={inputRef} className="block !min-h-11 max-h-40 py-2" rows={1} label={t("aiAgents.previewMessage")}
-              value={text} maxLength={2000} disabled={disabled} onChange={event => setText(event.target.value)} />
+              value={text} readOnly={preview.isPending} aria-invalid={tooLong} disabled={blocked || !canTest || handedOff} onChange={event => setText(event.target.value)} />
           </div>
-          <Button type="submit" className="min-h-11 shrink-0 px-2 sm:px-3" disabled={disabled || !text.trim()} aria-busy={preview.isPending || undefined}
+          <Button type="submit" className="min-h-11 shrink-0 px-2 sm:px-3" disabled={disabled || tooLong || !text.trim()} aria-busy={preview.isPending || undefined}
             aria-label={t("aiSetup.testReply")} title={t("aiSetup.testReply")}>
             {preview.isPending ? <LoaderCircle size={18} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <SendHorizontal size={18} aria-hidden="true" />}
             <span className="hidden sm:inline">{t("aiAgents.preview.check")}</span>
           </Button>
-          {turns.length > 0 && <Button type="button" className="h-[44px] min-h-[44px] w-[44px] shrink-0 p-0" variant="secondary" disabled={preview.isPending}
+          {turns.length > 0 && <Button ref={resetRef} type="button" className="h-[44px] min-h-[44px] w-[44px] shrink-0 p-0" variant="secondary" disabled={preview.isPending}
             aria-label={t("aiSetup.resetTest")} title={t("aiSetup.resetTest")}
             onClick={() => { setTurns([]); setRun(undefined); setText(""); preview.reset(); inputRef.current?.focus(); }}><RotateCcw size={16} aria-hidden="true" /></Button>}
         </div>

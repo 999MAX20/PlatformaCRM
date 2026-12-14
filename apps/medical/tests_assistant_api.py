@@ -2,6 +2,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import BusinessMember, BusinessRole, RolePermission
 from .common_template_services import save_common_template_draft, submit_common_template
 from .models import MedicalAuditEvent, MedicalRoleAssignment
@@ -40,9 +41,11 @@ class AssistantAPITests(TestCase):
         member = BusinessMember.objects.create(business=self.business, user=head, role="specialist")
         role = BusinessRole.objects.create(business=self.business, name="API reviewer")
         MedicalRoleAssignment.objects.create(member=member, business_role=role, kind="head", granted_by=self.owner)
+        import_employee_fixtures()
         for action in ("view", "create", "update", "approve"):
             RolePermission.objects.create(business_role=role, resource="medical_documents", action=action,
                                           scope="business", is_allowed=True)
+            import_employee_fixtures()
         version, _ = save_common_template_draft(actor=head, business_id=self.business.pk,
             title="API assistant source", text="Synthetic {{record.number}}", idempotency_key="api-source")
         submit_common_template(actor=head, business_id=self.business.pk, version_id=version.pk, idempotency_key="api-submit")

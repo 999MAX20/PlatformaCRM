@@ -1,10 +1,11 @@
+import { FinanceScreen, Records } from "../analytics/finance/FinancePanels";
+import { Upload, FileCheck2 } from "lucide-react";
 import { useMutation } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router";
 import { saveCsv } from "../../api/analyticsExports";
 import { financeMigration, migrationIssues, type FinanceHistoryCheck, type HistoryComparison } from "../../api/financeMigration";
 import { CrmPagination } from "../../components/crm/CrmPagination";
-import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
 import { Surface } from "../../components/ui/Card";
 import { ErrorState, ForbiddenState, LoadingState } from "../../components/ui/StateViews";
@@ -19,8 +20,6 @@ import { exactFinanceAmounts } from "../analytics/financeAmounts";
 const maxBytes = 512 * 1024;
 const template = "source_id,kind,source_date,currency,branch_id,account_key,amount\n";
 const controlsTemplate = "branch_id,account_key,rows,received,refunded\n";
-const linkStyle = "platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4";
-const fileInputStyle = "platforma-focus-ring min-h-11 w-full min-w-0 rounded-control border border-platforma-border p-2";
 
 type CsvInput = { file: File; error?: "format" | "size" };
 
@@ -51,7 +50,6 @@ export default function FinanceMigrationPage() {
 
 function MigrationWorkspace({ business }: { business: Id }) {
   const { t } = useI18n();
-  const { setPageHeader } = usePageHeader();
   const [source, setSource] = useState<CsvInput>();
   const [controls, setControls] = useState<CsvInput>();
   const controlsInput = useRef<HTMLInputElement>(null);
@@ -83,28 +81,31 @@ function MigrationWorkspace({ business }: { business: Id }) {
     check.reset();
     download.reset();
   };
-  useEffect(() => {
-    setPageHeader({ title: t("financeMigration.title") });
-    return () => setPageHeader(null);
-  }, [setPageHeader, t]);
-  return <section className="min-w-0 space-y-4">
-    <h1 className="text-xl font-semibold lg:sr-only">{t("financeMigration.title")}</h1>
-    <Link to="/app/finance" className={linkStyle}>{t("financeOverview.title")}</Link>
-    <Surface as="section" padding="md" className="space-y-3">
-      <p className="text-sm text-platforma-subtle">{t("financeMigration.scope")}</p>
-      <p className="text-sm">{t("financeMigration.templateHelp")}</p>
+  return <FinanceScreen title={t("financeMigration.title")} busy={busy} actions={<>
       <Button variant="secondary" onClick={() => saveCsv(new Blob([template], { type: "text/csv;charset=utf-8" }), "finance-history-template.csv")}>
         {t("financeMigration.template")}
       </Button>
-      <form className="space-y-3" onSubmit={event => {
+            <Button type="button" variant="secondary" onClick={() => saveCsv(
+              new Blob([controlsTemplate], { type: "text/csv;charset=utf-8" }), "finance-history-controls.csv")}>
+              {t("financeMigration.controlTemplate")}
+            </Button>
+  </>}>
+    <div className="fin-info"><p>{t("financeMigration.scope")}</p>
+      <Link className="fin-ctrl" to="/app/finance">{t("financeOverview.title")}</Link>
+    </div>
+    <div className="fin-pair fin-file-grid">
+    <section className="fin-group fin-stack fin-pad">
+      <h2 className="fin-subtitle">{t("fin.checkFiles")}</h2>
+      <form className="fin-editor space-y-3" onSubmit={event => {
         event.preventDefault();
         if (!ready) return;
         download.reset();
         check.mutate({ main: source.file, control: controls?.file });
       }}>
-        <label className="flex min-w-0 max-w-md flex-col gap-1 text-sm">
+        <label className="fin-file"><Upload size={20} aria-hidden />
           {t("financeMigration.file")}
-          <input className={fileInputStyle}
+          <span className="fin-file-action" aria-hidden>{source?.file.name || t("fin.chooseCsv")}</span>
+          <input className="sr-only"
             type="file" accept=".csv,text/csv" disabled={busy} onChange={event => {
               setSource(prepareFile(event.target.files?.[0]));
               resetResult();
@@ -114,9 +115,10 @@ function MigrationWorkspace({ business }: { business: Id }) {
         <fieldset className="space-y-2">
           <legend className="text-sm font-semibold">{t("financeMigration.controlSection")}</legend>
           <p className="text-sm text-platforma-subtle" id="finance-control-help">{t("financeMigration.controlHelp")}</p>
-          <label className="flex min-w-0 max-w-md flex-col gap-1 text-sm">
+          <label className="fin-file"><Upload size={20} aria-hidden />
             {t("financeMigration.controlFile")}
-            <input ref={controlsInput} className={fileInputStyle} aria-describedby="finance-control-help"
+            <span className="fin-file-action" aria-hidden>{controls?.file.name || t("fin.chooseCsv")}</span>
+            <input ref={controlsInput} className="sr-only" aria-describedby="finance-control-help"
               type="file" accept=".csv,text/csv" disabled={busy} onChange={event => {
                 setControls(prepareFile(event.target.files?.[0]));
                 resetResult();
@@ -124,10 +126,6 @@ function MigrationWorkspace({ business }: { business: Id }) {
           </label>
           {controls?.error && <StatusNotice tone="warning" title={t(`financeMigration.fileError.${controls.error}`)} />}
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="secondary" onClick={() => saveCsv(
-              new Blob([controlsTemplate], { type: "text/csv;charset=utf-8" }), "finance-history-controls.csv")}>
-              {t("financeMigration.controlTemplate")}
-            </Button>
             {controls && <Button type="button" variant="secondary" disabled={busy} onClick={() => {
               if (controlsInput.current) controlsInput.current.value = "";
               setControls(undefined);
@@ -138,17 +136,29 @@ function MigrationWorkspace({ business }: { business: Id }) {
         <Button type="submit" disabled={!ready} isLoading={check.isPending}>{t("financeMigration.check")}</Button>
       </form>
       {check.error && <ErrorState error={check.error} />}
-    </Surface>
-    {check.data && <div className="space-y-3">
-      <div className="flex flex-wrap justify-end">
+    </section>
+    <section className="fin-group fin-pad fin-stack" aria-live="polite">
+      <div className="fin-tools justify-between">
+        <h2 className="fin-subtitle">{t("fin.fileResult")}</h2>
+        {check.data && <>
         <Button variant="secondary" disabled={busy} onClick={() => { if (check.data) download.mutate(check.data); }}>
           {t("financeCashflow.export")}
         </Button>
+        </>}
       </div>
       {download.error && <ErrorState error={download.error} />}
-      <MigrationResults report={check.data.report} key={check.data.report.revision} />
-    </div>}
-  </section>;
+      {check.data ? <>
+        <StatusNotice tone={check.data.report.state === "review_required" ? "warning" : "info"}
+          title={t(`financeMigration.${check.data.report.state}`)}
+          description={t("financeMigration.validCount", { valid: check.data.report.valid_rows, total: check.data.report.rows })} />
+        <p className="break-all text-sm text-platforma-subtle">{t("financeMigration.fingerprint", { value: check.data.report.fingerprint })}</p>
+        {!check.data.report.comparison && <MigrationResults report={check.data.report} key={check.data.report.revision} />}
+      </>
+        : <div className="fin-estimate"><FileCheck2 size={32} aria-hidden /><p className="fin-note">{t("financeMigration.templateHelp")}</p></div>}
+    </section>
+    </div>
+    {check.data?.report.comparison && <MigrationResults report={check.data.report} key={check.data.report.revision} />}
+  </FinanceScreen>;
 }
 
 function MigrationResults({ report }: { report: FinanceHistoryCheck }) {
@@ -163,24 +173,19 @@ function MigrationResults({ report }: { report: FinanceHistoryCheck }) {
   const previous = t("pagination.previous");
   const next = t("pagination.next");
   return <>
-    <StatusNotice tone={report.state === "review_required" ? "warning" : "info"} title={t(`financeMigration.${report.state}`)}
-      description={t("financeMigration.validCount", { valid: report.valid_rows, total: report.rows })} />
-    <p className="break-all text-sm text-platforma-subtle">{t("financeMigration.fingerprint", { value: report.fingerprint })}</p>
     {report.comparison && <ComparisonResults groups={report.comparison} />}
-    {!report.comparison && !!report.controls.length && <Surface as="section" padding="md" className="space-y-3">
-      <h2 className="font-semibold">{t("financeMigration.controls")}</h2>
-      <ul className="divide-y divide-platforma-border">
-        {controls.map(row => <li className="grid min-w-0 gap-1 py-2 sm:grid-cols-4" key={`${row.branch}:${row.account_key}`}>
-          <strong className="break-words text-sm">{t("financeMigration.accountGroup", { branch: row.branch, account: row.account_key })}</strong>
-          <span className="text-sm">{t("financeCashflow.receipts")} {money(row.received)}</span>
-          <span className="text-sm">{t("financeCashflow.refunds")} {money(row.refunded)}</span>
-          <span className="text-sm">{t("financeCashflow.net")} {money(row.net)}</span>
-        </li>)}
-      </ul>
+    {!report.comparison && !!report.controls.length && <section className="fin-group">
+      <div className="fin-bar"><h2>{t("financeMigration.controls")}</h2></div>
+      <Records label={t("financeMigration.controls")} rows={controls} rowKey={row => row.branch + ":" + row.account_key} columns={[
+        { title: t("financeExpenses.account"), cell: row => t("financeMigration.accountGroup", { branch: row.branch, account: row.account_key }) },
+        { title: t("financeCashflow.receipts"), numeric: true, cell: row => money(row.received) },
+        { title: t("financeCashflow.refunds"), numeric: true, cell: row => money(row.refunded) },
+        { title: t("financeCashflow.net"), numeric: true, cell: row => money(row.net) },
+      ]} />
       {report.controls.length > 10 && <CrmPagination compact shown={controls.length} total={report.controls.length}
         page={controlPage} pageSize={controlPageSize} onPageChange={setControlPage} onPageSizeChange={setControlPageSize}
         previousLabel={previous} nextLabel={next} />}
-    </Surface>}
+    </section>}
     {!!issues.length && <Surface as="section" padding="md" className="space-y-3">
       <h2 className="font-semibold">{t("financeMigration.issues")}</h2>
       <ul className="flex flex-wrap gap-x-4 gap-y-2">

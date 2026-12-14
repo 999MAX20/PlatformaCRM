@@ -1,6 +1,7 @@
 from django.test import TestCase
 from rest_framework.test import APIClient
 
+from apps.businesses.tests_crm_scopes import grant_fixture_access, sync_fixture_role
 from apps.accounts.models import User
 from apps.businesses.access import ensure_default_roles
 from apps.businesses.models import Business, BusinessMember, BusinessRole
@@ -15,6 +16,7 @@ class QuickReplyTemplateTests(TestCase):
         for action in ("view", "create", "update", "delete"):
             RolePermission.objects.create(business_role=role, resource="conversations", action=action, scope="business")
         RolePermission.objects.create(business_role=role, resource="conversations", action="manage", scope="none", is_allowed=False)
+        sync_fixture_role(role)
         template = QuickReplyTemplate.objects.create(business=self.business, title="Saved", text="Reply")
         self.api.force_authenticate(self.support)
         self.assertEqual(self.api.post("/api/quick-replies/", {"business": self.business.pk, "title": "Forbidden", "text": "Reply"}, format="json").status_code, 403)
@@ -44,12 +46,12 @@ class QuickReplyTemplateTests(TestCase):
             role=BusinessMember.Roles.OWNER,
             business_role=BusinessRole.objects.get(business=self.other_business, preset_key=BusinessMember.Roles.OWNER),
         )
-        BusinessMember.objects.create(
+        grant_fixture_access(BusinessMember.objects.create(
             business=self.business,
             user=self.support,
             role=BusinessMember.Roles.SUPPORT,
             business_role=BusinessRole.objects.get(business=self.business, preset_key=BusinessMember.Roles.SUPPORT),
-        )
+        ))
         self.api.force_authenticate(self.owner)
 
     def test_quick_reply_crud_is_tenant_safe(self):

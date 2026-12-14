@@ -7,6 +7,7 @@ import { medicalPatientsApi, type PatientRegistration, type PatientScope, type P
 import { getApiErrorMessage } from "../../api/client";
 import { Button } from "../../components/ui/Button";
 import { BookingWhatsAppLink } from "../../components/forms/BookingVisitExtras";
+import { isMinorOnVisit } from "../../components/forms/bookingDateRules";
 import { Input } from "../../components/ui/Input";
 import { Textarea } from "../../components/ui/Textarea";
 import { Select } from "../../components/ui/Select";
@@ -22,9 +23,9 @@ export function PatientRegistrationForm({ scope, initialKind, initialQuery, hasM
   guard: { current: RoleDraftState }; onCancel: () => void; onSaved: (clientId: number) => void; onDenied: () => void;
   onDraft?: (value: RoleDraftState) => void;
   calendarDetails?: boolean; canWriteNotes?: boolean;
-  booking?: { child: boolean; control: Ref<BookingRegistrationHandle>; submitAppointment: () => void;
+  booking?: { child: boolean; visitDate?: string; control: Ref<BookingRegistrationHandle>; submitAppointment: () => void;
     source?: string; notesTarget?: HTMLElement | null; checkingScope?: boolean;
-    onPreview?: (preview: { maskedIin?: string; representative?: string; relationship?: string }) => void;
+    onPreview?: (preview: { birth?: string; maskedIin?: string; incompleteIin?: boolean; representative?: string; relationship?: string }) => void;
     onExistingSelected?: (clientId: number) => void;
     onPhone?: (phone: string) => void;
     onBasicField: (field: keyof Pick<Client, "full_name" | "phone" | "email" | "source_detail" | "notes">, value: string) => void };
@@ -55,7 +56,7 @@ export function PatientRegistrationForm({ scope, initialKind, initialQuery, hasM
     lookup.variables.branch_id === scope.branch_id;
   const request = useRef<AbortController | null>(null);
   const retry = useRef<{ fingerprint: string; key: string } | null>(null);
-  const isChild = booking?.child ?? child;
+  const isChild = booking ? booking.child || isMinorOnVisit(values.birth, booking.visitDate) : child;
   const representativePhone = values[`${relationship}_phone`];
   const contactPhone = booking && isChild && useRepresentativePhone ? representativePhone : values.phone;
   const onPhone = booking?.onPhone;
@@ -63,9 +64,10 @@ export function PatientRegistrationForm({ scope, initialKind, initialQuery, hasM
   const onPreview = booking?.onPreview;
   const representative = values[`${relationship}_name`];
   const maskedIin = /^\d{12}$/.test(values.iin) ? `•••• ${values.iin.slice(-4)}` : undefined;
+  const incompleteIin = !!values.iin && !maskedIin;
   useEffect(() => {
-    onPreview?.({ maskedIin, representative: isChild ? representative : undefined, relationship: isChild ? relationship : undefined });
-  }, [isChild, maskedIin, onPreview, relationship, representative]);
+    onPreview?.({ birth: values.birth, maskedIin, incompleteIin, representative: isChild ? representative : undefined, relationship: isChild ? relationship : undefined });
+  }, [values.birth, isChild, maskedIin, incompleteIin, onPreview, relationship, representative]);
   const dirty = confirmed || useRepresentativePhone || JSON.stringify(values) !== JSON.stringify(initial);
   guard.current.dirty = dirty;
   useEffect(() => { onDraft?.({ dirty, pending }); }, [dirty, pending, onDraft]);
@@ -126,7 +128,7 @@ export function PatientRegistrationForm({ scope, initialKind, initialQuery, hasM
   }} data-testid="patient-registration">
     <fieldset disabled={booking?.checkingScope || pending || conflict} className="min-w-0 space-y-3">
       {booking ? <div className="grid min-w-0 grid-cols-2 gap-2">
-        <div className="col-span-2"><Input label={t("medical.fullName")} placeholder={t("medical.booking.draft.nameHint")} value={values.full_name}
+        <div className="col-span-2"><Input data-booking-field="name" label={t("medical.fullName")} placeholder={t("medical.booking.draft.nameHint")} value={values.full_name}
           onChange={event => change("full_name", event.target.value)} required maxLength={255} /></div>
         <div className="col-span-2 flex items-end gap-2"><div className="min-w-0 flex-1">
           <Input label={t("medical.booking.draft.contactPhone")} placeholder="+7 (___) ___-__-__" value={values.phone}
@@ -135,7 +137,7 @@ export function PatientRegistrationForm({ scope, initialKind, initialQuery, hasM
         <Input label={t("medical.birth")} value={values.birth} onChange={event => change("birth", event.target.value)} type="date" calendarPurpose="birth-date" />
         <Select label={t("medical.sex")} value={values.sex} onChange={event => change("sex", event.target.value)}
           options={[{ value: "", label: t("medical.booking.unspecified") }, { value: "female", label: t("medical.booking.female") }, { value: "male", label: t("medical.booking.male") }]} />
-        <Input label={t("medical.iin")} value={values.iin} required={isChild}
+        <Input data-booking-field="iin" label={t("medical.iin")} value={values.iin} required={isChild}
           onChange={event => change("iin", event.target.value)} inputMode="numeric" pattern="[0-9]{12}" maxLength={12} />
         <Input label={t("medical.address")} placeholder={t("medical.booking.draft.ifAvailable")} value={values.address}
           onChange={event => change("address", event.target.value)} maxLength={2000} />

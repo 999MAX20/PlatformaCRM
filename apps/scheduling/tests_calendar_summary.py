@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 
 from django.test import TestCase
 
-from apps.businesses.models import Business, RolePermission
+from apps.businesses.models import Business
 from apps.scheduling.models import Appointment
 from apps.scheduling import tests_record_commands as fixtures
 
@@ -144,9 +144,9 @@ class CalendarSummaryTests(TestCase):
         self.assertEqual(self.summary(**options).data["days"][0]["statuses"], {"created": 1})
 
     def test_role_denial_and_unauthenticated(self):
-        role = self.staff.business_memberships.get(business=self.business).business_role
-        RolePermission.objects.update_or_create(business_role=role, resource="appointments", action="view",
-            defaults={"scope": "business", "is_allowed": False})
+        member = self.staff.business_memberships.get(business=self.business)
+        member.crm_access = {"appointments": {"view": "none"}}
+        member.save(update_fields=["crm_access"])
         self.api.force_authenticate(self.staff)
         self.assertEqual(self.summary().status_code, 403)
         self.api.force_authenticate(None)

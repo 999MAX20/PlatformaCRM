@@ -5,6 +5,7 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business
 from . import tests_document_rule_snapshots as fixtures
 from .audit import MedicalAuditUnavailable
@@ -76,15 +77,16 @@ class DocumentRequirementsTests(TestCase):
         self.assertTrue(self.read(latest)["current"])
         self.assertEqual(self.read(version)["rule_version_id"], self.read(latest)["rule_version_id"])
 
-    def test_owner_foreign_business_and_revocation_cannot_read(self):
+    def test_ungranted_employee_foreign_business_and_revocation_cannot_read(self):
         self.configure([])
         version = self.save()
         other = Business.objects.create(owner=self.owner, name="Foreign requirements", slug="foreign-requirements")
-        for changes in ({"actor": self.owner}, {"business_id": other.pk},
+        for changes in ({"actor": ungranted_employee(self.business)}, {"business_id": other.pk},
                 {"appointment_id": None, "head_branch_id": self.encounter_record.branch_id}):
             with self.assertRaises(PermissionDenied):
                 self.read(version, **changes)
         MedicalRoleAssignment.objects.filter(member__user=self.doctor).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.read(version)
 
@@ -109,8 +111,8 @@ class DocumentRequirementsTests(TestCase):
         self.assertEqual(response["Cache-Control"], "no-store, private")
         self.assertEqual(response.data["fields"], [{"field": "patient.full_name", "present": True}])
         self.assertEqual(api.get(path, scope | {"language": "ru"}).status_code, 400)
-        api.force_authenticate(self.owner)
+        api.force_authenticate(ungranted_employee(self.business))
         denied = api.get(path, scope)
         self.assertEqual(denied.status_code, 403)
         self.assertEqual(denied["Cache-Control"], "no-store, private")
-        self.assertTrue(MedicalAuditEvent.objects.filter(action="access_denied", actor=self.owner).exists())
+        self.assertTrue(MedicalAuditEvent.objects.filter(action="access_denied", actor=ungranted_employee(self.business)).exists())

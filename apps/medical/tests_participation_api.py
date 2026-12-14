@@ -6,6 +6,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from . import tests_participation_closure as fixtures
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from .tests_patient_services import key
 from .models import MedicalAuditEvent, MedicalRoleAssignment, TreatmentParticipation
 
@@ -92,21 +93,24 @@ class ParticipationAPITests(TestCase):
         self.private(self.ending(identifier), 200)
         self.private(self.ending(identifier, reason="Different"), 409)
 
-    def test_anonymous_owner_recipient_and_revoked_head_denied(self):
+    def test_anonymous_ungranted_employee_recipient_and_revoked_head_denied(self):
         identifier = self.active()
-        for actor, status in ((None, 401), (self.owner, 403), (self.recipient, 403)):
+        for actor, status in ((None, 401), (ungranted_employee(self.business), 403), (self.recipient, 403)):
             self.api.force_authenticate(actor)
             self.private(self.ending(identifier), status)
         self.api.force_authenticate(self.doctor)
         self.private(self.ending(identifier), 200)
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         self.private(self.ending(identifier), 403)
 
     def test_branch_and_business_boundaries(self):
         identifier = self.active()
         self.assignment.branches.clear()
+        import_employee_fixtures()
         self.private(self.ending(identifier), 403)
         self.assignment.branches.add(self.first)
+        import_employee_fixtures()
         from apps.businesses.models import Business
         foreign = Business.objects.create(owner=self.owner, name="Other", slug="participation-api-other")
         self.private(self.ending(identifier, business_id=foreign.pk), 403)

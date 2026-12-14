@@ -1,3 +1,5 @@
+import FinanceLayout from "./finance/FinanceWorkspace";
+import { FinanceScreen } from "./finance/FinancePanels";
 import { useSectionQueryFailure } from "../../components/ui/SectionReadFailure";
 import { calendarText } from "../../components/ui/calendarText";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -66,7 +68,10 @@ function AnalyticsWorkspacePage({ business, userId }: { business: Business; user
   const [help, setHelp] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [periodOpen, setPeriodOpen] = useState(false);
-  useEffect(() => { setPageHeader({ title: t("analytics.title") }); return () => setPageHeader(null); }, [setPageHeader, t]);
+  useEffect(() => {
+    setPageHeader({ title: t(active === "finance" ? "financePilot.title" : "analytics.title") });
+    return () => setPageHeader(null);
+  }, [active, setPageHeader, t]);
   useEffect(() => {
     const list = tabList.current;
     const selected = list?.querySelector<HTMLElement>('[aria-current="page"]');
@@ -119,12 +124,12 @@ function AnalyticsWorkspacePage({ business, userId }: { business: Business; user
   const dateLabel = (day: string) => isCalendarDate(day)
     ? new Intl.DateTimeFormat(language, { day: "numeric", month: language === "kk" ? "numeric" : "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`)) : day;
 
-  if (sectionFailure) return sectionFailure;
-  return <CrmListWorkspace title={t("analytics.title")} testId="analytics-workspace">
-    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-platforma-border pb-2">
+  const navigation = (
       <nav ref={tabList} aria-label={t("analyticsWorkspace.sections")} className="relative flex min-w-0 max-w-full gap-1 overflow-x-auto max-sm:w-full">
         {tabs.map(tab => <Button key={tab} variant={active === tab ? "secondary" : "ghost"} aria-current={active === tab ? "page" : undefined} onClick={() => changeTab(tab)} className="min-h-11 shrink-0 whitespace-nowrap px-3">{t(`analyticsWorkspace.${tab}`)}</Button>)}
       </nav>
+  );
+  const toolbar = (
       <div className="min-w-0 max-sm:w-full"><CrmListToolbar testId="analytics-toolbar">
         <Button ref={periodAnchor} data-calendar-trigger type="button" variant="secondary" onClick={openPeriod} className="min-h-11 min-w-0 justify-between gap-2 px-3 max-sm:basis-full" aria-haspopup="dialog" aria-expanded={periodOpen} aria-label={`${t("analyticsWorkspace.period")}: ${dateLabel(start)} — ${dateLabel(end)}`}><span>{calendarText(start)} – {calendarText(end)}</span><CalendarDays size={18} className="shrink-0" aria-hidden="true" /></Button>
         <ActionMenu label={t("analyticsWorkspace.exportMenu")}
@@ -137,7 +142,8 @@ function AnalyticsWorkspacePage({ business, userId }: { business: Business; user
         <Button variant="ghost" size="icon" className="h-11 w-11" aria-label={t("analyticsWorkspace.refresh")} title={t("analyticsWorkspace.refresh")} disabled={metrics.isFetching || !periodValid} onClick={() => void metrics.refetch()}><RefreshCw size={16} aria-hidden="true" /></Button>
         <Button variant="ghost" size="icon" className="h-11 w-11" aria-label={t("analyticsWorkspace.method")} title={t("analyticsWorkspace.method")} onClick={() => setHelp(true)}><HelpCircle size={17} aria-hidden="true" /></Button>
       </CrmListToolbar></div>
-    </div>
+  );
+  const body = <>
     {metrics.data?.comparison && periodValid ? <p className="text-xs text-platforma-subtle sm:text-right" data-testid="analytics-comparison-period">
       {metrics.data.comparison.available ? t("analyticsWorkspace.comparedPeriod", { start: dateLabel(metrics.data.comparison.period.start), end: dateLabel(metrics.data.comparison.period.end) }) : t("analyticsWorkspace.comparisonUnavailable")}
     </p> : null}
@@ -170,5 +176,18 @@ function AnalyticsWorkspacePage({ business, userId }: { business: Business; user
     <Dialog title={t("analyticsWorkspace.method")} open={help} onClose={() => setHelp(false)} size="sm">
       <dl className="space-y-4 text-sm">{["period", "recordCompletion", "noShow", "history", "money", "comparison"].map(key => <div key={key}><dt className="font-bold">{t(`analyticsWorkspace.method.${key}`)}</dt><dd className="mt-1 leading-6 text-platforma-subtle">{t(`analyticsWorkspace.method.${key}Text`)}</dd></div>)}</dl>
     </Dialog>
+  </>;
+  if (active === "finance") return <FinanceLayout page="analytics">
+    <FinanceScreen title={t("fin.analytics")} testId="analytics-workspace" scope={{ start, end }} actions={toolbar}>
+      {navigation}
+      {sectionFailure ?? body}
+    </FinanceScreen>
+  </FinanceLayout>;
+  if (sectionFailure) return sectionFailure;
+  return <CrmListWorkspace title={t("analytics.title")} testId="analytics-workspace">
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-platforma-border pb-2">
+      {navigation}{toolbar}
+    </div>
+    {body}
   </CrmListWorkspace>;
 }

@@ -16,6 +16,9 @@ from .cashflow_exports import xlsx_amount_cell
 
 FIELDS = ("id", "branch", "register", "state", "opened_at", "closed_at", "timezone", "currency", *SHIFT_REPORT_AMOUNTS)
 OPENER_FIELDS = ("opened_by_id", "opened_by")
+ACCOUNTING_FIELDS = ("id", "kind", "amount", "posting_date", "source_date", "branch_id", "register_id", "shift_id",
+                     "payment_id", "original_payment_id", "expense_id")
+ACCOUNTING_CONTEXT = ("business", "currency", "timezone", "revision")
 
 
 def shift_history_export(business, filters, shifts, snapshot, opener, export_format, language):
@@ -144,5 +147,95 @@ def _pdf(business, filters, rows, snapshot, opener, language):
     ]))
     document.build([Paragraph(title, heading), Spacer(1, 2 * mm), Paragraph(context, regular),
                     Paragraph(f'{uncounted}: {snapshot["uncounted"]}', regular), Spacer(1, 4 * mm), table],
+                   onFirstPage=_footer, onLaterPages=_footer)
+    return output.getvalue()
+
+
+def cash_accounting_export(report, export_format, language):
+    if export_format == "pdf":
+        content, mime = _accounting_pdf(report, language), "application/pdf"
+    elif export_format == "xlsx":
+        content, mime = _accounting_xlsx(report), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    else:
+        output = StringIO()
+        writer = csv.writer(output)
+        writer.writerow((*ACCOUNTING_CONTEXT, *ACCOUNTING_FIELDS))
+        context = [safe_csv_cell(report[key]) for key in ACCOUNTING_CONTEXT]
+        for row in report["rows"]:
+            writer.writerow([*context, *(safe_csv_cell(row[key]) for key in ACCOUNTING_FIELDS)])
+        content, mime = "\ufeff" + output.getvalue(), "text/csv; charset=utf-8"
+    return HttpResponse(content, content_type=mime, headers={
+        "Cache-Control": "private, no-store", "Content-Disposition": f'attachment; filename="cash-accounting.{export_format}"',
+    })
+
+
+def _accounting_xlsx(report):
+    from openpyxl import Workbook
+
+    workbook = Workbook(write_only=True)
+    summary = workbook.create_sheet("Summary")
+    summary.append(("Field", "Value"))
+    for key in (*ACCOUNTING_CONTEXT, "count"):
+        summary.append((key, report[key]))
+    for key, value in report["filters"].items():
+        summary.append((key, str(value)))
+    for key, amount in report["totals"].items():
+        summary.append((key, xlsx_amount_cell(summary, amount)))
+    movements = workbook.create_sheet("Movements")
+    movements.freeze_panes = "A2"
+    movements.append(ACCOUNTING_FIELDS)
+    for row in report["rows"]:
+        values = {key: str(value) if isinstance(value, int) else value for key, value in row.items()}
+        values["amount"] = xlsx_amount_cell(movements, row["amount"])
+        movements.append([values[key] for key in ACCOUNTING_FIELDS])
+    output = BytesIO()
+    workbook.save(output)
+    return output.getvalue()
+
+
+ACCOUNTING_PDF_LABELS = {
+    "ru": ("Кассовые операции", "Факт и источник", "Дата проведения", "Филиал / касса / смена", "Сумма"),
+    "kk": ("Касса операциялары", "Факт және дереккөз", "Өткізілген күні", "Филиал / касса / ауысым", "Сома"),
+    "en": ("Cash movements", "Fact and source", "Posting date", "Branch / register / shift", "Amount"),
+}
+
+
+def _accounting_pdf(report, language):
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, TableStyle
+
+    from .cashflow_pdf import BOLD, LABELS, REGULAR, _footer, _line, _money, _register_fonts
+
+    _register_fonts()
+    title, *columns = ACCOUNTING_PDF_LABELS[language]
+    labels = LABELS[language]
+    output = BytesIO()
+    document = SimpleDocTemplate(output, pagesize=landscape(A4), title=title, author="PlatformaCRM")
+    regular = ParagraphStyle("CashAccountingCell", fontName=REGULAR, fontSize=9, leading=13, splitLongWords=True)
+    bold = ParagraphStyle("CashAccountingHeader", parent=regular, fontName=BOLD)
+    heading = ParagraphStyle("CashAccountingTitle", parent=bold, fontSize=17, leading=22)
+    summary_labels = (*labels["summary"][:2], labels["kinds"]["expense"], labels["summary"][2])
+    totals = " · ".join(f'{label} {_money(amount)}' for label, amount in
+                        zip(summary_labels, report["totals"].values(), strict=True))
+    shifts = {shift["id"]: shift["register"] for shift in report["shifts"]}
+    cells = [[Paragraph(label, bold) for label in columns]]
+    for row in report["rows"]:
+        register = shifts[row["shift_id"]]
+        source = f'{labels["kinds"][row["kind"]]} #{row["payment_id"] or row["expense_id"]}'
+        source += f'<br/>{labels["fact"]} #{row["id"]}'
+        day = row["posting_date"]
+        if row["source_date"] != day:
+            day += f'<br/>{labels["source_date"]} {row["source_date"]}'
+        location = f'{_line(register["branch_name"])} #{row["branch_id"]} / {_line(register["name"])} #{row["register_id"]} / #{row["shift_id"]}'
+        cells.append([Paragraph(value, regular) for value in (source, day, location, _money(row["amount"]))])
+    table = LongTable(cells, colWidths=(150, 110, 285, 120), repeatRows=1)
+    table.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E7F2EE")),
+                               ("VALIGN", (0, 0), (-1, -1), "TOP")]))
+    context = _line(f'#{report["business"]} · {report["currency"]} · {report["timezone"]} · {report["revision"]}')
+    filters = " · ".join(f'{key} {value}' for key, value in report["filters"].items())
+    document.build([Paragraph(title, heading), Paragraph(context, regular), Paragraph(_line(filters), regular),
+                    Paragraph(f'{totals} · {labels["summary"][3]} {report["count"]}', bold), Spacer(1, 6), table],
                    onFirstPage=_footer, onLaterPages=_footer)
     return output.getvalue()

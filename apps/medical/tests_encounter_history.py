@@ -5,6 +5,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.clients.models import Client
 from apps.scheduling.models import Appointment
 from . import tests_encounter_content as fixtures
@@ -86,6 +87,7 @@ class EncounterHistoryAPITests(TestCase):
             self.assertEqual(response.status_code, 400, response.data)
         self.assignment.revoked_at = timezone.now()
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         denied = self.read()
         self.assertEqual(denied.status_code, 403, denied.data)
         self.assertEqual(denied["Cache-Control"], "no-store, private")

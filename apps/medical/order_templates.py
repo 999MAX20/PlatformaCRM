@@ -23,7 +23,8 @@ def order_template_source(*, actor, encounter, template_version_id, participatio
     approved = read_approved_template_version(actor=actor, business_id=encounter.business_id,
                                               version_id=template_version_id)
     review = MedicalTemplateReview.objects.get(version_id=template_version_id, state="approved")
-    context = document_source_context(business=encounter.business, encounter=encounter, source=source)
+    context = document_source_context(business=encounter.business, encounter=encounter, source=source,
+                                      actor=actor, template_text=approved["template"]["text"])
     digest = document_source_digest(context=context, business_id=encounter.business_id,
         encounter_id=encounter.pk, template_version_id=template_version_id, actor_id=actor.pk)
     provenance = {"template": approved["template"], "approval": {

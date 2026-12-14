@@ -6,7 +6,7 @@ from django.db.models import Count, Q, Sum
 from apps.payments.journal_report import posted_journal_facts
 
 from .finance_overview import material_cost_metric
-from .manual_finance import ACCRUAL_KINDS, ACCRUAL_REVERSAL
+from .manual_finance import ACCRUAL_KINDS, ACCRUAL_REDUCTIONS
 
 
 UNKNOWN_LINES = ("discounts", "direct_costs", "gross_result", "operating_costs", "operating_result", "tax", "net_result")
@@ -21,7 +21,7 @@ def _line(amount=None, *, count=0, state=None):
 def _report_lines(business, start, end, branch, show_materials):
     accruals = posted_journal_facts(business, start=start, end=end, branch=branch)
     recognized = Q(kind__in=ACCRUAL_KINDS)
-    reversed_charge = Q(kind=ACCRUAL_REVERSAL)
+    reversed_charge = Q(kind__in=ACCRUAL_REDUCTIONS)
     totals = accruals.filter(recognized | reversed_charge).aggregate(
         charges=Sum("amount", filter=recognized), reversals=Sum("amount", filter=reversed_charge),
         charge_count=Count("pk", filter=recognized), reversal_count=Count("pk", filter=reversed_charge),

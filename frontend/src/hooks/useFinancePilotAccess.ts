@@ -13,6 +13,7 @@ export function useFinancePilotAccess(user: CurrentUser | null, business?: Busin
   });
   return {
     reports: access.reports && result.isSuccess && result.data.capabilities.some(item => item.key === "periods" && item.can_open),
-    cash: access.cash,
+    // Do not briefly point a reporting user to the cashier while capabilities load.
+    cash: access.cash && (!access.reports || !result.isPending),
   };
 }

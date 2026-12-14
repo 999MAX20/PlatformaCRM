@@ -5,11 +5,11 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { activityEventsApi } from "../../api/activities";
 import { normalizeAppError } from "../../api/appError";
 import { getApiErrorMessage } from "../../api/client";
-import { CrmWorkspacePage } from "../../components/crm";
+import { CrmDataTable } from "../../components/crm/CrmDataTable";
+import { CrmListWorkspace } from "../../components/crm/CrmListWorkspace";
 import { CrmPagination } from "../../components/crm/CrmPagination";
 import { OperationalWorkspace } from "../../components/crm/OperationalWorkspace";
 import { Button } from "../../components/ui/Button";
-import { Surface } from "../../components/ui/Card";
 import { ErrorState, ForbiddenState } from "../../components/ui/StateViews";
 import { useActiveBusiness } from "../../hooks/useBusiness";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
@@ -125,13 +125,7 @@ export function TimelinePage() {
     return <ForbiddenState />;
   const timeZone = business.timezone || "UTC";
   return (
-    <CrmWorkspacePage
-      edgeToEdge
-      className="-mb-10 pt-2 lg:-mb-2"
-      maxWidthClassName="max-w-none"
-      heightClassName="h-[calc(100dvh-var(--app-header-height)-6.5rem)] min-h-0 lg:h-[calc(100dvh-var(--app-header-height)-1.5rem)]"
-      testId="timeline-workspace"
-    >
+    <CrmListWorkspace title={t("timeline.title")} testId="timeline-workspace">
       <OperationalWorkspace
         inspectorOpen={Boolean(selected)}
         inspectorTitleId={titleId}
@@ -140,7 +134,7 @@ export function TimelinePage() {
         focusInspectorRequestKey={focusRequest}
         onInspectorClose={close}
         main={
-          <div className="flex h-full min-h-0 flex-col gap-4">
+          <div className="flex min-h-0 flex-col gap-3">
             <TimelineToolbar
               businessId={business.id}
               filters={filters}
@@ -155,63 +149,50 @@ export function TimelinePage() {
                 return next;
               })}
             />
-            <Surface padding="none" className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            {query.isError ? (
-              <div className="p-4">
-                <ErrorState
-                  error={query.error} message={getApiErrorMessage(query.error)}
-                  action={
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        variant="secondary"
-                        onClick={() => void query.refetch()}
-                      >
-                        {t("common.retry")}
-                      </Button>
-                      <Button variant="secondary" onClick={reset}>
-                        {t("timeline.reset")}
-                      </Button>
-                    </div>
-                  }
-                />
-              </div>
-            ) : (
-              <>
-                <div
-                  className="min-h-0 flex-1"
-                  aria-busy={busy || query.isFetching}
-                >
-                  <TimelineEventTable
-                    rows={rows}
-                    selectedId={selected?.id}
-                    timeZone={timeZone}
-                    isLoading={query.isPending || (busy && !rows.length)}
-                    busy={busy}
-                    hasFilters={hasFilters}
-                    onReset={reset}
-                    onSelect={(event, interaction) => {
-                      if (
-                        interaction.source === "keyboard" &&
-                        interaction.key === "Enter"
-                      )
-                        setFocusRequest((value) => (value || 0) + 1);
-                      setParams((current) => {
-                        const next = new URLSearchParams(current);
-                        next.set("event", String(event.id));
-                        return next;
-                      });
-                    }}
+            <CrmDataTable testId="timeline-results" busy={busy || query.isFetching} footer={
+              !query.isError && total > 0 ? <fieldset disabled={busy} className="min-w-0" data-testid="timeline-pagination">
+                <CrmPagination compact shown={rows.length} total={total} page={filters.page} pageSize={filters.page_size}
+                  onPageChange={page => changeFilter("page", page)} onPageSizeChange={size => changeFilter("page_size", size)}
+                  previousLabel={t("pagination.previous")} nextLabel={t("pagination.next")} />
+              </fieldset> : null
+            }>
+              {query.isError ? (
+                <div className="p-4">
+                  <ErrorState
+                    error={query.error} message={getApiErrorMessage(query.error)}
+                    action={
+                      <div className="flex flex-wrap gap-2">
+                        <Button variant="secondary" onClick={() => void query.refetch()}>
+                          {t("common.retry")}
+                        </Button>
+                        <Button variant="secondary" onClick={reset}>
+                          {t("timeline.reset")}
+                        </Button>
+                      </div>
+                    }
                   />
                 </div>
-
-              </>
-            )}
-            </Surface>
-            {!query.isError && total > 0 ? <fieldset disabled={busy} className="min-w-0 shrink-0" data-testid="timeline-pagination">
-              <CrmPagination compact shown={rows.length} total={total} page={filters.page} pageSize={filters.page_size}
-                onPageChange={page => changeFilter("page", page)} onPageSizeChange={size => changeFilter("page_size", size)}
-                previousLabel={t("pagination.previous")} nextLabel={t("pagination.next")} />
-            </fieldset> : null}
+              ) : (
+                <TimelineEventTable
+                  rows={rows}
+                  selectedId={selected?.id}
+                  timeZone={timeZone}
+                  isLoading={query.isPending || (busy && !rows.length)}
+                  busy={busy}
+                  hasFilters={hasFilters}
+                  onReset={reset}
+                  onSelect={(event, interaction) => {
+                    if (interaction.source === "keyboard" && interaction.key === "Enter")
+                      setFocusRequest((value) => (value || 0) + 1);
+                    setParams((current) => {
+                      const next = new URLSearchParams(current);
+                      next.set("event", String(event.id));
+                      return next;
+                    });
+                  }}
+                />
+              )}
+            </CrmDataTable>
           </div>
         }
         inspector={({ onClose }) =>
@@ -226,6 +207,6 @@ export function TimelinePage() {
           ) : null
         }
       />
-    </CrmWorkspacePage>
+    </CrmListWorkspace>
   );
 }

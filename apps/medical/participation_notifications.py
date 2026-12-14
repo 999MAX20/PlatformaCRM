@@ -116,7 +116,7 @@ class ParticipationNotificationSource:
             return claimed, set()
         branches = accessible_branches(actor, business)
         if not role.all_branches:
-            branches = branches.filter(medical_assignments__pk=role.assignment_id)
+            branches = branches.filter(pk__in=role.branch_ids)
         incoming = _rows(business).filter(member_id=role.member_id, branch_id__in=branches.values("pk"))
         outgoing = _current_proposals(actor, business, role,
             branches.filter(is_active=True, archived_at__isnull=True))

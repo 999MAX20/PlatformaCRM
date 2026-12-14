@@ -6,6 +6,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business
 from apps.core.domain_errors import InvalidTransition, ScheduleConflict
 from apps.core.models import AuditLog
@@ -29,6 +30,7 @@ class ReceptionBookingTests(TestCase):
         cls.first.save(update_fields=["uses_business_defaults"])
         cls.service.price_from, cls.service.duration_minutes = Decimal("100.00"), 30
         cls.service.save(update_fields=["price_from", "duration_minutes"])
+        cls.reception_member.refresh_from_db(fields=["crm_access"])
         cls.reception_member.crm_access["appointments"] = {"view": "business", "create": "business"}
         cls.reception_member.save(update_fields=["crm_access"])
         for weekday in range(7):
@@ -103,6 +105,7 @@ class ReceptionBookingTests(TestCase):
     def test_only_current_assignee_can_book_with_calendar_permission(self):
         with self.assertRaises(PermissionDenied):
             self.book(actor=self.colleague)
+        self.reception_member.refresh_from_db(fields=["crm_access"])
         del self.reception_member.crm_access["appointments"]["create"]
         self.reception_member.save(update_fields=["crm_access"])
         with self.assertRaises(PermissionDenied):
@@ -111,12 +114,15 @@ class ReceptionBookingTests(TestCase):
 
     def test_revoked_calendar_and_branch_permissions_deny_replay(self):
         self.book()
+        self.reception_member.refresh_from_db(fields=["crm_access"])
         del self.reception_member.crm_access["appointments"]["view"]
         self.reception_member.save(update_fields=["crm_access"])
         with self.assertRaises(PermissionDenied):
             self.book()
+        self.reception_member.refresh_from_db(fields=["crm_access"])
         self.reception_member.crm_access["appointments"]["view"] = "business"
         self.reception_member.save(update_fields=["crm_access"])
         self.reception_assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.book()

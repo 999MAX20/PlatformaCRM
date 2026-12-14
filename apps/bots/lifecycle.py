@@ -1,4 +1,5 @@
 from django.db import transaction
+from rest_framework.exceptions import PermissionDenied
 
 from apps.bots.models import Bot, BotChannel, BotConversation
 from apps.businesses.models import Business
@@ -12,9 +13,26 @@ READINESS_CHANNEL = "channel"
 READINESS_KNOWLEDGE = "knowledge"
 
 
-def get_bot_readiness(bot: Bot, *, include_diagnostics=False) -> dict:
+def lock_agent_owner(*, business_id, actor):
+    """Check the current owner under the same lock as agent creation or retirement."""
+    from apps.businesses.access import user_is_business_owner
+
+    business = Business.objects.select_for_update().get(pk=business_id)
+    if not user_is_business_owner(actor, business) or not actor.is_active:
+        raise PermissionDenied("Only the business owner can create or delete an agent.")
+    return business
+
+
+def _branch_scope(bot):
+    ids = (bot.settings_json or {}).get("branch_ids")
+    return tuple(sorted(ids)) if isinstance(ids, list) else None
+
+
+def get_bot_readiness(bot: Bot, *, include_diagnostics=False, cache=None, for_runtime=False) -> dict:
     from apps.ai_core.availability import generation_readiness
 
+    # The optional cache lives only for one list serializer, never for writes or execution.
+    cache = {} if cache is None else cache
     profiles = list(bot.agent_profiles.all())
     profile = max(profiles, key=lambda item: (item.is_active, item.updated_at, item.pk), default=None)
     provider = generation_readiness(bot)
@@ -25,17 +43,22 @@ def get_bot_readiness(bot: Bot, *, include_diagnostics=False) -> dict:
         channels = list(bot.channels.all())
         from apps.ai_core.knowledge import agent_knowledge
         channel_ready = any(channel.status == BotChannel.Statuses.ACTIVE for channel in channels)
-        knowledge_ready = agent_knowledge(business=bot.business, agent=bot).filter(is_active=True).exists()
+        knowledge_ready = getattr(bot, "_public_knowledge", None)
+        if knowledge_ready is None:
+            knowledge_ready = agent_knowledge(business=bot.business, agent=bot).filter(is_active=True).exists()
         if not knowledge_ready and (bot.settings_json or {}).get("use_management_data", True):
             from apps.branches.bot_context import public_branches
             from apps.branches.models import Branch
             from apps.services.models import Service
 
             scope = BotConversation(business=bot.business, bot=bot)
-            if Branch.objects.filter(business=bot.business).exists():
-                knowledge_ready = public_branches(scope).exists()
-            else:
-                knowledge_ready = Service.objects.filter(business=bot.business, is_active=True).exists()
+            key = ("public", bot.business_id, _branch_scope(bot))
+            if key not in cache:
+                if Branch.objects.filter(business=bot.business).exists():
+                    cache[key] = public_branches(scope).exists()
+                else:
+                    cache[key] = Service.objects.filter(business=bot.business, is_active=True, is_archived=False).exists()
+            knowledge_ready = cache[key]
     missing = [
         key
         for key, ready in (
@@ -45,7 +68,24 @@ def get_bot_readiness(bot: Bot, *, include_diagnostics=False) -> dict:
         )
         if not ready
     ]
+    gaps = []
+    booking = None
+    if not for_runtime and bot.scenario == Bot.Scenarios.INBOX:
+        from apps.bots.clinic_readiness import clinic_gaps
+        from apps.bots.readiness import booking_readiness
+        opts = bot.settings_json or {}
+        pipeline = opts.get("auto_crm_pipeline") or {}
+        key = ("clinic", bot.business_id, _branch_scope(bot), pipeline.get("mode"))
+        if key not in cache:
+            cache[key] = sorted(clinic_gaps(bot))
+        gaps = cache[key]
+        booking = booking_readiness(bot, profile, cache=cache)
+        if gaps:
+            missing.append("clinic")
+        if pipeline.get("mode") == "customer_actions" and booking["enabled"] and not booking["setup_ready"]:
+            missing.append("booking")
     result = {
+        "clinic_missing": gaps,
         "is_ready": not missing and provider["configuration_ready"],
         "configured_ready": not missing,
         "provider": provider,
@@ -55,9 +95,18 @@ def get_bot_readiness(bot: Bot, *, include_diagnostics=False) -> dict:
         "knowledge_ready": knowledge_ready,
         "missing": missing,
     }
-    if include_diagnostics and bot.scenario == Bot.Scenarios.INBOX:
-        from apps.bots.readiness import booking_readiness
-        result["booking"] = booking_readiness(bot, profile)
+    if include_diagnostics and booking is not None:
+        result["booking"] = booking
+        eligible = channel_ready and profile_ready and knowledge_ready and provider["configuration_ready"]
+        replying = bool(eligible and pipeline.get("enabled") and pipeline.get("mode") != "off"
+                        and pipeline.get("auto_send_reply"))
+        result["capabilities"] = {
+            "reply": replying,
+            "offer_slots": bool(replying and not gaps and pipeline.get("create_appointment")
+                                and (not booking["enabled"] or booking["setup_ready"])),
+            "automatic_booking": bool(replying and not gaps and booking["setup_ready"]),
+            "handoff": channel_ready,
+        }
         result["legacy_channel_actions"] = any(
             (channel.config_json or {}).get("auto_crm_pipeline") for channel in channels
         )
@@ -65,7 +114,7 @@ def get_bot_readiness(bot: Bot, *, include_diagnostics=False) -> dict:
 
 
 def is_bot_runtime_ready(bot: Bot) -> bool:
-    return not bot.is_deleted and bot.status == Bot.Statuses.ACTIVE and get_bot_readiness(bot)["is_ready"]
+    return not bot.is_deleted and bot.status == Bot.Statuses.ACTIVE and get_bot_readiness(bot, for_runtime=True)["is_ready"]
 
 
 def lock_available_bot(bot):
@@ -85,7 +134,10 @@ def conversation_ai_block_reason(conversation: BotConversation) -> str:
         return "bot_paused"
     if current.status != BotConversation.Statuses.OPEN or current.is_archived:
         return "inactive"
-    if current.bot.scenario != Bot.Scenarios.INBOX or current.business_id != current.bot.business_id or not is_bot_runtime_ready(current.bot):
+    if current.bot.scenario != Bot.Scenarios.INBOX or current.business_id != current.bot.business_id or (
+        current.bot.is_deleted or current.bot.status != Bot.Statuses.ACTIVE
+        or not get_bot_readiness(current.bot, for_runtime=True)["is_ready"]
+    ):
         return "agent_unready"
     if not current.bot.channels.filter(channel=current.channel, status=BotChannel.Statuses.ACTIVE).exists():
         return "channel_inactive"

@@ -5,6 +5,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business, BusinessCapability, RolePermission
 from apps.core.domain_errors import InvalidTransition, ModuleDisabled
 from apps.core.idempotency import CRMCommandConflict
@@ -26,6 +27,7 @@ class DocumentServiceTests(TestCase):
         for action in ("view", "create", "update"):
             RolePermission.objects.create(business_role=cls.role, resource="medical_documents",
                                           action=action, scope="own", is_allowed=True)
+            import_employee_fixtures()
 
     def setUp(self):
         fixtures.PrimaryEncounterDraftTests.setUp(self)
@@ -87,6 +89,7 @@ class DocumentServiceTests(TestCase):
         version, _ = self.save()
         self.assignment.revoked_at = timezone.now()
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.read(version)
         with self.assertRaises(PermissionDenied):
@@ -98,6 +101,7 @@ class DocumentServiceTests(TestCase):
             self.save(actor=self.owner)
         self.assignment.kind = "assistant"
         self.assignment.save(update_fields=["kind"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.save()
         self.assertFalse(MedicalDocument.objects.exists())
@@ -105,11 +109,13 @@ class DocumentServiceTests(TestCase):
     def test_branch_and_disabled_module_deny_replay_and_read(self):
         version, _ = self.save()
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.save()
         with self.assertRaises(PermissionDenied):
             self.read(version)
         self.assignment.branches.add(self.first)
+        import_employee_fixtures()
         BusinessCapability.objects.filter(business=self.business, module_key="medical_records").update(is_enabled=False)
         with self.assertRaises(ModuleDisabled):
             self.save()
@@ -119,6 +125,7 @@ class DocumentServiceTests(TestCase):
     def test_individual_document_permissions_are_required(self):
         version, _ = self.save()
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents").delete()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.read(version)
         with self.assertRaises(PermissionDenied):
@@ -177,6 +184,7 @@ class DocumentServiceTests(TestCase):
         participation.branch = self.second
         participation.save(update_fields=["branch"])
         self.assignment.branches.add(self.second)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.save(participation_id=participation.pk, idempotency_key="wrong-branch")
 

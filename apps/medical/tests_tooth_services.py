@@ -5,6 +5,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business
 from apps.core.domain_errors import InvalidTransition
 from apps.core.idempotency import CRMCommandConflict
@@ -99,6 +100,7 @@ class PrimaryToothObservationTests(TestCase):
         for kind in ("assistant", "reception"):
             self.assignment.kind = kind
             self.assignment.save(update_fields=["kind"])
+            import_employee_fixtures()
             with self.subTest(kind=kind), self.assertRaises(PermissionDenied):
                 self.save(tooth_status="absent", observation="")
         self.assertFalse(DentalToothHistory.objects.exists())
@@ -140,6 +142,7 @@ class PrimaryToothObservationTests(TestCase):
     def test_role_revocation_blocks_replay(self):
         self.save()
         type(self.assignment).objects.filter(pk=self.assignment.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.save()
 
@@ -160,6 +163,7 @@ class PrimaryToothObservationTests(TestCase):
     def test_revoked_branch_scope_blocks_new_write_and_replay(self):
         self.save()
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.save()
 

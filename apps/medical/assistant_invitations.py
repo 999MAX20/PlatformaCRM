@@ -15,6 +15,7 @@ from .identity_crypto import medical_request_digest
 from .models import AppointmentAssistant, MedicalEncounter
 from .assistant_context import assistant_management_context
 from .assistant_notifications import notify_assistant_invitation
+from .appointment_access import appointment_service_scope
 from .role_access import assert_medical_branch_permission
 
 
@@ -41,11 +42,11 @@ def invite_appointment_assistant(*, actor, business_id, patient_id, appointment_
     def operation():
         if appointment.updated_at != expected_updated_at:
             raise InvalidTransition("The appointment changed; review its current clinician and branch.")
-        if AppointmentAssistant.objects.filter(appointment=appointment, assignment_id=recipient.assignment_id,
+        if AppointmentAssistant.objects.filter(appointment=appointment, assistant_id=recipient.member_id,
                                                 state__in=["pending", "active"]).exists():
             raise InvalidTransition("An open invitation already exists for this assistant and appointment.")
         item = AppointmentAssistant(business=business, patient_id=patient_id, appointment=appointment,
-            branch=appointment.branch, assignment_id=recipient.assignment_id, primary_clinician=primary, invited_by=actor)
+            branch=appointment.branch, assistant_id=recipient.member_id, primary_clinician=primary, invited_by=actor)
         item.full_clean()
         item.save(force_insert=True)
         write_actor_audit_log(actor=actor, business=business, action=AuditLog.Actions.CREATE, instance=item,
@@ -59,7 +60,7 @@ def invite_appointment_assistant(*, actor, business_id, patient_id, appointment_
         payload={"patient": patient_id, "appointment": appointment_id, "target": target_member_id,
                  "expected_updated_at": expected_updated_at.isoformat()}, operation=operation)
     item = AppointmentAssistant.objects.get(business=business, appointment=appointment,
-        assignment_id=recipient.assignment_id, pk=result.resource_id if result.replayed else result.resource.pk)
+        assistant_id=recipient.member_id, pk=result.resource_id if result.replayed else result.resource.pk)
     return item, result.replayed
 
 
@@ -78,14 +79,15 @@ def accept_appointment_assistant(*, actor, business_id, invitation_id, expected_
     item = AppointmentAssistant.objects.select_for_update().select_related("branch", "primary_clinician").filter(
         pk=invitation_id, business=business, patient__business=business, patient__client__business=business,
         branch__business=business, primary_clinician__business=business,
-        assignment__member__business=business, assignment__member__user=actor).first()
+        assistant__business=business, assistant__user=actor).first()
     if item is None:
         raise PermissionDenied()
     recipient = assert_medical_branch_permission(actor, business, "medical_records", "view", branch=item.branch)
-    if recipient.kind != "assistant" or recipient.assignment_id != item.assignment_id:
+    if recipient.kind != "assistant" or recipient.member_id != item.assistant_id:
         raise PermissionDenied()
-    appointment = Appointment.objects.select_for_update().filter(pk=item.appointment_id, business=business,
-        client_id=item.patient.client_id, client__business=business, service__business=business,
+    appointment = Appointment.objects.select_for_update(of=("self",)).filter(appointment_service_scope(business.pk),
+        pk=item.appointment_id, business=business,
+        client_id=item.patient.client_id, client__business=business,
         branch_id=item.branch_id, resource__business=business, resource__resource_type=Resource.ResourceTypes.STAFF,
         resource__linked_user_id=item.primary_clinician.user_id,
         is_archived=False, status__in=["created", "confirmed", "rescheduled"]).first()
@@ -134,7 +136,8 @@ def revoke_appointment_assistant(*, actor, business_id, invitation_id, expected_
     if item is None:
         raise PermissionDenied()
     permission = assert_medical_branch_permission(actor, business, "medical_participation", "create", branch=item.branch)
-    is_primary = Appointment.objects.filter(pk=item.appointment_id, business=business, branch_id=item.branch_id,
+    is_primary = Appointment.objects.filter(appointment_service_scope(business.pk),
+        pk=item.appointment_id, business=business, branch_id=item.branch_id,
         resource__business=business, resource__resource_type=Resource.ResourceTypes.STAFF,
         resource__linked_user_id=actor.pk).exists()
     if permission.kind != "head" and not (permission.kind == "doctor" and is_primary):

@@ -5,6 +5,7 @@ from django.test import TestCase, override_settings
 from rest_framework.exceptions import PermissionDenied, NotFound
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business, RolePermission
 from apps.core.domain_errors import InvalidTransition
 from apps.core.models import FileAttachment
@@ -112,10 +113,13 @@ class FinalDocumentCorrectionTests(TestCase):
         for changes in ({"business_id": other.pk}, {"actor": self.head, "appointment_id": None, "head_branch_id": self.first.pk}):
             with self.assertRaises(PermissionDenied): self.correct(**changes)
         self.assignment.branches.remove(self.first)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied): self.correct()
         self.assignment.branches.add(self.first)
+        import_employee_fixtures()
         self.correct()
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="update").update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied): self.correct()
 
     def test_http_old_final_state_and_new_corrective_draft(self):
@@ -141,6 +145,7 @@ class FinalDocumentCorrectionTests(TestCase):
         self.no_signers(); self.finalize()
         RolePermission.objects.get_or_create(business_role=self.head_assignment.business_role, resource="medical_records",
             action="manage", defaults={"scope": "business", "is_allowed": True})
+        import_employee_fixtures()
         grant, _ = request_correction_access(actor=self.doctor, business_id=self.business.pk,
             encounter_id=self.version.document.encounter_id, document_id=self.version.document_id,
             expected_patient_revision=self.patient.revision, expected_target_revision=self.version.revision,

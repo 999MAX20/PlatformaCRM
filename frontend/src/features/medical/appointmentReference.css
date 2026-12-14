@@ -110,6 +110,13 @@ textarea.tooth-editor-autogrow { field-sizing:content; min-height:48px; resize:n
 .tooth-state-legend [data-legend-status=crown] > span { background:#c0a04b; }
 .tooth-state-legend [data-legend-status=implant] > span { background:#8794a6; }
 .appointment-context { min-width:0; }
+@media (min-width: 768px) {
+  .appointment-reference-page .entity-page-columns > .appointment-context { grid-area: 1 / 2; }
+  .appointment-reference-page .entity-page-columns > .entity-page-main { grid-area: 1 / 1; }
+  .appointment-reference-page .entity-page-columns:has(.appointment-visit-subnav) > .appointment-context {
+    padding-block-start:calc(3.75rem + 1px);
+  }
+}
 .appointment-reference-page .entity-context-panel { padding:12px 16px 16px; }
 .appointment-reference-page .entity-context-panel h2 { margin:0 0 12px; }
 .appointment-meta-row { display:grid; grid-template-columns:24px minmax(0,.8fr) minmax(0,1.2fr); align-items:center; gap:12px; padding:13px 0; border-top:1px solid var(--platforma-border); font-size:.9375rem; }
@@ -147,6 +154,9 @@ textarea.tooth-editor-autogrow { field-sizing:content; min-height:48px; resize:n
 .appointment-section-heading button { height:32px; min-height:32px; padding:4px 8px; }
 .appointment-treatment-scroll { min-width:0; max-width:100%; max-height:180px; overflow:auto; }
 .appointment-summary-card > .appointment-section-heading > h3 { font-size:1.125rem; font-weight:650; }
+.appointment-flow-steps { display:flex; flex-wrap:wrap; gap:6px 16px; padding-block:2px 11px; border-bottom:1px solid var(--platforma-border); }
+.appointment-flow-steps li { display:flex; align-items:center; gap:6px; color:var(--platforma-subtle); font-size:.875rem; }
+.appointment-flow-steps li[aria-current=step] { color:var(--platforma-brand); font-weight:650; }
 .appointment-treatment-done { display:inline-flex; gap:4px; align-items:center; color:var(--platforma-brand-content); background:var(--platforma-brand-soft); border-radius:16px; padding:3px 8px; white-space:nowrap; font-size:.8125rem; }
 .appointment-tooth-navigation { display:flex; gap:8px; margin-bottom:16px; }
 .appointment-tooth-navigation > * { flex:1; }
@@ -164,6 +174,17 @@ textarea.tooth-editor-autogrow { field-sizing:content; min-height:48px; resize:n
 }
 @media(max-width:767px) {
   .appointment-reference-page .entity-page-columns { grid-template-columns:minmax(0,1fr); }
+  .appointment-context > .entity-context-panel { padding:12px; }
+  .appointment-context .appointment-meta-row {
+    grid-template-columns:22px minmax(0,.85fr) minmax(0,1.5fr);
+    gap:7px; align-items:start; padding:5px 0; line-height:1.35;
+  }
+  .appointment-context .appointment-meta-row > :last-child { grid-column:3; text-align:end; overflow-wrap:break-word; }
+  .appointment-reference-page .appointment-clinical-actions {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px;
+  }
+  .appointment-clinical-actions > :first-child { grid-column:1 / -1; }
+  .appointment-clinical-actions > button:not(:first-child) { font-size:.875rem; }
   .appointment-reference-page .entity-heading p { font-size:.875rem; }
   .appointment-reference-page .entity-header-actions { gap:8px; }
   .appointment-reference-page .entity-header-actions > * { flex:0 1 auto; }

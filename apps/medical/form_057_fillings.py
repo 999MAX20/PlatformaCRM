@@ -25,7 +25,7 @@ def _source_scope(actor, business):
         return set(), set()
     visits = set(active_treatment_participations(actor=actor, business=business).values_list("patient_id", "branch_id"))
     branches = None if context.all_branches else set(business.branches.filter(
-        medical_assignments__pk=context.assignment_id).values_list("pk", flat=True))
+        pk__in=context.branch_ids).values_list("pk", flat=True))
     return visits, branches
 
 

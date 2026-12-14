@@ -64,6 +64,48 @@ class YCloudConcurrencyTests(YCloudConcurrencyFixtures):
         self.assertEqual(event.attempts, 1)
         self.assertEqual(event.status, "processed")
 
+    def test_simultaneous_private_replays_are_redacted_before_event_processing(self):
+        import hashlib
+        import hmac
+        import itertools
+        import json
+
+        from apps.conversations.booking_contact import PRIVATE_MESSAGE
+        from apps.integrations.ycloud.webhooks import accept
+
+        self.channel.status, self.channel.external_id = "active", "phone-1"
+        self.channel.save()
+        self.binding.status, self.binding.waba_id = "connected", "waba-1"
+        self.binding.phone_id, self.binding.phone_number = "phone-1", "+77010000000"
+        self.binding.save()
+        conversation = BotConversation.objects.create(
+            business=self.channel.bot.business, bot=self.channel.bot, external_user_id="+77012223344", channel="whatsapp",
+        )
+        BotMessage.objects.create(conversation=conversation, external_message_id="wamid.private", direction="inbound",
+                                  text=PRIVATE_MESSAGE, payload_json={"booking_contact_input": True})
+        identifiers = itertools.count()
+        marker = "Селезнёва Ирина"
+
+        def replay():
+            body = json.dumps({"id": f"replay-{next(identifiers)}", "type": "whatsapp.inbound_message.received",
+                               "whatsappInboundMessage": {
+                                   "id": "copy", "wamid": "wamid.private", "wabaId": "waba-1",
+                                   "from": "+77012223344", "to": "+77010000000", "type": "text",
+                                   "text": {"body": marker}, "customerProfile": {"name": marker},
+                                   "sendTime": timezone.now().isoformat(),
+                               }}).encode()
+            stamp = str(int(timezone.now().timestamp()))
+            sig = hmac.new(b"synthetic-secret", stamp.encode() + b"." + body, hashlib.sha256).hexdigest()
+            accept(body, f"t={stamp},s={sig}")
+
+        self.concurrent(replay)
+        events = YCloudEvent.objects.filter(connection=self.binding)
+        self.assertEqual(events.count(), 2)
+        for event in events:
+            self.assertNotIn(marker, json.dumps(event.payload, ensure_ascii=False))
+            self.assertEqual(event.payload["whatsappInboundMessage"]["text"]["body"], PRIVATE_MESSAGE)
+        self.assertEqual(conversation.messages.count(), 1)
+
     def test_two_delivery_workers_cannot_repeat_http_attempt(self):
         from apps.bots.outbound_delivery import deliver_outbound_message
         self.channel.status = "active"

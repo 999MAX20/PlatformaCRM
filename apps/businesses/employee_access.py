@@ -25,12 +25,23 @@ REPAIR_ACTIONS = CONSENT_ACTIONS | {"disable", "revoke"}
 
 
 def revision(business, target):
-    fields = ("user_id", "crm_access", "is_active", "updated_at") if isinstance(target, BusinessMember) else (
-        "email", "crm_access", "team_id", "token", "expires_at", "accepted_at", "revoked_at", "updated_at")
+    # Owner consent binds the actual position and scope, even when a relation
+    # changes independently of the timestamp on the membership.
+    fields = ("role", "business_role_id", "staff_position", "colleague_access", "crm_access", "updated_at")
+    if isinstance(target, BusinessMember):
+        fields += ("user_id", "is_active")
+    else:
+        fields += ("email", "team_id", "branch_access", "token", "expires_at", "accepted_at", "revoked_at")
     state = {field: getattr(target, field) for field in fields}
     state.update(owner=business.owner_id, target=target.pk)
     if isinstance(target, BusinessMember):
-        state["user"] = list(User.objects.filter(pk=target.user_id).values("is_active", "role", "is_superuser", "auth_epoch"))
+        state["user"] = {field: getattr(target.user, field)
+                         for field in ("is_active", "role", "is_superuser", "auth_epoch")}
+        grant = getattr(target, "branch_access", None)
+        state["branches"] = None if grant is None else {
+            "all": grant.all_branches,
+            "ids": sorted(branch.pk for branch in grant.branches.all() if branch.business_id == business.pk),
+        }
     return hashlib.sha256(json.dumps(state, sort_keys=True, default=str).encode()).hexdigest()
 
 

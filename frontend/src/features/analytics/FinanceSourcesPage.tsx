@@ -1,15 +1,15 @@
+import { FinanceScreen, Segments, FiltersDialog, Records } from "./finance/FinancePanels";
+import { FinancePeriod } from "./finance/FinanceControls";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { saveCsv } from "../../api/analyticsExports";
 import { normalizeAppError } from "../../api/appError";
 import { financeSourceOperations, financeSourcesApi, type FinanceSourceFilters } from "../../api/financeSources";
 import { CrmPagination } from "../../components/crm/CrmPagination";
-import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
-import { Surface } from "../../components/ui/Card";
-import { DateRangePicker, isCalendarDate } from "../../components/ui/DateRangePicker";
+import { isCalendarDate } from "../../components/ui/DateRangePicker";
 import { Select } from "../../components/ui/Select";
 import { EmptyState, ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { StatusNotice } from "../../components/ui/StatusNotice";
@@ -37,7 +37,6 @@ export default function FinanceSourcesPage() {
 
 function SourcesWorkspace({ business, user }: { business: Business; user: Id }) {
   const { t, language } = useI18n();
-  const { setPageHeader } = usePageHeader();
   const [params] = useSearchParams();
   const today = dateInTimeZone(new Date(), business.timezone);
   const [filters, setFilters] = useState<FinanceSourceFilters>(() => {
@@ -51,6 +50,7 @@ function SourcesWorkspace({ business, user }: { business: Business; user: Id }) 
     return { start: from.toISOString().slice(0, 10), end: today };
   });
   const [draft, setDraft] = useState(filters);
+  const [view, setView] = useState<"data" | "tech">("data");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const report = useQuery({ queryKey: ["finance-sources", business.id, user, filters],
@@ -61,15 +61,9 @@ function SourcesWorkspace({ business, user }: { business: Business; user: Id }) 
     const blob = await financeSourcesApi.export(business.id, filters, revision);
     saveCsv(blob, `finance-sources-${filters.start}-${filters.end}.csv`);
   }});
-  useEffect(() => {
-    setPageHeader({ title: t("financeSources.title") });
-    return () => setPageHeader(null);
-  }, [setPageHeader, t]);
   if (report.error && ["permission", "authentication"].includes(normalizeAppError(report.error).category)) {
     return <ErrorState error={report.error} />;
   }
-  const valid = isCalendarDate(draft.start) && isCalendarDate(draft.end) && draft.start >= "0002-01-01" &&
-    draft.start <= draft.end && draft.end <= today;
   const data = report.isPlaceholderData || report.error ? undefined : report.data;
   const providerLabel = (provider: string) => {
     const item = integrationProviderCatalog.find(item => item.provider === provider);
@@ -82,26 +76,34 @@ function SourcesWorkspace({ business, user }: { business: Business; user: Id }) 
   };
   const time = (value: string | null) => value ? formatDateTime(value, business.timezone, true, language) : "—";
   const rows = data?.rows.slice((page - 1) * pageSize, page * pageSize) || [];
-  return <section className="min-w-0 space-y-4" data-testid="finance-sources">
-    <h1 className="text-xl font-semibold lg:sr-only">{t("financeSources.title")}</h1>
-    <div className="flex flex-wrap gap-4">
-      <Link className={linkStyle} to="/app/analytics?tab=finance">{t("analyticsWorkspace.finance")}</Link>
-      <Link className={linkStyle} to="/app/integrations">{t("nav.integrations")}</Link>
-      <Link className={linkStyle} to="/app/finance/settings/tariffs">{t("bankTariff.title")}</Link>
-    </div>
-    <Surface as="section" padding="md" className="space-y-3">
-      <form className="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_repeat(3,minmax(0,1fr))_auto]"
-        onSubmit={event => {
-          event.preventDefault();
-          if (!valid) return;
+  const busy = report.isFetching || download.isPending;
+  function apply(draft: FinanceSourceFilters) {
+    setDraft(draft);
           setPage(1);
           download.reset();
           if (draft.start === filters.start && draft.end === filters.end && draft.provider === filters.provider
             && draft.status === filters.status && draft.operation === filters.operation) void report.refetch();
           else setFilters(draft);
-        }}>
-        <DateRangePicker label={t("analyticsWorkspace.period")} today={today} max={today} allowClear={false}
-          value={{ from: draft.start, to: draft.end }} onChange={({ from, to }) => setDraft({ ...draft, start: from, end: to })} />
+  }
+  return <FinanceScreen title={t("fin.sources")} scope={filters} testId="finance-sources" busy={report.isFetching} actions={<>
+    <FinancePeriod today={today} value={filters} disabled={busy} onApply={period => apply({ ...filters, ...period })} />
+    {data && <Button variant="secondary" isLoading={download.isPending}
+            disabled={report.isFetching || normalizeAppError(download.error).status === 409}
+            onClick={() => download.mutate(data.revision)}>{t("financeCashflow.export")}</Button>}
+  </>}>
+    <div className="fin-tools justify-between">
+      <Segments label={t("fin.sources")} value={view} onChange={setView}
+        options={[{ value: "data", label: t("fin.coverage") }, { value: "tech", label: t("fin.connections") }]} />
+      <Link className={linkStyle} to="/app/finance/settings/tariffs">{t("bankTariff.title")}</Link>
+    </div>
+    {report.isFetching && !data && <LoadingState />}
+    {report.error && <ErrorState error={report.error} onReadRetry={() => report.refetch()} />}
+    {data && <>
+      <section className="fin-group">
+        <div className="fin-bar">
+          <h2>{t(view === "data" ? "financeSources.coverage" : "fin.connections")}</h2>
+          <FiltersDialog onOpen={() => setDraft(filters)} onReset={() => apply({ start: filters.start, end: filters.end })}
+            onApply={() => apply(draft)} applied={!!(filters.provider || filters.status || filters.operation)} busy={busy}>
         <Select label={t("financeSources.provider")} value={draft.provider || ""}
           options={[{ value: "", label: t("common.all") }, ...(report.data?.providers || []).map(value => ({
             value, label: providerLabel(value),
@@ -114,50 +116,43 @@ function SourcesWorkspace({ business, user }: { business: Business; user: Id }) 
             value, label: t(`financeSources.operations.${value}`),
           }))]}
           onChange={event => setDraft({ ...draft, operation: (event.target.value || undefined) as FinanceSourceFilters["operation"] })} />
-        <Button type="submit" isLoading={report.isFetching} disabled={!valid || download.isPending}>{t("financeSources.show")}</Button>
-      </form>
-    </Surface>
-    {report.isFetching && !data && <LoadingState />}
-    {report.error && <ErrorState error={report.error} />}
-    {data && <>
-      <Surface as="section" padding="md" className="space-y-2">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
-            <h2 className="font-semibold">{t("financeSources.coverage")}</h2>
-            <p>{t(`financeSources.accounting.${data.accounting.state}`)}</p>
-            {data.accounting.reason && <p className="text-sm text-platforma-subtle">{t(`finance.reason.${data.accounting.reason}`)}</p>}
-            {data.accounting.verified_at && <p className="text-sm">{t("financeSources.verifiedAt")} {time(data.accounting.verified_at)}</p>}
-          </div>
-          <Button variant="secondary" isLoading={download.isPending}
-            disabled={report.isFetching || normalizeAppError(download.error).status === 409}
-            onClick={() => download.mutate(data.revision)}>{t("financeCashflow.export")}</Button>
+          </FiltersDialog>
         </div>
         {download.error && (normalizeAppError(download.error).status === 409
           ? <StatusNotice tone="warning" title={t("financeBalances.changed")} />
           : <ErrorState error={download.error} />)}
-      </Surface>
+        {view === "data" ? <div className="fin-pad fin-stack">
+          <div className="fin-info">
+            <p>{t(`financeSources.accounting.${data.accounting.state}`)}</p>
+            {data.accounting.reason && <p className="text-sm text-platforma-subtle">{t(`finance.reason.${data.accounting.reason}`)}</p>}
+            {data.accounting.verified_at && <p className="text-sm">{t("financeSources.verifiedAt")} {time(data.accounting.verified_at)}</p>}
+          </div>
+          {data.selected_connector != null && <p className="fin-note">{t("financeSources.selected")} · {
+            data.rows.find(row => row.id === data.selected_connector)?.name ?? "№ " + data.selected_connector}</p>}
+          <Link className="fin-ctrl" to={"/app/analytics?tab=finance&start=" + filters.start + "&end=" + filters.end}>
+            {t("fin.analytics")}</Link>
+        </div> : <>
       {rows.length === 0 ? <EmptyState title={t("financeSources.empty")} /> :
-        <ul className="space-y-3">{rows.map(row => <li key={row.id}>
-          <Surface padding="md" className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="break-words font-semibold">{row.name}</h2>
-              {row.id === data.selected_connector && <p className="text-sm">{t("financeSources.selected")}</p>}
-            </div>
-            <dl className="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
-              <div><dt className="text-platforma-subtle">{t("financeSources.provider")}</dt><dd>{providerLabel(row.provider)}</dd></div>
-              <div><dt className="text-platforma-subtle">{t("financeSources.connection")}</dt><dd>{statusLabel(row.status)}</dd></div>
-              <div><dt className="text-platforma-subtle">{t("financeSources.health")}</dt>
-                <dd>{row.health_status ? statusLabel(row.health_status) : "—"}</dd><dd>{time(row.health_at)}</dd></div>
-              <div><dt className="text-platforma-subtle">{t("financeSources.sync")}</dt>
-                <dd>{row.sync_status ? statusLabel(row.sync_status) : "—"}</dd>
-                <dd>{t("financeSources.lastSync")} {time(row.sync_at)}</dd>
-                {row.pending && <dd>{t("financeSources.pending")}</dd>}</div>
-            </dl>
-          </Surface>
-        </li>)}</ul>}
+          <Records label={t("fin.connections")} rows={rows} rowKey={row => row.id} columns={[
+            { title: t("fin.sources"), cell: row => <div><strong>{row.name}</strong>
+              {row.id === data.selected_connector && <p className="fin-caption-line">{t("financeSources.selected")}</p>}</div> },
+            { title: t("financeSources.provider"), cell: row => providerLabel(row.provider) },
+            { title: t("financeSources.connection"), cell: row => <span className="fin-tag">{statusLabel(row.status)}</span> },
+            { title: t("financeSources.health"), cell: row => <div>{row.health_status ? statusLabel(row.health_status) : "—"}
+              <p className="fin-caption-line">{time(row.health_at)}</p></div> },
+            { title: t("financeSources.sync"), cell: row => <div>{row.sync_status ? statusLabel(row.sync_status) : "—"}
+              <p className="fin-caption-line">{t("financeSources.lastSync")} {time(row.sync_at)}</p>
+              {row.pending && <p>{t("financeSources.pending")}</p>}</div> },
+          ]} />}
       {data.rows.length > 10 && <CrmPagination compact shown={rows.length} total={data.rows.length} page={page}
         pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize}
         previousLabel={t("pagination.previous")} nextLabel={t("pagination.next")} />}
+        </>}
+      </section>
     </>}
-  </section>;
+    <div className="fin-tools">
+      <Link className={linkStyle} to="/app/analytics?tab=finance">{t("analyticsWorkspace.finance")}</Link>
+      <Link className={linkStyle} to="/app/integrations">{t("nav.integrations")}</Link>
+    </div>
+  </FinanceScreen>;
 }

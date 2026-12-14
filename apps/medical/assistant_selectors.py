@@ -31,10 +31,9 @@ def list_assistant_candidates(*, actor, business_id, patient_id, appointment_id,
     actor, business, patient, appointment, primary = assistant_management_context(actor=actor,
         business_id=business_id, patient_id=patient_id, appointment_id=appointment_id)
     open_members = AppointmentAssistant.objects.filter(business=business, appointment=appointment,
-        state__in=["pending", "active"]).values("assignment__member_id")
+        state__in=["pending", "active"]).values("assistant_id")
     members = BusinessMember.objects.select_related("user").filter(business=business, is_active=True,
-        user__is_active=True, medical_role_assignment__kind="assistant",
-        medical_role_assignment__revoked_at__isnull=True).exclude(user_id=actor.pk).exclude(pk=primary.pk).exclude(pk__in=open_members)
+        user__is_active=True, staff_position="assistant").exclude(user_id=actor.pk).exclude(pk=primary.pk).exclude(pk__in=open_members)
     if query.strip():
         members = members.filter(user__full_name__icontains=query.strip())
     if before_id is not None:
@@ -58,14 +57,14 @@ def list_appointment_assistants(*, actor, business_id, appointment_id, patient_i
     _pagination(before_id, limit)
     actor, business, patient, appointment, _ = assistant_management_context(actor=actor,
         business_id=business_id, patient_id=patient_id, appointment_id=appointment_id)
-    items = AppointmentAssistant.objects.select_related("assignment__member__user", "invited_by").filter(
-        business=business, appointment=appointment, patient=patient, assignment__member__business=business)
+    items = AppointmentAssistant.objects.select_related("assistant__user", "invited_by").filter(
+        business=business, appointment=appointment, patient=patient, assistant__business=business)
     if before_id is not None:
         items = items.filter(pk__lt=before_id)
     page = list(items.order_by("-pk")[:limit + 1])
     write_patient_audit(actor=actor, business=business, patient=patient, action="read")
-    return {"results": [{"id": item.pk, "member_id": item.assignment.member_id,
-        "name": item.assignment.member.user.full_name, "state": item.state, "revision": item.revision,
+    return {"results": [{"id": item.pk, "member_id": item.assistant_id,
+        "name": item.assistant.user.full_name, "state": item.state, "revision": item.revision,
         "invited_at": item.invited_at, "accepted_at": item.accepted_at, "closed_at": item.closed_at,
         "inviter_name": item.invited_by.full_name} for item in page[:limit]],
         "appointment_updated_at": appointment.updated_at, "patient_id": patient.pk,
@@ -83,10 +82,10 @@ def _my_assistant_invitations(actor, business_id):
         raise PermissionDenied()
     branches = accessible_branches(actor, business).filter(is_active=True, archived_at__isnull=True)
     if not role.all_branches:
-        branches = branches.filter(medical_assignments__pk=role.assignment_id)
+        branches = branches.filter(pk__in=role.branch_ids)
     items = AppointmentAssistant.objects.select_related("branch", "appointment__resource", "patient",
-        "primary_clinician__user", "invited_by").filter(business=business, assignment_id=role.assignment_id,
-        assignment__member__user_id=role.user_id, branch_id__in=branches.values("pk"),
+        "primary_clinician__user", "invited_by").filter(business=business, assistant_id=role.member_id,
+        assistant__user_id=role.user_id, branch_id__in=branches.values("pk"),
         appointment__business=business, patient__business=business, patient__client__business=business,
         primary_clinician__business=business)
     return business, items
@@ -123,6 +122,23 @@ def list_my_assistant_invitations(*, actor, business_id, before_id=None, limit=2
     return {"results": rows, "next_before_id": page[limit - 1].pk if len(page) > limit else None}
 
 
+def _assigned_calendar_items(actor, business, invitations, start, end):
+    rooms = AppointmentResource.objects.filter(resource__business=business,
+        resource__branch_id=F("appointment__branch_id"), resource__resource_type="room",
+        resource__is_active=True, resource__retired_at__isnull=True).select_related("resource").order_by("resource_id")
+    appointments = invitations.filter(state="active", appointment__start_at__gte=start, appointment__start_at__lt=end,
+        appointment__is_archived=False, appointment__status__in=("created", "confirmed", "rescheduled"))
+    appointments = appointments.prefetch_related(Prefetch("appointment__reserved_resources", queryset=rooms,
+        to_attr="preparation_rooms")).order_by("appointment__start_at", "pk")
+    for item in appointments.iterator(chunk_size=20):
+        try:
+            assert_assistant_appointment_basis(actor=actor, business=business, patient_id=item.patient_id,
+                appointment_id=item.appointment_id, invitation_id=item.pk)
+        except PermissionDenied:
+            continue
+        yield item
+
+
 @transaction.atomic
 def list_assistant_preparation(*, actor, business_id, period="today"):
     business, invitations = _my_assistant_invitations(actor, business_id)
@@ -131,20 +147,8 @@ def list_assistant_preparation(*, actor, business_id, period="today"):
     day = timezone.localdate(now, zone) + timedelta(days=int(period == "tomorrow"))
     start = max(now, datetime.combine(day, time.min, tzinfo=zone))
     end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=zone)
-    rooms = AppointmentResource.objects.filter(resource__business=business,
-        resource__branch_id=F("appointment__branch_id"), resource__resource_type="room",
-        resource__is_active=True, resource__retired_at__isnull=True).select_related("resource").order_by("resource_id")
-    appointments = invitations.filter(state="active", appointment__start_at__gte=start, appointment__start_at__lt=end,
-        appointment__is_archived=False, appointment__status__in=("created", "confirmed", "rescheduled"))
-    appointments = appointments.prefetch_related(Prefetch("appointment__reserved_resources", queryset=rooms,
-        to_attr="preparation_rooms")).order_by("appointment__start_at", "pk")
     rows = []
-    for item in appointments.iterator(chunk_size=20):
-        try:
-            assert_assistant_appointment_basis(actor=actor, business=business, patient_id=item.patient_id,
-                appointment_id=item.appointment_id, invitation_id=item.pk)
-        except PermissionDenied:
-            continue
+    for item in _assigned_calendar_items(actor, business, invitations, start, end):
         if len(rows) == 12:
             return {"day": day, "results": rows, "has_more": True}
         write_patient_audit(actor=actor, business=business, patient=item.patient, action="read")
@@ -152,3 +156,23 @@ def list_assistant_preparation(*, actor, business_id, period="today"):
             "clinician_name": item.primary_clinician.user.full_name,
             "rooms": [reservation.resource.name for reservation in item.appointment.preparation_rooms]})
     return {"day": day, "results": rows, "has_more": False}
+
+
+@transaction.atomic
+def list_assistant_schedule(*, actor, business_id, day):
+    business, invitations = _my_assistant_invitations(actor, business_id)
+    zone = business_zone(business)
+    start = datetime.combine(day, time.min, tzinfo=zone)
+    end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=zone)
+    rows = []
+    for item in _assigned_calendar_items(actor, business, invitations, start, end):
+        write_patient_audit(actor=actor, business=business, patient=item.patient, action="read")
+        rows.append({
+            "invitation_id": item.pk,
+            "start_at": item.appointment.start_at, "end_at": item.appointment.end_at,
+            "status": item.appointment.status, "branch_name": item.branch.name,
+            "clinician_name": item.primary_clinician.user.full_name,
+            "rooms": [{"id": reservation.resource_id, "name": reservation.resource.name}
+                      for reservation in item.appointment.preparation_rooms],
+        })
+    return {"day": day, "results": rows}

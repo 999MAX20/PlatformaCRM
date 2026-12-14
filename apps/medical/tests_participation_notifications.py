@@ -7,6 +7,7 @@ from django.test.utils import CaptureQueriesContext
 from rest_framework.exceptions import NotFound
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.branches.models import BranchAccess
 from apps.businesses.models import Business, BusinessCapability, RolePermission
 from apps.clients.models import Client
@@ -29,6 +30,7 @@ class ParticipationNotificationTests(TestCase):
         fixtures.ParticipationCommandTests.setUpTestData.__func__(cls)
         RolePermission.objects.create(business_role=cls.role, resource="medical_participation",
                                       action="view", scope="own")
+        import_employee_fixtures()
 
     propose = fixtures.ParticipationCommandTests.propose
     respond = fixtures.ParticipationCommandTests.respond
@@ -84,8 +86,10 @@ class ParticipationNotificationTests(TestCase):
         self.propose()
         self.assertEqual(self.visible().count(), 1)
         self.target_role.branches.clear()
+        import_employee_fixtures()
         self.assertEqual(self.visible().count(), 0)
         self.target_role.branches.add(self.first)
+        import_employee_fixtures()
         grant = BranchAccess.objects.get(member=self.target)
         grant.all_branches = False
         grant.save()
@@ -93,8 +97,10 @@ class ParticipationNotificationTests(TestCase):
         grant.all_branches = True
         grant.save()
         MedicalRoleAssignment.objects.filter(pk=self.target_role.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         self.assertEqual(self.visible().count(), 0)
         MedicalRoleAssignment.objects.filter(pk=self.target_role.pk).update(revoked_at=None)
+        import_employee_fixtures()
         BusinessCapability.objects.filter(business=self.business, module_key="medical_records").update(is_enabled=False)
         self.assertEqual(self.visible().count(), 0)
 
@@ -163,6 +169,7 @@ class ParticipationNotificationTests(TestCase):
         self.assertEqual(api.post(url(f"{notification.pk}/open/")).status_code, 200)
         self.assertEqual(api.post(url(f"{notification.pk}/mark-unread/")).status_code, 200)
         MedicalRoleAssignment.objects.filter(pk=self.target_role.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         self.assertEqual(api.get(url()).data["count"], 0)
         self.assertEqual(api.get(url("summary/")).data["unread"], 0)
         self.assertEqual(api.get(url(f"{notification.pk}/")).status_code, 404)

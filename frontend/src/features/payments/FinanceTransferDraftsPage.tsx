@@ -1,11 +1,10 @@
+import { FinanceScreen, FinanceSearch, Records } from "../analytics/finance/FinancePanels";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import { financeAccountsApi, type FinanceAccount, type FinanceAccountCursor } from "../../api/financeAccounts";
 import { financeTransfersApi, type TransferAccount, type TransferDraftInput } from "../../api/financeTransfers";
-import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
-import { Surface } from "../../components/ui/Card";
 import { Input } from "../../components/ui/Input";
 import { Modal } from "../../components/ui/Modal";
 import { Select } from "../../components/ui/Select";
@@ -37,7 +36,6 @@ export default function FinanceTransferDraftsPage() {
 
 function TransferWorkspace({ business, user }: { business: Business; user: Id }) {
   const { t, language } = useI18n();
-  const { setPageHeader } = usePageHeader();
   const queryClient = useQueryClient();
   const [cursors, setCursors] = useState<(Id | undefined)[]>([undefined]);
   const [editing, setEditing] = useState(false);
@@ -51,44 +49,37 @@ function TransferWorkspace({ business, user }: { business: Business; user: Id })
   });
   const data = report.error ? undefined : report.data;
 
-  useEffect(() => {
-    setPageHeader({ title: t("financeTransfers.title") });
-    return () => setPageHeader(null);
-  }, [setPageHeader, t]);
-
-  return <section className="min-w-0 space-y-4">
-    <h1 className="text-xl font-semibold lg:sr-only">{t("financeTransfers.title")}</h1>
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <Link to="/app/finance/accounts" className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4">
-        {t("financeAccounts.title")}
-      </Link>
-      {data?.can_manage && <Button onClick={() => setEditing(true)}>{t("financeTransfers.create")}</Button>}
-    </div>
-    <p className="text-sm text-platforma-subtle">{t("financeTransfers.scope")}</p>
+  const [search, setSearch] = useState("");
+  const choices = useTransferAccounts(business, user, Boolean(data?.can_manage && data.state === "ready"));
+  const selectable = new Set(choices.data?.pages.flatMap(page => page.items.map(accountValue))).size >= 2;
+  const rows = data?.items.filter(row => [row.reason, row.source.name, row.destination.name,
+    row.source.branch_name, row.destination.branch_name].join(" ").toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())) ?? [];
+  return <FinanceScreen title={t("fin.transfers")} busy={report.isFetching} actions={data?.can_manage &&
+    <Button disabled={!selectable || data.state !== "ready" || !!choices.error} onClick={() => setEditing(true)}>{t("financeTransfers.create")}</Button>}>
+    <div className="fin-info"><p>{t("financeTransfers.scope")}</p>
+      <Link className="fin-ctrl" to="/app/finance/accounts">{t("financeAccounts.title")}</Link></div>
+    {data?.can_manage && data.state === "ready" && !editing && (choices.error
+      ? <ErrorState error={choices.error} onReadRetry={() => choices.isFetchNextPageError ? choices.fetchNextPage() : choices.refetch()} />
+      : !selectable && choices.data && (choices.hasNextPage
+        ? <Button variant="secondary" isLoading={choices.isFetching} onClick={() => void choices.fetchNextPage()}>{t("financeTransfers.moreAccounts")}</Button>
+        : <p className="fin-info">{t("financeTransfers.needAccounts")}</p>))}
+    <section className="fin-group"><div className="fin-bar"><h2>{t("fin.transferList")}</h2>
+      <FinanceSearch label={t("fin.pageFind")} value={search} onChange={setSearch} /></div>
     {report.isPending && <LoadingState />}
     {report.error && <ErrorState error={report.error} onReadRetry={() => report.refetch()} retrying={report.isFetching} />}
     {data?.state === "setup_required" && <EmptyState title={t("financeTransfers.setupRequired")} />}
     {data?.state === "ready" && <>
-      {data.items.length === 0 ? <EmptyState title={t("financeTransfers.empty")} /> :
-        <ul className="space-y-3">{data.items.map(draft => <li key={draft.id}>
-          <Surface padding="md" className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
-            <div className="min-w-0 space-y-2 break-words">
-              <h2 className="font-semibold">{draft.reason}</h2>
-              <p className="text-sm text-platforma-subtle">{formatDate(draft.transfer_date, "UTC", language)}</p>
-              <dl className="grid gap-2 text-sm sm:grid-cols-2">
-                {(["source", "destination"] as const).map(side => {
-                  const account = draft[side];
-                  return <div key={side}>
-                    <dt className="text-platforma-subtle">{t(`financeTransfers.${side}`)}</dt>
-                    <dd>{account.name} · {t(`financeAccounts.${account.kind}`)} · {account.branch_name || t("branches.all")}</dd>
-                  </div>;
-                })}
-              </dl>
-            </div>
-            <p className="font-semibold tabular-nums">{formatMoney(draft.amount, draft.currency, language)}</p>
-          </Surface>
-        </li>)}</ul>}
-      {(cursors.length > 1 || data.next) && <div className="flex flex-wrap gap-2">
+      {!rows.length ? <EmptyState title={t(search.trim() ? "common.noResults" : "financeTransfers.empty")} /> :
+        <Records label={t("fin.transferList")} rows={rows} rowKey={row => row.id} columns={[
+          { title: t("financeTransfers.reason"), cell: row => <div><strong>{row.reason}</strong>
+            <p className="fin-caption-line">{formatDate(row.transfer_date, "UTC", language)}</p></div> },
+          ...(["source", "destination"] as const).map(side => ({ title: t(`financeTransfers.${side}`),
+            cell: (row: typeof rows[number]) => <div>{row[side].name}<p className="fin-caption-line">
+              {t(`financeAccounts.${row[side].kind}`)} · {row[side].branch_name || t("branches.all")}</p></div> })),
+          { title: t("fin.status"), cell: () => <span className="fin-tag">{t("fin.draft")}</span> },
+          { title: t("financeExpenses.amount"), numeric: true, cell: row => formatMoney(row.amount, row.currency, language) },
+        ]} />}
+      {(cursors.length > 1 || data.next) && <div className="fin-bar">
         <Button variant="secondary" disabled={cursors.length < 2}
           onClick={() => setCursors(current => current.slice(0, -1))}>{t("pagination.previous")}</Button>
         <Button variant="secondary" disabled={!data.next}
@@ -101,7 +92,20 @@ function TransferWorkspace({ business, user }: { business: Business; user: Id })
           void queryClient.invalidateQueries({ queryKey });
         }} />}
     </>}
-  </section>;
+    </section>
+  </FinanceScreen>;
+}
+
+function useTransferAccounts(business: Business, user: Id, enabled: boolean) {
+  return useInfiniteQuery({
+    enabled,
+    queryKey: ["finance-accounts", "transfer-options", business.id, user],
+    initialPageParam: undefined as FinanceAccountCursor | undefined,
+    queryFn: ({ pageParam, signal }) => financeAccountsApi.list(business.id, undefined, undefined, pageParam, signal),
+    getNextPageParam: page => page.next ?? undefined,
+    retry: false,
+    gcTime: 0,
+  });
 }
 
 function TransferEditor({ business, user, onClose, onSave }: {
@@ -117,14 +121,7 @@ function TransferEditor({ business, user, onClose, onSave }: {
     amount: "", transfer_date: dateInTimeZone(new Date(), business.timezone), reason: "",
   }));
   const attempt = useRef<{ value: string; key: string }>(null);
-  const choices = useInfiniteQuery({
-    queryKey: ["finance-accounts", "transfer-options", business.id, user],
-    initialPageParam: undefined as FinanceAccountCursor | undefined,
-    queryFn: ({ pageParam, signal }) => financeAccountsApi.list(business.id, undefined, undefined, pageParam, signal),
-    getNextPageParam: page => page.next ?? undefined,
-    retry: false,
-    gcTime: 0,
-  });
+  const choices = useTransferAccounts(business, user, true);
   const save = useMutation({
     mutationFn: (draft: TransferDraftInput) => {
       const value = JSON.stringify(draft);
@@ -146,8 +143,14 @@ function TransferEditor({ business, user, onClose, onSave }: {
       label: `${account.name} · ${t(`financeAccounts.${account.kind}`)} · ${account.branch_name || t("branches.all")}`,
     }))];
 
-  return <Modal open title={t("financeTransfers.create")} onClose={() => { if (!save.isPending) onClose(); }}>
-    <form className="space-y-4" onSubmit={event => {
+  const formId = useId();
+  return <Modal open title={t("financeTransfers.create")} onClose={() => { if (!save.isPending) onClose(); }} fitVisualViewport footer={
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="secondary" type="button" disabled={save.isPending} onClick={onClose}>{t("common.cancel")}</Button>
+        <Button type="submit" form={formId} disabled={!canSubmit} isLoading={save.isPending}>{t("common.save")}</Button>
+      </div>
+  }>
+    <form id={formId} className="fin-editor space-y-4" onSubmit={event => {
       event.preventDefault();
       if (!canSubmit || !sourceAccount || !destinationAccount || save.isPending) return;
       save.mutate({ ...fields, amount, reason: fields.reason.trim(), source: accountReference(sourceAccount),
@@ -178,10 +181,6 @@ function TransferEditor({ business, user, onClose, onSave }: {
           onChange={event => setFields({ ...fields, reason: event.target.value })} />
       </fieldset>
       {save.error && <ErrorState error={save.error} />}
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button variant="secondary" type="button" disabled={save.isPending} onClick={onClose}>{t("common.cancel")}</Button>
-        <Button type="submit" disabled={!canSubmit} isLoading={save.isPending}>{t("common.save")}</Button>
-      </div>
     </form>
   </Modal>;
 }

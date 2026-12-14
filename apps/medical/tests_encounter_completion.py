@@ -12,6 +12,7 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, NotFound, ValidationError
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.activities.models import ActivityEvent
 from apps.activities.taxonomy import ActivityEvents
 from apps.branches.models import ScheduleDay, SpecialistBranch
@@ -83,6 +84,20 @@ class EncounterCompletionTests(TestCase):
         with self.assertRaises(PermissionDenied):
             self.complete()
 
+    def test_removing_appointment_update_keeps_the_draft_but_stops_completion(self):
+        self.member.refresh_from_db()
+        self.member.crm_access["appointments"] = {"view": "own"}
+        self.member.save(update_fields=["crm_access"])
+        with self.assertRaises(PermissionDenied):
+            read_encounter_completion(actor=self.doctor, business_id=self.business.pk,
+                patient_id=self.patient.pk, encounter_id=self.encounter_record.pk)
+        with self.assertRaises(PermissionDenied):
+            self.complete()
+        self.unchanged()
+        self.member.crm_access["appointments"]["update"] = "own"
+        self.member.save(update_fields=["crm_access"])
+        self.assertFalse(self.complete()[1])
+
     def test_ordinary_calendar_completion_cannot_bypass_clinical_completion(self):
         with self.assertRaises(InvalidTransition):
             complete_appointment(appointment=self.appointment, actor=self.owner, reason="Synthetic")
@@ -96,6 +111,7 @@ class EncounterCompletionTests(TestCase):
                 defaults={"is_enabled": True})
         RolePermission.objects.create(business_role=self.role, resource="medical_records",
                                       action="create", scope="own", is_allowed=True)
+        import_employee_fixtures()
         zone = ZoneInfo(self.business.timezone)
         day = timezone.localdate(timezone=zone) + timedelta(days=2)
         start = datetime.combine(day, time(10), tzinfo=zone)
@@ -541,10 +557,12 @@ class EncounterCompletionTests(TestCase):
             with self.assertRaises((PermissionDenied, NotFound)):
                 self.complete(**changes)
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.complete()
         self.assignment.branches.add(self.first)
         RolePermission.objects.filter(business_role=self.role, resource="medical_records", action="update").update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.complete()
         self.unchanged()

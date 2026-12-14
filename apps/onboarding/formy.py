@@ -4,8 +4,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from apps.businesses.models import Business
-from apps.medical.models import MedicalRoleAssignment
+from apps.medical.role_access import visible_clinical_kind
 from apps.onboarding.formy_progress import LESSONS, STEPS, VERSION, observe_setup, read_progress, update_progress
 from apps.onboarding.serializers import OnboardingStatusQuerySerializer
 
@@ -34,9 +33,7 @@ def formy_progress(request):
         "welcome_pending": row.welcome_pending if row else False,
         "step": row.step if row else "",
         "lessons": row.lessons if row else [],
-        "medical_role": (MedicalRoleAssignment.objects.filter(
-            member__business=business, member__user=request.user, member__is_active=True, revoked_at__isnull=True,
-        ).values_list("kind", flat=True).first() if business.business_type == Business.BusinessTypes.DENTISTRY else None),
+        "medical_role": visible_clinical_kind(request.user, business),
     }
     if request.method == "GET" and request.query_params.get("checks") == "1":
         payload["observed"] = observe_setup(business, request.user)

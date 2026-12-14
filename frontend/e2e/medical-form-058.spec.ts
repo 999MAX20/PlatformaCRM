@@ -115,21 +115,30 @@ for (const width of [1440, 390]) {
     await page.getByRole("tab", { name: "058/у", exact: true }).click();
     await expect(saved).toBeVisible();
     await expect(save).toHaveCount(0);
-    const previewButton = page.getByRole("button", { name: t["medical.documents.pdfPreview"], exact: true });
+    const previewButton = page.getByRole("link", { name: t["medical.documents.pdfPreview"], exact: true });
     await previewButton.scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath("058-after-reload.png") });
     const reopened = page.waitForResponse(result => result.url().includes(`/versions/${version.version_id}/pdf/?`));
     await previewButton.click();
     const reopenedPdf = await reopened;
     expect(reopenedPdf.status()).toBe(200);
+    await expect(page).toHaveURL(new RegExp(`/app/documents/view/${version.version_id}\\?`));
     await expect(page.getByTestId("medical-pdf-text")).toContainText(entry.record_number);
-    await expect(page.getByRole("button", { name: t["medical.documents.print"], exact: true })).toHaveCount(0);
+    const viewport = page.getByTestId("medical-pdf-reader-viewport");
+    expect(await viewport.locator('li[data-page-number="1"]').evaluate((sheet, mobile) =>
+      sheet.getBoundingClientRect().width >= (mobile ? 250 : 650), width === 390)).toBe(true);
+    if (await viewport.locator("li[data-page-number]").count() > 1) {
+      await viewport.focus();
+      await viewport.press("End");
+      await expect(page.getByRole("button", { name: t["pagination.next"], exact: true })).toBeDisabled();
+    }
 
+    await page.getByRole("link", { name: t["common.back"], exact: true }).click();
+    await page.getByRole("tab", { name: "058/у", exact: true }).click();
     await page.getByRole("link", { name: t["medical.documents.patientSection"], exact: true }).last().click();
     await expect(page).toHaveURL(/\/app\/documents\/patients$/);
-    await page.getByRole("button", { name: new RegExp(entry.record_number) }).click();
     const pdfResponse = page.waitForResponse(result => result.url().includes(`/versions/${version.version_id}/pdf/?`));
-    await previewButton.click();
+    await page.locator(`a[href^="/app/documents/view/${version.version_id}?"]`).click();
     const pdf = await pdfResponse;
     expect(pdf.status()).toBe(200);
     const savedPdf = await pdf.body();
@@ -197,12 +206,13 @@ for (const width of [1440, 390]) {
     const visitForm = page.getByTestId("completed-visit-form-058");
     await expect(visitForm.getByText(t["medical.form058.savedVersion"].replace("{revision}", "1"), { exact: true })).toBeVisible();
     const visitPdfResponse = page.waitForResponse(result => result.url().includes(`/versions/${version.version_id}/pdf/?`));
-    await visitForm.getByRole("button", { name: t["medical.documents.pdfPreview"], exact: true }).click();
+    await visitForm.getByRole("link", { name: t["medical.registry.openVersion"], exact: true }).click();
     const visitPdf = await visitPdfResponse;
     expect(visitPdf.status()).toBe(200);
     expect((await visitPdf.body()).equals(savedPdf)).toBe(true);
-    await expect(visitForm.getByRole("button", { name: t["medical.documents.downloadPdf"], exact: true })).toHaveCount(0);
-    const visitPrint = visitForm.getByRole("button", { name: t["medical.documents.print"], exact: true });
+    const visitViewer = page.getByTestId("document-viewer");
+    await expect(visitViewer.getByRole("button", { name: t["medical.documents.downloadPdf"], exact: true })).toHaveCount(0);
+    const visitPrint = visitViewer.getByRole("button", { name: t["medical.documents.print"], exact: true });
     await expect(visitPrint).toBeEnabled();
     await visitPrint.scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath("058-from-completed-visit.png") });

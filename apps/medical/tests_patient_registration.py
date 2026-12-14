@@ -4,6 +4,7 @@ from django.db import DatabaseError
 from django.test import TestCase, override_settings
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.activities.models import ActivityEvent
 from apps.clients.models import Client
 from apps.core.domain_errors import IdempotencyConflict, InvalidTransition
@@ -21,7 +22,8 @@ class PatientRegistrationTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         correction_fixtures.AdministrativeIdentityCorrectionTests.setUpTestData.__func__(cls)
-        cls.member.crm_access = {"clients": {"view": "business", "create": "business"}}
+        cls.member.refresh_from_db(fields=["crm_access"])
+        cls.member.crm_access |= {"clients": {"view": "business", "create": "business"}}
         cls.member.save(update_fields=["crm_access"])
 
     def setUp(self):
@@ -77,13 +79,16 @@ class PatientRegistrationTests(TestCase):
         self.assertFalse(CRMCommandIdempotency.objects.filter(action="medical.patient.register").exists())
 
     def test_current_crm_create_and_medical_branch_are_both_required(self):
-        self.member.crm_access = {"clients": {"view": "business"}}
+        self.member.refresh_from_db(fields=["crm_access"])
+        self.member.crm_access |= {"clients": {"view": "business"}}
         self.member.save(update_fields=["crm_access"])
         with self.assertRaises(PermissionDenied):
             self.register()
-        self.member.crm_access = {"clients": {"view": "business", "create": "business"}}
+        self.member.refresh_from_db(fields=["crm_access"])
+        self.member.crm_access |= {"clients": {"view": "business", "create": "business"}}
         self.member.save(update_fields=["crm_access"])
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.register()
 

@@ -1,3 +1,4 @@
+import { FormyList } from "./FormyList";
 import type { MouseEvent } from "react";
 import { Link } from "react-router";
 import type { ShiftHandoff, ShiftHandoffGroup } from "../../api/aiConversations";
@@ -27,14 +28,14 @@ export function ShiftHandoffCard({ handoff, onOpenSource }: { handoff: ShiftHand
       if (group === "awaiting_confirmation") filters.set("confirmed", "false");
       return <details key={group} data-handoff-group={group} className="py-2">
         <summary className="platforma-focus-ring cursor-pointer break-words font-medium">{title} · {section.count}</summary>
-        <ul className="mt-1 space-y-1 pl-4">
+        <FormyList>
           {section.items.map(item => <li key={item.id}>
             <Link className={sourceStyle} onClick={openSource} to={`/app/${tasks ? "tasks" : "appointments"}/${item.id}`}>
               {[tasks ? item.label : t("voice.shiftHandoff.visit", { id: item.id }),
                 tasks ? null : item.label, item.at ? formatFormyDate(item.at, handoff.timezone) : null].filter(Boolean).join(" · ")}
             </Link>
           </li>)}
-        </ul>
+        </FormyList>
         {section.count > section.items.length && <div className="pl-4 text-xs text-platforma-subtle">
           <p>{t("voice.shiftHandoff.preview", { shown: section.items.length, total: section.count })}</p>
           <Link className={sourceStyle} onClick={openSource} to={tasks ? "/app/tasks?tab=all&status=active" : `/app/appointments?${filters}`}>

@@ -31,7 +31,10 @@ def list_client_clinical_appointments(*, actor, business_id, branch_id, client_i
             raise NotFound()
         appointments = owner_medical_appointments(business).filter(client=client, branch=branch)
         patient = PatientProfile.objects.filter(business=business, client=client).first()
-        return _read_appointments(actor, business, appointments, before_id, limit, patient=patient)
+        # Completed visits use the clinic document workspace, without requiring
+        # the director to join the treating clinician's participation.
+        return _read_appointments(actor, business, appointments, before_id, limit,
+                                  patient=patient, head_patient=patient)
     role = assert_medical_branch_permission(actor, business, "medical_records", "view", branch=branch)
     if role.kind not in (MedicalRoleAssignment.Kinds.DOCTOR, MedicalRoleAssignment.Kinds.HEAD):
         raise PermissionDenied()

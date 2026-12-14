@@ -192,14 +192,14 @@ class BookingPreparationTests(TestCase):
         self.assertEqual(self.api.post(f"/api/appointments/{plan.data['id']}/confirm/").status_code, 200)
         report_url = "/api/stock/prepared-demand/"
         report_scope = {"business": self.business.pk, "branch": branch.pk}
+        self.assertTrue(self.api.get(report_url, report_scope).data["can_request_purchase"])
+        self.api.force_authenticate(self.recipient)
         self.assertFalse(self.api.get(report_url, report_scope).data["can_request_purchase"])
 
         member = BusinessMember.objects.get(business=self.business, user=self.recipient)
-        assignment = MedicalRoleAssignment.objects.create(member=member, business_role=member.business_role,
-            kind=MedicalRoleAssignment.Kinds.DOCTOR, granted_by=self.owner)
-        assignment.branches.add(branch)
-        RolePermission.objects.create(business_role=member.business_role, resource="medical_records", action="create",
-                                      is_allowed=True, scope="own")
+        member.staff_position = "doctor"
+        member.crm_access["medical_records"] = {"create": "own"}
+        member.save(update_fields=["staff_position", "crm_access"])
         models = (StockMovement, FinancialEvent, Payment)
         before = {model: model.objects.count() for model in models}
         self.api.force_authenticate(self.recipient)
@@ -223,8 +223,8 @@ class BookingPreparationTests(TestCase):
         self.assertEqual(PurchaseRequestHistory.objects.count(), 1)
         self.assertEqual({model: model.objects.count() for model in models}, before)
 
-        assignment.kind = MedicalRoleAssignment.Kinds.ASSISTANT
-        assignment.save(update_fields=["kind"])
+        member.staff_position = "assistant"
+        member.save(update_fields=["staff_position"])
         self.assertFalse(self.api.get(report_url, report_scope).data["can_request_purchase"])
         self.assertEqual(self.api.post(command, payload, format="json", HTTP_IDEMPOTENCY_KEY="after-role-change").status_code, 403)
         self.assertEqual(PurchaseRequest.objects.count(), 1)
@@ -366,7 +366,8 @@ class BookingPreparationTests(TestCase):
         self.api.force_authenticate(self.recipient)
         self.assertEqual(self.api.get(url, business | {"branch": south.pk}).status_code, 404)
         self.assertEqual(self.api.get(history_url, history_filters | {"branch": south.pk}).status_code, 404)
-        self.assertEqual(self.api.get(url, scope).data, report.data)
+        self.assertTrue(report.data["can_request_purchase"])
+        self.assertEqual(self.api.get(url, scope).data, report.data | {"can_request_purchase": False})
         self.assertEqual(self.api.get(history_url, history_filters).status_code, 200)
         member = BusinessMember.objects.get(business=self.business, user=self.recipient)
         member.crm_access["appointments"]["view"] = "own"
@@ -381,13 +382,10 @@ class BookingPreparationTests(TestCase):
         member = BusinessMember.objects.get(business=self.business, user=head)
         member.crm_access["appointments"]["create"] = "business"
         member.save(update_fields=["crm_access"])
-        RolePermission.objects.create(business_role=member.business_role, resource="appointments",
-                                      action="create", is_allowed=True, scope="business")
-        for action in ("view", "create", "update", "approve"):
-            RolePermission.objects.create(business_role=member.business_role, resource="medical_documents",
-                                          action=action, is_allowed=True, scope="business")
-        MedicalRoleAssignment.objects.create(member=member, business_role=member.business_role, kind="head",
-                                              granted_by=self.owner, all_branches=True)
+        member.staff_position = "doctor"
+        member.crm_access["medical_records"] = {"supervise": "business"}
+        member.crm_access["medical_documents"] = dict.fromkeys(("view", "create", "update", "approve"), "business")
+        member.save(update_fields=["staff_position", "crm_access"])
 
         def draft(title):
             return save_common_template_draft(actor=head, business_id=self.business.pk,
@@ -409,7 +407,7 @@ class BookingPreparationTests(TestCase):
         self.assertEqual(result.headers["Cache-Control"], "no-store, private")
         self.assertFalse(MedicalRoleAssignment.objects.filter(member__user=self.owner).exists())
         clinical = self.api.get("/api/medical/document-templates/approved/", {"business_id": self.business.pk})
-        self.assertEqual(clinical.status_code, 403, clinical.data)
+        self.assertEqual(clinical.status_code, 200, clinical.data)
         self.assertEqual(self.book({"template": pending.pk}, key="unapproved").status_code, 409)
         saved = self.book({"template": approved.pk})
         self.assertEqual(saved.status_code, 201, saved.data)

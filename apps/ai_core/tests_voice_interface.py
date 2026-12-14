@@ -10,7 +10,7 @@ from apps.ai_core.models import AgentConversation
 from apps.bots.models import Bot
 
 
-@override_settings(AI_ENABLED=True, VOICE_INPUT_ENABLED=True, OPENROUTER_API_KEY="test-only",
+@override_settings(AI_ENABLED=True, VOICE_INPUT_ENABLED=True, OPENROUTER_API_KEY="test-only", VOICE_TRANSCRIPTION_PROVIDER="openrouter",
                    OPENROUTER_BASE_URL="https://openrouter.ai/api/v1")
 class VoiceInterfaceAccessTests(TestCase):
     setUp = foundation.AICoreFoundationTests.setUp

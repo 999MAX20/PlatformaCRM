@@ -54,20 +54,37 @@ export function FloatingFormy({ dockId, userId, businessId, currentEntity, curre
   const { key: locationKey } = useLocation();
   const id = useId();
   const [portalHost] = useState(() => document.createElement("div"));
-  useLayoutEffect(() => {
-    const attach = () => {
-      const dialog = currentGuideDialog();
-      const parent = dialog && !dialog.closest(".formy-follow-up-backdrop") ? dialog : document.body;
-      if (portalHost.parentElement !== parent) parent.append(portalHost);
-    };
-    attach();
-    const observer = new MutationObserver(attach);
-    observer.observe(document.body, { childList: true });
-    return () => { observer.disconnect(); portalHost.remove(); };
-  }, [portalHost]);
   const [mode, setMode] = useState<Mode | null>(null);
   const [expanded, setExpanded] = useState(false);
   const docked = Boolean(mode && expanded);
+
+  useLayoutEffect(() => () => portalHost.remove(), [portalHost]);
+  useLayoutEffect(() => {
+    let watched: HTMLElement | undefined;
+    const resize = new ResizeObserver(attach);
+    function attach() {
+      const dialog = currentGuideDialog();
+      if (watched !== dialog) {
+        resize.disconnect();
+        if (dialog) resize.observe(dialog);
+        watched = dialog;
+      }
+      // Keep the existing modal focus scope for field help when there is a
+      // separate strip of space. Otherwise keep the conversation mounted but hidden.
+      const space = dialog ? Math.floor(document.documentElement.clientWidth - dialog.getBoundingClientRect().right - 12) : 0;
+      const alongside = docked && dialog && space >= 256 && !dialog.closest(".formy-follow-up-backdrop");
+      const parent = alongside && dialog ? dialog : document.body;
+      portalHost.hidden = Boolean(dialog && !alongside);
+      if (alongside) portalHost.style.setProperty("--formy-beside-dialog", space + "px");
+      else portalHost.style.removeProperty("--formy-beside-dialog");
+      if (portalHost.parentElement !== parent) parent.append(portalHost);
+    }
+    attach();
+    const observer = new MutationObserver(attach);
+    observer.observe(document.body, { childList: true });
+    window.addEventListener("resize", attach);
+    return () => { observer.disconnect(); resize.disconnect(); window.removeEventListener("resize", attach); };
+  }, [portalHost, docked]);
   const [loaded, setLoaded] = useState(false);
   const [keyboard, setKeyboard] = useState(false);
   const [voiceRequest, setVoiceRequest] = useState<{ scope: string; checking: boolean } | null>(null);

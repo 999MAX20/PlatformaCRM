@@ -7,7 +7,7 @@ from rest_framework.response import Response
 from .assistant_documents import preview_assistant_document_template, read_assistant_document_draft
 from .assistant_invitations import invite_appointment_assistant, accept_appointment_assistant, revoke_appointment_assistant
 from .assistant_selectors import (list_assistant_candidates, list_appointment_assistants, list_assistant_preparation,
-                                  list_my_assistant_invitations)
+                                  list_assistant_schedule, list_my_assistant_invitations)
 from .assistant_workspace import read_assistant_workspace, list_assistant_drafts, list_assistant_templates
 from .document_services import save_primary_document_draft
 from .document_views import DocumentDraftSerializer
@@ -39,6 +39,15 @@ class AssistantListSerializer(AssistantBusinessSerializer):
 
 class AssistantPreparationSerializer(AssistantBusinessSerializer):
     period = serializers.ChoiceField(choices=("today", "tomorrow"), default="today")
+
+
+class AssistantScheduleSerializer(AssistantBusinessSerializer):
+    day = serializers.DateField()
+
+    def validate_day(self, value):
+        if value.year in (1, 9999):
+            raise serializers.ValidationError("Provide a valid calendar day.")
+        return value
 
 
 class AssistantManagedSerializer(AssistantListSerializer):
@@ -81,7 +90,8 @@ class AppointmentAssistantViewSet(viewsets.GenericViewSet):
     def get_serializer_class(self):
         return {"create": AssistantInviteSerializer, "document": AssistantDocumentReadSerializer,
                 "preview": AssistantDocumentPreviewSerializer, "save_document": AssistantDocumentSaveSerializer,
-                "mine": AssistantListSerializer, "preparation": AssistantPreparationSerializer, "managed": AssistantManagedSerializer,
+                "mine": AssistantListSerializer, "preparation": AssistantPreparationSerializer,
+                "schedule": AssistantScheduleSerializer, "managed": AssistantManagedSerializer,
                 "candidates": AssistantCandidatesSerializer, "workspace": AssistantBusinessSerializer,
                 "drafts": AssistantListSerializer, "templates": AssistantListSerializer}.get(
                     self.action, AssistantCommandSerializer)
@@ -128,6 +138,10 @@ class AppointmentAssistantViewSet(viewsets.GenericViewSet):
     @action(detail=False, methods=["get"])
     def preparation(self, request):
         return self._read(request, None, list_assistant_preparation)
+
+    @action(detail=False, methods=["get"])
+    def schedule(self, request):
+        return self._read(request, None, list_assistant_schedule)
 
     @action(detail=False, methods=["get"])
     def candidates(self, request):

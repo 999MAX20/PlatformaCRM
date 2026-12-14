@@ -139,7 +139,7 @@ def extract_schedule(turn, memory, language):
     pending = memory.get("pending", {})
     draft = pending_schedule(turn, memory)
     earlier = [item["text"] for item in memory.get("messages", [])
-               if item["state"] in {"clarifying", "superseded"}] if draft else []
+               if item["source_id"] == f"TURN-{pending.get('turn_id')}" and item["state"] in {"clarifying", "superseded"}] if draft else []
     source = "\n".join([*earlier, turn.message])
     business = turn.conversation.business
     selected_branch = None

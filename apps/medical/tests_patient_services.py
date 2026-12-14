@@ -9,6 +9,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.branches.models import Branch, BranchAccess
 from apps.businesses.models import Business, BusinessCapability, BusinessMember, BusinessRole, RolePermission
 from apps.clients.models import Client
@@ -41,8 +42,10 @@ class PatientCreationTests(TestCase):
         RolePermission.objects.create(business_role=role, resource="medical_patients", action="create", scope="business")
         cls.assignment = MedicalRoleAssignment.objects.create(member=cls.member, business_role=role,
             kind="reception", granted_by=cls.owner)
+        import_employee_fixtures()
         cls.branch = Branch.objects.create(business=cls.business, name="First")
         cls.assignment.branches.add(cls.branch)
+        import_employee_fixtures()
         cls.crm_branch = BranchAccess.objects.create(member=cls.member)
         cls.crm_branch.branches.add(cls.branch)
         cls.patient_client = Client.objects.create(business=cls.business, full_name="Synthetic patient", phone="+77000000001")
@@ -94,23 +97,27 @@ class PatientCreationTests(TestCase):
         self.assertEqual(patient.revision, 1)
         self.assertEqual(MedicalAuditEvent.objects.count(), 1)
 
-    def test_owner_does_not_get_implicit_patient_creation(self):
-        with self.assertRaises(PermissionDenied):
-            self.create(actor=self.owner)
-        self.assertFalse(PatientProfile.objects.exists())
+    def test_director_can_create_patient_without_an_extra_assignment(self):
+        patient, replay = self.create(actor=self.owner)
+        self.assertFalse(replay)
+        self.assertEqual(patient.created_by_id, self.owner.pk)
+        self.assertFalse(MedicalRoleAssignment.objects.filter(member__user=self.owner).exists())
 
     def test_revocation_is_checked_before_idempotent_replay(self):
         self.create()
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.create()
         self.assertEqual(MedicalAuditEvent.objects.count(), 1)
 
     def test_medical_or_crm_branch_revocation_denies_creation(self):
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.create()
         self.assignment.branches.add(self.branch)
+        import_employee_fixtures()
         self.crm_branch.branches.clear()
         with self.assertRaises(PermissionDenied):
             self.create()

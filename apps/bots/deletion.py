@@ -9,7 +9,7 @@ from apps.automations.engine import cancel_automation_run
 from apps.automations.models import AutomationRun
 from apps.bots.models import Bot, BotChannel, BotConversation, BotMessage
 from apps.businesses.access import Actions, Resources, assert_can
-from apps.businesses.models import Business
+from apps.bots.lifecycle import lock_agent_owner
 from apps.core.audit import write_actor_audit_log
 from apps.core.models import AuditLog
 
@@ -17,7 +17,7 @@ from apps.core.models import AuditLog
 @transaction.atomic
 def delete_agent(*, bot, actor):
     assert_can(actor, bot.business, Resources.AI_AUTOMATION, Actions.DELETE, obj=bot)
-    Business.objects.select_for_update().get(pk=bot.business_id)
+    lock_agent_owner(business_id=bot.business_id, actor=actor)
     bot = Bot.all_objects.select_for_update().get(pk=bot.pk, business_id=bot.business_id)
     if bot.is_deleted:
         return bot

@@ -70,7 +70,8 @@ def maybe_create_appointment_from_reply(*, conversation: BotConversation, messag
         remember_branch_reply(conversation, message)
     meta = (conversation.metadata_json or {}).get(BOOKING_META_KEY) or {}
     collecting = bool(intake_fields(conversation) and meta.get("status") == "needs_intake")
-    if collecting and message.text.strip().casefold() in {"отмена", "отменить", "cancel", "бас тарту"}:
+    from apps.conversations.booking_reply import booking_interruption
+    if collecting and booking_interruption(message.text):
         from apps.bots.inbox_service import send_outbound_message
         store_offered_slots(conversation=conversation, scheduling_context={})
         _save_booking_meta(conversation, status="intake_cancelled")
@@ -260,6 +261,9 @@ def _commit_selected_slot(*, conversation, message, slot, collecting=False):
     if not conversation.messages.filter(pk=meta.get("offer_message_id"), direction="outbound", status=BotMessage.Statuses.SENT).exists():
         return BookingResult(status="requires_staff", reason="Booking options have not been delivered.")
     try:
+        from apps.bots.clinic_readiness import clinic_booking_blocked
+        if clinic_booking_blocked(conversation.bot):
+            return BookingResult(status="requires_staff", reason="Branch booking setup is incomplete.")
         actor = automatic_creation_actor(conversation, {"create_appointment"}, expected_fingerprint=fingerprint)
         start = datetime.fromisoformat(slot["start_at"])
         if timezone.is_naive(start) or start <= timezone.now() or not slot.get("resource_id") or not slot.get("service_id"):

@@ -60,4 +60,11 @@ test("057/u shows the applied branch, period and visit total", async ({ page }, 
   await fillingsTotal.scrollIntoViewIfNeeded();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.screenshot({ path: info.outputPath("057-period-mobile.png") });
+  const saved = page.waitForResponse(result => result.url().endsWith("/form-057-save/") && result.request().method() === "POST");
+  await page.getByRole("button", { name: t["medical.registry.form057SavePdf"], exact: true }).click();
+  expect((await saved).ok()).toBe(true);
+  await page.getByRole("link", { name: t["medical.registry.form057OpenPdf"], exact: true }).first().click();
+  await expect(page).toHaveURL(/\/app\/documents\/form-057\/\d+$/);
+  await expect(page.getByTestId("medical-pdf-reader-viewport")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });

@@ -4,7 +4,6 @@ from unittest.mock import patch
 from django.test import TestCase, override_settings
 from rest_framework.exceptions import PermissionDenied
 
-from apps.businesses.models import RolePermission
 from apps.clients.models import Client
 from apps.core.domain_errors import InvalidTransition
 from apps.integrations.models import BusinessEvent
@@ -21,8 +20,9 @@ class ReceptionLinkTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         fixtures.ReceptionBookingTests.setUpTestData.__func__(cls)
-        RolePermission.objects.create(business_role=cls.reception_member.business_role,
-            resource="appointments", action="update", scope="business", is_allowed=True)
+        cls.reception_member.refresh_from_db(fields=["crm_access"])
+        cls.reception_member.crm_access["appointments"]["update"] = "business"
+        cls.reception_member.save(update_fields=["crm_access"])
 
     request = fixtures.ReceptionBookingTests.request
     claim = fixtures.ReceptionBookingTests.claim
@@ -71,8 +71,8 @@ class ReceptionLinkTests(TestCase):
             self.link()
         Appointment.objects.filter(pk=self.existing.pk).update(client=self.patient.client)
         self.link()
-        RolePermission.objects.filter(business_role=self.reception_member.business_role,
-            resource="appointments", action="update").update(is_allowed=False)
+        self.reception_member.crm_access["appointments"].pop("update")
+        self.reception_member.save(update_fields=["crm_access"])
         with self.assertRaises(PermissionDenied):
             self.link()
 

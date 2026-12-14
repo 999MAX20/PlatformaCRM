@@ -33,6 +33,7 @@ class DraftPrintData:
     created_at: datetime
     language: str
     logo: bytes | None = None
+    layout: dict | None = None
 
 
 FONT_ROOT = Path(__file__).parent / "assets" / "fonts"
@@ -102,12 +103,18 @@ def render_signing_pdf(data: DraftPrintData) -> bytes:
     return _render_pdf(data, draft=False)
 
 
+def render_print_copy(data: DraftPrintData) -> bytes:
+    return _render_pdf(data, draft=False)
+
+
 def _render_pdf(data: DraftPrintData, *, draft: bool, body_layout=None) -> bytes:
     """Render captured data without fetching URLs, evaluating templates or reading the DB."""
     try:
         _validate(data)
         output = BytesIO()
-        document = SimpleDocTemplate(output, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm,
+        # The default ReportLab frame adds 6 pt on both sides. Give grids the full 170 mm.
+        margin = 20 * mm - (6 if data.layout else 0)
+        document = SimpleDocTemplate(output, pagesize=A4, leftMargin=margin, rightMargin=margin,
             topMargin=22 * mm, bottomMargin=22 * mm, title="Medical document draft" if draft else "Medical document", author="Platforma CRM")
         body_style = ParagraphStyle("MedicalBody", fontName=REGULAR, fontSize=10.5, leading=15,
             spaceAfter=4 * mm, splitLongWords=True, allowWidows=0, allowOrphans=0)
@@ -115,6 +122,11 @@ def _render_pdf(data: DraftPrintData, *, draft: bool, body_layout=None) -> bytes
             textColor=colors.HexColor("#374151"), spaceAfter=1.5 * mm)
         title_style = ParagraphStyle("MedicalTitle", parent=body_style, fontName=BOLD,
             fontSize=16, leading=21, spaceBefore=4 * mm, spaceAfter=5 * mm)
+        if data.layout:
+            from reportlab.lib.enums import TA_CENTER
+            title_style.alignment = TA_CENTER
+            title_style.fontSize = 15
+            title_style.keepWithNext = True
         story = []
         logo = _logo(data.logo)
         if logo is not None:
@@ -123,10 +135,13 @@ def _render_pdf(data: DraftPrintData, *, draft: bool, body_layout=None) -> bytes
         story.append(Paragraph(_literal(data.title), title_style))
         story.extend(Paragraph(_literal(line), detail_style) for line in data.identity_lines if line.strip())
         story.append(Spacer(1, 4 * mm))
-        if body_layout is None:
-            story.append(Paragraph(_literal(data.text), body_style))
-        else:
+        if body_layout is not None:
             story.extend(body_layout())
+        elif data.layout is not None:
+            from .document_layout_pdf import layout_story
+            story.extend(layout_story(data.layout, data.language))
+        else:
+            story.append(Paragraph(_literal(data.text), body_style))
 
         def page_frame(canvas, doc):
             if doc.page > MAX_PAGES:

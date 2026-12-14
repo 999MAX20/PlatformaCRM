@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { budgetKinds, budgetScenarios, type BudgetKind, type BudgetLine, type Forecast, type ForecastTerms } from "../../api/budgetScenarios";
 import { normalizeAppError } from "../../api/appError";
@@ -45,8 +45,16 @@ export function BudgetScenarioEditor({ business, branches, draft, defaultBranch,
     setLines(current => current.map(line => line.key === key ? { ...line, ...update } : line));
   const conflict = normalizeAppError(save.error).status === 409;
   const close = () => { if (!save.isPending) onClose(); };
-  return <Modal open title={t(draft ? "budget.newRevision" : "budget.new")} onClose={close}>
-    <form className="min-w-0 space-y-4" onSubmit={event => {
+  const formId = useId();
+  return <Modal open title={t(draft ? "budget.newRevision" : "budget.new")} onClose={close} fitVisualViewport footer={
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="secondary" disabled={save.isPending} onClick={close}>{t("common.cancel")}</Button>
+        <Button type="submit" form={formId} isLoading={save.isPending} disabled={conflict || !title.trim() || !assumptions.trim()}>
+          {t("budget.save")}
+        </Button>
+      </div>
+  }>
+    <form id={formId} className="min-w-0 space-y-4" onSubmit={event => {
       event.preventDefault();
       if (save.isPending || conflict) return;
       save.mutate({
@@ -99,12 +107,6 @@ export function BudgetScenarioEditor({ business, branches, draft, defaultBranch,
       </fieldset>
       {conflict ? <StatusNotice tone="warning" title={t("budget.changed")} /> :
         save.error && <ErrorState error={save.error} />}
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="secondary" disabled={save.isPending} onClick={close}>{t("common.cancel")}</Button>
-        <Button type="submit" isLoading={save.isPending} disabled={conflict || !title.trim() || !assumptions.trim()}>
-          {t("budget.save")}
-        </Button>
-      </div>
     </form>
   </Modal>;
 }

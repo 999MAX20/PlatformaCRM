@@ -6,6 +6,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business, RolePermission
 from apps.clients.models import Client
 from apps.core.domain_errors import InvalidTransition
@@ -33,6 +34,7 @@ class OpenPrimaryEncounterTests(TestCase):
         for action in ("create", "update"):
             RolePermission.objects.create(business_role=cls.role, resource="medical_records",
                 action=action, scope="own", is_allowed=True)
+            import_employee_fixtures()
 
     def open(self, **overrides):
         return open_primary_encounter(**(dict(actor=self.doctor, business_id=self.business.pk,
@@ -86,11 +88,13 @@ class OpenPrimaryEncounterTests(TestCase):
             self.open(actor=self.owner)
         self.assignment.kind = "assistant"
         self.assignment.save(update_fields=["kind"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.open()
         self.assignment.kind = "doctor"
         self.assignment.save(update_fields=["kind"])
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.open()
         self.assertFalse(MedicalEncounter.objects.exists())
@@ -105,6 +109,7 @@ class OpenPrimaryEncounterTests(TestCase):
         self.appointment.save(update_fields=["status"])
         self.assignment.revoked_at = timezone.now()
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.open()
 

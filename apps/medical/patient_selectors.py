@@ -1,12 +1,11 @@
 import json
 
-from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
 from apps.branches.models import Branch
-from apps.businesses.access import Actions, Resources, assert_can, has_local_demo_access
+from apps.businesses.access import Actions, Resources, assert_can
 from apps.businesses.models import Business
 from apps.clients.models import Client
 from .audit import write_patient_audit
@@ -33,9 +32,7 @@ def reception_context(*, actor, business_id, branch_id, action, owner_read=False
     if owner_read and action == "view" and branch is not None and can_read_medical_as_owner(actor, business):
         return actor, business, branch
     role = assert_medical_branch_permission(actor, business, "medical_patients", action, branch=branch)
-    demo_admission = (action == "view" or (action == "create" and role.kind == MedicalRoleAssignment.Kinds.HEAD
-                                           and role.member_id == settings.DEV_FULL_ACCESS_MEMBER_ID))
-    if role.kind != MedicalRoleAssignment.Kinds.RECEPTION and not (demo_admission and has_local_demo_access(actor, business)):
+    if not role.director and role.kind != MedicalRoleAssignment.Kinds.RECEPTION:
         raise PermissionDenied()
     return actor, business, branch
 
@@ -84,6 +81,10 @@ def read_patient_administration(*, actor, business_id, branch_id, patient_id=Non
         raise ValidationError({"patient": "Select a valid patient or client."})
     actor, business, branch = reception_context(actor=actor, business_id=business_id, branch_id=branch_id,
         action="view", owner_read=True)
+    # Match appointment_context's lock order. The audit FK also needs the
+    # business row at commit, when we already hold the client and patient.
+    if not Business.objects.select_for_update().filter(pk=business.pk).exists():
+        raise NotFound()
     if patient_id is not None:
         client_id = PatientProfile.objects.filter(pk=patient_id, business=business).values_list("client_id", flat=True).first()
     client = Client.objects.select_for_update().filter(pk=client_id, business=business, is_archived=False).first()

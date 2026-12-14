@@ -479,9 +479,15 @@ class AppointmentViewSet(IdempotentCRMCreateMixin, TenantModelViewSet):
             appointment = create_record(actor=request.user, **values)
             return CRMCommandResult(data={"id": appointment.pk}, status_code=201, resource=appointment)
 
+        payload = request.data
+        if "booking_allergy_probe" in values:
+            from apps.medical.identity_crypto import medical_request_digest
+
+            payload = {**payload, "booking_allergy_probe": medical_request_digest(
+                payload["booking_allergy_probe"], business_id=business.pk)}
         command = run_idempotent_crm_command(business=business, actor=request.user,
             action="appointment.create_record", idempotency_key=request.headers.get("Idempotency-Key", ""),
-            payload=request.data, operation=operation)
+            payload=payload, operation=operation)
         appointment = self.queryset.filter(business=business, pk=command.data["id"]).first()
         data = (self.get_serializer(appointment).data if appointment and
                 can(request.user, business, Resources.APPOINTMENTS, Actions.VIEW, obj=appointment).allowed
@@ -709,6 +715,8 @@ class AppointmentViewSet(IdempotentCRMCreateMixin, TenantModelViewSet):
                 expected_updated_at=serializer.validated_data.get("expected_updated_at"),
                 expected_end_at=serializer.validated_data.get("expected_end_at"),
                 use_service_duration=serializer.validated_data.get("use_service_duration", False),
+                duration_minutes=serializer.validated_data.get("duration_minutes"),
+                room_id=serializer.validated_data.get("room"),
             )
         except ValueError as exc:
             raise ScheduleConflict(errors={"start_at": "Choose another available time."}) from exc
@@ -774,6 +782,15 @@ class AppointmentViewSet(IdempotentCRMCreateMixin, TenantModelViewSet):
         if exclude_appointment:
             assert_can(request.user, business, Resources.APPOINTMENTS, Actions.UPDATE, obj=exclude_appointment)
         assert_can(request.user, business, Resources.APPOINTMENTS, Actions.VIEW)
+        if "duration_minutes" in request.query_params:
+            from .dental_reschedule import editable_slots
+
+            if not service_is_current_for_reschedule or not resource or duration_mode != "preserve":
+                raise ValidationError({"duration_minutes": "Select the current visit and a specialist."})
+            assert_can(request.user, business, Resources.APPOINTMENTS, Actions.RESCHEDULE, obj=exclude_appointment)
+            options = editable_slots(appointment=exclude_appointment, branch=branch, resource=resource,
+                                     day=slot_date, minutes=request.query_params["duration_minutes"])
+            return Response(AvailableSlotSerializer(options, many=True).data)
         _, duration, _ = booking_terms(business, service, resource, branch,
                                       appointment=exclude_appointment if duration_mode == "preserve" else None)
         if service_is_current_for_reschedule and duration_mode == "preserve":

@@ -7,6 +7,7 @@ from django.test.utils import CaptureQueriesContext
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business, RolePermission
 from apps.core.idempotency import CRMCommandConflict
 from apps.services.models import Service
@@ -99,6 +100,7 @@ class TemplateMetadataTests(TestCase):
 
     def test_revoked_write_permission_blocks_metadata_change(self):
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="create").update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.save()
         self.assertFalse(MedicalDocumentTemplateRevision.objects.exists())
@@ -138,6 +140,7 @@ class TemplateMetadataTests(TestCase):
         for action in ("create", "update"):
             RolePermission.objects.create(business_role=self.head_role, resource="medical_documents",
                 action=action, scope="business", is_allowed=True)
+            import_employee_fixtures()
         api = APIClient(); api.force_authenticate(self.doctor)
         root = "/api/medical/document-templates/common/"
         payload = {"business_id": self.business.pk, "title": "Common", "text": "Literal", "metadata": self.metadata}
@@ -175,10 +178,11 @@ class TemplateMetadataTests(TestCase):
             self.assertEqual(api.get(url, scope | invalid).status_code, 400)
         self.assertEqual(api.get(url, {"business_id": other.pk}).status_code, 403)
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="view").update(is_allowed=False)
+        import_employee_fixtures()
         denied = api.get(url, scope)
         self.assertEqual(denied.status_code, 403)
         self.assertEqual(denied["Cache-Control"], "no-store, private")
-        api.force_authenticate(self.owner)
+        api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(api.get(url, scope).status_code, 403)
         api.force_authenticate(None)
         self.assertIn(api.get(url, scope).status_code, (401, 403))

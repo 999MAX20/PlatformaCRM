@@ -53,6 +53,9 @@ CRM: [http://127.0.0.1:5173](http://127.0.0.1:5173).
 запуска новых служб. Уже работающие службы продолжают работать. Применение
 миграций выполняется отдельно. [Локальный запуск](docs/current/operations.md#единая-команда-local-dev--06112026).
 
+[Учебное подписание ИДС](docs/current/operations.md#учебное-подписание-идс-на-5173)
+работает с отдельной тестовой базой, имитатором SMS и тестовым профилем eGov Mobile.
+
 Voice input: microphone in the authenticated header → right sidebar → record →
 review/edit transcript → Send → ordinary permitted
 action or clarification → result link. New clients and tasks require preview and

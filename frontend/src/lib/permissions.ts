@@ -12,6 +12,13 @@ export function canonicalBusinessRole(role: string | null | undefined) {
 }
 
 const resourceModules: Record<string, string> = {
+  medical_patients: "medical_records",
+  medical_records: "medical_records",
+  medical_documents: "medical_records",
+  medical_prescriptions: "medical_records",
+  medical_files: "medical_records",
+  medical_participation: "medical_records",
+  cash_accounting_reports: "clients",
   payments: "clients",
   conversations: "inbox",
   leads: "leads",
@@ -91,6 +98,17 @@ export function canOpenFormy(user: CurrentUser | null, business: Business | unde
   if (business.business_type !== "dentistry") return hasPermission(user, business.id, "ai_assistant", "suggest");
   return !platformRoles.has(user.role || "") && isBusinessResourceEnabled(user, business.id, "ai_assistant")
     && (String(user.id) === String(business.owner) || Boolean(getActiveMembership(user, business.id)));
+}
+
+export function patientCardActions(user: CurrentUser | null, businessId: Id | undefined) {
+  const workspace = user?.capabilities?.[String(businessId)]?.medical_workspace;
+  const records = !!workspace?.record_registry;
+  const print = !!workspace?.print_ready;
+  const issue = hasPermission(user, businessId, "medical_documents", "issue");
+  const visit = hasPermission(user, businessId, "medical_patients", "create")
+    && hasPermission(user, businessId, "appointments", "create");
+  const team = hasPermission(user, businessId, "medical_participation");
+  return { records, print, issue, visit, team, visible: records || print || issue || visit || team };
 }
 
 export function canOpenSettings(user: CurrentUser | null, businessId: Id | undefined, medicalSettings = false) {

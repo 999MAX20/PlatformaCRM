@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { medicalDocumentArtifactsApi as api, type DocumentArtifact, type DocumentArtifactScope } from "../../../api/medicalDocumentArtifacts";
 import { getApiErrorMessage } from "../../../api/client";
@@ -8,12 +8,13 @@ import { useI18n } from "../../../lib/i18n";
 import { medicalRoleDenied } from "../roles/useMedicalRolePage";
 import { openDocumentPrintWindow } from "./documentPrint";
 import { DocumentExportHistory } from "./DocumentExportHistory";
+import { NativePdfButton } from "./NativePdfButton";
 
 const PdfPreview = lazy(() => import("../files/MedicalPdfPreview"));
 
 type DocumentPdfProps = {
   scope: DocumentArtifactScope; versionId: number; title: string; onDenied: (cause: unknown) => void;
-  compact?: boolean; pdfLanguage?: "ru"; allowPrintWithoutExport?: boolean;
+  compact?: boolean; pdfLanguage?: "ru"; allowPrintWithoutExport?: boolean; autoPreview?: boolean;
 };
 
 export function DocumentPdf(props: DocumentPdfProps) {
@@ -25,7 +26,7 @@ export function DocumentPdf(props: DocumentPdfProps) {
   return <DocumentPdfContent key={identity} {...props} />;
 }
 
-function DocumentPdfContent({ scope, versionId, title, onDenied, compact, pdfLanguage, allowPrintWithoutExport }: DocumentPdfProps) {
+function DocumentPdfContent({ scope, versionId, title, onDenied, compact, pdfLanguage, allowPrintWithoutExport, autoPreview }: DocumentPdfProps) {
   const { t, language: interfaceLanguage } = useI18n();
   const language = pdfLanguage ?? interfaceLanguage;
   const [open, setOpen] = useState(false);
@@ -44,13 +45,13 @@ function DocumentPdfContent({ scope, versionId, title, onDenied, compact, pdfLan
   const request = useRef<AbortController | null>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   useEffect(() => () => { request.current?.abort(); printWindow.current?.close(); }, []);
-  function close() {
+  const close = useCallback(() => {
     request.current?.abort(); printWindow.current?.close(); printWindow.current = null;
     setOpen(false); setPending(false); setBlob(null); setError(null); setStatus(null); setPermissions(null);
     setDocxStatus(null);
     requestAnimationFrame(() => trigger.current?.focus());
-  }
-  async function show() {
+  }, []);
+  const show = useCallback(async () => {
     request.current?.abort();
     const controller = new AbortController(); request.current = controller;
     setOpen(true); setPending(true); setError(null); setBlob(null); setStatus(null);
@@ -66,12 +67,13 @@ function DocumentPdfContent({ scope, versionId, title, onDenied, compact, pdfLan
       }
     } catch (cause) {
       if (!controller.signal.aborted) {
-        if (medicalRoleDenied(cause)) { close(); onDenied(cause); }
+        if (medicalRoleDenied(cause) && !autoPreview) { close(); onDenied(cause); }
         else if (axios.isAxiosError(cause) && cause.response?.status === 423) setStatus("pending");
         else setError(cause);
       }
     } finally { if (!controller.signal.aborted) setPending(false); }
-  }
+  }, [autoPreview, close, language, onDenied, scope, versionId]);
+  useEffect(() => { if (autoPreview) void show(); }, [autoPreview, show]);
   async function exportPdf(purpose: "download" | "print" | "docx") {
     if (pending || (purpose === "print" ? !canPrint : !canExport) || purpose === "docx" && !canDocx) return;
     request.current?.abort(); printWindow.current?.close(); printWindow.current = null;
@@ -115,7 +117,10 @@ function DocumentPdfContent({ scope, versionId, title, onDenied, compact, pdfLan
   }
   return <section className="min-w-0 space-y-3" data-testid="medical-document-pdf">
     <div className="flex flex-wrap gap-2">
-      <Button ref={trigger} type="button" size="lg" variant="secondary" disabled={pending} onClick={() => void show()}>{t("medical.documents.pdfPreview")}</Button>
+      {!autoPreview && <Button ref={trigger} type="button" size="lg" variant="secondary" disabled={pending} onClick={() => void show()}>{t("medical.documents.pdfPreview")}</Button>}
+      {open && canExport && status === "clean" && <NativePdfButton
+        load={signal => api.export(scope, versionId, language, "download", signal)}
+        onOpened={() => setHistoryRefresh(value => value + 1)} />}
       {open && canExport && status === "clean" ?
         <Button type="button" size="lg" variant="secondary" disabled={pending} onClick={() => void exportPdf("download")}>{t("medical.documents.downloadPdf")}</Button>
       : null}
@@ -124,7 +129,7 @@ function DocumentPdfContent({ scope, versionId, title, onDenied, compact, pdfLan
       : null}
       {open && canDocx ? <Button type="button" size="lg" variant="secondary" disabled={pending}
         onClick={() => void exportPdf("docx")}>{t("medical.documents.downloadDocx")}</Button> : null}
-      {open ? <Button type="button" size="lg" variant="secondary" onClick={close}>{t("common.close")}</Button> : null}
+      {open && !autoPreview ? <Button type="button" size="lg" variant="secondary" onClick={close}>{t("common.close")}</Button> : null}
     </div>
     {open && pending ? <LoadingState /> : null}
     {open && docxStatus && docxStatus !== "clean" && !pending && !error ? <div className="space-y-2" role="status">
@@ -136,7 +141,10 @@ function DocumentPdfContent({ scope, versionId, title, onDenied, compact, pdfLan
       <p className="text-sm">PDF: {t(`medical.files.${status}`)}</p>
       <Button type="button" size="lg" variant="secondary" onClick={() => void show()}>{t("common.retry")}</Button>
     </div> : null}
-    {(!compact || open) && <DocumentExportHistory scope={scope} versionId={versionId} refresh={historyRefresh} onDenied={onDenied} />}
-    {open && blob ? <Suspense fallback={<LoadingState />}><PdfPreview blob={blob} name={title} onRetry={() => void show()} /></Suspense> : null}
+    {!autoPreview && (!compact || open) && <DocumentExportHistory scope={scope} versionId={versionId} refresh={historyRefresh} onDenied={onDenied} />}
+    {open && blob ? <Suspense fallback={<LoadingState />}>{autoPreview ?
+      <div className="flex h-[76dvh] min-w-0"><PdfPreview reader blob={blob} name={title} onRetry={() => void show()} /></div>
+      : <PdfPreview blob={blob} name={title} onRetry={() => void show()} />}</Suspense> : null}
+    {autoPreview && open && <DocumentExportHistory scope={scope} versionId={versionId} refresh={historyRefresh} onDenied={onDenied} />}
   </section>;
 }

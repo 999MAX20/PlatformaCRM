@@ -8,7 +8,7 @@ from apps.payments.balance_register import confirmed_balances
 from apps.payments.cashflow_report import confirmed_cashflow
 from apps.payments.posted_facts import posted_facts_until
 from apps.procurement.visit_cost_report import material_visit_costs
-from .manual_finance import ACCRUAL_KINDS, ACCRUAL_REVERSAL
+from .manual_finance import ACCRUAL_KINDS, ACCRUAL_REDUCTIONS
 
 
 def _metric(amount=None, *, count=0, unknown=0, state=None):
@@ -22,14 +22,14 @@ def _metric(amount=None, *, count=0, unknown=0, state=None):
 
 def _posted_accrual_amount(business, start, end, branch):
     facts = posted_facts_until(business, end).filter(
-        posting_day__gte=start, kind__in=(*ACCRUAL_KINDS, ACCRUAL_REVERSAL),
+        posting_day__gte=start, kind__in=(*ACCRUAL_KINDS, *ACCRUAL_REDUCTIONS),
     ).filter(Q(branch__business=business) | Q(branch__isnull=True))
     if branch is not None:
         facts = facts.filter(branch_id=branch)
     totals = facts.aggregate(
         count=Count("pk"),
         plus=Sum("amount", filter=Q(kind__in=ACCRUAL_KINDS)),
-        minus=Sum("amount", filter=Q(kind=ACCRUAL_REVERSAL)),
+        minus=Sum("amount", filter=Q(kind__in=ACCRUAL_REDUCTIONS)),
     )
     if not totals["count"]:
         return _metric()

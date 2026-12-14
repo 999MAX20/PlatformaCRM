@@ -1,6 +1,7 @@
 from django.test import TestCase
 from rest_framework.test import APIClient
 
+from apps.businesses.tests_crm_scopes import grant_fixture_access
 from apps.accounts.models import User
 from apps.ai_core.models import AgentProfile, BusinessKnowledgeItem
 from apps.bots.models import Bot, BotChannel
@@ -122,12 +123,12 @@ class BotReadinessAPITests(TestCase):
                 action=action,
                 scope=RolePermission.Scopes.BUSINESS,
             )
-        BusinessMember.objects.create(
+        grant_fixture_access(BusinessMember.objects.create(
             business=self.business,
             user=manager,
             role=BusinessMember.Roles.STAFF,
             business_role=role,
-        )
+        ))
         self.api.force_authenticate(manager)
 
         bots_response = self.api.get("/api/bots/")
@@ -161,12 +162,12 @@ class BotReadinessAPITests(TestCase):
             action=Actions.VIEW,
             scope=RolePermission.Scopes.BUSINESS,
         )
-        BusinessMember.objects.create(
+        grant_fixture_access(BusinessMember.objects.create(
             business=self.business,
             user=viewer,
             role=BusinessMember.Roles.STAFF,
             business_role=role,
-        )
+        ))
         channel = BotChannel.objects.create(
             bot=self.bot,
             channel=BotChannel.Channels.TELEGRAM,

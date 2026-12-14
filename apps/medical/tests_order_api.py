@@ -4,6 +4,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business, RolePermission
 from . import tests_order_services as fixtures
 from . import tests_patient_services as crypto_fixtures
@@ -89,6 +90,7 @@ class OrderAPITests(TestCase):
         access = self.read("workspace-access/", encounter_id=self.encounter_record.pk)
         self.assertTrue(access.data["actions"]["create"])
         self.assignment.branches.clear()
+        import_employee_fixtures()
         for result in (self.read(encounter_id=self.encounter_record.pk),
                        self.read(f"versions/{first['version_id']}/"), self.command()):
             self.assertEqual(result.status_code, 403, result.data)
@@ -103,9 +105,11 @@ class OrderAPITests(TestCase):
 
     def test_missing_prescription_right_is_not_replaced_by_record_right(self):
         RolePermission.objects.filter(business_role=self.role, resource="medical_prescriptions", action="create").delete()
+        import_employee_fixtures()
         self.assertFalse(self.read("workspace-access/", encounter_id=self.encounter_record.pk).data["actions"]["create"])
         self.assertEqual(self.command().status_code, 403)
         RolePermission.objects.filter(business_role=self.role, resource="medical_prescriptions", action="view").delete()
+        import_employee_fixtures()
         self.assertEqual(self.read(encounter_id=self.encounter_record.pk).status_code, 403)
         self.assertEqual(self.private(self.api.get("/api/medical/encounters/workspace/", self.scope)).status_code, 200)
 

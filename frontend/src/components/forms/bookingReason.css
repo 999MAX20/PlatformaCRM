@@ -1,0 +1,48 @@
+/* Prototype sheet for the booking reason only. Modal renders outside .booking-dialog. */
+.platforma-dialog-surface.booking-reason-sheet {
+  --reason-pad: 20px;
+  max-width: 510px;
+  height: auto;
+  max-height: calc(var(--dialog-visible-height, 100dvh) - 24px);
+  border-radius: 16px;
+}
+.booking-reason-sheet > header, .booking-reason-sheet > footer {
+  min-height: 48px;
+  height: auto;
+  padding: 6px var(--reason-pad);
+}
+.booking-reason-sheet > header h2 {
+  font-size: 16px;
+  line-height: 24px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.booking-reason-sheet > header button { min-width: 34px; min-height: 32px; }
+.booking-reason-sheet > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 13px;
+  padding: 18px var(--reason-pad);
+  overscroll-behavior: contain;
+}
+.booking-reason-sheet > div > label > span:first-child { font-size: 12px; line-height: 16px; margin-bottom: 4px; }
+.booking-reason-sheet input { min-height: 34px; padding: 5px 10px; line-height: 20px; }
+.booking-reason-sheet > footer { display: grid; align-items: center; min-height: 52px; }
+.booking-reason-sheet > footer button { min-height: 36px; padding: 6px 13px; overflow-wrap: anywhere; }
+@media (max-width: 1199px) {
+  .platforma-dialog-surface.booking-reason-sheet { --reason-pad: 16px; }
+  .booking-reason-sheet input, .booking-reason-sheet > footer button { min-height: 40px; }
+}
+@media (max-width: 767px) {
+  .platforma-dialog-surface.booking-reason-sheet { --reason-pad: 12px; }
+  .booking-reason-sheet > header { align-items: start; padding: 8px 5px 8px 12px; gap: 0; }
+  .booking-reason-sheet > header button { min-width: 44px; min-height: 44px; }
+  .booking-reason-sheet > div { padding: 12px; }
+  .booking-reason-sheet input { min-height: 44px; font-size: 16px; padding-inline: 8px; }
+  .booking-reason-sheet > footer { min-height: 60px; padding-bottom: max(6px, env(safe-area-inset-bottom)); }
+  .booking-reason-sheet > footer button { min-height: 44px; font-size: 13px; padding-inline: 10px; }
+}
+@media (max-width: 379px) {
+  .booking-reason-sheet > footer { padding-inline: 8px; }
+  .booking-reason-sheet > footer button { font-size: 12px; padding-inline: 8px; }
+}

@@ -8,6 +8,7 @@ import { useI18n } from "../../../lib/i18n";
 import { MedicalRoleCommand, type RoleFormControl } from "../roles/MedicalRoleCommand";
 import { medicalRoleDenied } from "../roles/useMedicalRolePage";
 import { TemplateClassificationSummary } from "./TemplateClassification";
+import { TemplateVersionBody } from "./TemplateVersionBody";
 
 export function TemplateReviewStatus({ review }: { review: TemplateReviewSummary | null }) {
   const { t } = useI18n();
@@ -38,14 +39,14 @@ export function TemplateReviewDetail({ businessId, versionId, control }: { busin
       .catch(cause => { if (!controller.signal.aborted) { if (medicalRoleDenied(cause)) control.onDenied(cause); else setError(cause); } });
     return () => controller.abort();
   }, [businessId, versionId, attempt, control.onDenied]);
-  if (error) return <ErrorState message={getApiErrorMessage(error)} action={<Button onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</Button>} />;
+  if (error) return <ErrorState inFlow message={getApiErrorMessage(error)} action={<Button onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</Button>} />;
   if (!version) return <LoadingState />;
   const current = version.revision === version.current_revision;
   const payload = decision && (decision !== "rejected" || reason.trim()) ? { business_id: businessId, decision, reason } : null;
   return <div className="space-y-4">
     <h2 className="break-words text-base font-semibold">{version.template.title}</h2>
     <p className="text-sm text-platforma-subtle">{t("medical.templates.version", { revision: version.revision })}</p>
-    <div className="whitespace-pre-wrap break-words text-sm">{version.template.text}</div>
+    <TemplateVersionBody key={version.version_id} version={version} />
     <TemplateClassificationSummary value={version.metadata} />
     <TemplateReviewStatus review={version} />
     {!current ? <p role="alert" className="text-sm">{t("medical.templates.outdated")}</p> : null}

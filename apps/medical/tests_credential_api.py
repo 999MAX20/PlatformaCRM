@@ -4,6 +4,7 @@ from django.db import DatabaseError
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business, BusinessMember, RolePermission
 from . import tests_patient_services as crypto_fixtures
 from . import tests_template_reviews as fixtures
@@ -64,8 +65,8 @@ class CredentialAPITests(TestCase):
         self.api.force_authenticate(self.doctor)
         self.assertEqual(self.api.get(self.root + "members/", {"business_id": self.business.pk}).status_code, 403)
 
-    def test_denial_owner_doctor_write_and_foreign_profile(self):
-        for actor in (self.owner, self.doctor):
+    def test_denial_ungranted_employee_doctor_write_and_foreign_profile(self):
+        for actor in (ungranted_employee(self.business), self.doctor):
             self.api.force_authenticate(actor)
             response = self.save()
             self.assertEqual(response.status_code, 403)
@@ -80,6 +81,7 @@ class CredentialAPITests(TestCase):
             self.assertEqual(self.save(**change).status_code, 400)
         self.assertEqual(self.save().status_code, 201)
         RolePermission.objects.filter(business_role=self.head_role, resource="medical_documents", action="approve").update(is_allowed=False)
+        import_employee_fixtures()
         self.assertEqual(self.save().status_code, 403)
         for path, params in (("", {"unknown": 1}), ("members/", {"limit": 51}), ("revisions/", {"before_revision": 0})):
             scope = {"business_id": self.business.pk} if path == "members/" else self.scope

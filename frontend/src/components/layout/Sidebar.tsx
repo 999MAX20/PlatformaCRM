@@ -15,7 +15,6 @@ import {
   Settings,
   Users,
   Wallet,
-  UserCheck,
 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -35,8 +34,6 @@ import { realtimeIntervals, realtimeQueryOptions } from "../../lib/realtime";
 import { useTemplateAccess } from "../../features/medical/templates/useTemplateAccess";
 import { useDentalWorkspace, usePatientRoute } from "../../features/medical/PatientWorkspaceScope";
 import { useCredentialAccess } from "../../features/medical/credentials/useCredentialAccess";
-import { useAssistantAccess } from "../../features/medical/useAssistantAccess";
-import { receptionPath, useReceptionAccess } from "../../features/medical/useReceptionAccess";
 
 type SidebarItem = {
   to?: string;
@@ -112,7 +109,6 @@ function isSidebarItemVisible(item: SidebarItem, user: ReturnType<typeof useAuth
     return stock.internal || stock.external || ["settings", "clinic_services", "clinic_schedule"].some(resource =>
       hasPermission(user, businessId, resource, dental ? "update" : "view"));
   }
-  if (dental && item.to === routeMetadata.dashboard.path) return hasPermission(user, businessId, "appointments");
   if (item.to === "/app/settings") return canOpenSettings(user, businessId, templateAccess);
   if (item.to === "/app/ai-agents") return canOpenAIAgents(user, businessId, dental);
   if (item.to === routeMetadata.outreach.path) return canOpenOutreach(user, businessId);
@@ -123,6 +119,12 @@ function isSidebarItemVisible(item: SidebarItem, user: ReturnType<typeof useAuth
 
 function filterSidebarItem(item: SidebarItem, user: ReturnType<typeof useAuth>["user"], businessId?: number, templateAccess = false, dental = false): SidebarItem | null {
   if (!isSidebarItemVisible(item, user, businessId, templateAccess, dental)) return null;
+  if (dental && item.to === routeMetadata.documents.path) {
+    const access = user?.capabilities?.[String(businessId)]?.medical_workspace;
+    if (access?.record_registry && !access.form_057 && !access.director) {
+      return { ...item, label: "medical.colleagues.medical_records" };
+    }
+  }
   if (!item.children?.length) return item;
   const children = item.children.map((child) => filterSidebarItem(child, user, businessId, templateAccess, dental)).filter(Boolean) as SidebarItem[];
   return children.length ? { ...item, children } : null;
@@ -154,8 +156,6 @@ export function Sidebar({
   const financePath = financeAccess.reports ? financeToday : financeAccess.cash ? "/app/finance/shifts" : undefined;
   const templates = useTemplateAccess();
   const credentials = useCredentialAccess();
-  const assistant = useAssistantAccess();
-  const reception = useReceptionAccess();
   const inboxSummary = useQuery({
     queryKey: ["inbox-summary", business?.id],
     queryFn: () => inboxApi.getSummary(business?.id),
@@ -194,25 +194,20 @@ export function Sidebar({
   const visibleGroups = useMemo(
     () =>
       (mobileDrawer ? mobileDrawerSections : desktopSections)
-        .map((group, index) => ({
+        .map(group => ({
           ...group,
-          items: ([...(index === 0 && reception.allowed && !dental ? [{ to: receptionPath, label: "medical.reception.workspace", icon: UserCheck }] : []), ...group.items] as SidebarItem[])
-            .filter(item => (canOpenDocuments || item.to !== routeMetadata.documents.path)
-              && (!reception.allowed || dental || item.to !== routeMetadata.dashboard.path)
-              && (!dental || item.to !== routeMetadata.calendar.path))
+          items: group.items
             .flatMap((item): SidebarItem[] => item.to === routeMetadata.analytics.path && financePath
               ? [{ to: financePath, activePrefix: "/app/finance", label: "financePilot.title", icon: Wallet }, item] : [item])
-            .flatMap((item): SidebarItem[] => index === 0 && dental && reception.allowed && item.to === routeMetadata.dashboard.path
-              ? [item, { to: receptionPath, label: "medical.reception.workspace", icon: UserCheck }] : [item])
+            .filter(item => (canOpenDocuments || item.to !== routeMetadata.documents.path)
+              && (!dental || item.to !== routeMetadata.calendar.path))
             .flatMap((item): SidebarItem[] => item.to === "/app/appointments"
-              ? [item, merchantNavigationItem("colleagueData", Users),
-                ...(assistant.allowed ? [{ to: "/app/medical/assistants", label: "medical.assistants.mine", icon: UserCheck }] : [])]
-              : [item])
+              ? [item, merchantNavigationItem("colleagueData", Users)] : [item])
             .map(item => ({ ...item, to: item.to ? patientPath(item.to) : item.to }))
             .map(item => filterSidebarItem(item, user, business?.id, templates.allowed || credentials.allowed, dental)).filter(Boolean) as SidebarItem[],
         }))
         .filter((group) => group.items.length),
-    [business?.id, mobileDrawer, user, templates.allowed, credentials.allowed, assistant.allowed, reception.allowed, patientPath, dental, canOpenDocuments, financePath],
+    [business?.id, mobileDrawer, user, templates.allowed, credentials.allowed, patientPath, dental, canOpenDocuments, financePath],
   );
   return (
     <aside
@@ -232,7 +227,7 @@ export function Sidebar({
       <div className="flex h-full min-h-0 flex-col pb-[max(4.5rem,env(safe-area-inset-bottom))]">
         <div className={cn("flex h-[4.5rem] shrink-0 items-center justify-center", mobileDrawer && "pr-16")}>
           <Link
-            to={dental ? "/app" : reception.allowed ? receptionPath : "/app/dashboard"}
+            to={routeMetadata.dashboard.path}
             onClick={onNavigate}
             aria-label="PlatformaCRM"
             className={cn("platforma-focus-ring flex items-center justify-center overflow-hidden rounded-control", isExpanded ? "w-[184px] max-w-full" : "h-10 w-8")}

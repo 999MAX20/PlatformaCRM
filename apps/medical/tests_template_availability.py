@@ -3,6 +3,7 @@ from unittest.mock import patch
 from django.test import TestCase, override_settings
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business, RolePermission
 from apps.core.domain_errors import InvalidTransition
 from apps.core.idempotency import CRMCommandConflict
@@ -81,12 +82,13 @@ class TemplateAvailabilityTests(TestCase):
         with self.assertRaises(InvalidTransition):
             self.change(expected_revision=1, idempotency_key="same-state")
         RolePermission.objects.filter(business_role=self.head_role, action="approve").update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.change()
         self.assertEqual(MedicalTemplateAvailabilityRevision.objects.count(), 1)
 
-    def test_doctor_owner_foreign_and_unsubmitted_personal_denied(self):
-        for actor in (self.doctor, self.owner):
+    def test_doctor_ungranted_employee_foreign_and_unsubmitted_personal_denied(self):
+        for actor in (self.doctor, ungranted_employee(self.business)):
             with self.subTest(actor=actor.pk), self.assertRaises(PermissionDenied):
                 self.change(actor=actor)
             with self.assertRaises(PermissionDenied):

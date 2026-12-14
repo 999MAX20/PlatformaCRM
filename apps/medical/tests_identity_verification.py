@@ -8,14 +8,16 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
-from apps.businesses.models import RolePermission
+from apps.medical.employee_test_data import import_employee_fixtures
+from apps.businesses.access import ensure_owner_memberships_for_user
+from apps.businesses.models import BusinessMember, RolePermission
 from apps.core.domain_errors import IdempotencyConflict, InvalidTransition
 from apps.core.models import CRMCommandIdempotency
 from .audit import MedicalAuditUnavailable
 from .identity_crypto import MedicalDataUnavailable, MedicalKeyUnavailable, decrypt_medical_value
 from .identity_policy import IdentityVerificationUnavailable
 from .identity_verification import verify_patient_identity
-from .models import MedicalAuditEvent, PatientIdentityRevision, PatientProfile
+from .models import MedicalAuditEvent, MedicalRoleAssignment, PatientIdentityRevision, PatientProfile
 from . import tests_patient_services as fixtures
 
 
@@ -27,6 +29,7 @@ class IdentityVerificationTests(TestCase):
         fixtures.PatientCreationTests.setUpTestData.__func__(cls)
         RolePermission.objects.create(business_role=cls.assignment.business_role, resource="medical_patients",
                                       action="approve", scope="business")
+        import_employee_fixtures()
 
     def setUp(self):
         self.patient, _ = fixtures.PatientCreationTests.create(self)
@@ -101,18 +104,33 @@ class IdentityVerificationTests(TestCase):
             with self.subTest(values=list(values)), self.assertRaises(ValidationError):
                 self.verify(**values)
 
-    def test_owner_without_medical_assignment_cannot_verify(self):
-        with self.assertRaises(PermissionDenied):
+    def test_director_needs_protocol_training_even_with_all_employee_permissions(self):
+        with self.assertRaisesMessage(PermissionDenied, "requires current training authorization"):
             self.verify(actor=self.owner)
+
+    def test_trained_director_verifies_without_any_separate_grant(self):
+        ensure_owner_memberships_for_user(self.owner)
+        director = BusinessMember.objects.get(business=self.business, user=self.owner)
+        self.assertFalse(director.crm_access)
+        self.assertFalse(MedicalRoleAssignment.objects.filter(member=director).exists())
+        policy = copy.deepcopy(self.policies)
+        policy[str(self.business.pk)]["trained_member_ids"].append(director.pk)
+        with override_settings(MEDICAL_IDENTITY_VERIFICATION_POLICIES=policy):
+            patient, replay = self.verify(actor=self.owner)
+        self.assertFalse(replay)
+        self.assertEqual((patient.identity_status, patient.verified_by_id), ("verified", self.owner.pk))
+        self.assertFalse(MedicalRoleAssignment.objects.filter(member=director).exists())
 
     def test_reception_assignment_and_explicit_approve_required(self):
         self.assignment.kind = "doctor"
         self.assignment.save(update_fields=["kind"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.verify()
         self.assignment.kind = "reception"
         self.assignment.save(update_fields=["kind"])
         RolePermission.objects.filter(business_role=self.assignment.business_role, action="approve").delete()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.verify()
 
@@ -120,6 +138,7 @@ class IdentityVerificationTests(TestCase):
         self.verify()
         self.assignment.revoked_at = timezone.now()
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.verify()
 

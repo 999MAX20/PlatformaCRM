@@ -11,8 +11,8 @@ ACKNOWLEDGEMENTS = frozenset("да нет ага угу ок окей хорош
 SLOT_SELECTION = frozenset("вариант выбираю подходит пожалуйста option choose book please нұсқа таңдаймын жарайды".split())
 WORDS = {
     "ru": frozenset("здравствуйте привет добрый день можно хочу сколько стоит цена цены есть ли у вас запись записаться когда завтра сегодня пожалуйста мне меня на русском ответьте отвечайте говорите напишите где адрес работаете нужен администратор оператор жалоба не это что как почему спасибо".split()),
-    "kk": frozenset("сәлем салем сәлеметсіз сәлеметсізбе салеметсизбе сәлеметсіздерме ме ма бе ба пе па мен маған маган мені мени сіз сіздер сізде сизде біз биз бар бос қанша канша тұрады турады бағасы багасы баға бага керек ертең ертен бүгін бугин жазылу жазылғым жазылгым келеді келеди жазыламын болады бола қазақша казакша жауап беріңіз бериниз жазыңыз жазыныз рахмет рақмет кайда қайда сағат сагат уақыт уакыт".split()),
-    "en": frozenset("hello hi good morning afternoon can could would do does is are i we you your me my the a an to for of with in on please how what when where why much price cost book booking appointment tomorrow today need want speak reply answer english thanks".split()),
+    "kk": frozenset("сәлем салем сәлеметсіз сәлеметсізбе салеметсизбе сәлеметсіздерме ме ма бе ба пе па мен маған маган мені мени сіз сіздер сізде сизде біз биз бар бос қанша канша тұрады турады бағасы багасы баға бага керек ертең ертен бүгін бугин жазылу жазылғым жазылгым келеді келеди жазыламын болады бола қазақша казакша жауап беріңіз бериниз жазыңыз жазыныз рахмет рақмет кайда қайда сағат сагат тыныс дем алмаймын қиын уақыт уакыт".split()),
+    "en": frozenset("hello hi good morning afternoon can could would do does is are i we you your me my the a an to for of with in on please how what when where why much price cost book booking appointment breathe breathing tomorrow today need want speak reply answer english thanks".split()),
 }
 PREFERENCES = {
     "ru": r"(?:по[- ]русски|на русском|\brussian\b|орысша|орыс тілінде)",
@@ -63,6 +63,8 @@ def language_signal(text):
     words = _words(text)
     if _context_only(text):
         return None
+    if words in (["оператор", "керек"], ["менеджер", "керек"]):
+        return "kk"
     scores = {language: sum(word in vocabulary for word in words) for language, vocabulary in WORDS.items()}
     scores["kk"] += sum(bool(re.search("[әғқңөұүһі]", word)) for word in words)
     top = max(scores.values())

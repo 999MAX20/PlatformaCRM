@@ -1,9 +1,13 @@
 from unittest.mock import patch
 
+from django.contrib.auth import get_user_model
+from apps.branches.models import BranchAccess
+from apps.businesses.models import BusinessMember
 from django.test import TestCase, override_settings
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business, RolePermission
 from apps.core.domain_errors import InvalidTransition
 from apps.core.models import FileAttachment
@@ -70,9 +74,49 @@ class DocumentFinalizationTests(TestCase):
         with self.assertRaises(InvalidTransition):
             self.change(target="draft", expected_state_revision=4, reason="Must use correction", idempotency_key="return-final")
 
+    def test_administrator_can_print_only_ready_pdf_of_current_branch_and_loses_access_without_logout(self):
+        admin = get_user_model().objects.create_user(username="clinic-desk")
+        member = BusinessMember.objects.create(business=self.business, user=admin, staff_position="administrator",
+            crm_access={"medical_documents": {"print_ready": "business"}, "clients": {"view": "business"}})
+        branches = BranchAccess.objects.create(member=member)
+        branches.branches.add(self.first)
+        api = APIClient()
+        api.force_authenticate(admin)
+        root = f"/api/medical/documents/versions/{self.version.pk}/"
+        query = {"business_id": self.business.pk, "client_id": self.patient.client_id, "branch_id": self.first.pk}
+        url = "/api/medical/documents/ready-prints/"
+        scope = {"business_id": self.business.pk, "patient_id": self.patient.pk,
+            "appointment_id": self.appointment.pk, "language": "ru", "signed": True}
+        self.assertEqual(api.get(url, query).data["results"], [])
+        self.assertEqual(api.post(root + "pdf-print/", scope, format="json").status_code, 403)
+        self.sign_all()
+        item, _ = self.finalize()
+        response = api.get(url, dict(query, appointment_id=self.appointment.pk))
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual([row["version_id"] for row in response.data["results"]], [self.version.pk])
+        self.assertEqual(set(response.data["results"][0]), {"version_id", "title", "created_at", "patient_id", "appointment_id"})
+        self.assertEqual(api.get(url, dict(query, branch_id=self.second.pk)).status_code, 403)
+        self.assertEqual(api.get(url, dict(query, appointment_id=self.appointment.pk + 100)).data["results"], [])
+        self.assertEqual(api.post(root + "pdf-download/", scope, format="json").status_code, 403)
+        self.assertEqual(api.post(root + "pdf-print/", dict(scope, signed=False), format="json").status_code, 403)
+        self.assertEqual(api.post(root + "pdf-print/", dict(scope, appointment_id=self.appointment.pk + 1), format="json").status_code, 403)
+        actual = api.post(root + "pdf-print/", scope, format="json")
+        self.assertEqual(actual.status_code, 200)
+        with item.artifact.attachment.file.open("rb") as source:
+            self.assertEqual(actual.content, source.read())
+        self.assertTrue(MedicalAuditEvent.objects.filter(actor=admin, action="document_print_requested",
+            patient=self.patient, document_version=self.version).exists())
+        branches.branches.clear()
+        self.assertEqual(api.post(root + "pdf-print/", scope, format="json").status_code, 403)
+        branches.branches.add(self.first)
+        BusinessMember.objects.filter(pk=member.pk).update(crm_access={"clients": {"view": "business"}})
+        self.assertEqual(api.get(url, query).status_code, 403)
+        self.assertEqual(api.post(root + "pdf-print/", scope, format="json").status_code, 403)
+
     def test_signed_export_uses_finalization_bytes_and_rechecks_export_right(self):
         permission, _ = RolePermission.objects.update_or_create(business_role=self.role, resource="medical_documents",
             action="export", defaults={"scope": "business", "is_allowed": True})
+        import_employee_fixtures()
         api = APIClient()
         api.force_authenticate(self.doctor)
         root = f"/api/medical/documents/versions/{self.version.pk}/"
@@ -96,6 +140,7 @@ class DocumentFinalizationTests(TestCase):
         self.assertEqual(response.status_code, 503)
         permission.is_allowed = False
         permission.save(update_fields=["is_allowed"])
+        import_employee_fixtures()
         with patch("apps.medical.document_artifact_services.open_clean_attachment", side_effect=AssertionError("Do not open")):
             self.assertEqual(api.post(root + "pdf-download/", scope, format="json").status_code, 403)
             self.assertEqual(api.post(root + "pdf-print/", scope, format="json").status_code, 403)
@@ -113,6 +158,7 @@ class DocumentFinalizationTests(TestCase):
         with self.assertRaises(InvalidTransition):
             self.finalize(expected_state_revision=2)
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="sign").update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.finalize()
         self.assertFalse(MedicalDocumentFinalization.objects.exists())
@@ -134,6 +180,7 @@ class DocumentFinalizationTests(TestCase):
                 self.finalize(**changes)
         self.finalize()
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="update").update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.finalize()
 
@@ -165,6 +212,8 @@ class DocumentFinalizationTests(TestCase):
         self.assertFalse(state.data["can_finalize"])
         self.assertEqual(state.data["finalization"]["artifact_id"], self.artifact.pk)
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="sign").update(is_allowed=False)
+        import_employee_fixtures()
         self.assertEqual(api.get(root + "signing-pdf/", scope | {"artifact_id": self.artifact.pk}).status_code, 200)
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="view").update(is_allowed=False)
+        import_employee_fixtures()
         self.assertEqual(api.get(root + "signing-pdf/", scope | {"artifact_id": self.artifact.pk}).status_code, 403)

@@ -1,28 +1,25 @@
-import { Navigate, NavLink, useParams, useSearchParams } from "react-router";
+import { useEffect } from "react";
+import { usePageHeader } from "../../../components/layout/PageHeaderContext";
+import { Link, Navigate, useParams, useSearchParams } from "react-router";
 import { SectionForbidden } from "../../../app/routeGuards";
 import { useAuth } from "../../auth/AuthProvider";
 import { routeMetadata } from "../../../app/routeMetadata";
 import { ForbiddenState, LoadingState } from "../../../components/ui/StateViews";
 import { useActiveBusiness } from "../../../hooks/useBusiness";
-import { cn } from "../../../lib/cn";
 import { todayInTimeZone } from "../../../lib/format";
 import { useI18n } from "../../../lib/i18n";
 import { useDentalWorkspace } from "../PatientWorkspaceScope";
+import { useTemplateAccess } from "../templates/useTemplateAccess";
 import { PatientDocumentRegistry } from "./PatientDocumentRegistry";
-import { DocumentRegistryLookup } from "./DocumentRegistryLookup";
+import { PatientDocumentsTable } from "./PatientDocumentsTable";
 import { Form057Preview } from "./Form057Preview";
 import { form057Period } from "./form057Period";
-
-const sections = [
-  { id: "patients", title: "medical.documents.patientSection" },
-  { id: "registry", title: "medical.registry.documentLookup" },
-  { id: "form-057", title: "medical.documents.clinicSection" },
-] as const;
 
 export default function DentalDocumentsPage() {
   const { t } = useI18n();
   const { business, isLoading } = useActiveBusiness();
   const dental = useDentalWorkspace();
+  const templateAccess = useTemplateAccess();
   const { section } = useParams();
   const [searchParams] = useSearchParams();
   const period = form057Period(searchParams.get("date_from"), searchParams.get("date_to"));
@@ -30,40 +27,53 @@ export default function DentalDocumentsPage() {
   const { user } = useAuth();
   const capability = user?.capabilities?.[String(business?.id)];
   const access = capability?.medical_workspace;
-  const visible = sections.filter(item => {
-    if (item.id === "patients") return access?.record_registry;
-    if (item.id === "registry") return access?.record_registry && (access.form_057 || access.owner_read_only);
-    return access?.form_057;
-  });
-  const active = visible.find(item => item.id === section);
+  const canViewDocuments = access?.record_registry && (access.form_057 || access.director);
+  const clinicReport = section === "form-057";
+  const explicitRecord = section === "records" || searchParams.has("record");
+  const explicitDocument = section === "registry" || (section === "patients" && !explicitRecord)
+    || searchParams.has("document") || (explicitRecord && searchParams.has("version"));
+  const recordsOnly = Boolean(access?.record_registry && !canViewDocuments);
+  const recordHistory = explicitRecord || recordsOnly;
+  const title = clinicReport ? "medical.documents.clinicSection"
+    : recordsOnly ? "medical.colleagues.medical_records"
+    : recordHistory ? "medical.clinical.title" : "medical.documents.patientSection";
+  const { setPageHeader } = usePageHeader();
+  useEffect(() => {
+    if (!recordsOnly) return;
+    setPageHeader({ title: t("medical.colleagues.medical_records") });
+    return () => setPageHeader(null);
+  }, [recordsOnly, setPageHeader, t]);
 
   if (isLoading) return <LoadingState scope="page" />;
   if (!dental) return <ForbiddenState />;
   if (capability?.modules.medical_records === false) return <SectionForbidden message={t("actions.errorModuleDisabled")} />;
-  if (!visible.length || (section && !active)) return <SectionForbidden />;
-  if (!active) return <Navigate replace to={`${basePath}/${visible[0].id}`} />;
+  if (explicitDocument && !canViewDocuments) return <SectionForbidden />;
+  if (!section && !explicitRecord && !access?.record_registry && access?.form_057) {
+    return <Navigate replace to={{ pathname: basePath + "/form-057", search: searchParams.toString() }} />;
+  }
+  if (clinicReport ? !access?.form_057 : !access?.record_registry) return <SectionForbidden />;
+  if (section === "registry") return <Navigate replace to={{ pathname: `${basePath}/patients`, search: searchParams.toString() }} />;
+  if (section && !["patients", "records", "form-057"].includes(section)) return <SectionForbidden />;
 
-  return (
-    <div data-dental-documents className="grid items-start gap-4 lg:grid-cols-[216px_minmax(0,1fr)]">
-      <nav aria-label={t("medical.documents.title")} className="min-w-0 space-y-1 py-1 lg:sticky lg:top-[calc(var(--app-header-height)+0.5rem)]">
-        {visible.map(item => (
-          <NavLink key={item.id} end to={`${basePath}/${item.id}`}
-            className={({ isActive }) => cn(
-              "platforma-focus-ring flex min-h-11 items-center rounded-control px-3 py-2 text-sm font-semibold transition-colors",
-              isActive ? "bg-brand-50 text-brand-700" : "text-platforma-subtle hover:bg-surface-hover hover:text-platforma-text",
-            )}>
-            {t(item.title)}
-          </NavLink>
-        ))}
-      </nav>
-      <section aria-labelledby="dental-documents-section" className="min-w-0 rounded-card border border-platforma-border bg-surface-card p-5">
-        <h1 id="dental-documents-section" className="text-xl font-semibold">{t(active.title)}</h1>
-        {active.id === "patients" && business && <PatientDocumentRegistry key={business.id} businessId={business.id} />}
-        {active.id === "registry" && business && <DocumentRegistryLookup key={`${user?.id}:${business.id}`} businessId={business.id} />}
-        {active.id === "form-057" && business && <Form057Preview
-          key={`${user?.id}:${business.id}:${period?.date_from ?? ""}:${period?.date_to ?? ""}`}
-          businessId={business.id} today={todayInTimeZone(business.timezone)} timezone={business.timezone} initialPeriod={period} />}
-      </section>
-    </div>
-  );
+  return <section data-dental-documents aria-labelledby="dental-documents-section" className="min-w-0 space-y-4">
+    <header className="flex flex-wrap items-center justify-between gap-2">
+      <h1 id="dental-documents-section" className="text-xl font-semibold">{t(title)}</h1>
+      <div className="flex flex-wrap items-center gap-3">
+        {(clinicReport || recordHistory) && canViewDocuments &&
+          <Link className="entity-text-link platforma-focus-ring min-h-11" to={basePath}>{t("medical.documents.patientSection")}</Link>}
+        {!clinicReport && !recordHistory &&
+          <Link className="entity-text-link platforma-focus-ring min-h-11" to={`${basePath}/records`}>{t("medical.clinical.title")}</Link>}
+        {!clinicReport && access?.form_057 &&
+          <Link className="entity-text-link platforma-focus-ring min-h-11" to={`${basePath}/form-057`}>{t("medical.documents.clinicSection")}</Link>}
+        {!clinicReport && templateAccess.allowed &&
+          <Link className="entity-text-link platforma-focus-ring min-h-11" to="/app/settings#medical-templates">{t("settings.section.medical-templates")}</Link>}
+      </div>
+    </header>
+    {!clinicReport && business && (recordHistory ?
+      <PatientDocumentRegistry key={business.id} businessId={business.id} /> :
+      <PatientDocumentsTable key={`${user?.id}:${business.id}`} businessId={business.id} timezone={business.timezone} />)}
+    {clinicReport && business && <Form057Preview
+      key={`${user?.id}:${business.id}:${period?.date_from ?? ""}:${period?.date_to ?? ""}`}
+      businessId={business.id} today={todayInTimeZone(business.timezone)} timezone={business.timezone} initialPeriod={period} />}
+  </section>;
 }

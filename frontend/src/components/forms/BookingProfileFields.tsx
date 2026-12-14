@@ -33,8 +33,8 @@ export function BookingLinksFields({ business, patientId, value, curators, onCha
     <Select portal label={t("medical.booking.curator")} value={value.curator ?? ""} disabled={disabled || !curators}
       options={[{ value: "", label: unspecified }, ...curatorOptions.map(row => ({ value: row.id, label: row.name }))]}
       onChange={event => onChange({ curator: Number(event.target.value) || null, curator_name: "" })} />
-    <div className="grid min-w-0 grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] items-start gap-2">
-      <ClientPicker businessId={business} label={t("medical.booking.invitedBy")} value={value.inviter ? String(value.inviter) : ""}
+    <div className="bk-inviter grid min-w-0 grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] items-start gap-2">
+      <ClientPicker businessId={business} label={t("medical.booking.invitedBy")} placeholder={t("medical.booking.unspecified")} value={value.inviter ? String(value.inviter) : ""}
         excludeId={patientId ?? undefined} disabled={disabled} onChange={id => onChange({ inviter: Number(id) || null, inviter_name: "" })} />
       <Select portal label={t("medical.booking.color")} value={value.color || ""} disabled={disabled}
         options={[{ value: "", label: t("medical.booking.color.status") }, ...bookingColorKeys.map(color => ({

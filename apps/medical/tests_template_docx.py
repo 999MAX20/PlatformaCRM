@@ -8,6 +8,7 @@ from django.utils import timezone
 from docx import Document
 from rest_framework.exceptions import PermissionDenied
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business, RolePermission
 from apps.core.antivirus import ScanResult, ScanUnavailable
 from apps.core.domain_errors import InvalidTransition
@@ -35,6 +36,7 @@ class TemplateDocxTests(TestCase):
         for role, scope in ((cls.role, "own"), (cls.head_role, "business")):
             RolePermission.objects.create(business_role=role, resource="medical_documents",
                 action="export", scope=scope, is_allowed=True)
+            import_employee_fixtures()
 
     save = fixtures.CommonTemplateTests.save
     submit = fixtures.CommonTemplateTests.submit
@@ -76,13 +78,14 @@ class TemplateDocxTests(TestCase):
         self.approve(self.version)
         self.assertTrue(self.download(actor=self.doctor).startswith(b"PK"))
         RolePermission.objects.filter(business_role=self.role, action="export").update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.download(actor=self.doctor)
 
     @patch("apps.medical.template_docx.scan_stream", side_effect=clean)
-    def test_owner_tenant_and_suspended_template_denied_before_scan(self, scanner):
+    def test_ungranted_employee_tenant_and_suspended_template_denied_before_scan(self, scanner):
         other = Business.objects.create(owner=self.owner, name="Other export", slug="other-export")
-        for changes in ({"actor": self.owner}, {"business_id": other.pk}):
+        for changes in ({"actor": ungranted_employee(self.business)}, {"business_id": other.pk}):
             with self.assertRaises(PermissionDenied):
                 self.download(**changes)
         self.version.template.is_active = False
@@ -103,6 +106,7 @@ class TemplateDocxTests(TestCase):
         def revoke(stream):
             self.head_assignment.revoked_at = timezone.now()
             self.head_assignment.save(update_fields=["revoked_at"])
+            import_employee_fixtures()
             return clean(stream)
         with patch("apps.medical.template_docx.scan_stream", side_effect=revoke), self.assertRaises(PermissionDenied):
             self.download()
@@ -127,9 +131,11 @@ class TemplateDocxTests(TestCase):
     @patch("apps.medical.template_docx.scan_stream", side_effect=clean)
     def test_common_export_requires_business_scope_and_explicit_opt_in(self, scanner):
         RolePermission.objects.filter(business_role=self.head_role, action="export").update(scope="own")
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.download()
         RolePermission.objects.filter(business_role=self.head_role, action="export").update(scope="business")
+        import_employee_fixtures()
         save_document_rules(actor=self.head, business_id=self.business.pk,
             template_ids=[self.version.template_id], reason="Disable editable export",
             content={"name": "Restricted", "docx_allowed": False, "default": default_rule(), "services": []},

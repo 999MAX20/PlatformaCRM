@@ -1,8 +1,12 @@
 import logging
 from celery import shared_task
+from django.conf import settings
+from django.db.models import Q
 from django.utils import timezone
 
 from .models import ReceptionBookingRequest
+from .egov_signing import _enabled, refresh_egov_result
+from .egov_signing_models import MedicalEgovSigningAttempt
 from .reception_notifications import escalate_reception_request
 
 
@@ -17,3 +21,17 @@ def escalate_reception(*, limit=100, after_id=0):
     if len(rows) > limit:
         escalate_reception.apply_async(kwargs={"limit": limit, "after_id": rows[limit - 1]})
     return len(rows[:limit])
+
+
+@shared_task(name="medical.refresh_egov_signatures", expires=12)
+def refresh_egov_signatures():
+    business_id = settings.MEDICAL_EGOV_PILOT_BUSINESS_ID
+    if not _enabled(business_id):
+        return 0
+    now = timezone.now()
+    due = MedicalEgovSigningAttempt.objects.filter(
+        state=MedicalEgovSigningAttempt.State.PENDING, expires_at__gt=now,
+        token_hash__isnull=False, artifact__version__document__business_id=business_id,
+    ).filter(Q(next_check_at__isnull=True) | Q(next_check_at__lte=now))
+    return sum(refresh_egov_result(identifier) for identifier in
+               list(due.order_by("next_check_at", "pk").values_list("pk", flat=True)[:5]))

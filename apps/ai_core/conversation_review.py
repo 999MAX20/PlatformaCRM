@@ -37,7 +37,7 @@ def action_reviews(logs, *, business, user):
                 names[field] = {}
                 for row in rows:
                     data = serialize_record(ENTITIES[entity], row, user)
-                    names[field][row.pk] = data.get("full_name") or data.get("title") or data.get("message") or f"#{row.pk}"
+                    names[field][row.pk] = data.get("full_name") or data.get("title") or data.get("message") or None
             except PermissionDenied:
                 names[field] = {}
         elif field in MEMBER_FIELDS:

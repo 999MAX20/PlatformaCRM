@@ -4,7 +4,8 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.businesses.models import Business, RolePermission
+from apps.medical.employee_test_data import import_employee_fixtures
+from apps.businesses.models import Business
 from apps.clients.models import Client
 from apps.scheduling.models import Appointment
 from .models import MedicalAuditEvent
@@ -68,18 +69,19 @@ class ReceptionCandidateTests(TestCase):
         self.api.force_authenticate(self.reception)
         other = Business.objects.create(name="Synthetic wrong request tenant", owner=self.owner)
         self.assertEqual(self.api.get(self.url, {"business_id": other.pk}).status_code, 403)
-        permission = RolePermission.objects.get(business_role=self.reception_member.business_role,
-            resource="appointments", action="update")
-        permission.scope = "own"
-        permission.save(update_fields=["scope"])
+        self.reception_member.refresh_from_db(fields=["crm_access"])
+        access = self.reception_member.crm_access["appointments"]
+        access["update"] = "own"
+        self.reception_member.save(update_fields=["crm_access"])
         Appointment.objects.filter(pk=self.existing.pk).update(responsible_user=self.doctor)
         self.assertEqual(self.api.get(self.url, self.scope).data["results"], [])
-        permission.is_allowed = False
-        permission.save(update_fields=["is_allowed"])
+        access.pop("update")
+        self.reception_member.save(update_fields=["crm_access"])
         self.assertEqual(self.api.get(self.url, self.scope).status_code, 403)
-        permission.is_allowed = True
-        permission.save(update_fields=["is_allowed"])
+        access["update"] = "business"
+        self.reception_member.save(update_fields=["crm_access"])
         self.reception_assignment.branches.remove(self.first)
+        import_employee_fixtures()
         response = self.api.get(self.url, self.scope)
         self.assertEqual(response.status_code, 403)
         self.assertEqual(response["Cache-Control"], "no-store, private")

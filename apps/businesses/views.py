@@ -235,10 +235,8 @@ class TeamMemberManagementViewSet(TeamAccessMixin, ModelViewSet):
     )
 
     def get_queryset(self):
-        from apps.medical.role_access import with_current_medical_kind
-
         queryset = self.queryset.filter(business_id__in=self.accessible_business_ids(Actions.VIEW))
-        return self.filter_requested_business(with_current_medical_kind(queryset))
+        return self.filter_requested_business(queryset)
 
     @action(detail=True, methods=["post"], url_path="individual-access")
     def individual_access(self, request, pk=None):
@@ -248,7 +246,6 @@ class TeamMemberManagementViewSet(TeamAccessMixin, ModelViewSet):
         change = EmployeeAccessChange(data=request.data)
         change.is_valid(raise_exception=True)
         updated = change_employee_access(request, member, **change.validated_data)
-        updated.current_medical_kind = member.current_medical_kind
         return Response(self.get_serializer(updated).data)
 
     @transaction.atomic
@@ -449,7 +446,7 @@ class BusinessInvitationViewSet(TeamAccessMixin, ModelViewSet):
                 "business_role": None,
                 "crm_access": {key: value for key, value in invitation.crm_access.items() if key != "_routing"},
                 "colleague_access": colleagues,
-                **({"staff_position": invitation.staff_position} if invitation.staff_position else {}),
+                "staff_position": invitation.staff_position,
                 "is_active": True,
             },
         )

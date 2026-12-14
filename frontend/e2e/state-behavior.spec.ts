@@ -238,29 +238,37 @@ test("section retry reloads every failed main read and leaves successful reads a
   expect([first, second]).toEqual([1, 2]);
 });
 
-test("reception landing, navigation and daily records use the scoped CRM APIs", async ({ page }, info) => {
+test("clinic Home replaces the reception page and preserves scoped daily records", async ({ page }, info) => {
   test.setTimeout(60_000);
   const clinic = { id: 91, name: "Test clinic", currency: "KZT", timezone: "Asia/Qyzylorda", business_type: "dentistry" };
   const receptionist = {
     id: 51, email: "reception@example.test", full_name: "Test Reception", role: "business_operator",
     is_platform_user: false, is_merchant_user: true, is_business_manager: false, businesses: [clinic],
-    memberships: [{ business: clinic.id, role: "operator", is_active: true }],
+    memberships: [{ business: clinic.id, role: "operator", staff_position: "administrator", is_active: true }],
     capabilities: { [clinic.id]: { business_type: "dentistry", modules: { medical_records: true, appointments: true, clients: true } } },
     effective_permissions: { [clinic.id]: [
       { resource: "appointments", action: "view", scope: "business" }, { resource: "appointments", action: "create", scope: "business" },
       { resource: "clients", action: "view", scope: "business" },
+      { resource: "medical_patients", action: "view", scope: "business" },
     ] },
   };
   let recordScope: URLSearchParams | undefined;
   let receptionAccess = true;
+  let appointmentsAccess = true;
   await page.route(url => url.pathname.startsWith("/api/") || url.pathname === "/ready/", async route => {
     const url = new URL(route.request().url());
     switch (url.pathname) {
       case "/ready/": return route.fulfill({ json: { status: "ok" } });
       case "/api/auth/csrf/": return route.fulfill({ json: { csrf_token: "test-csrf" } });
       case "/api/auth/token/refresh/": return route.fulfill({ json: { access: "mock-token" } });
-      case "/api/auth/me/": return route.fulfill({ json: receptionist });
+      case "/api/auth/me/": return route.fulfill({ json: appointmentsAccess ? receptionist : {
+        ...receptionist, effective_permissions: { [clinic.id]: receptionist.effective_permissions[clinic.id].filter(grant => grant.resource !== "appointments") },
+      } });
       case "/api/businesses/": return route.fulfill({ json: [clinic] });
+      case "/api/branches/": return route.fulfill({ json: [] });
+      case "/api/appointments/":
+        return route.fulfill({ json: [{ id: 72, client_name: "Пациент в расписании", status: "confirmed",
+          start_at: `${url.searchParams.get("start_from")}T05:00:00Z`, end_at: `${url.searchParams.get("start_from")}T05:45:00Z` }] });
       case "/api/medical/patients/search-access/":
         if (!receptionAccess) return route.fulfill({ status: 403, json: { code: "permission_denied" } });
         return route.fulfill({ json: { business_id: clinic.id, branches: [{ id: 12, name: "Test branch" }], actions: { create: true } } });
@@ -281,11 +289,25 @@ test("reception landing, navigation and daily records use the scoped CRM APIs", 
     }
   });
   await page.goto("/app");
-  await expect(page).toHaveURL(/\/app\/medical\/reception$/, { timeout: 25_000 });
+  await expect(page).toHaveURL(/\/app\/dashboard$/, { timeout: 25_000 });
   const desktop = page.getByTestId("desktop-sidebar");
-  await expect(desktop.locator('a[href="/app/dashboard"]')).toHaveCount(0);
-  await expect(desktop.locator('a[href="/app/medical/reception"]').last()).toBeVisible();
+  await expect(desktop.locator('a[href="/app/dashboard"][aria-current="page"]')).toBeVisible();
+  await expect(desktop.locator('a[href="/app/medical/reception"]')).toHaveCount(0);
+  await expect(page.getByTestId("clinic-home").getByRole("tablist")).toHaveCount(0);
+  await expect(page.getByTestId("dental-calendar-home").getByRole("button", { name: /Пациент в расписании/ })).toBeVisible();
+  const scheduleGrid = page.getByTestId("calendar-day-grid").getByRole("region", { name: "Расписание дня" });
+  await expect(scheduleGrid).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath("administrator-schedule-desktop.png"), animations: "disabled" });
+  const toolbar = page.getByTestId("dental-schedule-toolbar");
+  const waitlist = toolbar.getByRole("link", { name: "Лист ожидания", exact: true });
+  const requests = toolbar.getByRole("button", { name: "Поручения", exact: true });
+  await expect(requests).toBeVisible();
+  const waitlistBox = (await waitlist.boundingBox())!;
+  expect((await requests.boundingBox())!.y).toBeGreaterThanOrEqual(waitlistBox.y + waitlistBox.height);
+  await requests.press("Enter");
   const queue = page.getByTestId("reception-queue");
+  await expect(queue.getByRole("heading", { name: "Поручения", exact: true })).toBeVisible();
+  await expect(queue.getByRole("button", { name: "Создать приём" })).toHaveCount(0);
   await queue.getByRole("button", { name: "Тестовый Клиент", exact: true }).click();
   await expect(queue.getByRole("heading", { name: "Оформление записи" })).toBeFocused();
   await expect(queue.getByRole("button", { name: "Связать с существующим приёмом", exact: true })).toBeVisible();
@@ -295,15 +317,110 @@ test("reception landing, navigation and daily records use the scoped CRM APIs", 
   expect(recordScope?.get("branch")).toBe("12");
   expect(recordScope?.get("start_from")).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   await page.setViewportSize({ width: 360, height: 780 });
-  await expect(page.locator('nav a[href="/app/medical/reception"]').last()).toBeVisible();
-  await expect(page.locator('nav a[href="/app/dashboard"]:visible')).toHaveCount(0);
+  await expect(page.locator('nav a[href="/app/dashboard"]:visible')).toBeVisible();
+  await expect(page.locator('nav a[href="/app/medical/reception"]')).toHaveCount(0);
   await queue.getByRole("tab", { name: "Очередь", exact: true }).click();
   await expect(queue.getByRole("button", { name: "Тестовый Клиент", exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath("reception-reference-mobile.png"), animations: "disabled" });
+  await queue.getByRole("button", { name: "К расписанию" }).click();
+  await expect(requests).toBeVisible();
+  await expect(queue).toHaveCount(0);
+  await expect(page).toHaveURL(/\/app\/dashboard$/);
+  await page.goto("/app/dashboard?date=2026-12-11");
+  await requests.click();
+  await expect(queue.getByTestId("reception-request-21")).toBeVisible();
+  await queue.getByRole("button", { name: "К расписанию" }).click();
+  await expect(waitlist).toHaveAttribute("href", "/app/appointments/waitlist?date=2026-12-11");
+  const mobileWaitlist = (await waitlist.boundingBox())!;
+  const mobileRequests = (await requests.boundingBox())!;
+  expect(mobileRequests.x).toEqual(mobileWaitlist.x);
+  expect(mobileRequests.y).toBeGreaterThanOrEqual(mobileWaitlist.y + mobileWaitlist.height);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  appointmentsAccess = false;
+  await page.goto("/app/medical/reception?branch=12&request=21");
+  await expect(page).toHaveURL(/\/app\/dashboard\?branch=12&request=21&workspace=reception$/);
+  await expect(queue.getByRole("button", { name: "Тестовый Клиент", exact: true })).toBeVisible();
+  await expect(queue.getByRole("tab", { name: "Записи на день" })).toHaveCount(0);
+  await expect(queue.getByRole("button", { name: "К расписанию" })).toHaveCount(0);
   receptionAccess = false;
+  await page.goto("/app/dashboard?workspace=reception");
+  await expect(page.getByTestId("page-fallback")).toBeVisible();
+  await expect(queue).toHaveCount(0);
+});
+
+test("clinic Home opens the day schedule for both assistant and doctor with scoped data", async ({ page }, info) => {
+  test.setTimeout(60_000);
+  const clinic = { id: 91, name: "Test clinic", currency: "KZT", timezone: "Asia/Qyzylorda", business_type: "dentistry" };
+  let assistant = true;
+  let generalScheduleReadsByAssistant = 0;
+  let assistantScheduleReadsByDoctor = 0;
+  const appointmentAccess = { resource: "appointments", action: "view", scope: "own" };
+  await page.route(url => url.pathname.startsWith("/api/") || url.pathname === "/ready/", async route => {
+    const url = new URL(route.request().url());
+    switch (url.pathname) {
+      case "/ready/": return route.fulfill({ json: { status: "ok" } });
+      case "/api/auth/csrf/": return route.fulfill({ json: { csrf_token: "test-csrf" } });
+      case "/api/auth/token/refresh/": return route.fulfill({ json: { access: "mock-token" } });
+      case "/api/auth/me/": return route.fulfill({ json: {
+        id: assistant ? 52 : 53, full_name: assistant ? "Test Assistant" : "Test Doctor", role: "staff",
+        is_platform_user: false, is_merchant_user: true, businesses: [clinic],
+        memberships: [{ business: clinic.id, role: "specialist", staff_position: assistant ? "assistant" : "doctor", is_active: true }],
+        capabilities: { [clinic.id]: { business_type: "dentistry", modules: { medical_records: true, appointments: true } } },
+        effective_permissions: { [clinic.id]: assistant ? [{ resource: "medical_records", action: "view", scope: "own" }] : [appointmentAccess] },
+      } });
+      case "/api/businesses/": return route.fulfill({ json: [clinic] });
+      case "/api/branches/": return route.fulfill({ json: [] });
+      case "/api/appointments/":
+        if (assistant) generalScheduleReadsByAssistant++;
+        return route.fulfill({ json: [{ id: 456, client_name: "Запись врача", status: "confirmed",
+          start_at: `${url.searchParams.get("start_from")}T05:00:00Z`, end_at: `${url.searchParams.get("start_from")}T05:45:00Z` }] });
+      case "/api/medical/appointment-assistants/mine/":
+        if (assistant) return route.fulfill({ json: { results: [], next_before_id: null } });
+        break;
+      case "/api/medical/appointment-assistants/schedule/": {
+        if (!assistant) assistantScheduleReadsByDoctor++;
+        const day = url.searchParams.get("day");
+        return route.fulfill({ json: { day, results: [{
+          invitation_id: 123, branch_name: "Тестовый филиал", clinician_name: "Пригласивший врач",
+          status: "confirmed", start_at: `${day}T05:00:00Z`, end_at: `${day}T05:45:00Z`,
+          rooms: [{ id: 31, name: "Кабинет 1" }],
+        }] } });
+      }
+    }
+    return route.fulfill({ status: 403, json: { code: "permission_denied" } });
+  });
   await page.goto("/app");
   await expect(page).toHaveURL(/\/app\/dashboard$/);
-  await expect(page.locator('nav a[href="/app/dashboard"]:visible')).toBeVisible();
-  await expect(page.locator('nav a[href="/app/medical/reception"]:visible')).toHaveCount(0);
+  const schedule = page.getByTestId("dental-calendar-home");
+  const assistantVisit = schedule.getByRole("button", { name: /Пригласивший врач/ });
+  await expect(schedule.getByTestId("dental-mini-calendar")).toBeVisible();
+  await expect(schedule.getByText("Кабинет 1", { exact: true })).toBeVisible();
+  await expect(assistantVisit).toBeVisible();
+  await expect(schedule.getByRole("button", { name: "Поручения" })).toHaveCount(0);
+  await expect(page.getByTestId("assistant-inbox")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("assistant-schedule-desktop.png"), animations: "disabled" });
+  await page.setViewportSize({ width: 360, height: 780 });
+  await expect(assistantVisit).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath("assistant-schedule-mobile.png"), animations: "disabled" });
+  await assistantVisit.click();
+  await expect(page).toHaveURL(/\/app\/dashboard\?workspace=assistant&invitation=123$/);
+  await expect(page.getByTestId("assistant-inbox")).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.getByTestId("desktop-sidebar").locator('a[href="/app/medical/assistants"]')).toHaveCount(0);
+  await page.goto("/app/medical/assistants?invitation=123#detail");
+  await expect(page).toHaveURL(/\/app\/dashboard\?invitation=123&workspace=assistant#detail$/);
+  assistant = false;
+  await page.goto("/app");
+  await expect(page).toHaveURL(/\/app\/dashboard$/);
+  await expect(schedule.getByRole("button", { name: /Запись врача/ })).toBeVisible();
+  await expect(schedule.getByRole("button", { name: "Поручения" })).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("doctor-schedule-desktop.png"), animations: "disabled" });
+  await expect(page.getByTestId("assistant-inbox")).toHaveCount(0);
+  await page.goto("/app/dashboard?workspace=assistant");
+  await expect(page.getByTestId("page-fallback")).toBeVisible();
+  await expect(page.getByTestId("assistant-inbox")).toHaveCount(0);
+  expect(generalScheduleReadsByAssistant).toBe(0);
+  expect(assistantScheduleReadsByDoctor).toBe(0);
 });

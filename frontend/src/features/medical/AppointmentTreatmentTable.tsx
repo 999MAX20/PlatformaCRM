@@ -1,5 +1,6 @@
 import { useCrmConfirm } from "../../components/actions/useCrmConfirm";
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
+import { LinkBtn, Row } from "../dentalWorkspace/elements";
 import { useQuery } from "@tanstack/react-query";
 import { Check, Pencil, Plus, Trash2 } from "lucide-react";
 import { fillingIndications, type AppointmentClinicalContext, type ClinicalContent, type ClinicalProcedureItem } from "../../api/medicalClinical";
@@ -22,7 +23,8 @@ import { confirmedInstallation, Form057InstallationSummary, Form057OrthodonticIn
 import { bridgeUnits, Form057ProstheticPlacement, Form057ProstheticPlacementSummary } from "./documents/Form057ProstheticFields";
 import { useI18n } from "../../lib/i18n";
 
-export function AppointmentTreatmentTable({ context, versionId, content, onChange, onDenied, disabled, readOnly }: {
+export function AppointmentTreatmentTable({ context, versionId, content, onChange, onDenied, disabled, readOnly, compact, onEditor }: {
+  compact?: boolean; onEditor?: (open: boolean) => void;
   context: AppointmentClinicalContext; versionId?: number; content: ClinicalContent; onChange: (value: ClinicalContent) => void;
   onDenied: (cause: unknown) => void; disabled: boolean; readOnly: boolean;
 }) {
@@ -33,8 +35,36 @@ export function AppointmentTreatmentTable({ context, versionId, content, onChang
     appointment_id: context.appointment.id }), [context.business_id, context.patient.id, context.appointment.id]);
   const items = content.procedure_items ?? [];
   function close() { setEditing(null); }
-  if (readOnly && !items.length) return null;
-  return <section className="appointment-summary-card">
+  useEffect(() => {
+    onEditor?.(!!editing || !!savedVersion);
+    return () => onEditor?.(false);
+  }, [editing, savedVersion, onEditor]);
+  if (readOnly && !items.length && !compact) return null;
+  return <>
+    {compact ? <section aria-label={t("medical.page.treatment")} className="exam-form">
+      <div className="spread"><h3>{t("medical.page.treatment")}</h3>
+        {!readOnly && <LinkBtn icon={Plus} disabled={disabled || items.length >= 100}
+          onClick={() => setEditing("new")}>{t("dental.page.addService")}</LinkBtn>}
+      </div>
+      {items.map(item => <Row key={item.id} label={item.service_name}
+        onClick={readOnly || disabled ? undefined : () => setEditing(item)}
+        title={t("medical.page.editTreatment", { name: item.service_name })}
+        detail={[item.teeth.length ? t("dental.page.stepsTeeth", { teeth: item.teeth.join(", ") }) : null,
+          t("medical.page.minutes", { count: item.duration_minutes }), item.description,
+          item.filling_indication && t(`medical.page.filling.${item.filling_indication}`),
+          item.surface_observations?.map(row => row.tooth + " · " + row.surface).join(", ")].filter(Boolean).join(" / ")} />)}
+      {versionId && items.some(item => item.surface_observations?.length) && <LinkBtn disabled={disabled}
+        onClick={() => setSavedVersion(versionId)}>{t("medical.page.openSavedTreatment")}</LinkBtn>}
+      {items.some(item => item.surgery || item.orthodontic_installation || item.prosthetic_placement) &&
+        <details><summary>{t("medical.page.additional")}</summary><div className="pv-native">
+          {items.filter(item => item.surgery || item.orthodontic_installation || item.prosthetic_placement).map(item =>
+            <div key={item.id}><strong>{item.service_name}</strong>
+              <Form057SurgerySummary value={item.surgery} /><Form057InstallationSummary value={item.orthodontic_installation} />
+              <Form057ProstheticPlacementSummary value={item.prosthetic_placement} /></div>)}
+        </div></details>}
+      {content.procedures ? <p>{content.procedures}</p> : !items.length &&
+        <small>{content.not_applicable?.procedures || t("dental.page.emptyTreatment")}</small>}
+    </section> : <section className="appointment-summary-card">
     <div className="appointment-section-heading"><h3>{t("medical.page.treatment")}</h3>
       <div className="flex flex-wrap items-center gap-1">
         {versionId && items.some(item => item.surface_observations?.length) && <Button type="button" variant="ghost" size="sm"
@@ -56,10 +86,11 @@ export function AppointmentTreatmentTable({ context, versionId, content, onChang
         <td>{!readOnly && <Button type="button" variant="ghost" size="icon" disabled={disabled} aria-label={t("medical.page.editTreatment", { name: item.service_name })} onClick={() => setEditing(item)}><Pencil size={16} /></Button>}</td>
       </tr>)}{!items.length && <tr><td colSpan={6}>{content.not_applicable?.procedures || t("medical.clinical.notRecorded")}</td></tr>}</tbody>
     </table></div>
+    </section>}
     {savedVersion && <Modal open title={t("medical.page.savedTreatment")} onClose={() => setSavedVersion(undefined)}>
       <VersionReader versionId={savedVersion} scope={scope} onDenied={onDenied} />
     </Modal>}
-    {editing && <TreatmentEditor key={editing === "new" ? "new" : editing.id} context={context} item={editing === "new" ? undefined : editing}
+    {editing && <TreatmentEditor compact={compact} key={editing === "new" ? "new" : editing.id} context={context} item={editing === "new" ? undefined : editing}
       orthodonticVisit={!!content.form_057_orthodontics}
       prostheticVisit={!!content.form_057_prosthetics}
       placedTeeth={items.filter(item => item.id !== (editing === "new" ? undefined : editing.id) && item.prosthetic_placement
@@ -73,11 +104,11 @@ export function AppointmentTreatmentTable({ context, versionId, content, onChang
         const notApplicable = { ...content.not_applicable }; delete notApplicable.procedures;
         onChange({ ...content, not_applicable: notApplicable, procedure_items: editing === "new" ? [...items, item] : items.map(existing => existing.id === item.id ? item : existing) }); close();
       }} onRemove={editing === "new" ? undefined : () => { onChange({ ...content, procedure_items: items.filter(item => item.id !== editing.id) }); close(); }} />}
-  </section>;
+  </>;
 }
 
-function TreatmentEditor({ context, item, removedTeeth, orthodonticVisit, prostheticVisit, placedTeeth, postTeeth, onClose, onApply, onRemove }: {
-  context: AppointmentClinicalContext; item?: ClinicalProcedureItem; removedTeeth: number[];
+function TreatmentEditor({ compact, context, item, removedTeeth, orthodonticVisit, prostheticVisit, placedTeeth, postTeeth, onClose, onApply, onRemove }: {
+  compact?: boolean; context: AppointmentClinicalContext; item?: ClinicalProcedureItem; removedTeeth: number[];
   orthodonticVisit: boolean; prostheticVisit: boolean; placedTeeth: number[]; postTeeth: number[];
   onClose: () => void; onApply: (item: ClinicalProcedureItem) => void; onRemove?: () => void;
 }) {
@@ -138,7 +169,15 @@ function TreatmentEditor({ context, item, removedTeeth, orthodonticVisit, prosth
     || (placement?.receipt?.funding === "free" && !placement.receipt.basis.trim());
   const invalid = needsTooth || needsRemovedTooth || duplicates || (!!surgery && !confirmed)
     || (!!installation && !installed) || needsPlacedTooth || duplicatePlacement || incompleteDelivery;
-  return <Modal open title={t(item ? "medical.page.editTreatmentTitle" : "medical.page.addTreatment")} onClose={close} closeOnBackdrop={false} size="md" className="appointment-field-modal"
+  const toothFields = <>
+      <ClinicalPlanTeeth value={draft.teeth} disabled={false} readOnly={false} onChange={teeth => setDraft({
+        ...draft, teeth, surface_observations: draft.surface_observations?.filter(row => teeth.includes(row.tooth)),
+        prosthetic_placement: placement?.kind === "bridge" ? { ...placement, units: bridgeUnits(teeth, placement.units) } : placement,
+      })} />
+  </>;
+  const minutes = <Input label={t("medical.page.durationMinutes")} type="number" min={1} max={1440} required value={draft.duration_minutes || ""} onChange={event => setDraft({ ...draft, duration_minutes: Number(event.target.value) })} />;
+  const description = <Textarea label={t("medical.page.description")} value={draft.description} maxLength={4000} rows={3} onChange={event => setDraft({ ...draft, description: event.target.value })} />;
+  return <Modal open title={t(item ? "medical.page.editTreatmentTitle" : "medical.page.addTreatment")} onClose={close} closeOnBackdrop={false} size="md" fitVisualViewport={compact} backdropClassName={compact ? "pv-shade" : undefined} className={compact ? "pv-dialog" : "appointment-field-modal"}
     footer={<><Button variant="secondary" onClick={close}>{t("common.cancel")}</Button><Button type="submit" form={formId} disabled={invalid}>{t("medical.page.apply")}</Button></>}>
     <form id={formId} className="space-y-4" onSubmit={event => {
       event.preventDefault();
@@ -170,10 +209,7 @@ function TreatmentEditor({ context, item, removedTeeth, orthodonticVisit, prosth
           }
         }} />}
       {catalog.isError && <p role="status" className="text-sm">{t("medical.page.catalogUnavailable")} <Button type="button" variant="ghost" isLoading={catalog.isFetching} onClick={() => void catalog.refetch()}>{t("common.retry")}</Button></p>}
-      <ClinicalPlanTeeth value={draft.teeth} disabled={false} readOnly={false} onChange={teeth => setDraft({
-        ...draft, teeth, surface_observations: draft.surface_observations?.filter(row => teeth.includes(row.tooth)),
-        prosthetic_placement: placement?.kind === "bridge" ? { ...placement, units: bridgeUnits(teeth, placement.units) } : placement,
-      })} />
+      {compact ? <><div className="pv-procedure-fields">{toothFields}{minutes}</div>{description}</> : toothFields}
       {draft.teeth.length > 0 && <div className="space-y-2">
         {selectedSurfaces.length > 0 && <ul className="space-y-1">
           {selectedSurfaces.map(row => <li key={row.history_id} className="flex items-center justify-between gap-2 text-sm">
@@ -234,8 +270,7 @@ function TreatmentEditor({ context, item, removedTeeth, orthodonticVisit, prosth
         {t("medical.registry.form057UseCatalog", { indication: t(`medical.page.filling.${suggestion.data.indication}`) })}
       </Button>}
       {needsTooth && <p role="status" className="text-sm text-platforma-muted">{t("medical.page.fillingNeedsTooth")}</p>}
-      <Textarea label={t("medical.page.description")} value={draft.description} maxLength={4000} rows={3} onChange={event => setDraft({ ...draft, description: event.target.value })} />
-      <Input label={t("medical.page.durationMinutes")} type="number" min={1} max={1440} required value={draft.duration_minutes || ""} onChange={event => setDraft({ ...draft, duration_minutes: Number(event.target.value) })} />
+      {!compact && <>{description}{minutes}</>}
       <p className="appointment-treatment-done"><Check size={16} />{t("medical.page.done")}</p>
       {onRemove && <Button type="button" variant="ghost" onClick={async () => { if ((await confirmCrm(t("medical.page.removeTreatmentConfirm")))) onRemove(); }}><Trash2 size={16} />{t("medical.page.removeTreatment")}</Button>}
     </form>

@@ -29,7 +29,7 @@ def head_document_scope(*, actor, business_id, action="view"):
 
     branches = accessible_branches(actor, business, active_only=True)
     if not all(role.all_branches for role in (access, documents, records)):
-        branches = branches.filter(medical_assignments__pk=documents.assignment_id)
+        branches = branches.filter(pk__in=documents.branch_ids)
     clients = scope_queryset(Client.objects.filter(business=business, is_archived=False), actor, business, Resources.CLIENTS)
     return business, branches, clients
 

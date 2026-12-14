@@ -4,8 +4,10 @@ Summaries are extractive and rebuildable. We do not save hidden reasoning or
 convert an old generated answer into a new workspace fact.
 """
 import re
+from datetime import timedelta
 
 from django.db.models import Q
+from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
 from apps.ai_core.conversation_access import inbox_memory_conversation, memory_access_fingerprint, references_visible
@@ -80,15 +82,32 @@ def staff_memory(*, thread, user, query, before_sequence=None):
     pending = {}
     if selected:
         latest = selected[-1]
+        if thread.kind == AgentConversation.Kinds.VOICE and (
+            not recent or latest.pk != recent[0].pk or (before_sequence and latest.sequence != before_sequence - 1)
+            or latest.created_at < timezone.now() - timedelta(minutes=30)
+        ):
+            return empty
         if latest.context_json.get("question") or latest.plan_json.get("steps") or latest.plan_json.get("period"):
             pending = {"turn_id": latest.pk, "state": latest.status, "question": latest.context_json.get("question", ""),
                        "plan": latest.plan_json}
+            # The request and question are safe to repeat only for a bare
+            # task intent, never for an unrelated message or a named client.
+            if (thread.kind == AgentConversation.Kinds.VOICE
+                    and latest.status in {AgentTurn.Statuses.CLARIFYING, AgentTurn.Statuses.SUPERSEDED}
+                    and re.fullmatch(r"(?i)(?:создай задачу|create a task|тапсырма жаса)[.!]?", latest.message.strip())
+                    and re.fullmatch(r"(?i)(?:что нужно сделать|what needs to be done|не істеу керек)\?", str(pending["question"]))):
+                pending["title_prompt"] = {"request": latest.message, "question": pending["question"]}
             if (latest.status in {AgentTurn.Statuses.CLARIFYING, AgentTurn.Statuses.SUPERSEDED}
                     and (thread.kind == AgentConversation.Kinds.VOICE or latest.context_json.get("question"))):
                 for key in ("schedule_draft", "schedule_correction_field", "formy_clarification", "formy_action_draft"):
                     if key in latest.context_json:
                         pending[key] = latest.context_json[key]
                 pending["references"] = latest.references_json
+                action = pending.get("formy_action_draft") or {}
+                if action.get("has_proposal") and latest.status == AgentTurn.Statuses.SUPERSEDED:
+                    log = latest.tool_calls.filter(tool_name="crm_create", business=thread.business, user=user).first()
+                    if log and log.input_json.get("entity") == "tasks":
+                        pending["task_values"] = log.input_json["values"]
     _store_summary(thread, summaries, fingerprint)
     return {"messages": [entry(turn, 1200) for turn in selected], "summary": summaries,
             "references": references[:20], "pending": pending, "access_fingerprint": fingerprint,

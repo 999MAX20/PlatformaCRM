@@ -5,6 +5,7 @@ from unittest import skipUnless
 from django.db import close_old_connections, connection, connections
 from django.test import TransactionTestCase, override_settings
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import RolePermission
 from apps.clients.models import Client
 from apps.core.domain_errors import InvalidTransition
@@ -26,8 +27,16 @@ class IdentityConcurrencyTests(TransactionTestCase):
     def setUp(self):
         corrections.IINCorrectionTests.setUpTestData.__func__(self)
         corrections.IINCorrectionTests.setUp(self)
+        self.member.refresh_from_db(fields=["crm_access"])
+        self.member.crm_access |= {"clients": {"view": "business", "create": "business"}}
+        self.member.save(update_fields=["crm_access"])
+        reviewer = self.head_assignment.member
+        reviewer.refresh_from_db(fields=["crm_access"])
+        reviewer.crm_access |= {"clients": {"view": "business"}}
+        reviewer.save(update_fields=["crm_access"])
         RolePermission.objects.create(business_role=self.assignment.business_role, resource="medical_patients",
                                       action="view", scope="business")
+        import_employee_fixtures()
 
     def parallel(self, commands):
         barrier = Barrier(len(commands))
@@ -46,6 +55,33 @@ class IdentityConcurrencyTests(TransactionTestCase):
         with ThreadPoolExecutor(max_workers=len(commands)) as executor:
             futures = [executor.submit(execute, command) for command in commands]
             return [future.result(timeout=30) for future in futures]
+
+    @override_settings(DENTAL_MEDICAL_RELEASE_ENABLED=True)
+    def test_parallel_booking_profile_and_clinical_context_keep_both_reads_audited(self):
+        from apps.scheduling.tests_waitlist import seed_waitlist_clinic
+        from .appointment_context import read_appointment_clinical_context
+        from .identity_crypto import encrypt_medical_value
+        from .models import DentalMedicalRecord, PatientProfile
+
+        business, owner, areas, _, _ = seed_waitlist_clinic("parallel-booking")
+        visit = areas["north"]["slot"]
+        profile = PatientProfile.objects.create(
+            business=business, client=visit.client, created_by=owner,
+            demographics_encrypted=encrypt_medical_value(
+                "{}", purpose="demographics", business_id=business.pk, subject_id=visit.client_id),
+        )
+        DentalMedicalRecord.objects.create(business=business, patient=profile, opened_by=owner, number="TEST-001")
+        audit = MedicalAuditEvent.objects.filter(business=business)
+        before = audit.count()
+        for _ in range(3):
+            result, context = self.parallel([
+                lambda: read_patient_administration(actor=owner, business_id=business.pk,
+                                                    branch_id=visit.branch_id, client_id=visit.client_id),
+                lambda: read_appointment_clinical_context(actor=owner, business_id=business.pk, appointment_id=visit.pk),
+            ])
+            self.assertEqual(result["id"], profile.pk)
+            self.assertEqual(context["patient"]["id"], profile.pk)
+        self.assertEqual(audit.count(), before + 6)
 
     def test_same_iin_can_only_be_verified_once(self):
         third = Client.objects.create(business=self.business, full_name="Third synthetic identity")

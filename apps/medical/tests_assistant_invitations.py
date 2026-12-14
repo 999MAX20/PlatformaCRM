@@ -6,6 +6,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.branches.models import BranchAccess
 from apps.businesses.models import Business, BusinessMember, RolePermission
 from apps.core.domain_errors import InvalidTransition
@@ -28,6 +29,7 @@ class AssistantInvitationTests(TestCase):
         RolePermission.objects.create(business_role=cls.assistant_role.business_role, resource="medical_records",
             action="view", scope="team", is_allowed=True)
         cls.assistant_role.branches.add(cls.first)
+        import_employee_fixtures()
         BranchAccess.objects.create(member=cls.assistant_member, all_branches=True)
 
     def invite(self, **changes):
@@ -42,8 +44,8 @@ class AssistantInvitationTests(TestCase):
         self.assertFalse(replayed)
         self.assertTrue(repeated)
         self.assertEqual(item.pk, same.pk)
-        self.assertEqual((item.state, item.primary_clinician_id, item.assignment_id),
-                         ("pending", self.member.pk, self.assistant_role.pk))
+        self.assertEqual((item.state, item.primary_clinician_id, item.assistant_id),
+                         ("pending", self.member.pk, self.assistant_member.pk))
         self.assertEqual(AuditLog.objects.filter(entity_type="AppointmentAssistant", entity_id=str(item.pk)).count(), 1)
         with self.assertRaises(InvalidTransition):
             self.invite(idempotency_key="another-invitation")
@@ -54,23 +56,29 @@ class AssistantInvitationTests(TestCase):
         assignment = MedicalRoleAssignment.objects.create(member=member, business_role=self.role,
             kind="doctor", granted_by=self.owner)
         assignment.branches.add(self.first)
+        import_employee_fixtures()
         BranchAccess.objects.create(member=member, all_branches=True)
         with self.assertRaises(PermissionDenied):
             self.invite(actor=head)
         MedicalRoleAssignment.objects.filter(pk=assignment.pk).update(kind="head")
+        import_employee_fixtures()
         item, _ = self.invite(actor=head)
         self.assertEqual(item.branch_id, self.first.pk)
         self.assertEqual(item.primary_clinician_id, self.member.pk)
         self.assertEqual(item.invited_by_id, head.pk)
         assignment.branches.set([self.second])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.invite(actor=head)
 
-    def test_owner_and_assistant_cannot_invite(self):
-        for actor in (self.owner, self.assistant):
-            with self.subTest(actor=actor.pk), self.assertRaises(PermissionDenied):
-                self.invite(actor=actor)
+    def test_director_can_invite_without_replacing_doctor_and_assistant_cannot(self):
+        with self.assertRaises(PermissionDenied):
+            self.invite(actor=self.assistant)
         self.assertFalse(AppointmentAssistant.objects.exists())
+        item, _ = self.invite(actor=self.owner)
+        self.assertEqual(item.invited_by_id, self.owner.pk)
+        self.assertEqual(item.primary_clinician_id, self.member.pk)
+        self.assertEqual(item.assistant_id, self.assistant_member.pk)
 
     def test_source_denial_for_wrong_patient_branch_terminal_and_stale_timestamp(self):
         with self.assertRaises(PermissionDenied):
@@ -78,9 +86,11 @@ class AssistantInvitationTests(TestCase):
         with self.assertRaises(InvalidTransition):
             self.invite(expected_updated_at=self.appointment.updated_at - timedelta(seconds=1))
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.invite()
         self.assignment.branches.add(self.first)
+        import_employee_fixtures()
         Appointment.objects.filter(pk=self.appointment.pk).update(status="completed")
         with self.assertRaises(PermissionDenied):
             self.invite()
@@ -89,14 +99,17 @@ class AssistantInvitationTests(TestCase):
     def test_replay_rechecks_target_role_membership_and_branch(self):
         self.invite()
         self.assistant_role.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.invite()
         self.assistant_role.branches.add(self.first)
+        import_employee_fixtures()
         BusinessMember.objects.filter(pk=self.assistant_member.pk).update(is_active=False)
         with self.assertRaises(PermissionDenied):
             self.invite()
         BusinessMember.objects.filter(pk=self.assistant_member.pk).update(is_active=True)
         MedicalRoleAssignment.objects.filter(pk=self.assistant_role.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.invite()
 
@@ -115,5 +128,6 @@ class AssistantInvitationTests(TestCase):
                 self.invite(**changes)
         self.invite()
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.invite()

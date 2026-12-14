@@ -1,14 +1,11 @@
+import { FinanceScreen, FinanceSearch, Segments } from "./finance/FinancePanels";
 import { useQuery } from "@tanstack/react-query";
-import { Star } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Star, ChartColumn, CalendarDays, Landmark, Wallet, FileChartColumn, ArrowRight } from "lucide-react";
+import { useState } from "react";
 import { Link } from "react-router";
 
 import { financePreferencesApi, type FinanceCapability } from "../../api/financePreferences";
-import { CrmListWorkspace } from "../../components/crm/CrmListWorkspace";
-import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
-import { Surface } from "../../components/ui/Card";
-import { Input } from "../../components/ui/Input";
 import { Select } from "../../components/ui/Select";
 import { EmptyState, ErrorState, LoadingState } from "../../components/ui/StateViews";
 import { useActiveBusiness } from "../../hooks/useBusiness";
@@ -66,7 +63,6 @@ export default function FinanceReportsPage() {
 
 function ReportCenter({ business, user }: { business: Id; user: Id }) {
   const { t, language } = useI18n();
-  const { setPageHeader } = usePageHeader();
   const [search, setSearch] = useState("");
   const [group, setGroup] = useState<typeof groups[number] | "">("");
   const [view, setView] = useState<ReportView>("all");
@@ -78,11 +74,7 @@ function ReportCenter({ business, user }: { business: Id; user: Id }) {
     queryFn: ({ signal }) => financePreferencesApi.capabilities(business, signal),
     retry: false, gcTime: 0,
   });
-  const title = t("financeReportCenter.title");
-  useEffect(() => {
-    setPageHeader({ title });
-    return () => setPageHeader(null);
-  }, [setPageHeader, title]);
+  const title = t("fin.reports");
   const byKey = new Map(capabilities.data?.capabilities.map(item => [item.key, item]));
   const authorized = reports.filter(report => byKey.get(report.gate)?.can_open &&
     (report.id !== "materials" || byKey.get("periods")?.can_open));
@@ -108,62 +100,41 @@ function ReportCenter({ business, user }: { business: Id; user: Id }) {
 
   function card(report: Report, state?: FinanceCapability["state"]) {
     const name = t(report.title);
-    return <Surface as="li" key={report.id} padding="md" className="flex min-w-0 flex-col gap-3">
-      <div className="flex flex-1 items-start justify-between gap-2">
-        <div className="min-w-0 space-y-1">
-          <h3 className="break-words font-semibold">{name}</h3>
-          <p className="text-sm text-platforma-subtle">{t(`financeReportCenter.description.${report.id}`)}</p>
+    const Icon = { finance: Wallet, cash: Landmark, economics: ChartColumn, kpi: FileChartColumn, integrations: CalendarDays }[report.group];
+    return <li key={report.id}>
+      <Link to={report.href} aria-label={`${t("financeCapabilities.open")} ${name}`} onClick={() => markOpened(report.id)}>
+        <Icon size={19} aria-hidden />
+        <div><strong>{name}</strong><p className="fin-caption-line">{t(`financeReportCenter.description.${report.id}`)}</p>
+          <span className="fin-caption-line">{t(`financeReportCenter.period.${report.period}`)}
+            {state && state !== "available" && ` · ${t(`financeCapabilities.${state}`)}`}</span>
         </div>
+        <ArrowRight size={16} aria-hidden />
+      </Link>
         <Button variant="ghost" className="min-h-11 min-w-11 shrink-0 !px-0"
           aria-label={t("financeReportCenter.favoriteReport", { name })} aria-pressed={favorites.includes(report.id)}
           onClick={() => toggleFavorite(report.id)}>
           <Star size={20} aria-hidden fill={favorites.includes(report.id) ? "currentColor" : "none"} />
         </Button>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm">
-        <span className="text-platforma-subtle">{t(`financeReportCenter.period.${report.period}`)}
-          {state && state !== "available" && ` · ${t(`financeCapabilities.${state}`)}`}</span>
-        <Link to={report.href} aria-label={`${t("financeCapabilities.open")} ${name}`} onClick={() => markOpened(report.id)}
-          className="platforma-focus-ring inline-flex min-h-11 items-center font-medium underline underline-offset-4">
-          {t("financeCapabilities.open")}
-        </Link>
-      </div>
-    </Surface>;
+    </li>;
   }
 
-  return <CrmListWorkspace title={title} testId="finance-reports" busy={capabilities.isFetching}
-    backLink={<Link to="/app/finance" className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4">
-      {t("financeOverview.title")}</Link>}>
-    {capabilities.isPending && <LoadingState />}
-    {capabilities.error && <ErrorState error={capabilities.error} onReadRetry={() => capabilities.refetch()} />}
-    {capabilities.isSuccess && <>
-      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-[minmax(12rem,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
-        <Input type="search" label={t("financeReportCenter.search")} value={search} onChange={event => setSearch(event.target.value)} />
+  return <FinanceScreen title={title} testId="finance-reports" busy={capabilities.isFetching} actions={<>
+    <FinanceSearch label={t("financeReportCenter.search")} value={search} onChange={setSearch} />
         <Select label={t("financeReportCenter.group")} value={group}
           options={[{ value: "", label: t("common.all") }, ...availableGroups.map(item => ({
             value: item, label: t(`financeReportCenter.group.${item}`),
           }))]} onChange={event => setGroup(event.target.value as typeof group)} />
-        <Select label={t("financeReportCenter.show")} value={view}
-          options={["all", "favorites", "recent"].map(item => ({ value: item, label: t(`financeReportCenter.view.${item}`) }))}
-          onChange={event => setView(event.target.value as ReportView)} />
-      </div>
+  </>}>
+    {capabilities.isPending && <LoadingState />}
+    {capabilities.error && <ErrorState error={capabilities.error} onReadRetry={() => capabilities.refetch()} />}
+    {capabilities.isSuccess && <>
+      <Segments label={t("financeReportCenter.show")} value={view} onChange={setView}
+        options={([ "all", "favorites", "recent" ] as const).map(value => ({ value, label: t(`financeReportCenter.view.${value}`) }))} />
       {!visible.length && <EmptyState title={t("financeReportCenter.empty")} />}
-      {view === "recent" && visible.length > 0 && <section className="space-y-2">
-        <h2 className="font-semibold">{t("financeReportCenter.view.recent")}</h2>
-        <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {[...visible].sort((a, b) => recent.indexOf(a.id) - recent.indexOf(b.id)).map(report =>
-            card(report, report.gate === "periods" ? undefined : byKey.get(report.gate)?.state))}
-        </ul>
-      </section>}
-      {view !== "recent" && availableGroups.map(item => {
-        const entries = visible.filter(report => report.group === item);
-        return entries.length > 0 && <section key={item} className="space-y-2">
-          <h2 className="font-semibold">{t(`financeReportCenter.group.${item}`)}</h2>
-          <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {entries.map(report => card(report, report.gate === "periods" ? undefined : byKey.get(report.gate)?.state))}
-          </ul>
-        </section>;
-      })}
+      {!!visible.length && <ul className="fin-group fin-catalog">
+        {(view === "recent" ? [...visible].sort((a, b) => recent.indexOf(a.id) - recent.indexOf(b.id)) : visible)
+          .map(report => card(report, report.gate === "periods" ? undefined : byKey.get(report.gate)?.state))}
+      </ul>}
     </>}
-  </CrmListWorkspace>;
+  </FinanceScreen>;
 }

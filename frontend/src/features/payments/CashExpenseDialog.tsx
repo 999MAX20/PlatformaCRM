@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { normalizeAppError } from "../../api/appError";
 import type { CashShift } from "../../api/cashShifts";
 import { financeExpenseDraftsApi, type CashExpenseInput } from "../../api/financeExpenseDrafts";
@@ -43,8 +43,14 @@ export function CashExpenseDialog({ business, shift, onClose, onSaved }: {
   const canSubmit = uncertain || (!stale && choices.data && (draft || category && fields.title.trim() && fields.amount && fields.evidence.trim()));
   const blank = { value: "", label: t("financeExpenses.choose") };
   const close = () => { if (!post.isPending && !uncertain) onClose(); };
-  return <Modal open title={t("financeExpenses.postCash")} onClose={close} closeOnBackdrop={false} testId="cash-expense-dialog">
-    <form className="space-y-3" onSubmit={event => {
+  const formId = useId();
+  return <Modal open title={t("financeExpenses.postCash")} onClose={close} closeOnBackdrop={false} testId="cash-expense-dialog" fitVisualViewport footer={
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="secondary" onClick={close} disabled={post.isPending || uncertain}>{t("common.cancel")}</Button>
+        <Button type="submit" form={formId} disabled={!canSubmit} isLoading={post.isPending}>{t(uncertain ? "common.retry" : "financeExpenses.recordPaid")}</Button>
+      </div>
+  }>
+    <form id={formId} className="space-y-3" onSubmit={event => {
       event.preventDefault();
       if (!canSubmit || submitting.current) return;
       const pending = uncertain ? attempt.current : { key: crypto.randomUUID(), revision: shift.revision,
@@ -72,10 +78,6 @@ export function CashExpenseDialog({ business, shift, onClose, onSaved }: {
         </>}
       </fieldset>
       {post.error && <ErrorState error={post.error} message={uncertain ? t("payments.uncertain") : undefined} />}
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="secondary" onClick={close} disabled={post.isPending || uncertain}>{t("common.cancel")}</Button>
-        <Button type="submit" disabled={!canSubmit} isLoading={post.isPending}>{t(uncertain ? "common.retry" : "financeExpenses.recordPaid")}</Button>
-      </div>
     </form>
   </Modal>;
 }

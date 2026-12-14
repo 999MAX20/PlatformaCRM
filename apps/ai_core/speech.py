@@ -1,4 +1,5 @@
 import base64
+from contextlib import nullcontext
 import io
 import json
 import logging
@@ -119,19 +120,20 @@ def transcribe_audio(content, language="auto", *, keyterms=()):
             completed = True
             diagnostic["speech_stage"] = "completed"
             return {"text": normalize_spoken_phone(text), "duration_seconds": duration}
+        guard = nullcontext()
         if settings.VOICE_TRANSCRIPTION_PROVIDER == "elevenlabs":
             call = elevenlabs_speech.build_request(content, language, keyterms=keyterms)
             endpoint = "/v1/speech-to-text"
             open_call = elevenlabs_speech.open_request
         else:
             provider = OpenRouterProvider()
-            provider.assert_spend_limit()
+            guard = provider.dispatch(settings.VOICE_HTTP_TIMEOUT_SECONDS)
             endpoint, payload = _speech_request(content, language)
             call = request.Request(provider.base_url.rstrip("/") + endpoint,
                 data=json.dumps(payload).encode(), headers=provider._headers(), method="POST")
             open_call = request.urlopen
         diagnostic["speech_stage"] = "request"
-        with open_call(call, timeout=settings.VOICE_HTTP_TIMEOUT_SECONDS) as response:
+        with guard, open_call(call, timeout=settings.VOICE_HTTP_TIMEOUT_SECONDS) as response:
             diagnostic["status_code"] = getattr(response, "status", 200)
             headers = getattr(response, "headers", {})
             diagnostic["speech_provider_request_id"] = safe_provider_id(headers.get("x-request-id"))

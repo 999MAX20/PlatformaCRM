@@ -8,6 +8,7 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.businesses.tests_crm_scopes import sync_fixture_role
 from apps.accounts.models import User
 from apps.bots.models import Bot, BotConversation
 from apps.businesses.models import Business, BusinessCapability, BusinessMember, BusinessRole, RolePermission, Team, TeamMember
@@ -40,6 +41,7 @@ class InboxCreateReadVisibilityTests(TestCase):
         for action in ["view", "update"]:
             RolePermission.objects.create(business_role=self.role, resource="conversations", action=action, scope="business")
         RolePermission.objects.create(business_role=self.role, resource="ai_pipeline", action="execute", scope="business")
+        sync_fixture_role(self.role)
         self.client = Client.objects.create(business=self.business, full_name="PRIVATE_CLIENT_910", phone="+77015550910")
         pipeline = ensure_default_pipeline(self.business)
         self.lead = Lead.objects.create(business=self.business, client=self.client, responsible_user=self.peer, message="PRIVATE_LEAD_MESSAGE_910")
@@ -58,6 +60,7 @@ class InboxCreateReadVisibilityTests(TestCase):
 
     def grant(self, resource, scope="business", allowed=True):
         self.role.permissions.filter(resource=resource, action="view").update(scope=scope, is_allowed=allowed)
+        sync_fixture_role(self.role)
 
     def post(self, action, data=None, key=None):
         extra = {"HTTP_IDEMPOTENCY_KEY": key} if key else {}
@@ -198,6 +201,7 @@ class InboxCreateReadVisibilityTests(TestCase):
 
     def test_create_denial_and_payload_mismatch_still_deny(self):
         self.role.permissions.filter(resource="leads", action="create").update(is_allowed=False)
+        sync_fixture_role(self.role)
         self.assertEqual(self.post("create-lead").status_code, 403)
         self.grant("tasks")
         self.post("create-task", {"title": "one"}, "synthetic-conflict-910")

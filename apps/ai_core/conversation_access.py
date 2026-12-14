@@ -138,16 +138,21 @@ def memory_access_fingerprint(*, business, agent, user=None):
 def references_visible(*, thread, user, references):
     from apps.ai_core.crm_tools import ENTITIES, scoped_entities, target_for_command
     from apps.core.domain_errors import ModuleDisabled
+    groups = {}
+    for ref in references:
+        entity, pk = ref.get("entity"), ref.get("id")
+        if entity not in ENTITIES or type(pk) is not int or pk <= 0:
+            return False
+        groups.setdefault(entity, set()).add(pk)
     with bind_thread(thread):
-        for reference in references:
-            entity, entity_id = reference.get("entity"), reference.get("id")
-            if entity not in ENTITIES or type(entity_id) is not int or entity_id <= 0:
-                return False
+        for entity, ids in groups.items():
             try:
                 if thread.kind == "voice" and entity == "leads":
-                    target_for_command(thread.business, user, entity, entity_id, local_voice_lead=True)
+                    for pk in ids:
+                        target_for_command(thread.business, user, entity, pk, local_voice_lead=True)
                     continue
-                if not scoped_entities(thread.business, user, entity, include_archived=True).filter(pk=entity_id).exists():
+                rows = scoped_entities(thread.business, user, entity, include_archived=True)
+                if set(rows.filter(pk__in=ids).values_list("pk", flat=True)) != ids:
                     return False
             except (PermissionDenied, ModuleDisabled):
                 return False

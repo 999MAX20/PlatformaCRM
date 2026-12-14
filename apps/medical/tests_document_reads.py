@@ -3,6 +3,7 @@ from unittest.mock import patch
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import RolePermission
 
 from . import tests_document_services as fixtures
@@ -40,12 +41,14 @@ class DocumentReadTests(TestCase):
 
     def test_document_actions_are_independent_of_clinical_edit_permissions(self):
         RolePermission.objects.filter(business_role=self.role, resource="medical_records").delete()
+        import_employee_fixtures()
         access = self.access()
         self.assertEqual(access["actions"], {"view": True, "create": True, "update": True})
         self.assertEqual(access["patient_revision"], self.patient.revision)
         self.assertEqual(access["encounter_revision"], 1)
         self.assertNotIn("clinical", access)
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="create").delete()
+        import_employee_fixtures()
         self.assertEqual(self.access()["actions"], {"view": True, "create": False, "update": True})
 
     def test_unverified_identity_disables_writes_but_not_permitted_reads(self):
@@ -59,12 +62,13 @@ class DocumentReadTests(TestCase):
             state="finalized", ended_at=now, finalized_at=now, finalized_by=self.doctor)
         self.assertEqual(self.access()["actions"], {"view": True, "create": False, "update": False})
 
-    def test_metadata_denies_owner_other_encounter_and_lost_basis(self):
+    def test_metadata_denies_ungranted_employee_other_encounter_and_lost_basis(self):
         with self.assertRaises(PermissionDenied):
-            self.access(actor=self.owner)
+            self.access(actor=ungranted_employee(self.business))
         with self.assertRaises(PermissionDenied):
             self.access(encounter_id=999999)
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.access()
 
@@ -96,8 +100,9 @@ class DocumentReadTests(TestCase):
     def test_empty_list_still_requires_current_treatment_access(self):
         self.assertEqual(self.list()["results"], [])
         with self.assertRaises(PermissionDenied):
-            self.list(actor=self.owner)
+            self.list(actor=ungranted_employee(self.business))
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.list()
 

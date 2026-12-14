@@ -50,6 +50,13 @@ class JsonLogFormatter(logging.Formatter):
                 value = getattr(record, key, None)
                 if type(value) in (str, int):
                     payload[key] = value
+        if record.name == "zani.stock_consumption_audit" and record.msg == "stock.consumption_audit_delivered":
+            result = getattr(record, "audit_delivery_result", None)
+            if result in ("recorded", "restored", "already_present"):
+                payload["audit_delivery_result"] = result
+            age = getattr(record, "event_age_ms", None)
+            if type(age) in (int, float):
+                payload["event_age_ms"] = age
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
         # Normalize custom context values before redaction; retain complete tracebacks.

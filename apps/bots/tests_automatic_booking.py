@@ -19,7 +19,8 @@ class AutomaticBookingTests(TestCase):
     def setUp(self):
         fixtures.RuntimeConfigurationTests.setUp(self)
         self.business.ai_booking_responsible_user = self.business.owner
-        self.business.save(update_fields=["ai_booking_responsible_user"])
+        self.business.address = "ул. Абая, 10"
+        self.business.save(update_fields=["ai_booking_responsible_user", "address"])
         self.bot.settings_json = {"_automatic_actor_id": self.business.owner_id, "auto_crm_pipeline": {
             "mode": "lead_task", "enabled": True, "creation_policy": "automatic", "create_appointment": True}}
         self.bot.save()
@@ -27,13 +28,13 @@ class AutomaticBookingTests(TestCase):
         self.client = Client.objects.create(business=self.business, full_name="Existing customer")
         self.lead = Lead.objects.create(business=self.business, client=self.client, status="new")
         self.conversation.client = self.client; self.conversation.lead = self.lead; self.conversation.save()
-        self.service = Service.objects.create(business=self.business, name="Cleaning", duration_minutes=30)
+        self.service = Service.objects.create(business=self.business, name="Cleaning", duration_minutes=30, price_from=5000)
         self.resource = Resource.objects.create(business=self.business, name="Doctor", resource_type="staff")
         tomorrow = timezone.localtime(timezone.now(), business_zone(self.business)).date() + timedelta(days=1)
         WorkingHours.objects.create(business=self.business, resource=self.resource, weekday=tomorrow.weekday(), start_time=time(9), end_time=time(18))
         self.start = timezone.make_aware(datetime.combine(tomorrow, time(10)), business_zone(self.business))
         self.slot = {"service_id": self.service.id, "service_name": "Cleaning", "resource_id": self.resource.id,
-                     "price_from": None, "duration_minutes": 30,
+                     "price_from": "5000.00", "duration_minutes": 30,
                      "resource_name": "Doctor", "start_at": self.start.isoformat(), "end_at": (self.start + timedelta(minutes=30)).isoformat()}
         self.offer = BotMessage.objects.create(conversation=self.conversation, direction="outbound", sender_type="bot", text="1. Cleaning Doctor tomorrow 10:00", status="sent")
         store_offered_slots(conversation=self.conversation, scheduling_context={"next_available_slots": [self.slot]},

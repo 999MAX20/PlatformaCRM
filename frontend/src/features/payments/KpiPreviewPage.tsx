@@ -1,11 +1,10 @@
+import { FinanceScreen, Segments } from "../analytics/finance/FinancePanels";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useLocation } from "react-router";
 
 import { kpiPreviewApi, type KpiBasis, type KpiShare } from "../../api/kpiPreview";
-import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
-import { Surface } from "../../components/ui/Card";
 import { Input } from "../../components/ui/Input";
 import { Select } from "../../components/ui/Select";
 import { StatusNotice } from "../../components/ui/StatusNotice";
@@ -31,44 +30,42 @@ export default function KpiPreviewPage() {
 
 function KpiPreviewWorkspace({ business, userId }: { business: Id; userId: Id }) {
   const { t, language } = useI18n();
-  const { setPageHeader } = usePageHeader();
   const { state } = useLocation();
   const [basis, setBasis] = useState<KpiBasis>(state?.basis === "allocated" ? "allocated" : "rendered");
   const initialRate = typeof state?.rate === "string" && /^\d{1,3}(\.\d{1,2})?$/.test(state.rate)
     && Number(state.rate) <= 100 ? state.rate : "";
   const [fact, setFact] = useState("");
+  const [mode, setMode] = useState<"plan" | "fact">(state?.basis || initialRate ? "fact" : "plan");
   const facts = useQuery({
     queryKey: ["kpi-preview", userId, business, basis],
     queryFn: ({ signal }) => kpiPreviewApi.facts(business, basis, signal), retry: false, gcTime: 0,
   });
-  useEffect(() => {
-    setPageHeader({ title: t("kpiPreview.title") });
-    return () => setPageHeader(null);
-  }, [setPageHeader, t]);
-  return <section className="min-w-0 space-y-4">
-    <h1 className="sr-only">{t("kpiPreview.title")}</h1>
-    <div className="flex flex-wrap gap-4">
+  return <FinanceScreen title={t("fin.simulator")} actions={<>
       <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4" to="/app/analytics?tab=finance">{t("analyticsWorkspace.finance")}</Link>
       {facts.isSuccess && <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
         to="/app/kpi/rules">{t("kpiRules.title")}</Link>}
       {facts.isSuccess && <Link className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4"
         to="/app/kpi/team">{t("teamKpi.title")}</Link>}
-    </div>
-    <Surface as="section" padding="md" className="max-w-3xl space-y-4">
+    </>}>
+    <Segments label={t("fin.simulator")} options={[{ value: "plan", label: t("fin.byPlan") }, { value: "fact", label: t("fin.byFact") }]}
+      value={mode} onChange={setMode} />
+    {facts.isPending && <LoadingState />}
+    {facts.error && <ErrorState error={facts.error} onReadRetry={() => facts.refetch()} />}
+    {facts.isSuccess && <div hidden={mode !== "plan"}><KpiTargetPreview business={business} /></div>}
+    <section className="fin-group fin-pad space-y-4" hidden={mode !== "fact"}>
       <p className="text-sm text-platforma-subtle">{t("kpiPreview.scope")}</p>
       <Select label={t("kpiPreview.basis")} value={basis} options={bases.map(value => ({ value, label: t(`kpiPreview.${value}`) }))}
         onChange={event => { setBasis(event.target.value as KpiBasis); setFact(""); }} />
-      {facts.isPending ? <LoadingState /> : facts.error ? <ErrorState error={facts.error} onReadRetry={() => facts.refetch()} /> :
+      {facts.isSuccess && (
         facts.data.length === 0 ? <StatusNotice tone="info" title={t("kpiPreview.noFacts")} /> : <Select label={t("kpiPreview.fact")}
           value={fact} onChange={event => setFact(event.target.value)} options={[
             { value: "", label: t("common.select") },
             ...facts.data.map(row => ({ value: String(row.id), label: `${formatDate(row.date, "UTC", language)} · ${row.branch} · ${formatMoney(row.amount, "KZT", language)} · #${row.id}` })),
-          ]} />}
+          ]} />)}
       {fact && !facts.error && <KpiShares key={`${basis}:${fact}`} business={business} userId={userId} basis={basis}
         fact={Number(fact)} initialRate={initialRate} />}
-    </Surface>
-    {facts.isSuccess && <KpiTargetPreview business={business} />}
-  </section>;
+    </section>
+  </FinanceScreen>;
 }
 
 function KpiShares({ business, userId, basis, fact, initialRate }: {

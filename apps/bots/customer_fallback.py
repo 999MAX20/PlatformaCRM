@@ -63,7 +63,8 @@ def grounded_fallback(conversation, config, qualification=None):
                   and qualification.request_kind == "business" and not qualification.requires_human_review)
     if not (requested or continuing or classified):
         return None
-    if config.mode == "customer_actions" and not config.create_appointment:
+    from apps.bots.readiness import automatic_booking_unavailable
+    if config.mode == "customer_actions" and (not config.create_appointment or automatic_booking_unavailable(conversation, config)):
         code = "booking_staff_offer"
         return safety_text(conversation, code, language=language), [], None, code
     if not (config.create_appointment and resource_is_enabled(conversation.business, Resources.APPOINTMENTS)):

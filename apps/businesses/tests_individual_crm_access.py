@@ -43,7 +43,7 @@ class IndividualCRMAccessTests(TestCase):
 
     def test_owner_non_owner_foreign_and_clinical_boundaries(self):
         self.assertEqual(self.change(self.owner_member).status_code, 403)
-        self.assertEqual(self.change(self.member, resource="medical_records").status_code, 400)
+        self.assertEqual(self.change(self.member, resource="medical_records", scope="own").status_code, 400)
         other = Business.objects.create(owner=self.first, name="Other", slug="other-access-clinic", business_type="dentistry")
         foreign = BusinessMember.objects.create(business=other, user=self.second, role="operator")
         self.assertEqual(self.change(foreign).status_code, 404)

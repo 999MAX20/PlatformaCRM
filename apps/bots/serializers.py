@@ -81,7 +81,8 @@ class BotSerializer(serializers.ModelSerializer):
         read_only_fields = ["readiness", "created_at", "updated_at"]
 
     def get_readiness(self, instance):
-        return get_bot_readiness(instance, include_diagnostics=True)
+        return get_bot_readiness(instance, include_diagnostics=True,
+                                 cache=self.context.setdefault("_readiness", {}) if self.parent else None)
 
 
 class EnsureBotChannelSerializer(serializers.Serializer):
@@ -90,7 +91,8 @@ class EnsureBotChannelSerializer(serializers.Serializer):
 
 class AgentPreviewMessageSerializer(serializers.Serializer):
     direction = serializers.ChoiceField(choices=["inbound", "outbound"])
-    text = serializers.CharField(max_length=2000)
+    # Admission enforces the same per-agent limit as Inbox (up to 8,000).
+    text = serializers.CharField(max_length=8000)
 
 
 class AgentPreviewSerializer(serializers.Serializer):

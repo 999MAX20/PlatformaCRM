@@ -5,6 +5,7 @@ from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business, RolePermission
 from . import tests_document_artifact_access as fixtures
 from . import tests_patient_services as crypto
@@ -40,6 +41,7 @@ class DocumentHeadReadTests(TestCase):
 
     def test_selected_branch_filters_list_and_rejects_direct_history_and_version(self):
         self.head_assignment.branches.add(self.second)
+        import_employee_fixtures()
         scope = self.scope(head_branch_id=self.second.pk)
         self.assertEqual(list_patient_documents(**scope)["results"], [])
         with self.assertRaises(PermissionDenied):
@@ -71,11 +73,12 @@ class DocumentHeadReadTests(TestCase):
         with self.assertRaises(ValidationError):
             list_patient_documents(**self.scope(head_branch_id=True))
 
-    def test_doctor_owner_and_revoked_head_cannot_use_head_scope(self):
-        for actor in (self.doctor, self.owner):
+    def test_doctor_ungranted_employee_and_revoked_head_cannot_use_head_scope(self):
+        for actor in (self.doctor, ungranted_employee(self.business)):
             with self.subTest(actor=actor.pk), self.assertRaises(PermissionDenied):
                 list_patient_documents(**self.scope(actor=actor))
         MedicalRoleAssignment.objects.filter(pk=self.head_assignment.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             read_document_for_treating_clinician(version_id=self.version.pk, **self.scope())
 
@@ -86,11 +89,13 @@ class DocumentHeadReadTests(TestCase):
         with self.assertRaises(NotFound):
             list_patient_documents(**self.scope(patient_id=self.patient.pk + 100000))
         RolePermission.objects.filter(business_role=self.role, resource="medical_records", action="view").update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             list_patient_documents(**self.scope())
 
     def test_audit_failure_blocks_even_empty_head_list(self):
         self.head_assignment.branches.add(self.second)
+        import_employee_fixtures()
         with patch("apps.medical.document_services.write_patient_audit", side_effect=MedicalAuditUnavailable):
             with self.assertRaises(MedicalAuditUnavailable):
                 list_patient_documents(**self.scope(head_branch_id=self.second.pk))
@@ -109,6 +114,22 @@ class DocumentHeadReadTests(TestCase):
         response = client.get(root, params | {"appointment_id": self.appointment.pk})
         self.assertEqual(response.status_code, 400)
 
+    def test_director_opens_another_clinicians_completed_documents_without_a_participation(self):
+        type(self.appointment).objects.filter(pk=self.appointment.pk).update(status="completed")
+        client = APIClient()
+        client.force_authenticate(self.owner)
+        params = {"business_id": self.business.pk, "branch_id": self.first.pk, "client_id": self.patient.client_id}
+        path = "/api/medical/encounters/client-appointments/"
+        entry = client.get(path, params)
+        self.assertEqual(entry.status_code, 200, entry.data)
+        self.assertNotIn("participation", entry.data)
+        self.assertEqual(entry.data["head_documents"], {"patient_id": self.patient.pk})
+        page = list_patient_documents(**self.scope(actor=self.owner))
+        self.assertEqual([row["version_id"] for row in page["results"]], [self.version.pk])
+        self.assertEqual(list_patient_documents(**self.scope(actor=self.owner, head_branch_id=self.second.pk))["results"], [])
+        self.assertEqual(client.get(path, params | {"branch_id": 0}).status_code, 400)
+        self.assertTrue(MedicalAuditEvent.objects.filter(patient=self.patient, actor=self.owner, action="read").exists())
+
     def test_client_entry_exposes_head_documents_only_with_current_document_permission(self):
         client = APIClient()
         client.force_authenticate(self.head)
@@ -123,6 +144,7 @@ class DocumentHeadReadTests(TestCase):
         self.assertNotIn("head_documents", client.get(path, params).data)
         client.force_authenticate(self.head)
         RolePermission.objects.filter(business_role=self.role, resource="medical_documents", action="view").update(is_allowed=False)
+        import_employee_fixtures()
         response = client.get(path, params)
         self.assertEqual(response.status_code, 200, response.data)
         self.assertNotIn("head_documents", response.data)

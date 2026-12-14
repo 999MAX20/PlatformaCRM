@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { crmSession } from "./support/crm-workspace";
+import { crmSession, setAgentLanguage } from "./support/agent-session";
 import { openAgentSection } from "./support/agent-navigation";
 import type { AgentProfile, Bot } from "../src/types";
 
@@ -28,7 +28,7 @@ async function choose(page: Page, editor: Locator, label: string, option: string
 }
 
 test("new customer agent saves a neutral starter profile", async ({ page }) => {
-  const session = await crmSession(page, "business_administrator@example.com");
+  const session = await crmSession(page);
   const existing = await createAgent(page, session, { name: "Template QA existing", scenario: "inbox" });
   await page.goto(`/app/ai-agents/${existing.id}/profile`);
   await page.getByRole("button", { name: "Создать агента", exact: true }).click();
@@ -43,14 +43,15 @@ test("new customer agent saves a neutral starter profile", async ({ page }) => {
     const response = await page.request.delete(`${process.env.E2E_API_BASE_URL}/api/bots/${bot.id}/`, { headers: session.headers });
     expect(response.ok(), await response.text()).toBeTruthy();
   });
-  await expect(page).toHaveURL(new RegExp(`/ai-agents/${bot.id}/profile$`));
+  await expect(page).toHaveURL(new RegExp(`/ai-agents/${bot.id}/overview$`));
+  await expect(page.getByTestId("agent-overview")).toBeVisible();
   const profile = (await session.list<AgentProfile>("ai/agent-profiles")).find(item => item.bot === bot.id);
   expect(bot.status).toBe("draft");
   expect(profile).toMatchObject({ role_description: expect.stringContaining("Помощник по услугам"), system_prompt: expect.stringContaining("Уточни запрос клиента") });
 });
 
 test("shared template catalog opens independently and copies prepared text", async ({ page, context }, info) => {
-  const session = await crmSession(page, "business_administrator@example.com");
+  const session = await crmSession(page);
   const agentRequests: string[] = [];
   const collectAgentRequests = (request: { url: () => string }) => {
     if (/\/api\/(bots|ai\/agent-profiles)\//.test(request.url())) agentRequests.push(request.url());
@@ -78,7 +79,7 @@ test("shared template catalog opens independently and copies prepared text", asy
   await expect(page.getByText("Есть непрочитанные сообщения", { exact: true })).toBeHidden({ timeout: 12_000 });
   await page.screenshot({ path: info.outputPath("agent-template-catalog.png") });
   for (const [language, title] of [["kk", "ЖИ агенттеріне арналған үлгілер"], ["en", "Templates for AI agents"], ["ru", "Шаблоны для ИИ-агентов"]]) {
-    await page.evaluate(value => localStorage.setItem("ai_smb_language", value), language);
+    await setAgentLanguage(page, session, language);
     await page.goto("/app/ai-agents/templates");
     await expect(catalog.getByRole("heading", { name: title, exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(() => innerWidth));
@@ -94,7 +95,7 @@ test("shared template catalog opens independently and copies prepared text", asy
 
 for (const scenario of ["inbox", "crm"] as const) {
   test(`${scenario}: every profile field persists, invalid name preserves saved settings, cancel restores draft`, async ({ page }, info) => {
-    const session = await crmSession(page, scenario === "inbox" ? "business_administrator@example.com" : undefined);
+    const session = await crmSession(page);
     const bot = await createAgent(page, session, { name: `Audit ${scenario}`, scenario });
     await page.goto(`/app/ai-agents/${bot.id}/profile`);
     const editor = page.getByTestId("ai-agent-editor");
@@ -213,7 +214,7 @@ test("management sources can be disabled and re-enabled for a customer agent", a
 });
 
 test("customer action capabilities, booking fields and limits persist after reload", async ({ page }, info) => {
-  const session = await crmSession(page, "business_administrator@example.com");
+  const session = await crmSession(page);
   const bot = await createAgent(page, session, { name: "Audit action controls" });
   await session.create("ai/agent-profiles", { bot: bot.id, name: bot.name, allowed_tools_json: { tools: ["handoff_to_manager"] } });
   await page.goto(`/app/ai-agents/${bot.id}/actions`);

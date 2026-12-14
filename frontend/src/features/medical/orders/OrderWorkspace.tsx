@@ -14,12 +14,16 @@ import { medicalRoleDenied } from "../roles/useMedicalRolePage";
 import type { RoleDraftState } from "../roles/MedicalRoleCommand";
 import { OrderEditor } from "./OrderEditor";
 
-export function OrderWorkspace({ context, active, onEditor, canEdit }: {
+import { Plus, RefreshCw } from "lucide-react";
+import { LinkBtn, Icon } from "../../dentalWorkspace/elements";
+
+export function OrderWorkspace({ context, active, onEditor, canEdit, compact }: {
+  compact?: boolean;
   context: AppointmentClinicalContext; active: boolean; onEditor: (open: boolean) => void; canEdit: () => boolean;
 }) {
   const scope = useMemo<OrderScope>(() => ({ business_id: context.business_id, patient_id: context.patient.id,
     appointment_id: context.appointment.id, encounter_id: context.encounter!.id }), [context]);
-  return <OrderWorkspaceContent scope={scope} active={active} onEditor={onEditor} canEdit={canEdit} />;
+  return <OrderWorkspaceContent compact={compact} scope={scope} active={active} onEditor={onEditor} canEdit={canEdit} />;
 }
 
 export function EncounterOrdersEntry({ scope, encounter }: { scope: ClinicalReadScope; encounter: EncounterSummary }) {
@@ -40,7 +44,8 @@ export function EncounterOrdersEntry({ scope, encounter }: { scope: ClinicalRead
   </>;
 }
 
-function OrderWorkspaceContent({ scope, active, onEditor, canEdit, readOnly = false }: {
+function OrderWorkspaceContent({ scope, active, onEditor, canEdit, readOnly = false, compact }: {
+  compact?: boolean;
   scope: OrderScope; active: boolean; readOnly?: boolean;
   onEditor?: (open: boolean) => void; canEdit?: () => boolean;
 }) {
@@ -88,17 +93,29 @@ function OrderWorkspaceContent({ scope, active, onEditor, canEdit, readOnly = fa
     setEditor(null); onEditor?.(false);
   }
   function saved() { setEditor(null); onEditor?.(false); void load(); }
-  return <section className="min-w-0 space-y-4" data-testid="medical-orders">
+  return <section className={compact ? "pv-slot" : "min-w-0 space-y-4"} data-testid="medical-orders">
+    {compact ? <div className="spread"><h3>{t("medical.orders.title")}</h3>
+      <div className="flex">
+        {rows.length > 0 && <Icon label={t("medical.clinical.reload")} icon={RefreshCw} disabled={loading} onClick={() => void load()} />}
+        {!readOnly && access?.actions.create && <LinkBtn icon={Plus} data-focus-return-id="medical-order-create"
+          disabled={loading} onClick={() => openEditor("create")}>{t("dental.page.add")}</LinkBtn>}
+      </div>
+    </div> :
     <div className="flex flex-wrap gap-2">
       {!readOnly && access?.actions.create ? <Button size="lg" data-focus-return-id="medical-order-create" disabled={loading} onClick={() => openEditor("create")}>{t("medical.orders.create")}</Button> : null}
       <Button size="lg" variant="secondary" disabled={loading} onClick={() => void load()}>{t("medical.clinical.reload")}</Button>
-    </div>
+    </div>}
     {loading ? <LoadingState /> : null}
     {error ? <ErrorState message={medicalRoleDenied(error) ? t("medical.denied") : getApiErrorMessage(error)}
       action={<Button size="lg" onClick={() => void load()}>{t("common.retry")}</Button>} /> : null}
-    {!loading && !error && !rows.length ? <p className="text-sm text-platforma-subtle">{t("medical.orders.empty")}</p> : null}
-    <ul className="divide-y divide-platforma-border">{rows.map(row => <li key={row.order_id} className="min-w-0 space-y-3 py-4">
-      <h3 className="text-base font-semibold">{t(`medical.orders.${row.content.kind}`)}</h3>
+    {!loading && !error && !rows.length && !compact ? <p className="text-sm text-platforma-subtle">{t("medical.orders.empty")}</p> : null}
+    {!!rows.length && <ul className="divide-y divide-platforma-border">{rows.map(row => <li key={row.order_id} className="min-w-0">
+      <details open={compact ? undefined : true}>
+        <summary hidden={!compact} className="line-item"><span className="grow"><strong>{t(`medical.orders.${row.content.kind}`)}</strong>
+          <small>{[row.content.text || row.template_source?.template.title, t("medical.orders.draft")].filter(Boolean).join(" / ")}</small>
+        </span></summary>
+        <div className={compact ? "pv-native space-y-3 py-3" : "space-y-3 py-4"}>
+      {!compact && <h3 className="text-base font-semibold">{t(`medical.orders.${row.content.kind}`)}</h3>}
       <p className="break-words text-sm text-platforma-subtle">{t("medical.orders.draft")} · {row.author_name} · {formatDateTime(row.created_at, undefined, true, localeByLanguage[language])}</p>
       <OrderContentView version={row} />
       <div className="flex flex-wrap gap-2">
@@ -108,14 +125,18 @@ function OrderWorkspaceContent({ scope, active, onEditor, canEdit, readOnly = fa
           historyFocusId.current = `${historyPrefix}-${row.order_id}`; setHistory(row.order_id); onEditor?.(true);
         }}>{t("medical.orders.history")}</Button>
       </div>
-    </li>)}</ul>
+        </div>
+      </details>
+    </li>)}</ul>}
     {cursor !== null ? <Button size="lg" variant="secondary" disabled={loading} onClick={() => void load(cursor)}>{t("medical.clinical.older")}</Button> : null}
-    <Modal open={editor !== null} onClose={closeEditor} title={t(editor === "create" ? "medical.orders.create" : "common.edit")}
+    <Modal fitVisualViewport={compact} backdropClassName={compact ? "pv-shade" : undefined}
+      className={compact ? "pv-dialog" : undefined} open={editor !== null} onClose={closeEditor} title={t(editor === "create" ? "medical.orders.create" : "common.edit")}
       size="lg" closeOnBackdrop={false} focusReturnId={focusId.current} testId="medical-order-editor">
       {editor !== null ? <OrderEditor key={typeof editor === "string" ? editor : editor.version_id} scope={scope}
         version={editor === "create" ? null : editor} control={{ guard, onDraft: setDraft, onSaved: saved, onDenied: denied }} /> : null}
     </Modal>
-    <Modal open={history !== null} onClose={() => { setHistory(null); onEditor?.(false); }} title={t("medical.orders.history")}
+    <Modal fitVisualViewport={compact} backdropClassName={compact ? "pv-shade" : undefined}
+      className={compact ? "pv-dialog pv-wide" : undefined} open={history !== null} onClose={() => { setHistory(null); onEditor?.(false); }} title={t("medical.orders.history")}
       size="lg" focusReturnId={historyFocusId.current} testId="medical-order-history">
       {history !== null ? <OrderHistory scope={scope} orderId={history} onDenied={denied} /> : null}
     </Modal>

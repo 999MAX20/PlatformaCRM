@@ -21,18 +21,35 @@ from .signing_services import (
 )
 
 
+CODE_LIFETIME = timedelta(minutes=5)
+RESEND_INTERVAL = timedelta(seconds=60)
+MAX_SENDS = 3
+MAX_FAILURES = 5
+
+
+def sms_preparation(context):
+    """Report missing prerequisites without disclosing a phone number or IIN."""
+    if not context.patient.iin_digest:
+        return "iin"
+    try:
+        _phone(context)
+    except ValidationError:
+        return "phone"
+    return "ready" if settings.MEDICAL_SMSC_API_KEY else "unavailable"
+
+
 def _phone(context):
     phone = context.patient.client.normalized_phone
-    if not re.fullmatch(r"7[67][0-9]{9}", phone):
+    if not re.fullmatch(r"7[67][0-9]{9}", phone or ""):
         raise ValidationError({"phone": "Check the patient's Kazakhstan mobile number."})
     return phone
 
 
-def _phone_hash(context, phone):
-    return medical_request_digest({"patient_sms_phone": phone}, business_id=context.business.pk)
+def sms_phone_digest(business_id, phone):
+    return medical_request_digest({"patient_sms_phone": phone}, business_id=business_id)
 
 
-def _link(token):
+def patient_signing_link(token):
     origin = settings.FRONTEND_URL.rstrip("/")
     try:
         url = urlsplit(origin)
@@ -87,11 +104,11 @@ def invite_patient(*, actor, business_id, patient_id, version_id, session_id,
     if not context.patient.iin_digest:
         raise ValidationError({"iin": "Record and verify the patient's IIN before sending a link."})
     token = secrets.token_urlsafe(32)
-    link = _link(token)
+    link = patient_signing_link(token)
     MedicalPatientSigningInvite.objects.create(
         session=session, created_by=actor, participation_id=participation_id,
         token_hash=hashlib.sha256(token.encode()).hexdigest(),
-        phone_hash=_phone_hash(context, _phone(context)), patient_revision=context.patient.revision,
+        phone_hash=sms_phone_digest(context.business.pk, _phone(context)), patient_revision=context.patient.revision,
         state_revision=context.version.document.state_revision, expires_at=timezone.now() + timedelta(minutes=20),
     )
     write_patient_audit(actor=actor, business=context.business, patient=context.patient,
@@ -120,7 +137,7 @@ def _active(token, *, signed_allowed=False):
         phone = _phone(context)
         if (role.member_id != encounter.primary_clinician_id
                 or invite.expires_at <= timezone.now() or context.patient.revision != invite.patient_revision
-                or not secrets.compare_digest(invite.phone_hash, _phone_hash(context, phone))):
+                or not secrets.compare_digest(invite.phone_hash, sms_phone_digest(context.business.pk, phone))):
             raise PermissionDenied()
         document = context.version.document
         if invite.accepted_at:
@@ -145,7 +162,7 @@ def _active(token, *, signed_allowed=False):
 @_signing_transaction
 def _reserve_link(actor, version_id, token):
     context, session, invite, phone = _active(token)
-    if invite.created_by_id != actor.pk or context.version.pk != version_id:
+    if invite.created_by_id != actor.pk or context.version.pk != version_id or invite.failures >= MAX_FAILURES:
         raise PermissionDenied()
     if invite.link_provider_accepted_at:
         return None
@@ -153,7 +170,7 @@ def _reserve_link(actor, version_id, token):
     now = timezone.now()
     if invite.link_attempted_at and (remaining := (invite.link_attempted_at + timedelta(seconds=60) - now).total_seconds()) > 0:
         raise Throttled(wait=remaining)
-    link = _link(token)
+    link = patient_signing_link(token)
     invite.link_attempted_at = now
     invite.save(update_fields=["link_attempted_at"])
     write_patient_audit(actor=actor, business=context.business, patient=context.patient,
@@ -170,7 +187,7 @@ def send_patient_link(*, actor, version_id, token):
 
 
 def _check_iin(context, invite, iin):
-    if invite.failures >= 5:
+    if invite.failures >= MAX_FAILURES:
         raise Throttled()
     digest = iin_digest(iin, business_id=context.business.pk)
     if context.patient.iin_digest and secrets.compare_digest(context.patient.iin_digest, digest):
@@ -181,7 +198,17 @@ def _check_iin(context, invite, iin):
 
 
 def _patient_status(context, invite, iin):
+    now = timezone.now()
+    deadline = min(invite.sent_at + CODE_LIFETIME, invite.expires_at) if invite.sent_at and invite.code_hash else None
+    retry = invite.sent_at + RESEND_INTERVAL if invite.sent_at else None
+    remaining = 0 if invite.accepted_at else max(0, MAX_SENDS - invite.sends)
     return {
+        "clinic": context.business.name,
+        "server_time": now,
+        "code_expires_at": deadline if deadline and deadline > now else None,
+        "retry_at": retry if retry and retry > now and remaining else None,
+        "sends_left": remaining,
+        "requested": bool(invite.sends),
         "title": read_document_revision(context.version)["template"]["title"],
         "revision": context.version.revision,
         "iin_masked": f"{iin[:3]}*******{iin[-2:]}",
@@ -218,24 +245,33 @@ def _reserve_sms(token, iin):
         return None
     _material(session.artifact)
     now = timezone.now()
-    if invite.sends >= 3:
+    if invite.sends >= MAX_SENDS:
         raise Throttled()
-    if invite.sent_at and (remaining := (invite.sent_at + timedelta(seconds=60) - now).total_seconds()) > 0:
+    if invite.sent_at and (remaining := (invite.sent_at + RESEND_INTERVAL - now).total_seconds()) > 0:
         raise Throttled(wait=remaining)
     code = f"{secrets.randbelow(1_000_000):06d}"
     invite.sends += 1
     invite.sent_at = now
-    invite.code_hash = _code_hash(invite, context.business.pk, code)
+    # Revoke the previous code before delivery. A failed or late send must not activate a code.
+    invite.code_hash = ""
     invite.save(update_fields=["sends", "sent_at", "code_hash"])
-    return phone, code
+    return phone, code, invite.pk, invite.sends, _code_hash(invite, context.business.pk, code)
 
 
 def request_patient_sms(token, iin):
     reserved = _reserve_sms(token, iin)
-    if reserved is not None:
-        smsc.send_consent_code(*reserved)
-        return True
-    return False
+    if reserved is None:
+        return False
+    phone, code, invite_id, send_number, digest = reserved
+    smsc.send_consent_code(phone, code)
+    now = timezone.now()
+    activated = MedicalPatientSigningInvite.objects.filter(
+        pk=invite_id, sends=send_number, code_hash="", accepted_at__isnull=True, failures__lt=MAX_FAILURES,
+        sent_at__gt=now - CODE_LIFETIME, expires_at__gt=now, session__state="pending",
+    ).update(code_hash=digest)
+    if not activated:
+        raise InvalidTransition("This code request is no longer current.")
+    return True
 
 
 @_signing_transaction
@@ -246,7 +282,7 @@ def confirm_patient_code(token, iin, code):
     if not invite.previewed:
         raise InvalidTransition("Review the exact PDF before confirming.")
     now = timezone.now()
-    if not invite.sent_at or invite.sent_at + timedelta(minutes=5) <= now:
+    if not invite.code_hash or not invite.sent_at or invite.sent_at + CODE_LIFETIME <= now:
         return False
     if not secrets.compare_digest(invite.code_hash, _code_hash(invite, context.business.pk, code)):
         invite.failures += 1

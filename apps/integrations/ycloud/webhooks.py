@@ -128,15 +128,28 @@ def accept(body, header, *, dispatch_inbound=False):
         text = data.get("text")
         sender = data.get("from")
         has_text = isinstance(text, dict) and isinstance(text.get("body"), str) and 0 < len(text["body"]) <= 4096
-        if isinstance(sender, str) and (has_text or "media" in data):
+        if isinstance(sender, str) and ("text" in data or "media" in data):
             bot = connection.channel.bot
-            conversation = BotConversation.objects.filter(business_id=bot.business_id, bot=bot, channel="whatsapp",
-                external_user_id=sender, metadata_json__auto_booking__status="needs_intake").first()
-            if conversation:
+            from apps.integrations.message_idempotency import find_existing_inbound_message
+            from apps.conversations.booking_contact import intake_pending
+            conversation = BotConversation.objects.filter(
+                business_id=bot.business_id, bot=bot, channel="whatsapp", external_user_id=sender,
+            ).only("id", "business_id", "metadata_json").first()
+            message_id = data.get("wamid") or data.get("id")
+            if conversation and (intake_pending(conversation) or (
+                isinstance(message_id, str) and 0 < len(message_id) <= 255
+                and (prior := find_existing_inbound_message(conversation, message_id))
+                and (prior.payload_json or {}).get("booking_contact_input")
+            )):
+                # A new event ID may refer to an already completed private reply.
+                # Do not depend on the current intake flag or trust the replay body.
+                data.pop("customerProfile", None)
+                data.pop("text", None)
                 if "media" in data:
                     data["media"]["caption"] = ""
                 elif has_text:
-                    data["booking_contact_encrypted"] = seal_intake_message(conversation, text["body"])
+                    if intake_pending(conversation):
+                        data["booking_contact_encrypted"] = seal_intake_message(conversation, text["body"])
                     data["text"] = {"body": PRIVATE_MESSAGE}
     # Whitelist the provider object: do not retain arbitrary top-level secrets/headers.
     stored_payload = {key: data}
@@ -144,9 +157,15 @@ def accept(body, header, *, dispatch_inbound=False):
         stored_payload[key] = contact_sync.prepare(connection, incoming, payload.get("createTime"))
     if kind == "whatsapp.business_account.updated" and isinstance(payload.get("createTime"), str):
         stored_payload["createTime"] = payload["createTime"][:64]
-    event, created = YCloudEvent.objects.get_or_create(external_id=event_id, defaults={
+    defaults = {
         "connection": connection, "kind": kind, "payload": stored_payload, "next_attempt_at": timezone.now(),
-    })
+    }
+    event, created = YCloudEvent.objects.get_or_create(external_id=event_id, defaults=defaults)
+    if (event.connection_id != connection.pk and kind == event.kind == "whatsapp.inbound_message.received"):
+        # Preserve legacy keys. The same external envelope ID on a different verified
+        # connection must not suppress that tenant's own inbound message.
+        scoped = hashlib.sha256(f"{connection.pk}:{event_id}".encode()).hexdigest()
+        event, created = YCloudEvent.objects.get_or_create(external_id=f"inbound:{scoped}", defaults=defaults)
     if event.connection_id != connection.pk or event.kind != kind:
         raise ValidationError("Event identity conflict.")
     if dispatch_inbound and created and kind in {"whatsapp.inbound_message.received", "whatsapp.message.updated", contact_sync.EVENT_KIND}:

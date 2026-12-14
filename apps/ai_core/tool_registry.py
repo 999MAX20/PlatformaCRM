@@ -166,6 +166,10 @@ def execute_tool_call_once(log_id, user, *, approval_id=None):
                 return log, False
     except Exception as exc:
         log = AIToolCallLog.objects.get(id=log_id)
+        from apps.core.domain_errors import IdempotencyConflict
+        if isinstance(exc, IdempotencyConflict) and log.tool_name == "crm_create":
+            # A changed source invalidates the approval transaction, including the decision.
+            raise
         if isinstance(exc, PermissionDenied) and (log.tool_name.startswith("crm_") or tool_requires_approval(log.tool_name)):
             raise
         if log.status == AIToolCallLog.Statuses.EXECUTED:

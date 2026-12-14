@@ -6,6 +6,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.ai_core.models import AgentTurn
 from apps.businesses.models import BusinessCapability, RolePermission
 from apps.scheduling.models import Appointment, VisitPlan, VisitPlanStep
@@ -53,17 +54,15 @@ class PrevisitSummaryTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         fixtures.MedicalEncounterStorageTests.setUpTestData.__func__(cls)
-        cls.member.business_role = cls.role
-        cls.member.save(update_fields=["business_role"])
         cls.crm_grant.all_branches = False
         cls.crm_grant.save(update_fields=["all_branches"])
         cls.crm_grant.branches.add(cls.first)
         for module in ("ai", "visit_plans"):
             BusinessCapability.objects.update_or_create(business=cls.business, module_key=module, defaults={"is_enabled": True})
-        for resource, action, scope in (("ai_assistant", "suggest", "business"), ("appointments", "view", "own"),
-                                        ("clients", "view", "business")):
-            RolePermission.objects.update_or_create(business_role=cls.role, resource=resource, action=action,
-                                                    defaults={"scope": scope, "is_allowed": True})
+        cls.member.refresh_from_db(fields=["crm_access"])
+        cls.member.crm_access.update(ai_assistant={"suggest": "business"}, appointments={"view": "own"},
+                                     clients={"view": "business"})
+        cls.member.save(update_fields=["crm_access"])
 
     def setUp(self):
         self.api = APIClient()
@@ -115,12 +114,15 @@ class PrevisitSummaryTests(TestCase):
             self.assertEqual(self.read(business_id=self.business.pk + 999).status_code, 403)
             self.assertEqual(self.read(patient_id=self.patient.pk + 1).status_code, 400)
             MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(kind="reception")
+            import_employee_fixtures()
             self.assertEqual(self.read().status_code, 403)
             MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(kind="doctor")
+            import_employee_fixtures()
             Appointment.objects.filter(pk=self.appointment.pk).update(status="cancelled")
             self.assertEqual(self.read().status_code, 403)
             Appointment.objects.filter(pk=self.appointment.pk).update(status="created")
             MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(revoked_at=timezone.now())
+            import_employee_fixtures()
             self.assertEqual(self.read().status_code, 403)
             decrypt.assert_not_called()
         self.assertFalse(MedicalAuditEvent.objects.exists())

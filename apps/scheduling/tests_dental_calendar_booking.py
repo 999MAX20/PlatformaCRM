@@ -13,7 +13,7 @@ from apps.businesses.access import ensure_default_roles
 from apps.businesses.models import Business, BusinessMember, BusinessRole
 from apps.clients.models import Client
 from apps.medical.identity_crypto import encrypt_medical_value
-from apps.medical.models import AppointmentAssistant, MedicalRoleAssignment, PatientProfile
+from apps.medical.models import AppointmentAssistant, PatientProfile
 from apps.medical.tests_patient_services import key
 from apps.services.models import Service
 
@@ -95,6 +95,35 @@ class DentalCalendarBookingTests(TestCase):
         self.assertEqual(Appointment.objects.filter(client=self.patient).count(), 1)
         self.assertFalse(PatientProfile.objects.filter(client=self.patient).exists())
 
+    def test_probe_is_atomic_with_booking_private_and_replayed_once(self):
+        from apps.businesses.models import BusinessCapability
+
+        self.business.profile_key = "dentistry"
+        self.business.profile_version = 2
+        self.business.profile_assigned_at = timezone.now()
+        self.business.save(update_fields=["profile_key", "profile_version", "profile_assigned_at"])
+        for capability in ("medical_records", "clients", "appointments"):
+            BusinessCapability.objects.update_or_create(business=self.business, module_key=capability,
+                                                        defaults={"is_enabled": True})
+        profile = PatientProfile.objects.create(business=self.business, client=self.patient, created_by=self.owner)
+        probe = {"expected_revision": 0, "tested_on": (timezone.localdate() - timedelta(days=1)).isoformat(),
+                 "source": "clinic", "results": [{"substance": "Хром", "result": "negative"}]}
+        with self.settings(MEDICAL_DATA_KEYS={"test": key(7)}, MEDICAL_DATA_ACTIVE_KEY_ID="test",
+                           MEDICAL_IDENTITY_INDEX_KEY=key(8)):
+            def submit(key_value, revision):
+                return self.book(minutes=15, key=key_value, service=None, booking_reason="Контроль",
+                                 booking_allergy_probe={**probe, "expected_revision": revision})
+
+            refused = submit("stale", 1)
+            self.assertEqual(refused.status_code, 409, refused.data)
+            self.assertFalse(Appointment.objects.exists())
+            result = submit("with-probe", 0)
+            self.assertEqual(result.status_code, 201, result.data)
+            self.assertNotIn("booking_allergy_probe", result.data)
+            self.assertEqual(submit("with-probe", 0).data["id"], result.data["id"])
+            self.assertEqual(profile.allergy_probes.get().appointment_id, result.data["id"])
+            self.assertEqual(Appointment.objects.count(), 1)
+
     def test_known_minor_still_needs_iin_when_opened_as_existing_patient(self):
         with self.settings(MEDICAL_DATA_KEYS={"test": key(7)}, MEDICAL_DATA_ACTIVE_KEY_ID="test"):
             PatientProfile.objects.create(business=self.business, client=self.patient, created_by=self.owner,
@@ -165,7 +194,7 @@ class DentalCalendarBookingTests(TestCase):
         inviter = Client.objects.create(business=outside, full_name="Foreign patient")
         other_branch = Branch.objects.create(business=self.business, name="Other branch")
         curator = self.create_planned_assistant(other_branch)
-        BranchAccess.objects.create(member=curator).branches.add(other_branch)
+        self.assertEqual(list(curator.branch_access.branches.all()), [other_branch])
         for key, fields in [("foreign-inviter", {"inviter": inviter.pk}), ("self-inviter", {"inviter": self.patient.pk}),
                             ("outside-curator", {"curator": curator.pk})]:
             response = self.book(key=key, booking_profile={"patient_status": "Should not save", **fields})
@@ -205,10 +234,9 @@ class DentalCalendarBookingTests(TestCase):
     def create_planned_assistant(self, branch):
         account = User.objects.create_user(username="calendar-assistant", email="assistant@example.test",
             full_name="Calendar Assistant")
-        role = BusinessRole.objects.create(business=self.business, name="Assistant")
-        member = BusinessMember.objects.create(business=self.business, user=account, role="employee", business_role=role)
-        assignment = MedicalRoleAssignment.objects.create(member=member, kind="assistant", granted_by=self.owner, business_role=role)
-        assignment.branches.add(branch)
+        member = BusinessMember.objects.create(business=self.business, user=account, staff_position="assistant",
+            crm_access={"medical_records": {"view": "own"}})
+        BranchAccess.objects.create(member=member).branches.add(branch)
         return member
 
     def test_planned_assistant_is_listed_saved_and_unavailable_for_overlapping_visit(self):
@@ -368,6 +396,175 @@ class DentalCalendarBookingTests(TestCase):
         self.assertEqual(parse_datetime(shortened.data["end_at"]), alternatives[short_slot])
         self.assertEqual(shortened.data["booked_duration_minutes"], 30)
         self.assertEqual(shortened.data["booked_price"], moved.data["booked_price"])
+
+    def test_edit_moves_same_visit_to_another_day_doctor_room_and_duration(self):
+        from .models import AppointmentResource
+
+        created = self.book(minutes=30, notes="Согласовано")
+        self.assertEqual(created.status_code, 201, created.data)
+        visit = Appointment.objects.get(pk=created.data["id"])
+        doctor, room = self.add_second_assignment()
+        target = self.start + timedelta(days=1, minutes=15)
+        for resource in (None, doctor):
+            ScheduleDay.objects.create(business=self.business, branch=self.branch, resource=resource,
+                date=target.date(), intervals=[{"start": "09:00", "end": "12:00",
+                                              **({"room": room.pk} if resource else {})}])
+        params = {"business_id": self.business.pk, "branch_id": self.branch.pk, "service_id": self.service.pk,
+                  "resource_id": doctor.pk, "date": target.date().isoformat(), "exclude_appointment_id": visit.pk,
+                  "duration_minutes": 45}
+        slots = self.api.get("/api/appointments/available-slots/", params)
+        self.assertEqual(slots.status_code, 200, slots.data)
+        option = next(row for row in slots.data if parse_datetime(row["start_at"]) == target)
+        self.assertEqual(option["room"], room.pk)
+        payload = {"resource": doctor.pk, "room": room.pk, "start_at": option["start_at"], "duration_minutes": 45,
+                   "expected_end_at": option["end_at"], "expected_updated_at": visit.updated_at.isoformat()}
+        url = f"/api/appointments/{visit.pk}/reschedule/"
+        result = self.api.post(url, payload, format="json")
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(result.data["id"], visit.pk)
+        visit.refresh_from_db()
+        self.assertEqual((visit.resource_id, visit.start_at, visit.end_at), (doctor.pk, target, target + timedelta(minutes=45)))
+        self.assertEqual((visit.booked_duration_minutes, visit.booked_price, visit.notes), (45, 100, "Согласовано"))
+        self.assertEqual(visit.reserved_resources.get().resource_id, room.pk)
+        self.assertFalse(AppointmentResource.objects.filter(appointment=visit, resource=self.room).exists())
+        self.assertEqual(self.api.post(url, payload, format="json").status_code, 409)
+        self.assertEqual(Appointment.objects.count(), 1)
+
+    def test_calendar_edit_without_service_rejects_busy_wrong_room_and_stale_window(self):
+        created = self.book(minutes=15, service=None, booking_reason="Консультация")
+        self.assertEqual(created.status_code, 201, created.data)
+        visit = Appointment.objects.get(pk=created.data["id"])
+        other, room = self.add_second_assignment()
+        self.assertEqual(self.book(minutes=30, offset=30, key="next").status_code, 201)
+        url = f"/api/appointments/{visit.pk}/reschedule/"
+        payload = {"resource": self.doctor.pk, "room": self.room.pk, "start_at": self.start.isoformat(),
+                   "duration_minutes": 30, "expected_end_at": (self.start + timedelta(minutes=30)).isoformat(),
+                   "expected_updated_at": visit.updated_at.isoformat()}
+        for changes, status in [
+            ({"duration_minutes": 0}, 400), ({"duration_minutes": 20}, 400),
+            ({"duration_minutes": 45, "expected_end_at": (self.start + timedelta(minutes=45)).isoformat()}, 409),
+            ({"room": room.pk}, 409), ({"resource": other.pk}, 409),
+            ({"expected_end_at": (self.start + timedelta(minutes=45)).isoformat()}, 409),
+            ({"use_service_duration": True}, 400),
+        ]:
+            rejected = self.api.post(url, {**payload, **changes}, format="json")
+            self.assertEqual(rejected.status_code, status, rejected.data)
+            visit.refresh_from_db()
+            self.assertEqual(visit.reserved_resources.get().resource_id, self.room.pk)
+            self.assertEqual(visit.end_at, self.start + timedelta(minutes=15))
+        result = self.api.post(url, payload, format="json")
+        self.assertEqual(result.status_code, 200, result.data)
+        visit.refresh_from_db()
+        self.assertEqual(visit.booked_duration_minutes, 30)
+        self.assertIsNone(visit.booked_price)
+
+    def test_edit_without_service_moves_room_and_aligns_shift_to_a_quarter(self):
+        from apps.scheduling.availability import get_available_slots
+
+        created = self.book(minutes=15, service=None, booking_reason="Осмотр")
+        self.assertEqual(created.status_code, 201, created.data)
+        appointment = Appointment.objects.get(pk=created.data["id"])
+        doctor, room = self.add_second_assignment()
+        ScheduleDay.objects.filter(branch=self.branch, resource=doctor).update(
+            intervals=[{"room": room.pk, "start": "09:10", "end": "11:00"}])
+        ordinary = get_available_slots(self.business, None, self.start.date(), resource=doctor, branch=self.branch,
+                                       exclude_appointment=appointment, duration_minutes=45)
+        self.assertEqual(ordinary[0], self.start - timedelta(minutes=50))
+        options = self.api.get("/api/appointments/available-slots/", {
+            "business_id": self.business.pk, "branch_id": self.branch.pk, "resource_id": doctor.pk,
+            "date": self.start.date().isoformat(), "exclude_appointment_id": appointment.pk, "duration_minutes": 45,
+        })
+        self.assertEqual(options.status_code, 200, options.data)
+        choice = options.data[0]
+        self.assertEqual(parse_datetime(choice["start_at"]), self.start - timedelta(minutes=45))
+        self.assertEqual(choice["room"], room.pk)
+        result = self.api.post(f"/api/appointments/{appointment.pk}/reschedule/", {
+            "resource": doctor.pk, "room": room.pk, "start_at": choice["start_at"], "duration_minutes": 45,
+            "expected_end_at": choice["end_at"], "expected_updated_at": appointment.updated_at.isoformat(),
+        }, format="json")
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(result.data["primary_room"], room.pk)
+        appointment.refresh_from_db()
+        self.assertEqual(appointment.reserved_resources.get().resource_id, room.pk)
+        self.assertIsNone(appointment.service_id)
+        self.assertEqual(appointment.booking_reason, "Осмотр")
+
+    def test_calendar_edit_preserves_equipment_and_requires_reschedule_right(self):
+        from .models import AppointmentResource
+
+        created = self.book(minutes=30)
+        self.assertEqual(created.status_code, 201, created.data)
+        visit = Appointment.objects.get(pk=created.data["id"])
+        doctor, room = self.add_second_assignment()
+        device = Resource.objects.create(business=self.business, branch=self.branch,
+                                         name="Сканер", resource_type="equipment")
+        AppointmentResource.objects.create(appointment=visit, resource=device, resource_name=device.name)
+        actor = User.objects.create_user(username="reader-of-schedule", email="reader-of-schedule@example.test")
+        member = BusinessMember.objects.create(business=self.business, user=actor, crm_access={
+            "appointments": {"view": "business", "update": "business"}, "clients": {"view": "business"}})
+        BranchAccess.objects.create(member=member).branches.add(self.branch)
+        self.api.force_authenticate(actor)
+        url = f"/api/appointments/{visit.pk}/reschedule/"
+        payload = {"resource": doctor.pk, "room": room.pk, "start_at": self.start.isoformat(),
+                   "duration_minutes": 45, "expected_end_at": (self.start + timedelta(minutes=45)).isoformat(),
+                   "expected_updated_at": visit.updated_at.isoformat()}
+        self.assertEqual(self.api.post(url, payload, format="json").status_code, 403)
+        denied = self.api.get("/api/appointments/available-slots/", {
+            "business_id": self.business.pk, "branch_id": self.branch.pk, "resource_id": doctor.pk,
+            "date": self.start.date().isoformat(), "exclude_appointment_id": visit.pk, "duration_minutes": 45,
+            "service_id": self.service.pk,
+        })
+        self.assertEqual(denied.status_code, 403, denied.data)
+        self.api.force_authenticate(self.owner)
+        result = self.api.post(url, payload, format="json")
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(result.data["primary_room"], room.pk)
+        self.assertEqual({row["resource"] for row in result.data["reserved_resources"]}, {device.pk, room.pk})
+
+    def test_calendar_edit_aligns_business_hours_without_changing_default_slots(self):
+        from datetime import time
+        from apps.scheduling.availability import get_available_slots
+        from apps.scheduling.models import WorkingHours
+
+        self.branch.uses_business_defaults = True
+        self.branch.save(update_fields=["uses_business_defaults"])
+        WorkingHours.objects.create(business=self.business, weekday=self.start.weekday(),
+                                    start_time=time(9, 10), end_time=time(10, 0))
+        options = dict(business=self.business, service=self.service, resource=self.doctor,
+                       branch=self.branch, date=self.start.date(), duration_minutes=30)
+        self.assertEqual([slot.time() for slot in get_available_slots(**options, calendar_edit=True)],
+                         [time(9, 15), time(9, 30)])
+        self.assertEqual(get_available_slots(**options)[0].time(), time(9, 10))
+
+    def test_started_clinical_visit_blocks_calendar_edit_and_slot_offers(self):
+        from apps.medical.models import DentalMedicalRecord, MedicalEncounter
+
+        saved = self.book(minutes=15)
+        self.assertEqual(saved.status_code, 201, saved.data)
+        appointment = Appointment.objects.get(pk=saved.data["id"])
+        patient = PatientProfile.objects.create(business=self.business, client=self.patient, created_by=self.owner)
+        record = DentalMedicalRecord.objects.create(business=self.business, patient=patient,
+                                                    number="МК-000020", opened_by=self.owner)
+        MedicalEncounter.objects.create(business=self.business, branch=self.branch, patient=patient, record=record,
+            appointment=appointment, primary_clinician=BusinessMember.objects.get(business=self.business, user=self.owner))
+        query = self.api.get("/api/appointments/available-slots/", {
+            "business_id": self.business.pk, "branch_id": self.branch.pk, "resource_id": self.doctor.pk,
+            "date": self.start.date().isoformat(), "exclude_appointment_id": appointment.pk, "duration_minutes": 30,
+            "service_id": self.service.pk})
+        self.assertEqual(query.status_code, 409, query.data)
+        response = self.api.post(f"/api/appointments/{appointment.pk}/reschedule/", {
+            "resource": self.doctor.pk, "room": self.room.pk, "start_at": self.start.isoformat(),
+            "duration_minutes": 30, "expected_end_at": (self.start + timedelta(minutes=30)).isoformat(),
+            "expected_updated_at": appointment.updated_at.isoformat(),
+        }, format="json")
+        self.assertEqual(response.status_code, 409, response.data)
+        service_duration = self.api.post(f"/api/appointments/{appointment.pk}/reschedule/", {
+            "resource": self.doctor.pk, "start_at": self.start.isoformat(), "use_service_duration": True,
+            "expected_updated_at": appointment.updated_at.isoformat(),
+        }, format="json")
+        self.assertEqual(service_duration.status_code, 409, service_duration.data)
+        appointment.refresh_from_db()
+        self.assertEqual(appointment.end_at, self.start + timedelta(minutes=15))
 
     def test_foreign_room_cannot_be_used_as_a_shift_or_booked(self):
         other = Branch.objects.create(business=self.business, name="Other clinic")

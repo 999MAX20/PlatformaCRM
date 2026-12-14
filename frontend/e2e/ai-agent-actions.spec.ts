@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { crmSession } from "./support/crm-workspace";
+import { crmSession, setAgentLanguage } from "./support/agent-session";
 import { aiAgents as ru } from "../src/lib/i18n/ru/aiAgents";
 import { aiAgents as kk } from "../src/lib/i18n/kk/aiAgents";
 import { aiAgents as en } from "../src/lib/i18n/en/aiAgents";
@@ -23,7 +23,7 @@ for (const locale of ["ru", "kk", "en"] as const) {
     try {
       await session.create("ai/agent-profiles", { bot: bot.id, name: bot.name, is_active: true,
         role_description: "Administrator", allowed_tools_json: { tools: ["create_client", "create_task", "create_appointment"] } });
-      await page.evaluate(value => localStorage.setItem("ai_smb_language", value), locale);
+      await setAgentLanguage(page, session, locale);
       await page.goto(`/app/ai-agents/${bot.id}/actions`);
       const editor = page.getByTestId("ai-agent-editor");
       await expect(editor).toBeVisible();

@@ -36,7 +36,7 @@ def _report_scope(actor, business_id):
         raise PermissionDenied()
     branches = accessible_branches(actor, business, active_only=True)
     if not context.all_branches:
-        branches = branches.filter(medical_assignments__pk=context.assignment_id)
+        branches = branches.filter(pk__in=context.branch_ids)
     return business, context, branches
 
 
@@ -95,8 +95,7 @@ def _can_save(actor, business, doctor, branches):
         return False
     if context.all_branches:
         return True
-    return MedicalRoleAssignment.objects.filter(pk=context.assignment_id,
-        branches__pk__in=[branch["id"] for branch in branches]).count() == len(branches)
+    return all(branch["id"] in context.branch_ids for branch in branches)
 
 
 def _period_bounds(timezone_name, date_from, date_to):

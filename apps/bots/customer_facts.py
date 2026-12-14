@@ -175,20 +175,95 @@ def _management_fact(conversation, context, question, topics, language):
     return f"{selected['name']}, {day:%d.%m.%Y} — {hours}." if hours else ""
 
 
-def render_public_reply(result, conversation, *, question, previous_text, context, knowledge, language, config, messages):
+_MORE = {
+    "ru": "По остальной части вопроса не хватает данных. Уточните, пожалуйста, услугу или филиал.",
+    "kk": "Қалған сұрақ бойынша дерек жеткіліксіз. Қызметті немесе филиалды нақтылаңызшы.",
+    "en": "I do not have the remaining details. Could you specify the service or branch?",
+}
+_CHOOSE = {
+    "ru": "Уточните, пожалуйста, какой филиал Вас интересует.",
+    "kk": "Қай филиал Сізді қызықтыратынын нақтылаңызшы.",
+    "en": "Which branch are you asking about?",
+}
+
+
+def _price_facts(question, previous_text, context, language):
+    if (PRICE_QUESTION.search(previous_text or "") and
+            re.match(r"^(?:нет[, ]+)?(?:я )?(?:имел[а]? в виду|именно)\s+", question.strip(), re.I)):
+        question = "Сколько стоит " + re.split(r"(?:в виду|именно)\s+", question, maxsplit=1, flags=re.I)[-1]
+    reference = REFERENTIAL_PRICE.fullmatch(question.strip())
+    if not (reference or PRICE_QUESTION.search(question)) or not context.get("currency"):
+        return [], [], False
+    subject = previous_text if reference else question
+    services = [s for s in context.get("services", []) if _name_matches(s["name"], subject)]
+    if reference and len(services) != 1:
+        return [], [], True
+    parts = re.split(r"\s+(?:и|және|and)\s+|[,;]", subject, flags=re.I)
+    missing = False
+    if len(parts) > 1:
+        for part in parts[1:]:
+            if part.strip() and not public_topics(part) and not any(_name_matches(s["name"], part) for s in services):
+                missing = True
+    answers, facts = [], []
+    for service in services:
+        # A shared word in two names is not enough to infer two separate requests.
+        if any(other["id"] != service["id"] and _name_matches(service["name"], other["name"])
+               and not any(_name_matches(service["name"], p) and not _name_matches(other["name"], p)
+                           for p in parts) for other in services):
+            continue
+        if service.get("price_from") in (None, ""):
+            missing = True
+            continue
+        label = service["name"]
+        branch = service.get("branch_name")
+        if branch and len({item.get("branch_id") for item in services}) > 1:
+            label = f"{label} ({branch})"
+        answers.append(f"{label} — {minimum_price_label(service['price_from'], context['currency'], language)}.")
+        facts.append({"type": "service", "id": service["id"], "label": service["name"],
+                      "fact": "price", "branch_id": service.get("branch_id")})
+    return answers, facts, missing or not answers
+
+
+def render_public_reply(result, conversation, *, question, previous_text, context, knowledge, language,
+                        config, messages, facts=None):
     max_chars = config.max_auto_reply_chars
     topics = public_topics(question)
-    if topics & CATALOG_TOPICS:
-        answer = _catalog_fact(context, question, topics, language, max_chars)
-    else:
-        answer = with_price_next_step(catalog_price_reply(question, context, language, previous_text=previous_text),
-                                      conversation=conversation, config=config, messages=messages, language=language)
-        if not REFERENTIAL_PRICE.fullmatch(question.strip()):
-            answer = answer or _management_fact(conversation, context, question, topics, language)
-            if not answer or len(answer) > max_chars:
-                answer = _published_excerpt(result.output_text, knowledge, question, max_chars)
+    parts, used, incomplete = _price_facts(question, previous_text, context, language)
+    if (context.get("branch_selection") == "choose" and not context.get("compared_branches")
+            and (PRICE_QUESTION.search(question) or topics & {"hours", "address"})):
+        return replace(result, output_text=_CHOOSE[language])
+    for topic in sorted(topics):
+        if topic in CATALOG_TOPICS:
+            subject = question
+            if topic == "service_duration" and re.fullmatch(
+                    r"(?:а )?сколько (?:это |она |он )?по времени[?.! ]*", question.strip(), re.I):
+                subject = previous_text or question
+            detail = _catalog_fact(context, subject, {topic}, language, max_chars)
+            if detail:
+                for service in context.get("services", []):
+                    if service["name"] in detail:
+                        used.append({"fact": topic, "type": "service", "id": service["id"], "label": service["name"]})
+        else:
+            detail = _management_fact(conversation, context, question, {topic}, language)
+            if detail:
+                for branch in context.get("branches", []):
+                    if branch["id"] == context.get("branch_selection"):
+                        used.append({"fact": topic, "type": "branch", "id": branch["id"], "label": branch["name"]})
+        if detail:
+            parts.append(detail)
+        else:
+            incomplete = True
+    if parts and incomplete:
+        parts.append(_MORE[language])
+    answer = " ".join(parts)
+    if len(used) == 1 and used[0]["fact"] == "price" and not incomplete:
+        answer = with_price_next_step(answer, conversation=conversation, config=config, messages=messages, language=language)
+    if not answer and not topics & CATALOG_TOPICS and not REFERENTIAL_PRICE.fullmatch(question.strip()):
+        answer = _published_excerpt(result.output_text, knowledge, question, max_chars)
     if len(answer) > max_chars:
         answer = ""
+    if answer and facts is not None:
+        facts.extend(used)
     return replace(result, output_text=answer or safety_text(conversation, "missing_public_fact", language=language))
 
 

@@ -9,7 +9,7 @@ import { useRestoreClient } from "../../../features/clients/hooks/useRestoreClie
 import { PaymentsButton } from "../../../features/payments/PaymentsButton";
 import { useActiveBusiness } from "../../../hooks/useBusiness";
 import { useI18n } from "../../../lib/i18n";
-import { hasPermission } from "../../../lib/permissions";
+import { hasPermission, patientCardActions } from "../../../lib/permissions";
 import { DraftGuard } from "../../actions/DraftGuard";
 import { useActionConfirm } from "../../actions/ActionConfirmProvider";
 import { ActionMenu, type ActionMenuItem } from "../../ui/ActionMenu";
@@ -52,7 +52,9 @@ export function ClientCardModal({ entity, onClose, actions, onOpenEntity, onBack
   const navigate = useNavigate();
   const confirm = useActionConfirm();
   const id = useId();
-  const [tab, setTab] = useState<ClientTab>(entity.initialTab && entity.initialTab !== "deals" ? entity.initialTab : dental ? "clinical" : "overview");
+  const clinicalVisible = dental && patientCardActions(user, business?.id).visible;
+  const [requestedTab, setTab] = useState<ClientTab>(entity.initialTab && entity.initialTab !== "deals" ? entity.initialTab : clinicalVisible ? "clinical" : "overview");
+  const tab = requestedTab === "clinical" && !clinicalVisible ? "overview" : requestedTab;
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [pending, setPending] = useState(false);
@@ -70,7 +72,7 @@ export function ClientCardModal({ entity, onClose, actions, onOpenEntity, onBack
   const client = data?.client;
   const canEdit = !client?.is_archived && data?.available_action_details?.some(action => action.id === "add_note" && action.allowed) === true;
   const canBook = !client?.is_archived && data?.available_action_details?.some(action => action.id === "create_appointment" && action.allowed) === true;
-  const visibleTabs: ClientTab[] = [...(dental ? ["clinical" as const] : []), ...allTabs.filter(value => value !== "appointments" || hasPermission(user, business?.id, "appointments", "view"))
+  const visibleTabs: ClientTab[] = [...(clinicalVisible ? ["clinical" as const] : []), ...allTabs.filter(value => value !== "appointments" || hasPermission(user, business?.id, "appointments", "view"))
     .filter(value => value !== "tasks" || hasPermission(user, business?.id, "tasks", "view"))
     .filter(value => value !== "messages" || hasPermission(user, business?.id, "conversations", "view"))];
 

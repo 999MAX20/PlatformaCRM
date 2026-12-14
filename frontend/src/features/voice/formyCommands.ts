@@ -18,9 +18,12 @@ import type { FormyFollowUpDraft } from "./formyFollowUp";
 
 type Context = ReturnType<typeof voiceCardContext>;
 type Message = "denied" | "taskContext" | "noTasks" | "patientContext" | "visitContext" | "patientMissing" | "patientAmbiguous" | "noVisits" | "noUpcoming" | "noToday" | "noCompletedVisit" | "previsitContext";
+export type VisitList = { visits: Appointment[]; count: number; heading: "today" | "patientVisits"; patient?: number; own?: boolean };
 export type FormyCommandResult =
+  | import("./formyListFollowUp").FilteredResult
   | { path: string }
   | { message: Message }
+  | { suggestions: true }
   | ClinicalFormyAnswer
   | { previsit: PrevisitSummary }
   | { preparation: AssistantPreparation }
@@ -30,7 +33,7 @@ export type FormyCommandResult =
   | { followUp: FormyFollowUpDraft }
   | { patients: { id: number; name: string; path: string }[] }
   | { tasks: Task[]; count: number; bucket: "today" | "overdue" }
-  | { visits: Appointment[]; count: number; heading: "today" | "patientVisits" };
+  | VisitList;
 
 type Input = {
   business: number;
@@ -233,10 +236,10 @@ export async function runFormyCommand(command: NonNullable<ReturnType<typeof for
       const params = {
         business, client: isToday ? undefined : clientId, branch: isToday ? branch : undefined,
         my_practice: command.kind === "myTodayVisits" ? "true" : undefined,
-        workflow: isToday ? "not_cancelled" : closest ? "planned" : undefined,
+        workflow: command.kind === "myTodayVisits" ? "not_cancelled" : closest ? "planned" : undefined,
         start_from: isToday || closest ? today : undefined,
         start_to: isToday ? nextDay.toISOString().slice(0, 10) : undefined,
-        ordering: isToday || closest ? "start_at" : "-start_at", page_size: closest ? 100 : 10,
+        ordering: isToday || closest ? "start_at" : "-start_at", page_size: 100,
       };
       if (closest) {
         for (let page = 1; !signal.aborted; page += 1) {
@@ -251,7 +254,8 @@ export async function runFormyCommand(command: NonNullable<ReturnType<typeof for
       const result = await appointmentsApi.workspace(params);
       if (result.results.some(visit => visit.business !== business || (!isToday && visit.client !== clientId))) return denied;
       if (!result.results.length) return { message: isToday ? "noToday" : "noVisits" };
-      return { visits: result.results, count: result.count, heading: isToday ? "today" : "patientVisits" };
+      return { visits: result.results, count: result.count, heading: isToday ? "today" : "patientVisits",
+        patient: isToday ? undefined : clientId, own: command.kind === "myTodayVisits" };
     }
     case "editVisit":
     case "moveVisit":

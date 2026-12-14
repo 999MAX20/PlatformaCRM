@@ -60,13 +60,18 @@ def _binding(version, document, schema=1):
 
 @transaction.atomic
 def append_document_revision(*, document, source_version, author, template, reason="",
-                             template_source=None, document_text=None):
+                             template_source=None, document_text=None, template_layout=None, template_language=""):
     """Internal storage: caller must authorize and audit within its outer transaction."""
     template = validate_document_template(template, document.template_code)
     if template_source is not None:
         template_source = validate_document_source(template_source, template, document_text)
     elif document_text is not None:
         raise ValidationError({"document_text": "Select an approved template source."})
+    if template_layout is not None:
+        from .template_layout import validate_template_layout
+        if template_source is None or template_language not in ("", "ru", "kk", "en"):
+            raise ValidationError({"template": "Select an approved template layout."})
+        validate_template_layout(template_layout, template["text"])
     if not isinstance(reason, str) or len(reason) > 2000:
         raise ValidationError({"reason": "Provide a reason of at most 2000 characters."})
     business = Business.objects.select_for_update().get(pk=document.business_id)
@@ -90,7 +95,8 @@ def append_document_revision(*, document, source_version, author, template, reas
         subject_id=current.pk, purpose="document_staging")
     version = MedicalDocumentRevision.objects.create(document=current, revision=current.revision + 1,
         source_version=source, author=member.user, snapshot_encrypted=staging)
-    payload = {**_binding(version, current, schema=5 if template_source is not None else 1), "snapshot": {
+    schema = 6 if template_layout is not None else 5 if template_source is not None else 1
+    payload = {**_binding(version, current, schema=schema), "snapshot": {
         "template": template, "clinical": clinical, "reason": reason,
         "business": {field: getattr(business, field) for field in BUSINESS_FIELDS},
         "branch": {field: getattr(encounter.branch, field) for field in BRANCH_FIELDS},
@@ -111,7 +117,15 @@ def append_document_revision(*, document, source_version, author, template, reas
             captured_rules = capture_document_rules(document=current, template_source=template_source)
         payload["snapshot"]["document_rules"] = captured_rules
         payload["snapshot"].update(template_source=template_source, document_text=document_text)
+        if template_layout is not None:
+            payload["snapshot"].update(template_layout=template_layout, template_language=template_language)
         payload["snapshot"].update(capture_document_identity(encounter=encounter, source=source, business=business))
+        from .document_rendering import extend_visit_context
+        from .document_visit_fields import capture_visit_requirements
+        extend_visit_context(payload["snapshot"], actor=author, business=business, encounter=encounter, text=template["text"])
+        capture_visit_requirements(actor=author, business=business, encounter=encounter, snapshot=payload["snapshot"])
+        if {"visit_fields", "visit_presence"}.intersection(payload["snapshot"]):
+            payload["schema"] = 7
         payload["snapshot"]["medical_credentials"] = capture_document_credentials(
             business_id=business.pk, member_id=encounter.primary_clinician_id)
     version.snapshot_encrypted = encrypt_medical_value(json.dumps(payload, ensure_ascii=False, sort_keys=True),
@@ -147,7 +161,9 @@ def append_document_text_correction(*, document, author, document_text, reason, 
         raise ValidationError({"author": "Select an active member of this business."})
     snapshot.update(document_text=document_text, reason=reason,
         prepared_by={"member_id": member.pk, "user_id": member.user_id, "name": member.user.full_name})
-    schema = 5 if "document_rules" in snapshot else 4 if "medical_credentials" in snapshot else 3 if "patient_identity" in snapshot else 2
+    schema = (7 if {"visit_fields", "visit_presence"}.intersection(snapshot)
+              else 6 if "template_layout" in snapshot else 5 if "document_rules" in snapshot
+              else 4 if "medical_credentials" in snapshot else 3 if "patient_identity" in snapshot else 2)
     staging = encrypt_medical_value("{}", business_id=business.pk, subject_id=current.pk, purpose="document_staging")
     version = MedicalDocumentRevision.objects.create(document=current, revision=current.revision + 1,
         source_version=previous.source_version, author=member.user, snapshot_encrypted=staging)
@@ -172,7 +188,7 @@ def read_document_revision(version):
             raise ValueError
         payload = json.loads(decrypt_medical_value(current.snapshot_encrypted,
             business_id=document.business_id, subject_id=current.pk, purpose="document_snapshot"))
-        if not isinstance(payload, dict) or type(payload.get("schema")) is not int or payload["schema"] not in (1, 2, 3, 4, 5):
+        if not isinstance(payload, dict) or type(payload.get("schema")) is not int or payload["schema"] not in (1, 2, 3, 4, 5, 6, 7):
             raise ValueError
         expected = _binding(current, document, schema=payload["schema"])
         if not isinstance(payload, dict) or set(payload) != set(expected) | {"snapshot"}:
@@ -191,9 +207,21 @@ def read_document_revision(version):
             fields.add("medical_credentials")
         if payload["schema"] >= 5:
             fields.add("document_rules")
+        if payload["schema"] == 7:
+            visit_keys = {"visit_fields", "visit_presence"}.intersection(snapshot) if isinstance(snapshot, dict) else set()
+            if not visit_keys:
+                raise ValueError
+            fields.update(visit_keys)
+        if payload["schema"] == 6 or (payload["schema"] == 7 and isinstance(snapshot, dict) and "template_layout" in snapshot):
+            fields.update(("template_layout", "template_language"))
         if not isinstance(snapshot, dict) or set(snapshot) != fields:
             raise ValueError
         validate_document_template(snapshot["template"], document.template_code)
+        if "template_layout" in snapshot:
+            from .template_layout import validate_template_layout
+            if snapshot["template_language"] not in ("", "ru", "kk", "en"):
+                raise ValueError
+            validate_template_layout(snapshot["template_layout"], snapshot["template"]["text"])
         if payload["schema"] >= 2:
             validate_document_source(snapshot["template_source"], snapshot["template"], snapshot["document_text"])
         if payload["schema"] >= 3:
@@ -228,6 +256,9 @@ def read_document_revision(version):
         if payload["schema"] >= 5:
             from .document_rule_snapshot import validate_document_rules
             validate_document_rules(snapshot["document_rules"], business_id=document.business_id)
+        if payload["schema"] == 7:
+            from .document_visit_fields import validate_visit_snapshot
+            validate_visit_snapshot(snapshot)
         return snapshot
     except (MedicalDocumentRevision.DoesNotExist, ModelValidationError, ValidationError, ValueError, TypeError, KeyError):
         raise MedicalDataUnavailable() from None

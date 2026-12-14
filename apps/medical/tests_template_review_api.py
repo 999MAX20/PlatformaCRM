@@ -4,6 +4,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.businesses.models import Business
 from . import tests_patient_services as crypto_fixtures
 from .audit import MedicalAuditUnavailable
@@ -74,7 +75,7 @@ class TemplateReviewAPITests(TestCase):
         self.assertEqual(self.command("submit").status_code, 200)
         self.assertEqual(self.command("decision", {"decision": "approved"}).status_code, 403)
         self.assertEqual(self.api.get(self.root + "pending-reviews/", self.scope).status_code, 403)
-        self.api.force_authenticate(self.owner)
+        self.api.force_authenticate(ungranted_employee(self.business))
         self.assertEqual(self.command("decision", {"decision": "approved"}).status_code, 403)
 
     def test_rejection_reason_conflict_invalid_key_and_audit_rollback(self):
@@ -127,6 +128,7 @@ class TemplateReviewAPITests(TestCase):
         self.assertEqual(self.command("decision", {"decision": "approved"}).status_code, 409)
         self.head_assignment.revoked_at = timezone.now()
         self.head_assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         self.assertEqual(self.api.get(self.root + "pending-reviews/", self.scope).status_code, 403)
         self.assertEqual(self.api.get(self.version_url + "review/", self.scope).status_code, 403)
         self.assertEqual(self.command("decision", {"decision": "approved"}).status_code, 403)

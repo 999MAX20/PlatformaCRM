@@ -7,6 +7,7 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.branches.models import Branch
 from apps.businesses.models import Business, BusinessMember
 from apps.scheduling.models import Appointment
@@ -84,11 +85,14 @@ class TreatmentParticipationStorageTests(TestCase):
     def test_current_role_and_branch_limits_override_accepted_participation(self):
         item = self.active()
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.basis(item)
         self.assignment.branches.add(self.first)
+        import_employee_fixtures()
         for changes in ({"kind": "assistant"}, {"kind": "doctor", "revoked_at": timezone.now()}):
             MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(**changes)
+            import_employee_fixtures()
             with self.subTest(changes=changes), self.assertRaises(PermissionDenied):
                 self.basis(item)
 

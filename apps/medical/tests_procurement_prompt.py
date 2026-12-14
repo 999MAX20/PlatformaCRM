@@ -3,6 +3,7 @@ from django.db import connection
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import RolePermission
 from apps.core.domain_errors import InvalidTransition
 from apps.procurement.models import PurchaseRequest
@@ -20,6 +21,7 @@ class ProcurementPromptTests(TestCase):
     def setUp(self):
         fixtures.EncounterCompletionTests.setUp(self)
         RolePermission.objects.get_or_create(business_role=self.role,resource="medical_records",action="create",defaults={"scope":"own","is_allowed":True})
+        import_employee_fixtures()
         self.scope=dict(actor=self.doctor,business_id=self.business.pk,encounter_id=self.encounter_record.pk)
 
     def test_only_successful_completion_claims_once_and_no_answer_creates_no_request(self):
@@ -48,10 +50,13 @@ class ProcurementPromptTests(TestCase):
         for values in ({"actor":self.owner},{"business_id":999999},{"encounter_id":999999}):
             with self.assertRaises(PermissionDenied):claim_prompt(**(self.scope|values))
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):claim_prompt(**self.scope)
         self.assignment.branches.add(self.first)
+        import_employee_fixtures()
         first=claim_prompt(**self.scope)
         self.assignment.revoked_at=timezone.now();self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):record_prompt_decision(actor=self.doctor,business_id=self.business.pk,token=first["token"],decision="yes")
         self.assertFalse(PurchaseRequest.objects.exists())
 

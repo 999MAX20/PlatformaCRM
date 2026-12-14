@@ -9,6 +9,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
+from apps.medical.employee_test_data import import_employee_fixtures
 from apps.businesses.models import Business, RolePermission
 from apps.clients.models import Client
 from apps.core.domain_errors import IdempotencyConflict, InvalidTransition
@@ -30,6 +31,7 @@ class RepresentativeServiceTests(TestCase):
         fixtures.PatientCreationTests.setUpTestData.__func__(cls)
         RolePermission.objects.create(business_role=cls.assignment.business_role, resource="medical_patients",
                                       action="approve", scope="business")
+        import_employee_fixtures()
 
     def setUp(self):
         self.patient, _ = fixtures.PatientCreationTests.create(self)
@@ -90,10 +92,12 @@ class RepresentativeServiceTests(TestCase):
         self.verify()
         self.assignment.revoked_at = timezone.now()
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.verify()
         self.assignment.revoked_at = None
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         self.policies[str(self.business.pk)]["trained_member_ids"] = []
         with self.assertRaises(PermissionDenied):
             self.verify()
@@ -102,6 +106,7 @@ class RepresentativeServiceTests(TestCase):
         with self.assertRaises(PermissionDenied):
             self.verify(actor=self.owner)
         self.assignment.branches.clear()
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.verify()
         self.assertFalse(PatientRepresentative.objects.exists())
@@ -173,6 +178,7 @@ class RepresentativeServiceTests(TestCase):
         self.revoke(relation)
         self.assignment.revoked_at = timezone.now()
         self.assignment.save(update_fields=["revoked_at"])
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.revoke(relation)
 

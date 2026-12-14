@@ -1,14 +1,14 @@
+import { FinanceScreen, Records } from "../analytics/finance/FinancePanels";
+import { Figure, FinancePeriod } from "../analytics/finance/FinanceControls";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { saveCsv } from "../../api/analyticsExports";
 import { normalizeAppError } from "../../api/appError";
 import { personalKpiApi, type PersonalKpiFilters } from "../../api/personalKpi";
 import { CrmPagination } from "../../components/crm/CrmPagination";
-import { usePageHeader } from "../../components/layout/PageHeaderContext";
 import { Button } from "../../components/ui/Button";
-import { Surface } from "../../components/ui/Card";
-import { DateRangePicker, isCalendarDate } from "../../components/ui/DateRangePicker";
+import { isCalendarDate } from "../../components/ui/DateRangePicker";
 import { Modal } from "../../components/ui/Modal";
 import { Select } from "../../components/ui/Select";
 import { EmptyState, ErrorState, LoadingState } from "../../components/ui/StateViews";
@@ -41,10 +41,8 @@ export default function PersonalKpiPage() {
 
 function PersonalKpiReport({ business, user, initial }: { business: Business; user: Id; initial: PersonalKpiFilters }) {
   const { t, language } = useI18n();
-  const { setPageHeader } = usePageHeader();
   const today = dateInTimeZone(new Date(), business.timezone);
   const [filters, setFilters] = useState(initial);
-  const [draft, setDraft] = useState(filters);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [showExample, setShowExample] = useState(false);
@@ -56,76 +54,62 @@ function PersonalKpiReport({ business, user, initial }: { business: Business; us
   const download = useMutation({ mutationFn: async (revision: string) => {
     saveCsv(await personalKpiApi.export(business.id, filters, revision), "personal-kpi-basis.csv");
   }});
-  useEffect(() => {
-    setPageHeader({ title: t("personalKpi.title") });
-    return () => setPageHeader(null);
-  }, [setPageHeader, t]);
   if (report.error && ["permission", "authentication"].includes(normalizeAppError(report.error).category)) {
     return <ErrorState error={report.error} />;
   }
-  const valid = isCalendarDate(draft.start) && isCalendarDate(draft.end) &&
-    draft.start >= "0002-01-01" && draft.start <= draft.end && draft.end <= today;
   const data = report.isPlaceholderData || report.error ? undefined : report.data;
   const example = data?.control_example;
   const rows = data?.state === "ready" ? data.rows.slice((page - 1) * pageSize, page * pageSize) : [];
   const { money, decimal } = exactFinanceAmounts(language);
-  return <section className="min-w-0 space-y-4">
-    <h1 className="text-xl font-semibold lg:sr-only">{t("personalKpi.title")}</h1>
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <Link to="/app/account" className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4">
-        {t("account.profileEyebrow")}
-      </Link>
-      {example && <Button id="personal-kpi-control-example" type="button" variant="secondary" size="lg"
-        onClick={() => setShowExample(true)}>{t("kpiTarget.controlExample")}</Button>}
-    </div>
-    <Surface as="section" padding="md" className="space-y-3">
-      <p className="text-sm text-platforma-subtle">{t("personalKpi.scope")}</p>
-      <form className="grid items-end gap-3 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto]" onSubmit={event => {
-        event.preventDefault();
-        if (!valid) return;
+  const busy = report.isFetching || download.isPending;
+  const apply = (draft: PersonalKpiFilters) => {
         download.reset();
         setPage(1);
         if (filters.start === draft.start && filters.end === draft.end && filters.basis === draft.basis) void report.refetch();
         else setFilters(draft);
-      }}>
-        <DateRangePicker label={t("analyticsWorkspace.period")} today={today} max={today} allowClear={false}
-          value={{ from: draft.start, to: draft.end }} onChange={({ from, to }) => setDraft({ ...draft, start: from, end: to })} />
-        <Select label={t("kpiPreview.basis")} options={bases.map(value => ({ value, label: t(`kpiPreview.${value}`) }))}
-          value={draft.basis} onChange={event => setDraft({ ...draft, basis: event.target.value as PersonalKpiFilters["basis"] })} />
-        <Button type="submit" disabled={!valid || download.isPending} isLoading={report.isFetching}>{t("personalKpi.show")}</Button>
-      </form>
-    </Surface>
+  };
+  return <FinanceScreen title={t("personalKpi.title")} scope={filters} busy={report.isFetching} actions={<>
+      <FinancePeriod value={filters} today={today} disabled={busy} onApply={period => apply({ ...filters, ...period })} />
+      {data?.state === "ready" && <Button variant="secondary" disabled={report.isFetching || normalizeAppError(download.error).status === 409}
+          isLoading={download.isPending} onClick={() => download.mutate(data.revision)}>{t("financeCashflow.export")}</Button>}
+    </>}>
+    <div className="fin-tools justify-between">
+      <Select label={t("kpiPreview.basis")} options={bases.map(value => ({ value, label: t(`kpiPreview.${value}`) }))}
+        disabled={busy} value={filters.basis} onChange={event => apply({ ...filters, basis: event.target.value as PersonalKpiFilters["basis"] })} />
+      {example && <Button id="personal-kpi-control-example" type="button" variant="secondary" size="lg"
+        onClick={() => setShowExample(true)}>{t("kpiTarget.controlExample")}</Button>}
+    </div>
     {report.isFetching && !data && <LoadingState />}
     {report.error && <ErrorState error={report.error} onReadRetry={() => report.refetch()} />}
     {data?.state === "too_many" && <StatusNotice tone="info" title={t("financeCashflow.tooMany", { limit: data.limit })} />}
     {data?.state === "setup_required" && <StatusNotice tone="info" title={t("personalKpi.setup")} />}
-    {data?.state === "ready" && <Surface as="section" padding="md" className="space-y-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <dl className="space-y-1">
-          <dt className="text-sm text-platforma-subtle">{t("personalKpi.total")}</dt>
-          <dd className="break-words text-xl font-semibold tabular-nums">{money(data.basis_total)}</dd>
-          <dd className="text-sm">{t("personalKpi.count", { count: data.confirmed_count })}</dd>
-          {data.review_count > 0 && <dd className="text-sm text-platforma-subtle">{t("personalKpi.review", { count: data.review_count })}</dd>}
-        </dl>
-        <Button variant="secondary" disabled={report.isFetching || normalizeAppError(download.error).status === 409}
-          isLoading={download.isPending} onClick={() => download.mutate(data.revision)}>{t("financeCashflow.export")}</Button>
+    {data?.state === "ready" && <>
+      <div className="fin-stats fin-totals">
+        <Figure title={t("personalKpi.total")} value={money(data.basis_total)} />
+        <Figure title={t("fin.facts")} value={String(data.confirmed_count)} />
+        <Figure title={t("fin.checkRequired")} value={String(data.review_count)} />
       </div>
+      <section className="fin-group">
+        <div className="fin-bar"><h2>{t("fin.myShares")}</h2></div>
       {download.error && (normalizeAppError(download.error).status === 409
         ? <StatusNotice tone="warning" title={t("financeBalances.changed")} /> : <ErrorState error={download.error} />)}
       {rows.length === 0 ? <EmptyState title={t("personalKpi.empty")} /> :
-        <ul className="divide-y divide-platforma-border">
-          {rows.map(row => <li key={row.fact} className="grid min-w-0 gap-2 py-2.5 sm:grid-cols-[minmax(0,1fr)_auto]">
-            <div>
-              <p className="font-medium">{t("personalKpi.fact", { id: row.fact })}</p>
-              <p className="text-sm text-platforma-subtle">{formatDate(row.posting_date, "UTC", language)} · {t("personalKpi.share", { value: decimal(row.share) })}</p>
-            </div>
-            <p className="font-semibold tabular-nums">{money(row.basis_amount)}</p>
-          </li>)}
-        </ul>}
+        <Records rows={rows} label={t("fin.myShares")} rowKey={row => row.fact} columns={[
+          { title: t("kpiPreview.fact"), cell: row => <strong>{t("personalKpi.fact", { id: row.fact })}</strong> },
+          { title: t("fin.posted"), cell: row => formatDate(row.posting_date, "UTC", language) },
+          { title: t("fin.share"), numeric: true, cell: row => t("personalKpi.share", { value: decimal(row.share) }) },
+          { title: t("kpiPreview.basis"), numeric: true, cell: row => money(row.basis_amount) },
+        ]} />}
       {data.rows.length > 10 && <CrmPagination compact shown={rows.length} total={data.rows.length}
         page={page} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize}
         previousLabel={t("pagination.previous")} nextLabel={t("pagination.next")} />}
-    </Surface>}
+      </section>
+    </>}
+    <div className="fin-info"><p>{t("personalKpi.scope")}</p>
+      <Link to="/app/account" className="platforma-focus-ring inline-flex min-h-11 items-center text-sm underline underline-offset-4">
+        {t("account.profileEyebrow")}
+      </Link>
+    </div>
     {example && <Modal title={t("kpiTarget.controlExample")} open={showExample}
       focusReturnId="personal-kpi-control-example" onClose={() => setShowExample(false)}>
       <div className="space-y-4">
@@ -139,5 +123,5 @@ function PersonalKpiReport({ business, user, initial }: { business: Business; us
         <KpiTargetResults result={example.estimate} />
       </div>
     </Modal>}
-  </section>;
+  </FinanceScreen>;
 }

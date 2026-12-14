@@ -7,6 +7,7 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.test import APIClient
 
+from apps.medical.employee_test_data import import_employee_fixtures, ungranted_employee
 from apps.branches.models import BranchAccess
 from apps.businesses.models import Business, BusinessMember, RolePermission
 from . import tests_participation_services as fixtures
@@ -46,35 +47,42 @@ class ParticipationCandidateTests(TestCase):
 
     def test_recipient_current_role_approve_and_branch_are_rechecked(self):
         self.target_role.branches.clear()
+        import_employee_fixtures()
         self.assertEqual(self.read()["results"], [])
         self.target_role.branches.add(self.first)
+        import_employee_fixtures()
         BranchAccess.objects.filter(member=self.target).update(all_branches=False)
         self.assertEqual(self.read()["results"], [])
         BranchAccess.objects.filter(member=self.target).update(all_branches=True)
         RolePermission.objects.filter(business_role=self.role, resource="medical_participation", action="approve").update(is_allowed=False)
+        import_employee_fixtures()
         self.assertEqual(self.read()["results"], [])
         RolePermission.objects.filter(business_role=self.role, resource="medical_participation", action="approve").update(is_allowed=True)
+        import_employee_fixtures()
         self.assertEqual(len(self.read()["results"]), 1)
         MedicalRoleAssignment.objects.filter(pk=self.target_role.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         self.assertEqual(self.read()["results"], [])
         with self.assertRaises(PermissionDenied):
             self.propose()
 
     def test_doctor_cross_branch_uses_source_and_recipient_scope_not_extra_actor_grant(self):
         self.target_role.branches.add(self.second)
+        import_employee_fixtures()
         self.assertEqual(self.read(branch_id=self.second.pk)["results"][0]["member_id"], self.target.pk)
         self.propose(branch_id=self.second.pk)
         self.assertFalse(self.assignment.branches.filter(pk=self.second.pk).exists())
         with self.assertRaises(PermissionDenied):
             self.read(source_appointment_id=None)
 
-    def test_head_without_source_is_limited_to_its_branch_and_owner_is_denied(self):
+    def test_head_without_source_is_limited_to_its_branch_and_ungranted_employee_is_denied(self):
         MedicalRoleAssignment.objects.filter(pk=self.assignment.pk).update(kind="head")
+        import_employee_fixtures()
         self.assertEqual(len(self.read(source_appointment_id=None)["results"]), 1)
         with self.assertRaises(PermissionDenied):
             self.read(source_appointment_id=None, branch_id=self.second.pk)
         with self.assertRaises(PermissionDenied):
-            self.read(actor=self.owner)
+            self.read(actor=ungranted_employee(self.business))
 
     def test_cancellation_and_current_create_permission_block_lookup(self):
         from apps.scheduling.models import Appointment
@@ -83,23 +91,23 @@ class ParticipationCandidateTests(TestCase):
             self.read()
         Appointment.objects.filter(pk=self.appointment.pk).update(status="created")
         RolePermission.objects.filter(business_role=self.role, resource="medical_participation", action="create").update(is_allowed=False)
+        import_employee_fixtures()
         with self.assertRaises(PermissionDenied):
             self.read()
 
-    def test_empty_scanned_page_retains_cursor_and_search_is_applied_before_pagination(self):
+    def test_revoked_employee_is_filtered_before_pagination_and_search(self):
         user = get_user_model().objects.create_user(username="candidate-next", full_name="Next candidate")
         member = BusinessMember.objects.create(business=self.business, user=user, role="specialist")
         assignment = MedicalRoleAssignment.objects.create(member=member, business_role=self.role, kind="doctor", granted_by=self.owner)
         assignment.branches.add(self.first)
+        import_employee_fixtures()
         BranchAccess.objects.create(member=member, all_branches=True)
         MedicalRoleAssignment.objects.filter(pk=self.target_role.pk).update(revoked_at=timezone.now())
+        import_employee_fixtures()
         first = self.read(limit=1)
-        self.assertEqual(first["results"], [])
-        self.assertEqual(first["next_after_member_id"], self.target.pk)
-        second = self.read(limit=1, after_member_id=first["next_after_member_id"])
-        self.assertEqual(second["results"], [{"member_id": member.pk, "name": "Next candidate"}])
-        self.assertIsNone(second["next_after_member_id"])
-        self.assertEqual(self.read(query="next", limit=1)["results"], second["results"])
+        self.assertEqual(first["results"], [{"member_id": member.pk, "name": "Next candidate"}])
+        self.assertIsNone(first["next_after_member_id"])
+        self.assertEqual(self.read(query="next", limit=1)["results"], first["results"])
 
     def test_foreign_scope_and_invalid_parameters_are_rejected(self):
         foreign = Business.objects.create(owner=self.owner, name="Other", slug="candidate-other")

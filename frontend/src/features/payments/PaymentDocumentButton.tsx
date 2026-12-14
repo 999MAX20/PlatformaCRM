@@ -1,21 +1,13 @@
-import { useMutation } from "@tanstack/react-query";
-import { saveReportFile } from "../../api/analyticsExports";
-import { paymentsApi, type Payment } from "../../api/payments";
-import { Button } from "../../components/ui/Button";
-import { ErrorState } from "../../components/ui/StateViews";
+import { Link, useLocation } from "react-router";
+import type { Payment } from "../../api/payments";
 import { useI18n } from "../../lib/i18n";
 
 export function PaymentDocumentButton({ payment }: { payment: Payment }) {
-  const { t, language } = useI18n();
-  const download = useMutation({
-    mutationFn: async () => saveReportFile(await paymentsApi.document(payment.business, payment.id, language),
-      `payment-${payment.id}.pdf`),
-    retry: false,
-  });
-  return <div className="min-w-0 space-y-2">
-    <Button type="button" variant="secondary" isLoading={download.isPending} onClick={() => download.mutate()}>
-      {t("payments.downloadDocument")}
-    </Button>
-    {download.error && <ErrorState error={download.error} />}
-  </div>;
+  const { t } = useI18n();
+  const location = useLocation();
+  return <Link className="platforma-focus-ring inline-flex min-h-11 items-center rounded-control border border-platforma-border px-3 text-sm font-medium"
+    to={`/app/documents/payment/${payment.id}`}
+    state={{ documentReturnTo: location.pathname + location.search, documentOriginState: location.state }}>
+    {t("medical.registry.openVersion")}
+  </Link>;
 }

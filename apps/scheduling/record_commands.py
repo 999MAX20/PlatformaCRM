@@ -36,7 +36,8 @@ def create_record(*, business, actor, client, resource, start_at, service=None, 
                   creation_mode="scheduled", creation_reason="", calendar_booking=None,
                   booking_contacts=None, booking_reminder=None, second_assignment=None,
                   booking_assistant=None, require_patient_identity=None, booking_tags=None, booking_preparation=None,
-                  booking_reason="", booking_source="", booking_first_visit=False, booking_profile=None):
+                  booking_reason="", booking_source="", booking_first_visit=False, booking_profile=None,
+                  booking_allergy_probe=None):
     from apps.branches.access import assert_branch_access
     from apps.branches.schedule import appointment_snapshot
     from apps.scheduling.services import handle_appointment_created, validate_appointment_availability
@@ -44,7 +45,8 @@ def create_record(*, business, actor, client, resource, start_at, service=None, 
     business = Business.objects.select_for_update().get(pk=business.pk)
     assert_resource_enabled(business, Resources.APPOINTMENTS)
     assert_resource_enabled(business, Resources.CLIENTS)
-    booking_details = (booking_contacts, booking_reminder, second_assignment, booking_assistant, booking_tags, booking_preparation, booking_profile)
+    booking_details = (booking_contacts, booking_reminder, second_assignment, booking_assistant, booking_tags,
+                       booking_preparation, booking_profile, booking_allergy_probe)
     dental_booking = business.business_type == Business.BusinessTypes.DENTISTRY and creation_mode == "scheduled"
     if not dental_booking and (booking_reason or booking_source or booking_first_visit):
         raise ValidationError("Booking details require a scheduled dental appointment.")
@@ -174,6 +176,10 @@ def create_record(*, business, actor, client, resource, start_at, service=None, 
         responsible_user=responsible_user, source_conversation=source_conversation, lead=lead,
         start_at=start_at, end_at=end_at, source=source, notes=notes, **snapshot, **profile_changes,
     )
+    if booking_allergy_probe is not None:
+        from apps.medical.allergy_probes import append_booking_probe
+
+        append_booking_probe(actor=actor, appointment=appointment, probe=booking_allergy_probe)
     if booking_preparation:
         from .booking_preparation import store_booking_preparation
 

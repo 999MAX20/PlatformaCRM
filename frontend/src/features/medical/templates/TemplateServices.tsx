@@ -25,7 +25,7 @@ export function TemplateServices({ businessId, selected, onChange, onDenied }: {
   </div>;
 }
 
-function ServiceOptions({ businessId, selected, onChange, onDenied }: {
+export function ServiceOptions({ businessId, selected, onChange, onDenied }: {
   businessId: number; selected: TemplateService[]; onChange: (services: TemplateService[]) => void; onDenied: (cause: unknown) => void;
 }) {
   const { t } = useI18n();
@@ -58,7 +58,7 @@ function ServiceOptions({ businessId, selected, onChange, onDenied }: {
         onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); find(); } }} /></div>
       <Button type="button" variant="secondary" disabled={loading} onClick={find}>{t("common.search")}</Button>
     </div>
-    {error ? <ErrorState message={getApiErrorMessage(error)} action={<Button type="button" variant="secondary" onClick={() => void load(retry.current)}>{t("common.retry")}</Button>} /> : null}
+    {error ? <ErrorState inFlow message={getApiErrorMessage(error)} action={<Button type="button" variant="secondary" onClick={() => void load(retry.current)}>{t("common.retry")}</Button>} /> : null}
     {rows.map(service => {
       const chosen = selected.some(item => item.id === service.id);
       return <Button key={service.id} type="button" variant="secondary" className="w-full justify-start whitespace-normal break-words text-left"

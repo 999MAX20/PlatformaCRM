@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
 import { medicalSigningApi } from "../../../api/medicalSigning";
 import { medicalDocumentArtifactsApi } from "../../../api/medicalDocumentArtifacts";
 import type { DocumentReadScope } from "../../../api/medicalDocuments";
@@ -8,10 +8,11 @@ import { ErrorState, LoadingState } from "../../../components/ui/StateViews";
 import { useI18n } from "../../../lib/i18n";
 import { medicalRoleDenied } from "../roles/useMedicalRolePage";
 import { openDocumentPrintWindow } from "./documentPrint";
+import { NativePdfButton } from "./NativePdfButton";
 const PdfPreview = lazy(() => import("../files/MedicalPdfPreview"));
 
-export function SigningPdf({ scope, versionId, artifactId, canExport, onDenied }: {
-  canExport: boolean;
+export function SigningPdf({ scope, versionId, artifactId, canExport, onDenied, autoPreview }: {
+  canExport: boolean; autoPreview?: boolean;
   scope: DocumentReadScope; versionId: number; artifactId: number; onDenied: (cause: unknown) => void;
 }) {
   const { t, language } = useI18n();
@@ -52,21 +53,26 @@ export function SigningPdf({ scope, versionId, artifactId, canExport, onDenied }
     } catch (cause) {
       printWindow.current?.close(); printWindow.current = null;
       if (!controller.signal.aborted) {
-        if (medicalRoleDenied(cause)) { close(); onDenied(cause); } else setError(cause);
+        if (medicalRoleDenied(cause) && !autoPreview) { close(); onDenied(cause); } else setError(cause);
       }
     } finally { if (!controller.signal.aborted) setPending(false); }
   }
+  const previewOnOpen = useEffectEvent(() => void show());
+  useEffect(() => { if (autoPreview) previewOnOpen(); }, [autoPreview, versionId, artifactId]);
   return <div className="min-w-0 space-y-3" data-testid="signing-pdf">
     <div className="flex flex-wrap gap-2">
-      <Button ref={trigger} type="button" size="lg" variant="secondary" disabled={pending} onClick={() => void show()}>{t("medical.signing.preview")}</Button>
+      {!autoPreview && <Button ref={trigger} type="button" size="lg" variant="secondary" disabled={pending} onClick={() => void show()}>{t("medical.signing.preview")}</Button>}
       {canExport ? <>
+        <NativePdfButton load={signal => medicalDocumentArtifactsApi.exportSigned(scope, versionId, language, "download", signal)} />
         <Button type="button" size="lg" variant="secondary" disabled={pending} onClick={() => void show("download")}>{t("medical.documents.downloadPdf")}</Button>
         <Button type="button" size="lg" variant="secondary" disabled={pending} onClick={() => void show("print")}>{t("medical.documents.print")}</Button>
       </> : null}
-      {blob || error || pending ? <Button type="button" size="lg" variant="secondary" onClick={close}>{t("common.close")}</Button> : null}
+      {!autoPreview && (blob || error || pending) ? <Button type="button" size="lg" variant="secondary" onClick={close}>{t("common.close")}</Button> : null}
     </div>
     {pending ? <LoadingState /> : null}
     {error ? <ErrorState message={getApiErrorMessage(error)} action={<Button type="button" size="lg" onClick={() => void show(lastAction)}>{t("common.retry")}</Button>} /> : null}
-    {blob ? <Suspense fallback={<LoadingState />}><PdfPreview blob={blob} name={t("medical.signing.preview")} onRetry={() => void show()} /></Suspense> : null}
+    {blob ? <Suspense fallback={<LoadingState />}>{autoPreview ?
+      <div className="flex h-[76dvh] min-w-0"><PdfPreview reader blob={blob} name={t("medical.signing.preview")} onRetry={() => void show()} /></div>
+      : <PdfPreview blob={blob} name={t("medical.signing.preview")} onRetry={() => void show()} />}</Suspense> : null}
   </div>;
 }
