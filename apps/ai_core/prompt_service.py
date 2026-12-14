@@ -76,12 +76,20 @@ def build_prompt(prompt_type, user_input, context=None, runtime_context=None, re
             " Every claim about this business, including services, prices, parking, access, receipts and opening hours, needs explicit support in the supplied customer-visible business knowledge or current workspace facts."
             " An earlier assistant answer, a customer assumption and the profile's style instructions are not business evidence."
             " If those sources do not confirm the detail asked for, say that you have no confirmed information about that detail. Do not guess whether it exists, is free or is available."
-            " Offer appointment slots or ask booking questions only when the customer expresses booking intent."
-            " When scheduling_context.booking_intent is false, answer the actual question without asking for a specialist, date, time or booking."
             " For an uncertain purchase, explain only the supplied product terms and ask at most one relevant question about their concern."
             " For a complaint or request for a human, acknowledge the concern and explain the next handoff step without unrelated sales or booking prompts."
             " Never say a complaint was recorded, a handoff completed or any action performed unless the server explicitly confirms that action."
         )
+        if (runtime_context or {}).get("price_invitation") is True:
+            system_instruction += (
+                " The platform explicitly allows an optional invitation after this verified price."
+                " Ask only whether to look for a convenient time. Never request personal details or list slots."
+            )
+        else:
+            system_instruction += (
+                " Offer appointment slots or ask booking questions only when the customer expresses booking intent."
+                " When scheduling_context.booking_intent is false, answer the actual question without asking for a specialist, date, time or booking."
+            )
     language_name = {"ru": "Russian", "kk": "Kazakh", "en": "English"}.get(response_language)
     if language_name and prompt_type in {"agent_turn_plan", "crm_action_plan"}:
         system_instruction += f" Write clarification questions in {language_name}; preserve supplied field values and requests in their original language."

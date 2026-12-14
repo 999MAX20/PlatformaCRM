@@ -7,6 +7,7 @@ from decimal import Decimal
 from apps.ai_core.context_service import is_knowledge_excerpt
 from apps.ai_core.communication_policy import communication_policy
 from apps.bots.customer_intent import PRICE_QUESTION, REFERENTIAL_PRICE, public_topics
+from apps.bots.customer_wording import natural_question
 from apps.bots.models import BotMessage
 from apps.bots.safety_content import safety_text
 from apps.bots.scheduling_context import _name_matches
@@ -24,10 +25,11 @@ CATALOG_LIST = {"ru": "Услуги", "kk": "Қызметтер", "en": "Service
 DURATION_UNIT = {"ru": "мин.", "kk": "минут", "en": "min."}
 CATALOG_TOPICS = {"service_catalog", "service_duration"}
 PRICE_NEXT_STEP = {
-    "ru": "Если Вы захотите записаться, помогу подобрать время.",
+    "ru": "Хотите, я подберу для Вас удобное время?",
     "kk": "Жазылғыңыз келсе, ыңғайлы уақытты таңдауға көмектесемін.",
     "en": "If you'd like to book, I can help you find a time.",
 }
+PREVIOUS_INVITATION = "Если Вы захотите записаться, помогу подобрать время."
 
 
 def customer_price_label(value, currency, language):
@@ -82,23 +84,56 @@ def catalog_price_reply(text, context, language, *, previous_text=""):
     return f"{service['name']} — {amount}."
 
 
-def with_price_next_step(reply, *, conversation, config, messages, language):
-    if (not reply or config.mode != "customer_actions" or not config.create_appointment
-            or not conversation.bot.settings_json.get("memory_enabled", True)
-            or not communication_policy().inbox_price_next_step):
+def may_offer_after_price(conversation, config):
+    return (config.mode == "customer_actions" and config.create_appointment
+            and conversation.bot.settings_json.get("memory_enabled", True)
+            and communication_policy().inbox_price_next_step)
+
+
+def with_price_next_step(reply, *, conversation, config, messages, language, draft=""):
+    if not reply or not may_offer_after_price(conversation, config):
         return reply
-    if any(message["direction"] == "outbound" and any(
-            message["text"].endswith(phrase) for phrase in PRICE_NEXT_STEP.values()) for message in messages):
+    if any(message["direction"] == "outbound" and (
+            message["text"].endswith((*PRICE_NEXT_STEP.values(), PREVIOUS_INVITATION))
+            or ("?" in message["text"] and re.search(r"\d\s+(?:теңге|тенге|tenge|[A-Z]{3})\b", message["text"])))
+           for message in messages):
         return reply
     if conversation.pk:
         from django.db.models import Q
 
         offers = Q(text__endswith=PRICE_NEXT_STEP["ru"]) | Q(text__endswith=PRICE_NEXT_STEP["kk"]) | Q(text__endswith=PRICE_NEXT_STEP["en"])
-        if conversation.messages.filter(offers, direction=BotMessage.Directions.OUTBOUND, sender_type=BotMessage.SenderTypes.BOT,
+        if conversation.messages.filter(offers | Q(text__endswith=PREVIOUS_INVITATION)
+                                        | Q(payload_json__price_source__isnull=False, text__endswith="?"),
+                                        direction=BotMessage.Directions.OUTBOUND, sender_type=BotMessage.SenderTypes.BOT,
                                         status=BotMessage.Statuses.SENT).exists():
             return reply
-    extended = f"{reply} {PRICE_NEXT_STEP[language]}"
+    if draft:
+        try:
+            selection = json.loads(draft)
+        except (TypeError, ValueError):
+            selection = None
+        if isinstance(selection, dict) and selection.get("invitation") == "":
+            return reply
+    question = natural_question(draft, "invitation", language) or PRICE_NEXT_STEP[language]
+    extended = f"{reply} {question}"
     return extended if len(extended) <= config.max_auto_reply_chars else reply
+
+
+def price_explanation(reply, conversation, language, max_chars):
+    """Include the clinic's exam policy only when it is published for this agent."""
+    from apps.ai_core.context_service import get_business_knowledge_context
+
+    if language != "ru":
+        return reply, None
+    for item in get_business_knowledge_context(conversation.business, query="стоимость после осмотра", agent=conversation.bot):
+        # Never drop a condition, e.g. "only for implants", from the source.
+        if re.search(r"(?:^|[.!?\n])\s*(?:врач (?:подтверждает|определяет|уточняет) (?:окончательную )?стоимость"
+                     r"|окончательную стоимость врач (?:определит|уточнит)) после осмотра(?:\.|$)",
+                     item["content"], re.I | re.M):
+            expanded = f"{reply} Окончательную стоимость врач уточнит после осмотра."
+            if len(expanded) <= max_chars:
+                return expanded, {"type": "knowledge", "id": item["id"], "label": item["title"], "fact": "pricing_terms"}
+    return reply, None
 
 
 def _published_excerpt(output, knowledge, question, max_chars):
@@ -257,7 +292,11 @@ def render_public_reply(result, conversation, *, question, previous_text, contex
         parts.append(_MORE[language])
     answer = " ".join(parts)
     if len(used) == 1 and used[0]["fact"] == "price" and not incomplete:
-        answer = with_price_next_step(answer, conversation=conversation, config=config, messages=messages, language=language)
+        answer, policy = price_explanation(answer, conversation, language, max_chars)
+        if policy:
+            used.append(policy)
+        answer = with_price_next_step(answer, conversation=conversation, config=config, messages=messages,
+                                      language=language, draft=result.output_text)
     if not answer and not topics & CATALOG_TOPICS and not REFERENTIAL_PRICE.fullmatch(question.strip()):
         answer = _published_excerpt(result.output_text, knowledge, question, max_chars)
     if len(answer) > max_chars:
@@ -273,27 +312,26 @@ BOOKING_COPY = {
         "service": "На какую услугу вы хотите записаться?",
         "time": "На какой день и время вам удобно записаться?",
         "no_slots": "На запрошенное время свободных вариантов нет. Подойдёт другой день или время?",
-        "options": "Есть свободные варианты для записи.",
+        "options": "Какой вариант Вам подходит?",
     },
     "kk": {
         "branch": "Қай филиалға жазылу сізге ыңғайлы?",
         "service": "Қандай қызметке жазылғыңыз келеді?",
         "time": "Қай күн мен уақыт сізге ыңғайлы?",
         "no_slots": "Сұралған уақытта бос орын жоқ. Басқа күн немесе уақыт ыңғайлы ма?",
-        "options": "Жазылуға бос уақыт бар.",
+        "options": "Сізге қай уақыт ыңғайлы?",
     },
     "en": {
         "branch": "Which location would you like to book at?",
         "service": "Which service would you like to book?",
         "time": "What day and time work for you?",
         "no_slots": "There are no slots in the time requested. Would another day or time work?",
-        "options": "There are available appointment options.",
+        "options": "Which of these times works for you?",
     },
 }
 
 
-def render_booking_reply(result, *, context, language, show_slots):
-    """Booking prose reports availability only from the server's schedule."""
+def booking_step(context, show_slots):
     if context.get("branches") and context.get("branch_selection") in {None, "", "choose"}:
         step = "branch"
     elif not context.get("matched_service"):
@@ -304,4 +342,11 @@ def render_booking_reply(result, *, context, language, show_slots):
         step = "no_slots"
     else:
         step = "time"
-    return replace(result, output_text=BOOKING_COPY[language][step])
+    return step
+
+
+def render_booking_reply(result, *, context, language, show_slots):
+    """Keep the agent's question, with calendar facts supplied separately by CRM."""
+    step = booking_step(context, show_slots)
+    question = natural_question(result.output_text, step, language) if step != "no_slots" else ""
+    return replace(result, output_text=question or BOOKING_COPY[language][step])

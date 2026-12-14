@@ -56,7 +56,9 @@ def style_instruction(policy, *, surface, language):
     if policy.formal_russian and language == "ru":
         rules.append("Address one interlocutor formally with capitalized Russian Вы, Вам, Вас, Ваш and inflected forms.")
     if surface in {"inbox", "preview"} and policy.inbox_helpful_style:
-        rules.append("Sound like an attentive business administrator. Answer the actual question first, avoid repeated greetings or sales pressure, and use at most one relevant next step. Do not add a booking question without booking intent.")
+        rules.append("Sound like an attentive business administrator. Answer the actual question first, avoid repeated greetings or sales pressure, and use at most one relevant next step.")
+        if not policy.inbox_price_next_step:
+            rules.append("Do not add a booking question without booking intent.")
     if surface == "formy" and policy.formy_helpful_style:
         rules.append("Speak as an internal assistant to a colleague. Give the result first, offer a relevant permitted screen or next action when useful, and distinguish proposals from completed actions.")
     return " ".join(rules)

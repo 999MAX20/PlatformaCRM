@@ -237,5 +237,16 @@ def safety_text(conversation, code, *, language=None):
         text = greetings.get(language) if isinstance(greetings, dict) else None
         if isinstance(text, str) and 0 < len(text.strip()) <= MAX_GREETING_LENGTH and "\x00" not in text and not contains_secret(text):
             return apply_formal_address(text.strip()) if language == "ru" else text.strip()
+        if not greetings and (settings.get("auto_crm_pipeline") or {}).get("mode") == "customer_actions":
+            from apps.bots.ai import get_agent_profile
+
+            profile = get_agent_profile(conversation)
+            name = " ".join(conversation.business.name.split())
+            role = f"{profile.role_description} {profile.system_prompt}".casefold() if profile else ""
+            if (name and name.casefold() in role and not contains_secret(name)
+                    and re.search(r"\b(?:администратор\w*|administrator|receptionist|әкімші\w*)\b", role)):
+                return {"ru": f"Здравствуйте! Я виртуальный администратор {name}. Чем могу Вам помочь?",
+                        "kk": f"Сәлеметсіз бе! Мен {name} виртуалды әкімшісімін. Сізге қалай көмектесе аламын?",
+                        "en": f"Hello! I'm the virtual receptionist at {name}. How can I help you?"}[language]
     text = COPY[language][code]
     return apply_formal_address(text) if language == "ru" else text

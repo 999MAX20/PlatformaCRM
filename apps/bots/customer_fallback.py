@@ -4,7 +4,9 @@ from types import SimpleNamespace
 
 from apps.ai_core.ai_client import AIClientResult
 from apps.ai_core.conversation_memory import inbox_memory
-from apps.bots.customer_facts import BOOKING_COPY, catalog_price_reply, priced_service, render_booking_reply, with_price_next_step
+from apps.bots.customer_facts import (
+    BOOKING_COPY, catalog_price_reply, price_explanation, priced_service, render_booking_reply, with_price_next_step,
+)
 from apps.bots.customer_intent import (
     DIRECT_PRICE_QUESTION, NEGATED_REQUEST, NEW_BOOKING_REQUEST, REFERENTIAL_PRICE, preceding_customer_text,
 )
@@ -18,14 +20,14 @@ from apps.conversations.booking import append_booking_offer, format_booking_offe
 
 def _new_booking_request(text):
     return any(NEW_BOOKING_REQUEST.fullmatch(clause.strip())
-               for clause in re.split(r"[.!?;\n]+", text))
+               for clause in re.split(r"[!?;\n]+|\.(?!\d)", TIME_TEXT.sub(r"\g<hour>:\g<minute>", text)))
 
 
 def _branch_follow_up(conversation, messages, latest):
     from apps.branches.bot_context import public_branches, selection_from_text
 
     previous = next((message for message in reversed(messages[:-1]) if message["direction"] == "outbound"), None)
-    if not previous or previous["text"] not in {copy["branch"] for copy in BOOKING_COPY.values()}:
+    if not previous or previous["text"].casefold() not in {copy["branch"].casefold() for copy in BOOKING_COPY.values()}:
         return False
     return selection_from_text(latest, list(public_branches(conversation))) not in {None, "choose"}
 
@@ -51,6 +53,7 @@ def grounded_fallback(conversation, config, qualification=None):
             source = priced_service(latest, context, previous_text=previous)
             reply = catalog_price_reply(latest, context, language, previous_text=previous)
             if source and len(reply) <= config.max_auto_reply_chars:
+                reply, _ = price_explanation(reply, conversation, language, config.max_auto_reply_chars)
                 reply = with_price_next_step(reply, conversation=conversation, config=config, messages=messages, language=language)
                 return reply, [], {"id": source["id"], "label": source["name"]}, ""
         code = "missing_public_fact"

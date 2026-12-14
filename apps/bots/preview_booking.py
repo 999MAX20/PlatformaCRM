@@ -45,13 +45,15 @@ def preview_intake_fields(conversation, config):
 
 
 def create_preview_offer(conversation, user, config, slots, reply):
-    slot_keys = ("service_id", "resource_id", "branch_id", "start_at", "price_from", "duration_minutes")
+    slot_keys = ("service_id", "resource_id", "resource_name", "branch_id", "start_at", "price_from", "duration_minutes")
     token = signing.dumps({"bot": conversation.bot_id, "user": user.pk,
         "configuration": agent_runtime_fingerprint(conversation),
         "slots": [{key: slot.get(key) for key in slot_keys} for slot in slots]}, salt=SALT, compress=True)
     offer = format_booking_offer(conversation, slots)
-    return {"token": token, "intro": reply.removesuffix(offer).rstrip(),
-            "options": offer.splitlines()[1:], "fields": list(preview_intake_fields(conversation, config))}
+    options = offer.splitlines()[-len(slots):]
+    intro = reply.removesuffix("\n".join(options)).rstrip().removesuffix(offer.splitlines()[0])
+    return {"token": token, "intro": intro.rstrip(),
+            "options": options, "fields": list(preview_intake_fields(conversation, config))}
 
 
 def _slot_label(conversation, slot):
@@ -72,7 +74,7 @@ def continue_preview_booking(conversation, config, offer, token, text):
     copy = SELECTION_COPY[language]
     expired = {"outcome": "clarification", "reply": copy["expired"]}
     staff = {"handoff_required": True, "reason": "Staff booking is required."}
-    if offer is None:
+    if offer is None or offer["configuration"] != agent_runtime_fingerprint(conversation):
         return expired
 
     selected = offer.get("selected_slot")
@@ -80,8 +82,6 @@ def continue_preview_booking(conversation, config, offer, token, text):
         language = offer["language"]
         copy = SELECTION_COPY[language]
         conversation._preview_language = language
-        if offer["configuration"] != agent_runtime_fingerprint(conversation):
-            return {"outcome": "clarification", "reply": copy["expired"]}
         from apps.conversations.booking_reply import booking_interruption
         if booking_interruption(text):
             from apps.conversations.booking import intake_cancellation_text
@@ -99,7 +99,7 @@ def continue_preview_booking(conversation, config, offer, token, text):
     conversation.metadata_json.pop(BOOKING_META_KEY)
     if not slot:
         return None
-    if not config.create_appointment or offer["configuration"] != agent_runtime_fingerprint(conversation):
+    if not config.create_appointment:
         return expired
     fields = preview_intake_fields(conversation, config)
     if config.appointment_creation_policy != "automatic" or not _can_book(conversation, config, slot, intake=bool(fields)):
@@ -107,7 +107,7 @@ def continue_preview_booking(conversation, config, offer, token, text):
     if fields:
         intake = signing.dumps({"bot": offer["bot"], "user": offer["user"], "configuration": offer["configuration"],
                                 "selected_slot": slot, "language": language}, salt=SALT, compress=True)
-        return {"outcome": "booking_intake", "reply": intake_prompt(conversation), "booking_intake_token": intake,
+        return {"outcome": "booking_intake", "reply": intake_prompt(conversation, slot=slot), "booking_intake_token": intake,
                 "booking_selected_at": _slot_label(conversation, slot)}
     return {"outcome": "booking_confirmed", "reply": copy["confirmed"].format(slot=_slot_label(conversation, slot)),
             "simulated_actions": ["create_client", "create_appointment"]}

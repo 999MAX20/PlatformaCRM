@@ -67,6 +67,7 @@ class BranchBotTests(TestCase):
 
     def test_routine_availability_fallback_keeps_requested_day_and_asks_only_for_branch(self):
         from apps.ai_core.ai_client import AIClientError
+        from apps.ai_core.communication_policy import apply_formal_address
         from apps.bots.customer_facts import BOOKING_COPY
         from apps.bots.scheduling_context import MONTHS_RU
         from apps.conversations.auto_pipeline import maybe_run_auto_pipeline
@@ -91,7 +92,7 @@ class BranchBotTests(TestCase):
              patch("apps.branches.bot_context.get_available_slots", side_effect=starts) as availability:
             first = maybe_run_auto_pipeline(conversation=self.conversation,
                 message=self.inbound(f"Есть свободные окна на Cleaning {day_text} после 18:00?"))
-            self.assertEqual(first.reply_message.text, BOOKING_COPY["ru"]["branch"])
+            self.assertEqual(first.reply_message.text, apply_formal_address(BOOKING_COPY["ru"]["branch"]))
             availability.assert_not_called()
             first.reply_message.status = "sent"
             first.reply_message.save(update_fields=["status"])
@@ -169,7 +170,17 @@ class BranchBotTests(TestCase):
         store_offered_slots(conversation=self.conversation, scheduling_context={"next_available_slots": []})
         self.assertFalse(self.conversation.metadata_json["auto_booking"]["offered_slots"])
 
+    def test_empty_locations_in_scope_prevent_automatic_booking(self):
+        self.prepare_offer()
+        result = maybe_create_appointment_from_reply(conversation=self.conversation, message=self.inbound("1"))
+        self.assertEqual(result.status, "requires_staff")
+        self.assertIn("incomplete", result.reason)
+        self.assertFalse(Appointment.objects.exists())
+
     def test_confirmed_branch_booking_is_idempotent_and_price_change_rejected(self):
+        # Only North has the service, specialist and opening hours in this fixture.
+        self.bot.settings_json["branch_ids"] = [self.branches[0].pk]
+        self.bot.save(update_fields=["settings_json"])
         self.prepare_offer()
         reply = self.inbound("1")
         with patch("apps.bots.inbox_service.send_outbound_message", return_value=None):

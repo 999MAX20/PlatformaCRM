@@ -204,13 +204,21 @@ def _evaluate_auto_pipeline(*, conversation: BotConversation, message: BotMessag
         _save_auto_pipeline_decision(conversation, message, config, decision)
         _write_decision_event(conversation, decision)
         return decision
-    from apps.conversations.booking_reply import interrupt_offer
+    from apps.bots.booking_dialogue import follow_up, interpreted_search
     offer = (conversation.metadata_json or {}).get("auto_booking") or {}
     has_offer = bool(offer.get("offered_slots") and offer.get("runtime_fingerprint") == fingerprint)
-    interruption = interrupt_offer(message.text, pending=contact_pending or has_offer)
     stale = bool(contact_pending or envelope) and (
         not contact_pending or not contact_intake_enabled or offer.get("runtime_fingerprint") != fingerprint
     )
+    interruption, updated = follow_up(conversation, config, offer, fingerprint, message.text,
+                                      pending=contact_pending or has_offer, collecting=contact_pending,
+                                      single=len(texts) == 1 and not stale)
+    if updated:
+        decision = AutoPipelineDecision(status="qualified_only", reason="booking_time_changed", runtime_fingerprint=fingerprint)
+        _publish_grounded(conversation, message, decision, updated, previous_offer=offer)
+        _save_auto_pipeline_decision(conversation, message, config, decision)
+        _write_decision_event(conversation, decision)
+        return decision
     if stale or interruption:
         if contact_pending or offer.get("offered_slots"):
             _discard_contact_intake(conversation)
@@ -302,6 +310,11 @@ def _evaluate_auto_pipeline(*, conversation: BotConversation, message: BotMessag
         return decision
     decision = resolve_qualified_turn(conversation, config, qualification, ai_log, texts)
     decision.runtime_fingerprint = fingerprint
+    if updated := interpreted_search(conversation, config, decision, message.text):
+        _publish_grounded(conversation, message, decision, updated, previous_offer=offer)
+        _save_auto_pipeline_decision(conversation, message, config, decision)
+        _write_decision_event(conversation, decision)
+        return decision
     if decision.reason in {"ignored_off_topic", "ignored_abuse"}:
         return _ignore_customer_message(conversation, message, config, decision.reason, decision.qualification, ai_log)
     terminal = decision.status == "safety_handoff" or decision.fixed_reply_code or decision.reason in REPLY_ONLY_REASONS
@@ -476,15 +489,20 @@ def _send_customer_reply(conversation, text, *, fingerprint, inbound_id, code=""
 
 
 def _send_grounded_fallback(conversation, message, config, decision):
-    from apps.ai_core.inbox_runtime import assert_current_inbound
     from apps.bots.customer_fallback import grounded_fallback
-    from apps.bots.safety_state import _locked
 
     if not config.auto_send_reply or conversation_ai_block_reason(conversation):
         return False
     fallback = grounded_fallback(conversation, config, decision.qualification)
     if fallback is None:
         return False
+    return _publish_grounded(conversation, message, decision, fallback)
+
+
+def _publish_grounded(conversation, message, decision, fallback, *, previous_offer=None):
+    from apps.ai_core.inbox_runtime import assert_current_inbound
+    from apps.bots.safety_state import _locked
+
     text, slots, price, code = fallback
     try:
         with transaction.atomic():
@@ -493,7 +511,11 @@ def _send_grounded_fallback(conversation, message, config, decision):
             fingerprint = decision.runtime_fingerprint
             if conversation_ai_block_reason(current) or fingerprint != agent_runtime_fingerprint(current):
                 return True
-            if slots:
+            if previous_offer is not None:
+                if current.metadata_json.get("auto_booking") != previous_offer:
+                    return True
+                _discard_contact_intake(current)
+            elif slots:
                 from apps.branches.bot_context import remember_branch_reply
                 remember_branch_reply(current, message)
             reply = _send_customer_reply(current, text, fingerprint=fingerprint, inbound_id=message.pk, code=code)

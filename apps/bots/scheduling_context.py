@@ -21,7 +21,8 @@ RELATIVE_OFFSETS = {
 }
 DATE_RELATIVE = re.compile(rf"\b(?:{'|'.join(sorted(RELATIVE_OFFSETS, key=len, reverse=True))})\b")
 TIME_TEXT = re.compile(
-    r"\b(?:(?P<after_prefix>после|after)\s+)?(?P<hour>[01]?\d|2[0-3]):(?P<minute>[0-5]\d)\b"
+    r"(?<!\d\.)\b(?:(?P<after_prefix>после|after)\s+)?(?P<hour>[01]?\d|2[0-3])"
+    r"(?::|\.(?!0[1-9]\b|1[0-2]\b))(?P<minute>[0-5]\d)\b(?!\.\d)"
     r"(?P<after_suffix>(?:\s*[-–]\s*(?:д[ае]н|т[ае]н|н[ае]н))?\s+кейін\b)?"
 )
 

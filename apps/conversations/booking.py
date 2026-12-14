@@ -40,6 +40,10 @@ def store_offered_slots(*, conversation: BotConversation, scheduling_context: di
     slots = scheduling_context.get("next_available_slots") or []
     metadata = dict(conversation.metadata_json or {})
     booking_meta = dict(metadata.get(BOOKING_META_KEY) or {})
+    if slots:
+        # A new numbered list supersedes any previous selection, not the replay ledger.
+        for key in ("selected_slot", "status", "reason"):
+            booking_meta.pop(key, None)
     booking_meta.update(
         {
             "offered_slots": slots[:8],
@@ -222,6 +226,8 @@ def format_booking_offer(conversation, slots, *, information_only=False):
         title = {"ru": "Свободное время. Запись оформит администратор.",
                  "kk": "Бос уақыт. Қабылдауға әкімші жазады.",
                  "en": "Available times. A staff member can book your visit."}[language]
+    common = len(slots) > 1 and len({(slot.get("service_id"), slot.get("branch_id"), slot.get("price_from"))
+                                    for slot in slots}) == 1
     lines = [title]
     for index, slot in enumerate(slots, 1):
         local = datetime.fromisoformat(slot["start_at"]).astimezone(zone)
@@ -230,6 +236,10 @@ def format_booking_offer(conversation, slots, *, information_only=False):
         if slot.get("price_from") not in (None, ""):
             price = minimum_price_label(slot["price_from"], conversation.business.currency, language)
             terms = f" · {price}"
+        if common:
+            if index == 1 and (location or terms):
+                lines.append((location + terms).lstrip(" ·"))
+            location = terms = ""
         prefix = "•" if information_only else f"{index}."
         lines.append(f"{prefix} {slot['service_name']} · {slot['resource_name']} · {local:%d.%m.%Y %H:%M}{location}{terms}")
     return "\n".join(lines)
@@ -239,8 +249,13 @@ def append_booking_offer(conversation, context, text, *, max_chars, enabled):
     slots = context.get("next_available_slots", [])[:3] if enabled else []
     while slots:
         offer = format_booking_offer(conversation, slots)
+        if text.endswith("?"):
+            # The model has already asked the customer to choose once.
+            details = offer.partition("\n")[2]
+            if len(text) + 2 + len(details) <= max_chars:
+                return f"{text}\n\n{details}", slots
         if len(offer) <= max_chars:
-            body = text[:max(0, max_chars - len(offer) - 2)].rstrip()
+            body = text if len(text) + 2 + len(offer) <= max_chars else ""
             return f"{body}\n\n{offer}".strip(), slots
         slots = slots[:-1]
     return text[:max_chars].rstrip(), []
@@ -259,8 +274,7 @@ def _commit_selected_slot(*, conversation, message, slot, collecting=False):
     fingerprint = meta.get("runtime_fingerprint")
     if not fingerprint or slot not in (meta.get("offered_slots") or []):
         return BookingResult(status="requires_staff", reason="Review current booking options before creating an appointment.")
-    if collecting and (not meta.get("offered_at") or
-            datetime.fromisoformat(meta["offered_at"]) + timedelta(hours=1) <= timezone.now()):
+    if not meta.get("offered_at") or datetime.fromisoformat(meta["offered_at"]) + timedelta(hours=1) <= timezone.now():
         _save_booking_meta(conversation, status="intake_expired")
         return BookingResult(status="requires_staff", reason="The booking offer expired. Select a new slot.")
     if not conversation.messages.filter(pk=meta.get("offer_message_id"), direction="outbound", status=BotMessage.Statuses.SENT).exists():
@@ -296,7 +310,7 @@ def _commit_selected_slot(*, conversation, message, slot, collecting=False):
                     data = parse_intake(conversation, message.text) if collecting else None
                     if data is None:
                         _save_booking_meta(conversation, status="needs_intake", slot=slot)
-                        prompt = send_outbound_message(conversation, intake_prompt(conversation), user=None,
+                        prompt = send_outbound_message(conversation, intake_prompt(conversation, slot=slot), user=None,
                             sender_type=BotMessage.SenderTypes.SYSTEM,
                             idempotency_key=f"booking-intake:{message.pk}", runtime_fingerprint=fingerprint)
                         return BookingResult(status="needs_intake", confirmation_message=prompt)
@@ -344,9 +358,10 @@ def _select_offered_slot(*, conversation: BotConversation, text: str) -> dict[st
     own = (conversation.bot.settings_json or {}).get("auto_crm_pipeline") or {}
     if own.get("creation_policy") == "automatic" or own.get("mode") == "customer_actions":
         # A number in a price/date/question/negation is not consent to book.
-        match = re.fullmatch(r"(?:вариант|выбираю|запишите|option|choose|book|нұсқа)?\s*([1-8])(?:\s*(?:вариант|нұсқа))?(?:\s*(?:подходит|пожалуйста|please))?[.!]?", normalized)
-        if match and int(match.group(1)) <= len(slots):
-            return slots[int(match.group(1)) - 1]
+        from apps.conversations.booking_reply import explicit_option
+        number = explicit_option(normalized)
+        if number and number <= len(slots):
+            return slots[number - 1]
         return None
     index_match = re.search(r"\b(?:вариант\s*)?([1-8])\b", normalized)
     if index_match:

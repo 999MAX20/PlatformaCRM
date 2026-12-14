@@ -111,10 +111,15 @@ def _evaluate(conversation, user, config, state, booking_token):
         if consent:
             return {**_handoff(conversation, config, "safety_handoff", consent), "source_reason": code}
 
-    from apps.conversations.booking_reply import interrupt_offer
+    from apps.bots.booking_dialogue import follow_up, interpreted_search
     offer = read_preview_offer(conversation, user, booking_token) if booking_token else None
-    interruption = interrupt_offer(latest, pending=bool(offer))
-    if interruption and (not booking_token or offer and offer.get("configuration") == agent_runtime_fingerprint(conversation)):
+    collecting = bool(offer and offer.get("selected_slot"))
+    fingerprint = agent_runtime_fingerprint(conversation) if offer else ""
+    interruption, updated = follow_up(conversation, config, offer, fingerprint, latest,
+                                      pending=bool(offer), collecting=collecting)
+    if updated:
+        return _grounded_result(conversation, user, config, updated, "not_called")
+    if interruption and (not booking_token or offer and offer.get("configuration") == fingerprint):
         reason = "booking_declined" if interruption == "declined" else "booking_changed"
         return {"decision": "intake_cancelled", "outcome": "booking_selection", "reason": reason,
                 "reply": safety_text(conversation, reason), "automatic_reply_enabled": config.auto_send_reply}
@@ -125,7 +130,6 @@ def _evaluate(conversation, user, config, state, booking_token):
     is_whatsapp = conversation.channel == BotConversation.Channels.WHATSAPP
     # The signed booking token can represent new-booking intake. An existing
     # visit requires a verified Inbox identity, which this test customer has not supplied.
-    collecting = bool(offer and offer.get("selected_slot"))
     if resource_is_enabled(conversation.business, Resources.APPOINTMENTS) and (
         appointment_request_kind(latest, allow_short=is_whatsapp and not collecting)
         or (is_whatsapp and is_change_confirmation(latest))
@@ -152,6 +156,9 @@ def _evaluate(conversation, user, config, state, booking_token):
         return _failure(conversation, config, decision, stage="qualification")
 
     decision = resolve_qualified_turn(conversation, config, qualification, log, [latest])
+    if updated := interpreted_search(conversation, config, decision, latest):
+        return {**_model_details(log), **_grounded_result(conversation, user, config, updated,
+                _model_details(log).get("provider_state", "not_called"))}
     if decision.reason in {"ignored_off_topic", "ignored_abuse"}:
         return {**_model_details(log), "outcome": "ignored", "decision": decision.status, "reason": decision.reason}
     if decision.status == "safety_handoff":
@@ -240,6 +247,10 @@ def _recover_grounded(conversation, user, config, *, qualification=None, provide
     fallback = grounded_fallback(conversation, config, qualification)
     if fallback is None:
         return None
+    return _grounded_result(conversation, user, config, fallback, provider_state)
+
+
+def _grounded_result(conversation, user, config, fallback, provider_state):
     reply, slots, price, code = fallback
     offer = create_preview_offer(conversation, user, config, slots, reply) if slots and user else None
     return {"reply": reply, "outcome": "booking_offer" if offer else "missing_data" if code in OFFER_CODES else "reply",

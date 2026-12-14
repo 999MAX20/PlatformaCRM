@@ -23,6 +23,27 @@ _NOT_NAME = re.compile(
 )
 _NAME_PART = re.compile(r"[^\W\d_]+(?:[-'’][^\W\d_]+)*")
 
+# Only explicit, single-option assent can authorize an action. A model suggestion
+# can help narrow a search but is never used as the customer's signature.
+_ORDINALS = ("первый", "второй", "третий", "четвертый", "пятый", "шестой", "седьмой", "восьмой")
+_SELECTION = re.compile(
+    r"(?:(?:отлично|хорошо|супер|спасибо|да|ок|окей|ладно|тогда)[,!]?\s+){0,2}"
+    # "Запишите на 3" may describe a time or date. Require a marked option in that form.
+    r"(?:(?:мне\s+)?(?:нужен|подходит|устраивает|выбираю|беру|давайте|запишите(?: меня)?(?: на(?! (?:тогда )?\d[.!]?$))?|"
+    r"i choose|choose|book)\s+(?:тогда\s+)?)?"
+    r"(?:(?:вариант|option|нұсқа)\s*)?(?:№\s*)?"
+    r"(?P<choice>[1-8](?:-?й)?|" + "|".join(_ORDINALS) + r")"
+    r"(?:\s*(?:вариант|нұсқа))?(?:,?\s+(?:подходит|пожалуйста|please))?[.!]?"
+)
+
+
+def explicit_option(text):
+    match = _SELECTION.fullmatch(" ".join(text.casefold().replace("ё", "е").split()))
+    if match:
+        choice = match["choice"]
+        return int(choice[0]) if choice[0].isdigit() else _ORDINALS.index(choice) + 1
+    return None
+
 
 def booking_interruption(text):
     value = " ".join(_normalized(text).split())
@@ -59,6 +80,8 @@ def interrupt_offer(text, *, pending):
         # identity, authorisation and confirmation flow.
         return ""
     if pending:
+        if explicit_option(text):
+            return ""
         return booking_interruption(text)
     if re.search(r"\b(?:не хочу запис\w*|не записыва\w*|не записать|отказываюсь от записи|"
                  r"don['’]?t (?:want to )?book|жазылғым келмейді)\b", _normalized(text)):

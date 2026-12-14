@@ -98,10 +98,28 @@ def requested_fields(conversation):
     return fields
 
 
-def intake_prompt(conversation):
+def intake_prompt(conversation, *, slot=None):
+    from datetime import datetime
     from apps.bots.customer_language import customer_reply_language
-    header, *labels = COPY[customer_reply_language(conversation)]
-    return "\n".join((header, *(labels[FIELDS.index(field)] for field in requested_fields(conversation))))
+    from apps.scheduling.availability import business_zone
+
+    language = customer_reply_language(conversation)
+    header, *labels = COPY[language]
+    fields = requested_fields(conversation)
+    if fields == ("full_name",):
+        header = {"ru": "Как Вас записать? Напишите, пожалуйста, в формате «Фамилия Имя».",
+                  "kk": "Жазылу үшін тегіңіз бен атыңызды жазып жібересіз бе?",
+                  "en": "Could you share your last and first name for the booking?"}[language]
+    if slot:
+        local = datetime.fromisoformat(slot["start_at"]).astimezone(business_zone(conversation.business))
+        name = slot.get("resource_name")
+        when = f"{local:%d.%m.%Y %H:%M}" + (f" · {name}" if name else "")
+        selected = {"ru": f"Вы выбрали {when}.", "kk": f"Сіз {when} уақытын таңдадыңыз.",
+                    "en": f"You chose {when}."}[language]
+        header = f"{selected}\n{header}"
+    if fields == ("full_name",):
+        return header
+    return "\n".join((header, *(labels[FIELDS.index(field)] for field in fields)))
 
 
 def assert_intake_allowed(conversation, *, actor, slot):

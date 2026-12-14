@@ -24,7 +24,11 @@ def get_agent_profile(conversation):
 
 def suggest_bot_reply(*, conversation, user=None, auto_mode=False, qualification=None, message_context=None):
     from dataclasses import replace
-    from apps.bots.customer_facts import FACT_SELECTION, format_tenge_mentions, needs_public_evidence, render_booking_reply, render_public_reply
+    from apps.bots.customer_facts import (
+        FACT_SELECTION, booking_step, format_tenge_mentions, may_offer_after_price, needs_public_evidence,
+        priced_service, render_booking_reply, render_public_reply,
+    )
+    from apps.bots.customer_wording import question_contract, reuse_question
     from apps.bots.customer_intent import preceding_customer_text
 
     agent_profile = get_agent_profile(conversation)
@@ -99,7 +103,25 @@ def suggest_bot_reply(*, conversation, user=None, auto_mode=False, qualification
         user_input += f" Scheduling context: {scheduling_context}"
     if sales_playbook:
         user_input += f" Sales playbook: {sales_playbook}"
-    result, log = customer_generation(
+    contract = SOCIAL_INSTRUCTION if social else FACT_SELECTION if public_facts else None
+    price_invitation = False
+    step = ""
+    if public_facts or (auto_mode and scheduling_context.get("booking_intent")):
+        from apps.conversations.auto_pipeline import resolve_auto_pipeline_config
+
+        channel = conversation.bot.channels.filter(channel=conversation.channel).first()
+        config = resolve_auto_pipeline_config(conversation=conversation, channel=channel)
+        if public_facts:
+            if (priced_service(question, scheduling_context, previous_text=preceding_customer_text(message_context))
+                    and may_offer_after_price(conversation, config)):
+                price_invitation = True
+                step = "invitation"
+                contract = question_contract("invitation", language)
+        else:
+            step = booking_step(scheduling_context, config.create_appointment)
+            if step != "no_slots":
+                contract = question_contract(step, language)
+    result, log = (reuse_question(conversation, step, language, scheduling_context) if auto_mode else None) or customer_generation(
         run_ai_request, conversation=conversation,
         business=conversation.business,
         user=user,
@@ -111,6 +133,7 @@ def suggest_bot_reply(*, conversation, user=None, auto_mode=False, qualification
             "conversation_id": conversation.id,
             "is_preview": conversation.pk is None,
             "public_fact_selection": public_facts,
+            **({"price_invitation": True} if price_invitation else {}),
             "channel": conversation.channel,
             "messages": message_context,
             "conversation_memory": memory,
@@ -129,14 +152,9 @@ def suggest_bot_reply(*, conversation, user=None, auto_mode=False, qualification
         model_tier=model_tier,
         temperature=temperature,
         response_language=language,
-        response_contract=SOCIAL_INSTRUCTION if social else FACT_SELECTION if public_facts else None,
+        response_contract=contract,
         reserve_preview_call=getattr(conversation, "_reserve_preview_call", None),
     )
-    if public_facts or (auto_mode and scheduling_context.get("booking_intent")):
-        from apps.conversations.auto_pipeline import resolve_auto_pipeline_config
-
-        channel = conversation.bot.channels.filter(channel=conversation.channel).first()
-        config = resolve_auto_pipeline_config(conversation=conversation, channel=channel)
     facts = []
     if social:
         result = replace(result, output_text=social_reply(result.output_text, question, language, message_context))
