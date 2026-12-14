@@ -71,7 +71,7 @@ main[data-workspace-content]:has(.fin-shell) {
 .fin-nav-retry button { min-height: 44px; }
 .fin-nav-group { padding: 4px 0 10px; }
 .fin-nav-group + .fin-nav-group { border-top: 1px solid var(--fin-rule); padding-top: 8px; }
-.fin-nav-group :is(button, a) {
+.fin-nav-group :is(button, a, summary) {
   display: flex;
   align-items: center;
   width: 100%;
@@ -81,10 +81,15 @@ main[data-workspace-content]:has(.fin-shell) {
   text-align: left;
   border-radius: 9px;
 }
+.fin-locked summary { cursor: pointer; list-style: none; color: var(--fin-sub); }
+.fin-locked summary::-webkit-details-marker { display: none; }
+.fin-locked summary svg:last-child { margin-left: auto; }
+.fin-locked p { padding: 4px 10px 8px; font-weight: 400; line-height: 1.5; }
+.fin-locked a { color: var(--fin-brand); text-decoration: underline; }
 .fin-nav-group button { justify-content: space-between; color: var(--fin-sub); font-weight: 700; }
 .fin-nav-group button[aria-expanded="true"] svg { transform: rotate(180deg); }
 .fin-nav-group svg { color: var(--fin-sub); }
-.fin-nav-group :is(a, button):hover { background: var(--fin-soft); }
+.fin-nav-group :is(a, button, summary):hover { background: var(--fin-soft); }
 .fin-nav-group a[aria-current] { background: var(--fin-tint); color: var(--fin-brand); font-weight: 750; }
 .fin-nav-group a[aria-current] svg { color: inherit; }
 .fin-bottom, .fin-heading .fin-tablet-menu { display: none; }
@@ -274,7 +279,7 @@ main[data-workspace-content]:has(.fin-shell) {
     overflow-wrap: anywhere;
   }
   .fin-bottom [aria-current] { color: var(--fin-brand); font-weight: 800; }
-  .fin-nav-group :is(a, button) { min-height: 44px; font-size: 14px; }
+  .fin-nav-group :is(a, button, summary) { min-height: 44px; font-size: 14px; }
 }
 @media (max-width: 880px) {
   .fin-split { grid-template-columns: minmax(0, 1fr); }

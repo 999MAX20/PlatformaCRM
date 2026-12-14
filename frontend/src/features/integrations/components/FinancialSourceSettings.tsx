@@ -22,7 +22,11 @@ export function FinancialSourceSettings({ business }: { business: Business }) {
   });
   const save = useMutation({
     mutationFn: () => businessesApi.update({ id: business.id, payload: { financial_source_mode: mode, financial_connector: mode === "external" && connectorId ? Number(connectorId) : null } }),
-    onSuccess: () => { void cache.invalidateQueries({ queryKey: ["businesses"] }); },
+    onSuccess: async () => {
+      await cache.invalidateQueries({ queryKey: ["businesses"] });
+      await cache.invalidateQueries({ predicate: ({ queryKey }) =>
+        /^(finance|financial|analytics|cashflow|payroll|kpi)/.test(String(queryKey[0])) && queryKey.includes(business.id) });
+    },
   });
   const currentConnector = mode === "external" ? connectorId : "";
   const dirty = mode !== business.financial_source_mode || currentConnector !== (business.financial_connector ? String(business.financial_connector) : "");
@@ -30,8 +34,10 @@ export function FinancialSourceSettings({ business }: { business: Business }) {
   if (connectorId && !options.some(option => option.value === connectorId)) options.push({ value: connectorId, label: t("settings.workflow.savedConnector", { id: connectorId }) });
   const errors = getApiFieldErrors(save.error);
   return <Card id="financial-source" padding="md">
-    <form onSubmit={event => { event.preventDefault(); save.mutate(); }} className="space-y-4">
+    <form onSubmit={event => { event.preventDefault(); if (dirty && !save.isPending && mode && (mode === "manual" || connectors.isSuccess)) save.mutate(); }} className="space-y-4">
       <h2 className="text-base font-bold">{t("aiHistory.sourceSetting")}</h2>
+      <p className="text-sm text-platforma-subtle">{t("fin.sourceHint")}</p>
+      {mode === "manual" && business.financial_connector != null && <p role="status">{t("fin.connectorReset")}</p>}
       <fieldset disabled={save.isPending} className="grid gap-4 sm:grid-cols-2">
         <Select label={t("aiHistory.sourceSetting")} value={mode} error={errors.financial_source_mode?.join(" ")}
           options={[{ value: "manual", label: t("aiHistory.manual") }, { value: "external", label: t("aiHistory.external") }]}

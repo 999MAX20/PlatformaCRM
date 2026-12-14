@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeftRight, BookOpen, BriefcaseBusiness, Cable, Calculator, CalendarDays, CalendarRange,
   ChartColumn, ChartNoAxesCombined, ChartPie, CheckCheck, ChevronDown, CreditCard, FileCheck2,
-  Files, HandCoins, Landmark, LayoutDashboard, ListChecks, Menu, Package, Percent, ReceiptText,
+  Files, HandCoins, Landmark, LayoutDashboard, ListChecks, LockKeyhole, Menu, Package, Percent, ReceiptText,
   Scale, Settings2, ShoppingBag, UserRound, Users, Vault, type LucideIcon,
 } from "lucide-react";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -23,7 +23,7 @@ import { useAuth } from "../../auth/AuthProvider";
 import { financeRoutes, presetDates, type Scope } from "./financeModel";
 import "./workspace.css";
 
-type Destination = { to: string; title: string; icon: LucideIcon; quick?: string; active?: boolean };
+type Destination = { to: string; title: string; icon: LucideIcon; quick?: string; reason?: string; active?: boolean };
 type Section = { title: string; items: Destination[] };
 
 export function useFinanceAccess(business: Business) {
@@ -40,8 +40,13 @@ export function useFinanceAccess(business: Business) {
   const reports = allowed("periods");
   const manage = getPermissionScope(user, business.id, "payments", "manage") === "business";
   const payroll = capabilities.data?.payroll_visibility;
+  const director = settings && business.business_type === "dentistry" && String(business.owner) === String(user?.id);
+  const directory = director && business.currency === "KZT" && capabilities.isSuccess;
+  const restriction = capabilities.isError ? "fin.loadMenuError" : capabilities.isPending ? "fin.checking"
+    : business.currency !== "KZT" || !business.cash_shifts_enabled ? "fin.eventsRequired"
+    : business.financial_source_mode === "external" ? "fin.manualRequired" : "fin.accessRequired";
   return {
-    businessId: business.id, userId: user?.id, timezone: business.timezone, reports, settings, manage, pilot,
+    director, directory, restriction, businessId: business.id, userId: user?.id, timezone: business.timezone, reports, settings, manage, pilot,
     // During the first successful retry React Query switches from error back to pending.
     menuFailed: settings && (capabilities.isError || (capabilities.isPending && capabilities.errorUpdateCount > 0)),
     menuBusy: capabilities.isFetching, reloadMenu: () => capabilities.refetch({ cancelRefetch: false }),
@@ -49,7 +54,7 @@ export function useFinanceAccess(business: Business) {
     materials: reports && allowed("materials"), kpi: allowed("kpi"), taxes: allowed("tax_rules"),
     sources: allowed("sources") && getPermissionScope(user, business.id, "integrations") === "business",
     payroll: settings && manage && Boolean(payroll?.can_open && payroll.visible),
-    cash: pilot.cash && (allowed("cash_shifts") || !settings),
+    cash: (director && allowed("cash_shifts")) || (pilot.cash && (allowed("cash_shifts") || !settings)),
     analytics: hasPermission(user, business.id, "analytics"),
     personal: business.business_type === "dentistry" && Boolean(user?.id),
   };
@@ -63,6 +68,10 @@ function financeSections(page: FinanceView, scope: Scope, access: FinanceAccess,
   const branch = scope.branch && scope.branch !== "unassigned" ? `?branch=${scope.branch}` : "";
   const sections: Section[] = [];
   const { reports, payments, settings, manage } = access;
+  function entry(enabled: boolean, item: Destination, reason = access.restriction): Destination | false {
+    if (enabled) return item;
+    return access.director ? { ...item, quick: undefined, reason } : false;
+  }
   function add(title: string, entries: (Destination | false)[]) {
     const items = entries.filter((item): item is Destination => Boolean(item)).map(item => {
       const address = new URL(item.to, window.location.origin);
@@ -72,44 +81,44 @@ function financeSections(page: FinanceView, scope: Scope, access: FinanceAccess,
     if (items.length) sections.push({ title, items });
   }
   add("fin.daily", [
-    reports && { to: range?.overview ?? `/app/finance${branch}`, title: "fin.overview", icon: LayoutDashboard, quick: "fin.overview" },
-    reports && access.pilot.reports && { to: range?.today ?? route.today, title: "calendar.today", icon: CalendarDays, quick: "calendar.today" },
-    reports && { to: range?.cashflow ?? (scope.branch ? `/app/finance/cashflow?branch=${scope.branch}` : "/app/finance/cashflow"),
-      title: "fin.flow", icon: ArrowLeftRight, quick: "fin.money" },
-    access.cash && { to: route.shifts, title: "cashShifts.title", icon: Vault, quick: "financePilot.cash" },
-    reports && { to: route.debts, title: "financePilot.balances", icon: HandCoins },
-    payments && { to: "/app/payments", title: "fin.payments", icon: CreditCard },
+    entry(reports, { to: range?.overview ?? `/app/finance${branch}`, title: "fin.overview", icon: LayoutDashboard, quick: "fin.overview" }),
+    entry(reports && access.pilot.reports, { to: range?.today ?? route.today, title: "calendar.today", icon: CalendarDays, quick: "calendar.today" }),
+    entry(reports, { to: range?.cashflow ?? (scope.branch ? `/app/finance/cashflow?branch=${scope.branch}` : "/app/finance/cashflow"),
+      title: "fin.flow", icon: ArrowLeftRight, quick: "fin.money" }),
+    entry(access.cash, { to: route.shifts, title: "cashShifts.title", icon: Vault, quick: "financePilot.cash" }),
+    entry(reports, { to: route.debts, title: "financePilot.balances", icon: HandCoins }),
+    entry(payments, { to: "/app/payments", title: "fin.payments", icon: CreditCard }),
   ]);
   add("fin.books", [
-    reports && payments && { to: "/app/finance/accounts", title: "financeAccounts.title", icon: Landmark },
-    reports && payments && { to: "/app/finance/expenses/drafts", title: "fin.expenses", icon: ReceiptText },
-    reports && payments && { to: "/app/finance/transfers/drafts", title: "fin.transfers", icon: ArrowLeftRight },
-    reports && { to: route.journal, title: "fin.journal", icon: BookOpen },
-    reports && { to: route.reconcile, title: "financeReconciliation.title", icon: CheckCheck },
-    reports && { to: "/app/finance/periods", title: "financePeriods.title", icon: CalendarRange },
+    entry((reports || access.directory) && payments, { to: "/app/finance/accounts", title: "financeAccounts.title", icon: Landmark }),
+    entry((reports || access.directory) && payments, { to: "/app/finance/expenses/drafts", title: "fin.expenses", icon: ReceiptText }),
+    entry((reports || access.directory) && payments, { to: "/app/finance/transfers/drafts", title: "fin.transfers", icon: ArrowLeftRight }),
+    entry(reports, { to: route.journal, title: "fin.journal", icon: BookOpen }),
+    entry(reports, { to: route.reconcile, title: "financeReconciliation.title", icon: CheckCheck }),
+    entry(reports, { to: "/app/finance/periods", title: "financePeriods.title", icon: CalendarRange }),
   ]);
   add("fin.planning", [
-    settings && { to: "/app/finance/reports", title: "fin.reports", icon: Files },
-    reports && { to: route.profit, title: "fin.profit", icon: ChartNoAxesCombined },
-    access.materials && { to: route.costs, title: "fin.costs", icon: Package },
-    reports && payments && { to: "/app/finance/budgets", title: "budget.title", icon: ChartColumn },
-    reports && payments && { to: "/app/finance/payables", title: "fin.supply", icon: ShoppingBag },
-    access.analytics && { to: "/app/analytics?tab=finance", title: "fin.analytics", icon: ChartPie },
+    entry(settings, { to: "/app/finance/reports", title: "fin.reports", icon: Files }),
+    entry(reports, { to: route.profit, title: "fin.profit", icon: ChartNoAxesCombined }),
+    entry(access.materials, { to: route.costs, title: "fin.costs", icon: Package }),
+    entry((reports || access.directory) && payments, { to: "/app/finance/budgets", title: "budget.title", icon: ChartColumn }),
+    entry((reports || access.directory) && payments, { to: "/app/finance/payables", title: "fin.supply", icon: ShoppingBag }),
+    entry(access.analytics, { to: "/app/analytics?tab=finance", title: "fin.analytics", icon: ChartPie }),
   ]);
   add("fin.team", [
-    access.kpi && { to: "/app/kpi/team", title: "teamKpi.title", icon: Users },
-    access.personal && { to: "/app/kpi/me", title: "personalKpi.title", icon: UserRound },
-    access.kpi && { to: "/app/finance/kpi-preview", title: "fin.simulator", icon: Calculator },
-    access.kpi && { to: "/app/kpi/rules", title: "fin.rules", icon: ListChecks },
-    access.kpi && { to: "/app/kpi/accruals", title: "fin.accruals", icon: ChartColumn },
-    access.payroll && { to: "/app/finance/payroll/terms", title: "payrollFixedTerms.title", icon: BriefcaseBusiness },
+    entry(access.kpi, { to: "/app/kpi/team", title: "teamKpi.title", icon: Users }),
+    entry(access.personal && (!access.director || reports), { to: "/app/kpi/me", title: "personalKpi.title", icon: UserRound }),
+    entry(access.kpi, { to: "/app/finance/kpi-preview", title: "fin.simulator", icon: Calculator }),
+    entry(access.kpi, { to: "/app/kpi/rules", title: "fin.rules", icon: ListChecks }),
+    entry(access.kpi, { to: "/app/kpi/accruals", title: "fin.accruals", icon: ChartColumn }),
+    entry(access.payroll, { to: "/app/finance/payroll/terms", title: "payrollFixedTerms.title", icon: BriefcaseBusiness }, "fin.payrollRequired"),
   ]);
   add("fin.settings", [
-    access.sources && { to: route.sources, title: "fin.sources", icon: Cable },
-    settings && payments && { to: "/app/finance/settings/tariffs", title: "bankTariff.title", icon: Percent },
-    access.taxes && { to: "/app/finance/settings/taxes", title: "taxRules.title", icon: Scale },
-    reports && manage && { to: "/app/finance/migration", title: "fin.migration", icon: FileCheck2 },
-    settings && { to: "/app/settings#finance-capabilities", title: "fin.capabilities", icon: Settings2 },
+    entry(access.sources, { to: route.sources, title: "fin.sources", icon: Cable }, "fin.accessRequired"),
+    entry(settings && payments, { to: "/app/finance/settings/tariffs", title: "bankTariff.title", icon: Percent }),
+    entry(access.taxes, { to: "/app/finance/settings/taxes", title: "taxRules.title", icon: Scale }),
+    entry(reports && manage, { to: "/app/finance/migration", title: "fin.migration", icon: FileCheck2 }),
+    entry(settings, { to: "/app/settings#finance-capabilities", title: "fin.capabilities", icon: Settings2 }),
   ]);
   return sections;
 }
@@ -147,7 +156,13 @@ function FinanceNavigation({ sections, access, onNavigate }: {
           current.includes(title) ? current.filter(key => key !== title) : [...current, title])}>
           {t(title)}<ChevronDown size={15} aria-hidden />
         </button>
-        {open && items.map(({ to, title: name, icon: Icon, active }) =>
+        {open && items.map(({ to, title: name, icon: Icon, active, reason }) => reason ?
+          <details className="fin-locked" key={name}>
+            <summary className="platforma-focus-ring"><Icon size={17} aria-hidden />{t(name)}<LockKeyhole size={14} aria-label={t("fin.showReason")} /></summary>
+            <p>{t(reason)}</p>
+            {(reason === "fin.manualRequired" || reason === "fin.payrollRequired") &&
+              <Link to="/app/settings#finance-capabilities" onClick={onNavigate}>{t("fin.capabilities")}</Link>}
+          </details> :
           <Link key={name} to={to} aria-current={active ? "page" : undefined} onClick={onNavigate}>
             <Icon size={17} aria-hidden />{t(name)}
           </Link>)}

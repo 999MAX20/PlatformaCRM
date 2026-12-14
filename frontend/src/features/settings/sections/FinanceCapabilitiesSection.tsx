@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { financePreferencesApi, payrollVisibilityKey, type PayrollVisibility } from "../../../api/financePreferences";
 import FinanceLayout from "../../analytics/finance/FinanceWorkspace";
 import { FinanceScreen, Records, Segments } from "../../analytics/finance/FinancePanels";
+import { FinancialSourceSettings } from "../../integrations/components/FinancialSourceSettings";
 import { SettingsNavigation } from "../components/SettingsNavigation";
 import { Button } from "../../../components/ui/Button";
 import { Dialog } from "../../../components/ui/Overlay";
@@ -60,6 +61,9 @@ export function FinanceCapabilitiesSection({ model }: { model: SettingsModel }) 
             { value: "available", label: t("financeCapabilities.available") }]} />
         <Button variant="secondary" aria-haspopup="dialog" onClick={() => setNavigation(true)}>{t("settings.navigationTitle")}</Button>
       </>}>
+      {business && data?.capabilities.some(item => item.key === "profile" && item.can_open) &&
+        data.capabilities.some(item => item.key === "sources" && item.can_open) &&
+        <FinancialSourceSettings key={business.id} business={business} />}
       {report.isPending && activeSettingsSection === id && <LoadingState />}
       {report.error && <ErrorState error={report.error} onReadRetry={() => report.refetch()} retrying={report.isFetching} />}
       {data && <>
