@@ -157,8 +157,11 @@ def _evaluate(conversation, user, config, state, booking_token):
     if decision.status == "safety_handoff":
         return _handoff(conversation, config, decision.status, decision.reason, log=log)
     if decision.fixed_reply_code:
-        if decision.reason == "clarify_request" and qualification.request_kind in {"business", "uncertain"}:
-            recovered = _recover_grounded(conversation, user, config, qualification=qualification)
+        if (decision.reason == "clarify_request" and qualification.request_kind in {"business", "uncertain"}
+                or decision.reason == "booking_staff_offer" and not config.create_appointment
+                and conversation.bot.settings_json.get("view_availability")):
+            recovered = _recover_grounded(conversation, user, config, qualification=decision.qualification,
+                                          provider_state=_model_details(log).get("provider_state", "not_called"))
             if recovered:
                 return recovered
         return _fixed_reply(conversation, config, decision.fixed_reply_code, reason=decision.reason, log=log)
@@ -239,10 +242,10 @@ def _recover_grounded(conversation, user, config, *, qualification=None, provide
         return None
     reply, slots, price, code = fallback
     offer = create_preview_offer(conversation, user, config, slots, reply) if slots and user else None
-    return {"reply": reply, "outcome": "booking_offer" if offer else "missing_data" if code else "reply",
+    return {"reply": reply, "outcome": "booking_offer" if offer else "missing_data" if code in OFFER_CODES else "reply",
             "decision": "qualified_only", "reason": code or "grounded_fallback", "booking_offer": offer,
             "automatic_reply_enabled": True, "price_source": price, "provider_state": provider_state,
-            "_handoff_offer": code}
+            "_handoff_offer": code if code in OFFER_CODES else None}
 
 
 def _fixed_reply(conversation, config, code, *, reason, language=None, log=None):

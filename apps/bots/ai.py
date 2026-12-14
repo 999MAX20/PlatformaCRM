@@ -4,6 +4,7 @@ from apps.bots.models import BotMessage
 from apps.bots.sales_playbooks import build_sales_playbook_context
 from apps.bots.scheduling_context import build_bot_scheduling_context
 from apps.bots.ai_settings import validate_ai_settings
+from apps.bots.customer_generation import customer_generation
 from apps.bots.customer_language import customer_reply_language
 from rest_framework.exceptions import PermissionDenied
 
@@ -32,10 +33,14 @@ def suggest_bot_reply(*, conversation, user=None, auto_mode=False, qualification
         from apps.ai_core.conversation_memory import inbox_memory
         memory = inbox_memory(conversation=conversation)
         message_context = memory["messages"]
-    scheduling_context = build_bot_scheduling_context(conversation, qualification=qualification, message_context=message_context, booking_only=True)
+    from apps.bots.customer_social import SOCIAL_INSTRUCTION, social_reply
+    social = auto_mode and getattr(qualification, "request_kind", "") == "social"
+    scheduling_context = {} if social else build_bot_scheduling_context(
+        conversation, qualification=qualification, message_context=message_context, booking_only=True,
+    )
     sales_playbook = build_sales_playbook_context(conversation.business) if auto_mode and scheduling_context.get("booking_intent") else {}
     bot_settings = validate_ai_settings(conversation.bot.settings_json)
-    if not scheduling_context.get("booking_intent") and not bot_settings.get("use_management_data", True):
+    if not social and not scheduling_context.get("booking_intent") and not bot_settings.get("use_management_data", True):
         scheduling_context = {key: scheduling_context[key] for key in ("currency", "timezone", "local_date")}
     model = bot_settings.get("model") if isinstance(bot_settings.get("model"), str) else None
     model_tier = bot_settings.get("model_tier") if isinstance(bot_settings.get("model_tier"), str) else None
@@ -88,11 +93,14 @@ def suggest_bot_reply(*, conversation, user=None, auto_mode=False, qualification
     # Linking a staff CRM card is not customer authentication. Only the current
     # customer dialogue and public business materials belong in this prompt.
     crm_context = {}
+    if social:
+        user_input = f"Reply to this check-in from the customer: {question}"
     if scheduling_context:
         user_input += f" Scheduling context: {scheduling_context}"
     if sales_playbook:
         user_input += f" Sales playbook: {sales_playbook}"
-    result, log = run_ai_request(
+    result, log = customer_generation(
+        run_ai_request, conversation=conversation,
         business=conversation.business,
         user=user,
         source=AIRequestLog.Sources.BOT,
@@ -121,7 +129,7 @@ def suggest_bot_reply(*, conversation, user=None, auto_mode=False, qualification
         model_tier=model_tier,
         temperature=temperature,
         response_language=language,
-        response_contract=FACT_SELECTION if public_facts else None,
+        response_contract=SOCIAL_INSTRUCTION if social else FACT_SELECTION if public_facts else None,
         reserve_preview_call=getattr(conversation, "_reserve_preview_call", None),
     )
     if public_facts or (auto_mode and scheduling_context.get("booking_intent")):
@@ -130,7 +138,9 @@ def suggest_bot_reply(*, conversation, user=None, auto_mode=False, qualification
         channel = conversation.bot.channels.filter(channel=conversation.channel).first()
         config = resolve_auto_pipeline_config(conversation=conversation, channel=channel)
     facts = []
-    if public_facts:
+    if social:
+        result = replace(result, output_text=social_reply(result.output_text, question, language, message_context))
+    elif public_facts:
         result = render_public_reply(result, conversation, question=question, previous_text=preceding_customer_text(message_context),
                                      context=scheduling_context,
                                      knowledge=log.input_json.get("context", []), language=language,

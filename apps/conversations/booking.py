@@ -212,12 +212,16 @@ def create_appointment_from_conversation(*, conversation: BotConversation, servi
     return appointment
 
 
-def format_booking_offer(conversation, slots):
+def format_booking_offer(conversation, slots, *, information_only=False):
     """Only these server-rendered, unambiguous options can authorize a booking."""
     zone = business_zone(conversation.business)
     from apps.bots.customer_language import customer_reply_language
     language = customer_reply_language(conversation)
     title = {"ru": "Для записи выберите номер варианта:", "kk": "Жазылу үшін нұсқа нөмірін таңдаңыз:", "en": "To book, choose an option number:"}.get(language, "To book, choose an option number:")
+    if information_only:
+        title = {"ru": "Свободное время. Запись оформит администратор.",
+                 "kk": "Бос уақыт. Қабылдауға әкімші жазады.",
+                 "en": "Available times. A staff member can book your visit."}[language]
     lines = [title]
     for index, slot in enumerate(slots, 1):
         local = datetime.fromisoformat(slot["start_at"]).astimezone(zone)
@@ -226,7 +230,8 @@ def format_booking_offer(conversation, slots):
         if slot.get("price_from") not in (None, ""):
             price = minimum_price_label(slot["price_from"], conversation.business.currency, language)
             terms = f" · {price}"
-        lines.append(f"{index}. {slot['service_name']} · {slot['resource_name']} · {local:%d.%m.%Y %H:%M}{location}{terms}")
+        prefix = "•" if information_only else f"{index}."
+        lines.append(f"{prefix} {slot['service_name']} · {slot['resource_name']} · {local:%d.%m.%Y %H:%M}{location}{terms}")
     return "\n".join(lines)
 
 

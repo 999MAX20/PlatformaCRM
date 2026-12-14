@@ -31,7 +31,7 @@ def validate_ai_settings(value):
             if text.strip():
                 normalized_greetings[language] = text.strip()
         value["greeting_messages"] = normalized_greetings
-    for key in ("auto_reschedule", "auto_cancel", "supports_audio_messages", "supports_files", "use_management_data"):
+    for key in ("auto_reschedule", "auto_cancel", "supports_audio_messages", "supports_files", "use_management_data", "view_availability"):
         if key in value and type(value[key]) is not bool:
             raise ValidationError({key: "Use a boolean value."})
     if "booking_contact_fields" in value:

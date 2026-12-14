@@ -84,7 +84,9 @@ class OpenAICompatibleProvider(BaseAIProvider):
             raise AIProviderError("AI provider returned an empty response.", code="invalid_response", retryable=False)
         message = choices[0].get("message", {}) if choices else {}
         finish_reason = choices[0].get("finish_reason")
-        if not isinstance(message, dict) or (finish_reason is not None and not isinstance(finish_reason, str)) or finish_reason in {"length", "content_filter"}:
+        if finish_reason == "content_filter":
+            raise AIProviderError("Content blocked by provider.", code="content_filtered", retryable=False)
+        if not isinstance(message, dict) or (finish_reason is not None and not isinstance(finish_reason, str)) or finish_reason == "length":
             raise AIProviderError("AI provider returned an incomplete response.", code="invalid_response", retryable=False)
         output_text = _message_content_to_text(message.get("content"))
         if not output_text.strip():

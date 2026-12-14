@@ -78,6 +78,15 @@ export function AgentActionsSection({ botDraft, setBotDraft, form, setForm, canM
         onChange={auto_send_reply => update({ auto_send_reply })} />
     </ActionGroup>
     <ActionGroup title={t("aiAgents.actions.group.booking")} initiallyOpen>
+      <ActionToggle title={t("aiAgents.actions.viewAvailability")}
+        hint={t(config.create_appointment ? "aiAgents.actions.viewIncluded"
+          : botDraft.settings_json.use_management_data === false ? "aiAgents.actions.viewManagement" : "aiAgents.actions.viewHint")}
+        checked={config.create_appointment || botDraft.settings_json.view_availability === true}
+        disabled={!canEditPolicies || !config.enabled || config.create_appointment ||
+          (botDraft.settings_json.use_management_data === false && !botDraft.settings_json.view_availability)}
+        onChange={checked => setBotDraft(current => ({
+          ...current, settings_json: { ...customerActionsSettings(current.settings_json, {}), view_availability: checked },
+        }))} />
       {creationSelect("appointment")}
       <ActionToggle title={t("aiAgents.functions.clientTitle")} hint={t("aiAgents.actions.clientHint")}
         checked={form.allowed_tools.includes("create_client")} disabled={!canEditPolicies || !config.enabled}

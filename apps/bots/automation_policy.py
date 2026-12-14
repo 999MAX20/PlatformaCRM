@@ -22,6 +22,12 @@ def authorize_configuration(bot, settings, tools, actor):
     value = dict(settings)
     value.pop("_automatic_actor_id", None)
     value.pop("_appointment_change_actor_id", None)
+    value.pop("_availability_actor_id", None)
+    if value.get("view_availability"):
+        from apps.bots.readiness import may_publish_times
+        if not may_publish_times(actor, bot.business):
+            raise PermissionDenied("Schedule access is required to share available times.")
+        value["_availability_actor_id"] = actor.pk
     if value.get("auto_reschedule") or value.get("auto_cancel"):
         assert_can(actor, bot.business, Resources.AI_AUTOMATION, Actions.MANAGE)
         assert_can(actor, bot.business, Resources.APPOINTMENTS, Actions.UPDATE)

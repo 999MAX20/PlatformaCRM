@@ -53,7 +53,8 @@ export function CustomerAgentOverview({ bot, onboardingSteps, channels, canViewC
   const mode = legacyMode ? "channel" : !actions.enabled ? "off" : actions.auto_send_reply ? "automatic" : "staff";
   const booking = readiness?.booking;
   const bookingState = booking?.enabled ? booking.setup_ready && !readiness?.clinic_missing?.length ? "automatic" : "incomplete"
-    : actions.enabled && actions.create_appointment && bookingAllowed && actions.appointment_creation_policy === "staff_confirmation" ? "staff" : "off";
+    : actions.enabled && actions.create_appointment && bookingAllowed && actions.appointment_creation_policy === "staff_confirmation" ? "staff"
+    : bot.settings_json.view_availability === true && readiness?.capabilities?.offer_slots ? "view" : "off";
   const activeChannelNames = [...new Set(channels.filter(channel => channel.status === "active").map(channel =>
     t(channel.channel === "whatsapp" ? "aiAgents.overview.whatsapp" : `channel.${channel.channel}`)))].join(", ");
   const launchState = active ? ready ? "active" : "activeBlocked" : ready ? "ready" : "blocked";

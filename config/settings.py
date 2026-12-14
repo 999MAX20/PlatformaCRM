@@ -626,6 +626,8 @@ if not AI_MODEL:
         "openai": OPENAI_MODEL,
     }.get(AI_PROVIDER, "mock-ai")
 AI_FAST_MODEL = env("AI_FAST_MODEL", default=AI_MODEL)
+# Only the customer dialogue may retry a malformed OpenRouter completion.
+AI_INBOX_RECOVERY_MODEL = env("AI_INBOX_RECOVERY_MODEL", default="openai/gpt-4.1-mini").strip()
 AI_SMART_MODEL = env("AI_SMART_MODEL", default=AI_MODEL)
 AI_CHEAP_MODEL = env("AI_CHEAP_MODEL", default=AI_FAST_MODEL)
 AI_DEFAULT_MODEL_TIER = env("AI_DEFAULT_MODEL_TIER", default="smart")

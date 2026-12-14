@@ -1,3 +1,4 @@
+import { AgentBookingNotice } from "./AgentBookingNotice";
 import { CRMAgentRuntime } from "./CRMAgentRuntime";
 import { CRMAgentSettings } from "./CRMAgentSettings";
 import { useEffect, useState, type ComponentProps, type Dispatch, type ReactNode, type SetStateAction } from "react";
@@ -205,6 +206,9 @@ export function AIAgentsWorkspace({
             showFooter={hasUserEdits || ["profile", "instructions", "advanced", "actions"].includes(activeSection) || (selectedBot.scenario === "crm" && activeSection === "knowledge")}
             afterFooter={activeSection === "advanced" ? deleteControl : undefined}
           >
+            {selectedBot.scenario === "inbox" && ["overview", "actions", "instructions", "knowledge"].includes(activeSection) &&
+              <AgentBookingNotice form={profileForm} draft={botDraft} items={knowledgeItems}
+                section={activeSection} navigate={onNavigateSection} />}
             {mutationError ? <ErrorState error={mutationError} message={getApiErrorMessage(mutationError)} /> : null}
             {activeSection === "channels" && !canViewChannels ? (
               <ErrorState message={t("aiAgents.channelsPermissionDenied")} />

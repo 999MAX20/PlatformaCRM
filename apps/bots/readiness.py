@@ -21,6 +21,27 @@ def _covers_booking_locations(bot, user):
     return not locations.exclude(pk__in=allowed).exists()
 
 
+def may_publish_times(actor, business):
+    from apps.businesses.models import RolePermission
+
+    access = can(actor, business, Resources.APPOINTMENTS, Actions.VIEW)
+    return (access.allowed and access.scope == RolePermission.Scopes.BUSINESS
+            and can(actor, business, Resources.AI_AUTOMATION, Actions.MANAGE).allowed)
+
+
+def availability_enabled(bot, viewer=None):
+    """Public free times only, scoped by the same branch grant at save and use."""
+    from apps.businesses.capabilities import resource_is_enabled
+
+    settings = bot.settings_json or {}
+    if (settings.get("view_availability") is not True or not settings.get("use_management_data", True)
+            or not resource_is_enabled(bot.business, Resources.APPOINTMENTS)):
+        return False
+    actor = get_user_model().objects.filter(pk=settings.get("_availability_actor_id"), is_active=True).first()
+    return bool(actor and may_publish_times(actor, bot.business) and _covers_booking_locations(bot, actor)
+                and (viewer is None or may_publish_times(viewer, bot.business)))
+
+
 def booking_readiness(bot, profile, *, cache=None):
     from apps.conversations.auto_pipeline import resolve_auto_pipeline_config
     from apps.bots.lifecycle import _branch_scope

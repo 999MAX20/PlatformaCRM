@@ -13,7 +13,7 @@ from apps.bots.safety_content import _normalized, greeting_language, safety_text
 from apps.bots.scheduling_context import DATE_ISO, DATE_RELATIVE, DATE_TEXT, TIME_TEXT, build_bot_scheduling_context
 from apps.businesses.access import Resources
 from apps.businesses.capabilities import resource_is_enabled
-from apps.conversations.booking import append_booking_offer
+from apps.conversations.booking import append_booking_offer, format_booking_offer
 
 
 def _new_booking_request(text):
@@ -40,6 +40,9 @@ def grounded_fallback(conversation, config, qualification=None):
     if len(parts) == 2 and greeting_language(parts[0]):
         latest = parts[1].strip()
     language = customer_reply_language(conversation, messages=messages)
+    from apps.bots.customer_social import is_check_in, social_reply
+    if is_check_in(latest):
+        return social_reply("", latest, language, messages), [], None, ""
     if DIRECT_PRICE_QUESTION.fullmatch(latest) or REFERENTIAL_PRICE.fullmatch(latest):
         if conversation.bot.settings_json.get("use_management_data", True):
             context = build_bot_scheduling_context(conversation, message_context=messages, booking_only=True,
@@ -64,6 +67,23 @@ def grounded_fallback(conversation, config, qualification=None):
     if not (requested or continuing or classified):
         return None
     from apps.bots.readiness import automatic_booking_unavailable
+    if config.mode == "customer_actions" and not config.create_appointment:
+        from apps.bots.readiness import availability_enabled
+        from apps.bots.clinic_readiness import clinic_booking_blocked
+        if (availability_enabled(conversation.bot, getattr(conversation, "_preview_actor", None))
+                and not clinic_booking_blocked(conversation.bot)):
+            context = build_bot_scheduling_context(conversation, message_context=messages, booking_only=True,
+                                                  qualification=SimpleNamespace(intent="appointment_request", service_name=""))
+            slots = context.get("next_available_slots", [])[:3]
+            if not slots:
+                reply = render_booking_reply(AIClientResult("", ""), context=context, language=language, show_slots=True)
+                return reply.output_text, [], None, "availability_info"
+            while slots:
+                reply = format_booking_offer(conversation, slots, information_only=True)
+                if len(reply) <= config.max_auto_reply_chars:
+                    # An informational answer issues neither a selection token nor an actionable offer.
+                    return reply, [], None, "availability_info"
+                slots = slots[:-1]
     if config.mode == "customer_actions" and (not config.create_appointment or automatic_booking_unavailable(conversation, config)):
         code = "booking_staff_offer"
         return safety_text(conversation, code, language=language), [], None, code

@@ -100,10 +100,12 @@ def get_bot_readiness(bot: Bot, *, include_diagnostics=False, cache=None, for_ru
         eligible = channel_ready and profile_ready and knowledge_ready and provider["configuration_ready"]
         replying = bool(eligible and pipeline.get("enabled") and pipeline.get("mode") != "off"
                         and pipeline.get("auto_send_reply"))
+        from apps.bots.readiness import availability_enabled
         result["capabilities"] = {
             "reply": replying,
-            "offer_slots": bool(replying and not gaps and pipeline.get("create_appointment")
-                                and (not booking["enabled"] or booking["setup_ready"])),
+            "offer_slots": bool(replying and not gaps and (
+                (not booking["enabled"] or booking["setup_ready"]) if pipeline.get("create_appointment")
+                else availability_enabled(bot))),
             "automatic_booking": bool(replying and not gaps and booking["setup_ready"]),
             "handoff": channel_ready,
         }

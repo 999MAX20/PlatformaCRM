@@ -52,6 +52,9 @@ class BotSerializer(serializers.ModelSerializer):
                 value.get(key) and not current.get(key) for key in ("auto_reschedule", "auto_cancel")
             ):
                 raise serializers.ValidationError("Use agent configuration to authorize automatic appointment changes.")
+            if (value.get("_availability_actor_id") != current.get("_availability_actor_id")
+                    or value.get("view_availability") and not current.get("view_availability")):
+                raise serializers.ValidationError("Use agent configuration to authorize availability.")
             if value.get("_automatic_actor_id") != current.get("_automatic_actor_id"):
                 raise serializers.ValidationError("Automatic consent must be saved through agent configuration.")
             if (value.get("auto_crm_pipeline") or {}).get("creation_policy") == "automatic" and (current.get("auto_crm_pipeline") or {}).get("creation_policy") != "automatic":

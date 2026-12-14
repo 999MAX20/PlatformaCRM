@@ -30,7 +30,7 @@ class GenerationPolicy:
 
 
 def generation_policy(*, prompt_type, agent=None, profile=None, configuration=None,
-                      model=None, model_tier=None, temperature=None, language=None):
+                      model=None, model_tier=None, temperature=None, language=None, customer_recovery=False):
     structured = prompt_type in STRUCTURED_STAGES
     if agent is not None:
         saved = validate_ai_settings(agent.settings_json or {})
@@ -45,6 +45,8 @@ def generation_policy(*, prompt_type, agent=None, profile=None, configuration=No
             temperature = min(temperature, 0.2)
     else:
         model = resolve_model(prompt_type=prompt_type, model=model, model_tier=model_tier)
+    if customer_recovery and settings.AI_PROVIDER == "openrouter" and settings.AI_INBOX_RECOVERY_MODEL:
+        model = settings.AI_INBOX_RECOVERY_MODEL
     short_model = (model or "").removeprefix("openai/")
     return GenerationPolicy(model, model_tier, temperature, language, structured,
                             prompt_type in JSON_STAGES and short_model in JSON_MODELS)

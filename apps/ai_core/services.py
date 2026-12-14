@@ -49,6 +49,7 @@ def _run_ai_request(
     response_schema=None,
     response_schema_name="analytics_route",
     reserve_preview_call=None,
+    customer_recovery=False,
     communication,
     surface,
     observation,
@@ -84,7 +85,9 @@ def _run_ai_request(
     customer_language = response_language if source == AIRequestLog.Sources.BOT else None
     policy = generation_policy(prompt_type=prompt_type, agent=knowledge_agent, profile=profile,
                                configuration=scenario_config, model=model, model_tier=model_tier,
-                               temperature=temperature, language=response_language)
+                               temperature=temperature, language=response_language,
+                               customer_recovery=customer_recovery and source == AIRequestLog.Sources.BOT
+                               and prompt_type in {"conversation_qualification", "bot_suggest_reply"})
     model, model_tier, temperature, response_language = policy.model, policy.model_tier, policy.temperature, policy.language
     if customer_language:
         response_language = customer_language
@@ -197,6 +200,7 @@ def _run_ai_request(
             "context": context,
             "ai_provider": result.provider,
             "ai_model_tier": model_tier,
+            **({"customer_recovery": True} if customer_recovery else {}),
             "ai_temperature": temperature,
             "ai_response_language": response_language,
             "ai_stage": "structured" if policy.structured else "response",

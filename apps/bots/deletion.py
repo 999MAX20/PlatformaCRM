@@ -25,6 +25,7 @@ def delete_agent(*, bot, actor):
     bot.status = Bot.Statuses.PAUSED
     bot.settings_json = {**bot.settings_json, "_deleted_at": now.isoformat()}
     bot.settings_json.pop("_automatic_actor_id", None)
+    bot.settings_json.pop("_availability_actor_id", None)
     bot.save(update_fields=["status", "settings_json", "updated_at"])
     BotChannel.objects.filter(bot=bot).update(status=BotChannel.Statuses.PAUSED, updated_at=now)
     AgentProfile.objects.filter(bot=bot).update(is_active=False, updated_at=now)

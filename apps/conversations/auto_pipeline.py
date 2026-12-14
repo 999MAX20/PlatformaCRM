@@ -40,7 +40,7 @@ APPOINTMENT_CONFIRM_STAFF = "staff_booking_required"
 APPOINTMENT_CHANGE_REVIEW = "Customer requested a change to an existing appointment."
 AUTOMATIC_CREATION_DENIED = "Automatic creation is no longer authorized."
 CRM_CREATION_REVIEW = "CRM creation needs staff review. No partial changes were saved."
-REPLY_ONLY_REASONS = {"public_information", "booking_availability"}
+REPLY_ONLY_REASONS = {"public_information", "booking_availability", "social_reply"}
 
 
 @dataclass
@@ -308,7 +308,9 @@ def _evaluate_auto_pipeline(*, conversation: BotConversation, message: BotMessag
     if decision.status == "safety_handoff":
         safety_handoff(conversation, decision.reason)
     elif decision.fixed_reply_code:
-        recover = decision.reason == "clarify_request" and qualification.request_kind in {"business", "uncertain"}
+        recover = (decision.reason == "clarify_request" and qualification.request_kind in {"business", "uncertain"}
+                   or decision.reason == "booking_staff_offer" and not config.create_appointment
+                   and conversation.bot.settings_json.get("view_availability"))
         if not (recover and _send_grounded_fallback(conversation, message, config, decision)):
             _send_fixed_customer_reply(conversation, message, config, decision, decision.fixed_reply_code)
     elif decision.reason in REPLY_ONLY_REASONS and config.auto_send_reply:
@@ -652,7 +654,13 @@ def resolve_qualified_turn(conversation, config, qualification, log, texts):
         return AutoPipelineDecision(status="qualified_only", reason="booking_staff_offer", qualification=qualification,
                                     ai_log_id=log_id, fixed_reply_code="booking_staff_offer")
     if boundary:
-        fixed = {"clarify_request": "clarify_request", "social_reply": "greeting", "medical_offer": "medical_offer"}.get(boundary, "")
+        fixed = {"clarify_request": "clarify_request", "medical_offer": "medical_offer"}.get(boundary, "")
+        if boundary == "social_reply":
+            from apps.bots.customer_social import is_check_in
+            # Keep an explicit first greeting for unfamiliar salutations, never use it for a check-in.
+            if (not is_check_in(texts[-1]) and conversation.bot.settings_json.get("greeting_messages")
+                    and not any(m["direction"] == "outbound" for m in (getattr(log, "input_json", {}) or {}).get("messages", []))):
+                fixed = "greeting"
         status = "qualified_only" if fixed or boundary in REPLY_ONLY_REASONS | {
             "ignored_off_topic", "ignored_abuse",
         } else "safety_handoff"

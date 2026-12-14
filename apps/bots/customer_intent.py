@@ -42,7 +42,18 @@ DIRECT_PRICE_QUESTION = re.compile(
     r"(?:how much (?:does|would) [^.!?;\n]+ cost|what(?:'s| is) the (?:price|cost) of [^.!?;\n]+"
     rf"|(?:(?:подскажите|скажите)[, ]+)?{RUSSIAN_PRICE} [^.!?;\n]+|[^.!?;\n]+ қанша тұрады)[.?!\s]*"
 )
+# Only stand-alone questions, never a mention of someone's existing visit.
+AVAILABLE_TIMES = (
+    r"(?:(?:подскажите|скажите|покажите)[, ]+)?(?:а )?"
+    r"(?:(?:(?:на какое время|когда|какие|на когда) )?(?:у вас )?(?:есть (?:ли )?)?(?:у вас )?"
+    r"(?:свободн(?:ое (?:время|окно|окошко)|ые (?:записи|окна|окошки|варианты|слоты|места))"
+    r"|ближайш(?:ая запись|ее (?:окно|время)))|(?:на )?когда можно записаться|какое время свободно|"
+    r"what (?:times|slots) are (?:free|available)|do you have (?:any )?(?:openings|available slots)|"
+    r"бос уақыт бар ма|қай уақытта бос орын бар)"
+    r"(?: (?:для записи|на сегодня|на завтра|завтра|сегодня))?[?.!…]*"
+)
 NEW_BOOKING_REQUEST = re.compile(
+    rf"(?:{AVAILABLE_TIMES})|"
     r"(?:хочу записаться|можно записаться|могу записаться|на какое время могу записаться|"
     r"запишите меня|есть (?:ли )?свободн(?:ое (?:время|окно|окошко)|ые (?:окна|варианты|слоты))|"
     r"(?:i want to|i would like to|i'd like to|can i|could i) book|"
@@ -188,6 +199,16 @@ def resolve_customer_intent(conversation, qualification, texts, *, recover_booki
         return qualification, "clarify_request"
 
     latest = _normalized(texts[-1]).strip()
+    from apps.bots.customer_social import is_check_in
+    if (is_check_in(latest) and not qualification.directed_abuse and not qualification.requires_human_review
+            and qualification.request_kind in {"social", "business", "uncertain", "off_topic"}
+            and qualification.intent not in {"spam", "complaint", "support"}):
+        return replace(_reply_only(qualification, intent="other"), request_kind="social"), "social_reply"
+    if (re.fullmatch(AVAILABLE_TIMES, latest) and not qualification.directed_abuse
+            and qualification.request_kind in {"business", "uncertain", "social", "off_topic"}
+            and qualification.intent not in {"support", "complaint", "spam"}
+            and qualification.review_rule in {"", DEFAULT_GENERAL_ESCALATION}):
+        return replace(_reply_only(qualification, intent="appointment_request"), service_name=""), "booking_availability"
     if (qualification.request_kind == "business" and not qualification.is_fallback
             and not qualification.directed_abuse and not qualification.requires_human_review
             and qualification.intent == "appointment_request"
