@@ -228,6 +228,14 @@ export const inboxApi = {
     const { data } = await apiClient.post<InboxConversation>(`/api/inbox/conversations/${conversationId}/assign/`, {});
     return data;
   },
+  assignmentOptions: async (conversationId: Id, signal?: AbortSignal) => {
+    const { data } = await apiClient.get<{ id: Id; name: string }[]>(`/api/inbox/conversations/${conversationId}/assign/`, { signal });
+    return data;
+  },
+  assignEmployee: async (conversationId: Id, userId: Id) => {
+    const { data } = await apiClient.post<InboxConversation>(`/api/inbox/conversations/${conversationId}/assign/`, { user_id: userId });
+    return data;
+  },
   handoff: async ({ conversationId, reason }: { conversationId: Id; reason?: string }) => {
     const { data } = await apiClient.post<InboxConversation>(`/api/inbox/conversations/${conversationId}/handoff/`, { reason });
     return data;

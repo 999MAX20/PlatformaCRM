@@ -21,7 +21,6 @@ from apps.medical.encounter_services import open_primary_encounter
 from apps.medical.models import TreatmentParticipation
 from apps.medical.tests_encounter_storage import MedicalEncounterStorageTests
 from apps.medical.tests_patient_services import key
-from apps.businesses.models import RolePermission
 from apps.core.models import AuditLog
 from apps.payments.financial_events import record_booked_visit_event, reverse_plan_charge_event
 from apps.payments.models import BookingPriceBasis, FinancialEvent, Payment, PlanCompletionCorrection, PlanTerms, VisitCalculation
@@ -42,11 +41,13 @@ class VisitCalculationTests(TestCase):
         MedicalEncounterStorageTests.setUpTestData.__func__(cls)
         cls.business.business_type = "dentistry"
         cls.business.save(update_fields=["business_type"])
-        cls.member.crm_access = {"appointments": {"view": "own", "update": "own"}}
-        cls.member.save(update_fields=["crm_access"])
-        for action in ("create", "update"):
-            RolePermission.objects.create(business_role=cls.role, resource="medical_records", action=action,
-                                          scope="own", is_allowed=True)
+        cls.member.staff_position = "doctor"
+        cls.member.crm_access = {
+            **cls.member.crm_access,
+            "appointments": {"view": "own", "update": "own"},
+            "medical_records": {"view": "own", "create": "own", "update": "own"},
+        }
+        cls.member.save(update_fields=["staff_position", "crm_access"])
         cls.patient.identity_status = "verified"
         cls.patient.verified_at = timezone.now()
         cls.patient.verified_by = cls.owner
@@ -213,6 +214,143 @@ class VisitCalculationTests(TestCase):
         self.client.force_authenticate(self.doctor)
         self.assertEqual(self.client.get(debt_url, self.params).status_code, 403)
         self.assertEqual(self.client.post(receipt_url, receipt, format="json").status_code, 403)
+
+    def test_standalone_advance_settles_debt_reverses_and_preserves_cash(self):
+        self.business.financial_source_mode = "manual"
+        self.business.save(update_fields=["financial_source_mode"])
+        BusinessCapability.objects.update_or_create(business=self.business, module_key="analytics",
+                                                    defaults={"is_enabled": True})
+        self.payload["amounts"][0]["amount"] = "60000"
+        self.payload["amounts"][1]["amount"] = "40000"
+        self.assertEqual(self.client.post(self.url, self.payload, format="json").status_code, 200)
+        advance = self.client.post("/api/client-payments/", {
+            "business": self.business.pk, "client": self.patient_client.pk, "advance_branch": self.first.pk,
+            "amount": "60000", "currency": "KZT", "method": "card", "occurred_at": timezone.now(),
+            "submission_id": str(uuid4()),
+        }, format="json")
+        self.assertEqual(advance.status_code, 201, advance.data)
+        receipt = advance.data["id"]
+        endpoint = "/api/client-payments/standalone-advance/"
+        self.assertEqual(self.client.get(endpoint, self.params).data["receipts"][0]["available"], "60000.00")
+        payload = self.params | {"receipt": receipt, "amount": "60000",
+            "expected_available": "60000", "expected_debt": "100000", "basis": "Confirmed patient instruction"}
+        post = lambda changes, key: self.client.post(endpoint, payload | changes, format="json", HTTP_IDEMPOTENCY_KEY=key)
+        self.assertEqual(post({"amount": "60000.01"}, "above").status_code, 400)
+        accepted = post({}, "original")
+        self.assertEqual(accepted.status_code, 201, accepted.data)
+        self.assertEqual(post({}, "original").data, accepted.data)
+        self.assertEqual(post({}, "new-key").status_code, 409)
+        result = self.client.get(self.url, self.params).data
+        self.assertEqual((result["paid"], result["applied_advance"], result["remaining"]),
+                         ("0.00", "60000.00", "40000.00"))
+        facts = FinancialEvent.objects.filter(payment_id=receipt)
+        self.assertEqual(facts.count(), 1)
+        day = str(facts.get().effective_date)
+        params = {"business": self.business.pk, "as_of": day, "branch": self.first.pk}
+        for register, balance in (("advances", "0.00"), ("receivables", "40000.00")):
+            response = self.client.get(f"/api/analytics/reports/balances/{register}/", params)
+            self.assertEqual(response.status_code, 200, response.data)
+            self.assertEqual(response.data["total"], balance)
+        flow = self.client.get("/api/analytics/reports/cashflow/", {
+            "business": self.business.pk, "start": day, "end": day, "branch": self.first.pk,
+        })
+        self.assertEqual([(row["payment"], row["amount"]) for row in flow.data["rows"]], [(receipt, "60000.00")])
+        refund = {"business": self.business.pk, "original": receipt, "amount": "1", "occurred_at": timezone.now(),
+                  "method": "card", "reason": "Synthetic", "submission_id": str(uuid4())}
+        self.assertEqual(self.client.post("/api/client-payments/", refund, format="json").status_code, 400)
+        reversal = self.params | {"allocation": accepted.data["id"], "basis": "Corrected allocation"}
+        for status in (201, 200):
+            response = self.client.post(endpoint, reversal, format="json", HTTP_IDEMPOTENCY_KEY="reversal")
+            self.assertEqual(response.status_code, status, response.data)
+        self.assertEqual(self.client.get(endpoint, self.params).data["remaining"], "100000.00")
+        self.assertEqual(self.client.post("/api/client-payments/", refund, format="json").status_code, 201)
+
+    def test_received_overpayment_keeps_gross_by_method_and_requires_explicit_remainder_action(self):
+        from .models import PaymentRemainderReview
+
+        self.business.financial_source_mode = "manual"
+        self.business.save(update_fields=["financial_source_mode"])
+        BusinessCapability.objects.update_or_create(business=self.business, module_key="analytics",
+                                                    defaults={"is_enabled": True})
+        self.payload["amounts"][0]["amount"] = "60000"
+        self.payload["amounts"][1]["amount"] = "40000"
+        self.assertEqual(self.client.post(self.url, self.payload, format="json").status_code, 200)
+        scope = {"business": self.business.pk, "branch": self.first.pk}
+        cash_endpoint = "/api/cash-shifts/"
+        register = self.client.post(cash_endpoint + "register/", {"business": self.business.pk,
+            "branch_id": self.first.pk, "name": "FP08 drawer"}, format="json", HTTP_IDEMPOTENCY_KEY="fp08-register")
+        self.assertEqual(register.status_code, 201, register.data)
+        shift = self.client.post(cash_endpoint, {"business": self.business.pk, "opening_amount": "0.00",
+            "register_id": register.data["id"]}, format="json", HTTP_IDEMPOTENCY_KEY="fp08-shift")
+        self.assertEqual(shift.status_code, 201, shift.data)
+        endpoint = "/api/client-payments/received-payments/"
+        body = self.params | {"submission_id": str(uuid4()), "confirmed_received": True, "occurred_at": timezone.now(),
+            "payments": [{"amount":"70000", "method":"cash", "reference":"Shift slip 706"},
+                         {"amount":"40000", "method":"card", "reference":"Terminal operation 407"}]}
+        self.assertEqual(self.client.post(endpoint, body | {"confirmed_received": False}, format="json").status_code, 400)
+        result = self.client.post(endpoint, body, format="json")
+        self.assertEqual(result.status_code, 201, result.data)
+        cash, card = result.data["payment_ids"]
+        self.assertEqual((result.data["applied"], result.data["pending"], result.data["remaining"]),
+                         ("100000.00", "10000.00", "0.00"))
+        replayed = self.client.post(endpoint, body, format="json")
+        self.assertEqual((replayed.status_code, replayed.data), (200, result.data))
+        self.assertEqual(self.client.post(endpoint, body | {"submission_id": str(uuid4())}, format="json").status_code, 409)
+        self.assertEqual(list(Payment.objects.order_by("pk").values_list("pk", "amount", "method")),
+                         [(cash, Decimal(70000), "cash"), (card, Decimal(40000), "card")])
+        review = PaymentRemainderReview.objects.get(receipt_id=card)
+        self.assertEqual((review.appointment_id, review.amount, review.accepted_at),
+                         (self.appointment.pk, Decimal(10000), None))
+        day = str(FinancialEvent.objects.get(payment_id=card).effective_date)
+        flow = self.client.get("/api/analytics/reports/cashflow/", scope | {"start": day, "end": day})
+        self.assertEqual(flow.data["totals"]["receipts"], "110000.00")
+        linked = self.client.post(f"{cash_endpoint}{shift.data['id']}/link/", {"business": self.business.pk,
+            "revision": shift.data["revision"], "payment_id": cash}, format="json", HTTP_IDEMPOTENCY_KEY="fp08-cash")
+        self.assertEqual(linked.status_code, 200, linked.data)
+        self.assertEqual(Decimal(linked.data["expected_amount"]), Decimal(70000))
+        advances = "/api/analytics/reports/balances/advances/"
+        pending = self.client.get(advances, scope | {"as_of": day}).data["rows"][0]
+        self.assertEqual((pending["balance"], pending["pending_amount"], pending["issue"]),
+                         (None, "10000.00", "pending_review"))
+
+        refund = {"business": self.business.pk, "original": card, "amount": "4000", "occurred_at": timezone.now(),
+                  "method": "card", "reason": "Synthetic requested refund", "submission_id": str(uuid4())}
+        self.assertEqual(self.client.post("/api/client-payments/", refund | {"method":"cash"}, format="json").status_code, 400)
+        returned = self.client.post("/api/client-payments/", refund, format="json")
+        self.assertEqual(returned.status_code, 201, returned.data)
+        self.assertEqual(self.client.post("/api/client-payments/", refund, format="json").status_code, 200)
+        self.assertEqual(Payment.objects.get(pk=returned.data["id"]).original_id, card)
+        self.assertEqual(self.client.post("/api/client-payments/",
+            refund | {"amount":"6000.01", "submission_id":str(uuid4())}, format="json").status_code, 400)
+
+        keep = f"/api/client-payments/{card}/keep-remainder/"
+        consent = {"business": self.business.pk, "basis": "Confirmed consent record 9"}
+        for _ in range(2):
+            accepted = self.client.post(keep, consent, format="json", HTTP_IDEMPOTENCY_KEY="keep")
+            self.assertEqual((accepted.status_code, accepted.data), (200, {"id": card, "available": "6000.00"}))
+        self.assertEqual(self.client.get(advances, scope | {"as_of": day}).data["total"], "6000.00")
+        self.assertEqual(Payment.objects.count(), 3)
+        self.assertEqual(self.client.get(self.url, self.params).data["remaining"], "0.00")
+        totals = self.client.get("/api/analytics/reports/cashflow/", scope | {"start": day, "end": day}).data["totals"]
+        self.assertEqual((totals["receipts"], totals["refunds"], totals["net"]),
+                         ("110000.00", "4000.00", "106000.00"))
+        current = self.client.get(f"{cash_endpoint}{shift.data['id']}/", {"business": self.business.pk})
+        self.assertEqual(Decimal(current.data["expected_amount"]), Decimal(70000))
+
+    def test_mixed_standalone_receipt_rejects_overpayment_without_a_client_balance(self):
+        self.business.financial_source_mode = "manual"
+        self.business.save(update_fields=["financial_source_mode"])
+        amounts = [{"procedure_id": row["procedure_id"], "amount": amount}
+                   for row, amount in zip(self.payload["amounts"], ("60000.00", "40000.00"), strict=True)]
+        self.assertEqual(self.client.post(self.url, self.payload | {"amounts": amounts}, format="json").status_code, 200)
+        payload = self.params | {"client": self.patient_client.pk, "currency": "KZT", "submission_id": str(uuid4()),
+            "occurred_at": timezone.now().isoformat(), "payments": [
+                {"method": "cash", "amount": "70000.00"}, {"method": "card", "amount": "40000.00"},
+            ]}
+        reply = self.client.post("/api/client-payments/mixed-receipt/", payload, format="json")
+        self.assertEqual(reply.status_code, 400, reply.data)
+        self.assertFalse(Payment.objects.exists())
+        self.assertEqual(self.client.get("/api/client-payments/visit-debt/", self.params).data, {"remaining": "100000.00"})
 
     def test_mixed_confirmed_receipt_preserves_one_charge_and_correct_visit_debt(self):
         self.business.financial_source_mode = "manual"

@@ -28,8 +28,13 @@ def export_workspace_csv(business, report_key, *, user, start_date, end_date):
             {"metric": "completed", "value": data["appointments"]["completed"], "basis": "visit_start_in_period_current_status"},
             {"metric": "completion_rate", "value": data["appointments"]["completion_rate"], "basis": "all_visits_in_period"},
             {"metric": "no_show_rate", "value": data["appointments"]["no_show_rate"], "basis": "all_visits_in_period"},
+            {"metric": "converted_leads", "value": data["leads"]["converted"], "basis": "cohort_converted_by_period_end"},
+            {"metric": "won_deals", "value": data["deals"]["won"], "basis": "won_at_in_period_current_status"},
             *({"metric": key, "value": data["current"][key], "basis": "current"} for key in ("pending_records", "overdue_tasks", "unanswered")),
         ]
+        if data["service_estimate"] is not None:
+            rows.extend({"metric": f"service_estimate_{key}", "value": value, "basis": "completed_visits_in_period"}
+                        for key, value in data["service_estimate"].items())
     elif report_key == "workspace_sources":
         fields, rows = ["source", "leads", "converted", "conversion_rate"], data["sources"]
     elif report_key == "workspace_services":

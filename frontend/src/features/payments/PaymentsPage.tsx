@@ -19,7 +19,8 @@ import { useActiveBusiness } from "../../hooks/useBusiness";
 import { useAuth } from "../auth/AuthProvider";
 import { canViewFinanceAmounts, hasPermission } from "../../lib/permissions";
 import { useI18n } from "../../lib/i18n";
-import { dateInTimeZone, formatDateTime } from "../../lib/format";
+import { dateInTimeZone, formatDateTime, formatMoney } from "../../lib/format";
+import { KeepPaymentRemainderDialog } from "./KeepPaymentRemainderDialog";
 import { PaymentEntityPicker } from "./PaymentEntityPicker";
 import { PaymentDocumentButton } from "./PaymentDocumentButton";
 import { PaymentForm } from "./PaymentForm";
@@ -60,6 +61,7 @@ function PaymentsWorkspace({ client, payment }: { client?: PaymentOption; paymen
   const [range, setRange] = useState({ from: "", to: "" });
   const sentinel = useRef<HTMLDivElement>(null);
   const [form, setForm] = useState<"receipt" | Payment | null>(null);
+  const [remainder, setRemainder] = useState<Payment | null>(null);
   const [saved, setSaved] = useState(false);
   const canView = hasPermission(user, business?.id, "payments") && hasPermission(user, business?.id, "clients");
   const canCreate = canView && hasPermission(user, business?.id, "payments", "create");
@@ -162,7 +164,7 @@ function PaymentsWorkspace({ client, payment }: { client?: PaymentOption; paymen
             { title: t("fin.operation"), width: "23%", cell: row => <div className="fin-party">
               {row.kind === "refund" ? <Undo2 size={17} className="fin-loss" aria-hidden /> : <ArrowDownLeft size={17} className="fin-gain" aria-hidden />}
               <div><strong>{row.client_name}</strong>
-                <span className="fin-caption-line">{t(row.kind === "refund" ? "payments.refundKind" : row.advance_branch ? "financePilot.advanceReceipt" : "payments.receipt")} #{row.id}</span>
+                <span className="fin-caption-line">{t(row.kind === "refund" ? "payments.refundKind" : row.remainder_review?.state === "pending" ? "financeBalances.pending_review" : row.advance_branch ? "financePilot.advanceReceipt" : "payments.receipt")} #{row.id}</span>
                 {row.original && <Link to={`/app/payments?client=${row.client}&payment=${row.original}`}>{t("payments.receipt")} #{row.original}</Link>}
               </div></div> },
             { title: t("payments.date"), width: "16%", cell: row => <>{formatDateTime(row.occurred_at, business?.timezone, true, language)}
@@ -177,6 +179,11 @@ function PaymentsWorkspace({ client, payment }: { client?: PaymentOption; paymen
               {/[1-9]/.test(row.refunded_amount) && <small className="fin-caption-line">{t("payments.refunded")} {money(row.refunded_amount, row.currency)}</small>}</> },
             { title: t("fin.actions"), width: "17%", cell: row => <div className="fin-row-actions">
               {canDownloadDocument && row.source === "manual" && <PaymentDocumentButton payment={row} />}
+                {row.remainder_review?.state === "pending" && <p className="text-sm text-platforma-warning">
+                  {t("paymentReview.pending", { amount: formatMoney(row.remainder_review.balance, row.currency, language) })}
+                </p>}
+                {row.remainder_review?.can_keep && <Button type="button" variant="secondary" onClick={() => setRemainder(row)}>
+                  {t("paymentReview.keep")}</Button>}
               {row.can_refund && <Button type="button" variant="ghost" onClick={() => { setForm(row); setSaved(false); }}>{t("payments.refund")}</Button>}
             </div> },
           ]} />}
@@ -194,5 +201,6 @@ function PaymentsWorkspace({ client, payment }: { client?: PaymentOption; paymen
       original={form === "receipt" ? undefined : form} canLinkDeal={hasPermission(user, business.id, "deals")}
       canLinkAppointment={hasPermission(user, business.id, "appointments")} onClose={() => setForm(null)}
       onSaved={() => { setForm(null); setSaved(true); }} />}
+    {remainder && <KeepPaymentRemainderDialog payment={remainder} onClose={() => setRemainder(null)} />}
   </>;
 }

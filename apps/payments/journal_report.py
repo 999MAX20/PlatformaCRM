@@ -35,6 +35,8 @@ def posted_journal_facts(business, *, start, end, branch):
         | Q(kind=KINDS.VISIT_PRICE_REDUCTION, visit_price_correction__calculation__appointment__business=business)
         | Q(kind__in=(KINDS.ALLOCATION, KINDS.ALLOCATION_REVERSED), allocation__receipt__business=business,
             allocation__appointment__business=business, allocation__terms__plan__business=business)
+        | Q(kind__in=(KINDS.ALLOCATION, KINDS.ALLOCATION_REVERSED), allocation__receipt__business=business,
+            allocation__appointment__business=business, allocation__terms__isnull=True, allocation__isnull=False)
     )
     scope = posted_facts_until(business, end).filter(
         Q(branch__business=business) | Q(branch__isnull=True), own_sources, posting_day__gte=start,

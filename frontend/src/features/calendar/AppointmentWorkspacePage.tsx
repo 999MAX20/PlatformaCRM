@@ -259,6 +259,8 @@ export function AppointmentWorkspacePage() {
     normalizeAppError(preparationQuery.error).category !== "permission";
   const returnPath = recordReturnPath(location.state?.recordReturnTo);
   const calendarReturn = medical && /^\/app\/(calendar|dashboard)(\?|$)/.test(returnPath);
+  const legacyReturn = /^\/app\/(?:leads|deals)(?:\/|\?|$)/.test(returnPath);
+  const returnLabel = legacyReturn ? "records.legacyTitle" : calendarReturn ? "calendar.card.backToSchedule" : "medical.page.toAppointments";
   const lead = cardQuery.data?.lead || null;
   const tasks = cardQuery.data?.tasks || [];
   const timeline = cardQuery.data?.timeline || [];
@@ -332,11 +334,6 @@ export function AppointmentWorkspacePage() {
       notifySuccess(t("appointments.rescheduledNotice"));
       await invalidateAppointment(updated);
     },
-    onError: (error) =>
-      notifyError(error, {
-        actionLabel: t("common.refresh"),
-        retry: () => invalidateAppointment(),
-      }),
   });
 
   async function requestReasonAction(status: Appointment["status"]) {
@@ -516,7 +513,7 @@ export function AppointmentWorkspacePage() {
           <VisitPage title={title} key={scope} visit={appointment} client={client} tab={tab} select={next => void selectTab(next)}
             menu={menuItems} transitions={transitionItems} blocked={!!(clinicalDirty || panelPending || panelDirty || pageError)}
             reschedule={canReschedule ? () => setRescheduleOpen(true) : undefined} editNote={canUpdateAppointment ? () => setEditOpen(true) : undefined}
-            to={patientPath(returnPath)} backLabel={t(calendarReturn ? "calendar.card.backToSchedule" : "medical.page.toAppointments")}
+            to={patientPath(returnPath)} backLabel={t(returnLabel)}
             room={roomLabel} equipment={equipmentNames} activeMedical={clinicalEnabled} showDocuments={!!showDocuments} accessLost={deniedScope === scope} retryAccess={() => setDeniedScope("")}
             taskCount={cardQuery.data?.meta?.has_more.tasks ? undefined : tasks.filter(item => !["done", "cancelled"].includes(item.status)).length}
             save={setSaveSlot} completion={setCompletionSlot} context={setContextSlot} warnings={setWarningsSlot}
@@ -530,7 +527,7 @@ export function AppointmentWorkspacePage() {
         </Suspense> : <article className="entity-reference-page appointment-reference-page" data-testid="appointment-reference-page">
         {!documentPage && <nav aria-label={t("common.back")}>
           <Link className="entity-back platforma-focus-ring" to={patientPath(returnPath)} state={location.state?.recordReturnState}>
-            <ArrowLeft size={18} />{t(calendarReturn ? "calendar.card.backToSchedule" : "medical.page.toAppointments")}
+            <ArrowLeft size={18} />{t(returnLabel)}
           </Link>
         </nav>}
         <header className="entity-identity">

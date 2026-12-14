@@ -142,6 +142,7 @@ export const importWorkspace: Record<string, string> = {
   "importWorkspace.contains": "Қамтиды",
   "importWorkspace.applyFilter": "Сүзгіні қолдану",
   "importWorkspace.resetFilter": "Сүзгіні қалпына келтіру",
+  "importWorkspace.exportCsv": "CSV экспорттау",
   "importWorkspace.exportAll": "Барлық жазбаларды өрістерімен экспорттау",
   "importWorkspace.exportFailed": "Экспорт орындалмады. Қайта сұратыңыз.",
   "importWorkspace.download": "CSV жүктеу",

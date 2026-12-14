@@ -215,7 +215,7 @@ function BalanceWorkspace({ register, business, userId, canPickPlan }: {
               {row.source_date !== row.posting_date && <small className="fin-caption-line">{t("financePeriods.sourceDate")} {formatDate(row.source_date, "UTC", language)}</small>}
               <div>{isDebt ? <Link to={`/app/appointments/${row.id}`}>{t("financeBalances.visit", { id: row.id })}</Link>
                 : <Link to={`/app/payments?client=${row.client}&payment=${row.id}`}>{t("financeBalances.receipt", { id: row.id })}</Link>}</div>
-              {row.issue && <p className="text-platforma-warning">{t(`financeBalances.${row.issue}`)}</p>}
+              {row.issue && <p className="text-platforma-warning">{row.pending_amount ? t("paymentReview.pending", { amount: money(row.pending_amount) }) : t(`financeBalances.${row.issue}`)}</p>}
             </> },
             ...(isDebt ? [{ title: t("receivableTerms.date"), width: "20%", cell: (row: typeof rows[number]) => <>
               {data.terms_state === "ready" && row.balance !== null && (row.due_date ? <>

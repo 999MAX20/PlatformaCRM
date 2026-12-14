@@ -100,12 +100,12 @@ def confirmed_cashflow_facts(business, *, start, end, branch, method, doctor_id,
     registrar_fields = ("payment__created_by_id", "payment__created_by__full_name") if show_registrar else ()
     return scope.order_by("posting_day", "id").values_list(
         "id", "payment_id", "kind", "amount", "branch_id", "channel",
-        "effective_date", "posting_day", "payment__client_id", "expense_id", *doctor_fields, *registrar_fields,
+        "effective_date", "posting_day", "payment__client_id", "expense_id", "expense__posted_shift_id", *doctor_fields, *registrar_fields,
     ), people
 
 
 def cashflow_row(fact, *, group_by, include_details, show_registrar):
-    event, payment, kind, amount, location, channel, source_day, posting_day, client, expense, *details = fact
+    event, payment, kind, amount, location, channel, source_day, posting_day, client, expense, expense_shift, *details = fact
     bucket = _bucket_start(posting_day, group_by)
     row = {
         "id": event, "payment": payment, "kind": kind, "amount": format(amount, ".2f"), "branch": location,
@@ -113,7 +113,7 @@ def cashflow_row(fact, *, group_by, include_details, show_registrar):
         "group": bucket.isoformat(), "client": client,
     }
     if expense is not None:
-        row["expense"] = expense
+        row.update(expense=expense, expense_shift=expense_shift)
     if include_details:
         doctor, doctor_name, *registrar = details
         row.update({"doctor_id": doctor, "doctor_name": doctor_name, "fiscal_status": "unknown"})

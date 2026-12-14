@@ -11,7 +11,7 @@ import type { Id } from "../../types";
 
 export const managementQueryKeys = ["management", "branches", "services", "resources", "branch-configuration", "branch-catalog", "working-hours", "available-slots"];
 
-export function FormShell({ title, onClose, save, children, dirty: controlledDirty = false, localDraftSaved = false, queryKeys = managementQueryKeys, submitLabel, canSubmit = true, errorMessage, onDirtyChange, onPendingChange, fitVisualViewport }: { title: string; onClose: () => void; save: () => Promise<unknown>; children: ReactNode; dirty?: boolean; localDraftSaved?: boolean; queryKeys?: string[]; submitLabel?: string; canSubmit?: boolean; errorMessage?: (error: unknown) => string | undefined; onDirtyChange?: (dirty: boolean) => void; onPendingChange?: (pending: boolean) => void; fitVisualViewport?: boolean }) {
+export function FormShell({ title, onClose, save, children, afterForm, externalPending = false, dirty: controlledDirty = false, localDraftSaved = false, queryKeys = managementQueryKeys, submitLabel, canSubmit = true, errorMessage, onDirtyChange, onPendingChange, fitVisualViewport }: { title: string; onClose: () => void; save: () => Promise<unknown>; children: ReactNode; afterForm?: ReactNode; externalPending?: boolean; dirty?: boolean; localDraftSaved?: boolean; queryKeys?: string[]; submitLabel?: string; canSubmit?: boolean; errorMessage?: (error: unknown) => string | undefined; onDirtyChange?: (dirty: boolean) => void; onPendingChange?: (pending: boolean) => void; fitVisualViewport?: boolean }) {
   const { t } = useI18n();
   const formId = useId();
   const [dirty, setDirty] = useState(false);
@@ -27,24 +27,26 @@ export function FormShell({ title, onClose, save, children, dirty: controlledDir
     await Promise.all(queryKeys.map(key => cache.invalidateQueries({ queryKey: [key] })));
     onClose();
   } });
+  const saving = mutation.isPending || externalPending;
   useEffect(() => { onDirtyChange?.(hasChanges); }, [hasChanges, onDirtyChange]);
-  useEffect(() => { onPendingChange?.(mutation.isPending); }, [mutation.isPending, onPendingChange]);
+  useEffect(() => { onPendingChange?.(saving); }, [saving, onPendingChange]);
   useEffect(() => () => { onDirtyChange?.(false); onPendingChange?.(false); }, [onDirtyChange, onPendingChange]);
   const close = async () => {
-    if (mutation.isPending) return;
+    if (saving) return;
     if (hasChanges && !(await confirm({ title: t("taskWorkspace.discardTitle"), confirmLabel: t("actions.discardChanges"), tone: "warning" })).confirmed) return;
     onClose();
   };
-  return <Modal open title={title} onClose={() => void close()} size="lg" closeOnBackdrop={!mutation.isPending} fitVisualViewport={fitVisualViewport}
+  return <Modal open title={title} onClose={() => void close()} size="lg" closeOnBackdrop={!saving} fitVisualViewport={fitVisualViewport}
     footer={<div className="flex flex-wrap justify-end gap-2">
-      <Button type="button" variant="secondary" disabled={mutation.isPending} onClick={() => void close()}>{t("common.cancel")}</Button>
-      <Button type="submit" form={formId} isLoading={mutation.isPending} disabled={!canSubmit}>{submitLabel || t("common.save")}</Button>
+      <Button type="button" variant="secondary" disabled={saving} onClick={() => void close()}>{t("common.cancel")}</Button>
+      <Button type="submit" form={formId} isLoading={saving} disabled={!canSubmit}>{submitLabel || t("common.save")}</Button>
     </div>}>
-    {!onDirtyChange && <DraftGuard dirty={hasChanges} pending={mutation.isPending} saved={savedRef} />}
-    <form id={formId} className="space-y-4" onChange={() => setDirty(true)} onSubmit={event => { event.preventDefault(); if (canSubmit && !mutation.isPending) mutation.mutate(); }}>
+    {!onDirtyChange && <DraftGuard dirty={hasChanges} pending={saving} saved={savedRef} />}
+    <form id={formId} className="space-y-4" onChange={() => setDirty(true)} onSubmit={event => { event.preventDefault(); if (canSubmit && !saving) mutation.mutate(); }}>
       {mutation.error && <ErrorState inFlow error={mutation.error} message={errorMessage?.(mutation.error)} />}
-      <fieldset disabled={mutation.isPending} className="min-w-0 space-y-4">{children}</fieldset>
+      <fieldset disabled={saving} className="min-w-0 space-y-4">{children}</fieldset>
     </form>
+    {afterForm && <fieldset disabled={mutation.isPending} className="mt-4 min-w-0">{afterForm}</fieldset>}
   </Modal>;
 }
 

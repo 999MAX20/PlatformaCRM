@@ -21,9 +21,10 @@ from apps.medical.models import MedicalEncounterRevision
 from apps.scheduling.models import Appointment, VisitPlanStep
 from apps.services.models import Service
 from .financial_events import current_booking_price, record_recognized_visit_event, record_visit_price_reduction_event
-from .models import FinancialEvent, Payment, VisitCalculation, VisitPriceCorrection
+from .models import FinancialEvent, Payment, PlanAllocation, VisitCalculation, VisitPriceCorrection
 from .period_models import FinancialPeriod
 from .posted_facts import posted_facts_until
+from .plan_balances import net_allocated
 from .selectors import payment_business, payment_queryset, payment_totals, visible_entities
 
 
@@ -96,10 +97,15 @@ def _money_payload(actor, business, visit, currency, total):
         ).exclude(pk__in=scoped.values("pk")).exists()
     totals = payment_totals(scoped) if full_balance_visible else []
     net = totals[0]["received"] - totals[0]["refunded"] if totals else Decimal("0.00")
+    allocations = PlanAllocation.objects.filter(appointment=visit, terms__isnull=True,
+        receipt__business=business, receipt__currency=currency)
+    full_balance_visible = full_balance_visible and not allocations.exclude(receipt__in=payment_queryset(actor, business)).exists()
+    applied = net_allocated(allocations) if full_balance_visible else None
     return {"currency": currency, "total": str(total),
             "paid": format(net, ".2f") if full_balance_visible else None,
-            "remaining": format(max(Decimal("0.00"), total - net), ".2f") if full_balance_visible else None,
-            "overpaid": format(max(Decimal("0.00"), net - total), ".2f") if full_balance_visible else None}
+            "applied_advance": format(applied, ".2f") if applied is not None else None,
+            "remaining": format(max(Decimal("0.00"), total - net - applied), ".2f") if full_balance_visible else None,
+            "overpaid": format(max(Decimal("0.00"), net + applied - total), ".2f") if full_balance_visible else None}
 
 
 def _latest_price_correction(calculation):
@@ -132,6 +138,20 @@ def visit_debt(actor, business_id, appointment_id):
         total = calculation.amount
     balance = _money_payload(actor, business, visit, calculation.currency, total)
     return balance["remaining"]
+
+
+def assert_visit_receipt_amount(actor, business, visit, amount, *, expected=None, require_balance=False):
+    """Validate a standalone manual visit receipt under the caller's Business lock."""
+    if not require_balance and expected is None:
+        if business.financial_source_mode != "manual" or business.currency != "KZT" or not _eligible_visit(visit):
+            return
+        if not VisitCalculation.objects.filter(appointment=visit).exists() and _booked_charge(visit) is None:
+            return
+    remaining = visit_debt(actor, business.pk, visit.pk)
+    if remaining is None or (expected is not None and Decimal(remaining) != expected):
+        raise InvalidTransition("The visit debt changed. Review the current balance.")
+    if amount > Decimal(remaining):
+        raise ValidationError({"amount": "Payment exceeds the visit debt."})
 
 
 @transaction.atomic

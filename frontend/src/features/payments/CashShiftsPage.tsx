@@ -411,14 +411,14 @@ function CashShiftsWorkspace({ business, userId, canViewPayments, directorReport
           { title: t("fin.shift"), cell: row => <div>{formatDateTime(row.opened_at, business.timezone, true, language)}
             {row.closed_at && <p className="fin-note">{formatDateTime(row.closed_at, business.timezone, true, language)}</p>}</div> },
           { title: t("fin.status"), cell: badge },
-          ...shiftReportAmountFields.map(field => ({ title: t(`cashShifts.${field}`), numeric: true, cell: (row: CashShift) => money(row[field]) })),
+          ...shiftReportAmountFields.map(field => ({ title: t(`cashShifts.${field}`), numeric: true, cell: (row: CashShift) => money(row[field] ?? null) })),
           { title: t("fin.details"), cell: row => <button className="fin-ctrl" onClick={() => openDetail(row)}>#{row.id}</button> },
         ]} />}
       {exportStatus?.state === "ready" && <details className="fin-fold" data-testid="cash-shifts-results">
         <summary>{t("cashShifts.reportSummary")} · {t("cashShifts.reportCount", { count: exportStatus.count })}</summary>
       <dl className="grid min-w-0 grid-cols-2 gap-3 text-sm sm:grid-cols-4">
         {shiftReportAmountFields.map(field => <div key={field} className="min-w-0">
-          <dt className="break-words text-platforma-subtle">{t(`cashShifts.${field}`)}</dt>
+          <dt className="break-words text-platforma-subtle">{t(field === "expenses" ? "financeCashflow.expenses" : `cashShifts.${field}`)}</dt>
           <dd className="break-words font-semibold tabular-nums">{reportMoney(exportStatus.totals[field])}</dd>
         </div>)}
       </dl>
@@ -490,13 +490,10 @@ function CashShiftDetail({ shift, business, canOperate, canManage, busy, error, 
         <div key={metric}><dt className="text-sm text-platforma-subtle">{t(`cashShifts.${metric}`)}</dt>
           <dd className="break-words font-semibold tabular-nums">{money(shift[metric])}</dd></div>
       ))}
-      {shift.expenses && <div><dt>{t("financeCashflow.expenses")}</dt><dd className="font-semibold tabular-nums">{money(shift.expenses)}</dd></div>}
+      {shift.expenses && Number(shift.expenses) !== 0 && <div><dt>{t("financeCashflow.expenses")}</dt><dd className="font-semibold tabular-nums">{money(shift.expenses)}</dd></div>}
     </dl>
-    {!!shift.posted_expenses?.length && <ul className="space-y-1" aria-label={t("financeCashflow.expenses")}>
-      {shift.posted_expenses.map(row => <li key={row.id} className="flex flex-wrap justify-between gap-2">
-        <span className="min-w-0 break-words">#{row.id} · {row.title}</span><span className="tabular-nums">{money(row.amount)}</span>
-      </li>)}
-    </ul>}
+    {!!shift.posted_expenses?.length && <CashShiftExpenseList key={`${business.id}-${shift.id}-${shift.revision}`}
+      shift={shift} businessId={business.id} money={money} onRefresh={onRefresh} />}
     {shift.state === "open" && shift.can_post_expense && <Button variant="secondary" disabled={busy}
       onClick={() => setExpenseOpen(true)}>{t("financeExpenses.postCash")}</Button>}
     {expenseOpen && <CashExpenseDialog business={business.id} shift={shift}
@@ -528,4 +525,30 @@ function CashShiftDetail({ shift, business, canOperate, canManage, busy, error, 
     {shift.state === "review" && canManage && <Button isLoading={busy}
       onClick={() => submit({ action: "confirm", ...scope })}>{t("cashShifts.confirm")}</Button>}
   </Surface>;
+}
+
+function CashShiftExpenseList({ shift, businessId, money, onRefresh }: {
+  shift: CashShiftDetails; businessId: Id; money: (amount: string | null) => string; onRefresh: () => void;
+}) {
+  const { t } = useI18n();
+  const [rows, setRows] = useState(shift.posted_expenses);
+  const [before, setBefore] = useState(shift.expenses_before);
+  const next = useMutation({
+    mutationFn: (cursor: Id) => cashShiftsApi.expenses(businessId, shift.id, shift.revision, cursor),
+    onSuccess: page => {
+      setRows(current => [...current, ...page.posted_expenses]);
+      setBefore(page.expenses_before);
+    },
+  });
+  return <>
+    <ul className="space-y-1" aria-label={t("financeCashflow.expenses")}>
+      {rows.map(row => <li key={row.id} className="flex flex-wrap justify-between gap-2">
+        <span className="min-w-0 break-words">#{row.id} · {row.title}</span><span className="tabular-nums">{money(row.amount)}</span>
+      </li>)}
+    </ul>
+    {next.error && <ErrorState error={next.error} action={<Button variant="secondary" onClick={onRefresh}>{t("analyticsWorkspace.refresh")}</Button>} />}
+    {before != null && <Button variant="secondary" isLoading={next.isPending} onClick={() => next.mutate(before)}>
+      {t("common.showMore")}
+    </Button>}
+  </>;
 }

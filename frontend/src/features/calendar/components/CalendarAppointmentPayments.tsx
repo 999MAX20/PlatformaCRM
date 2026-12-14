@@ -17,6 +17,7 @@ import { useAuth } from "../../auth/AuthProvider";
 import { PaymentForm, type PaymentPreparation } from "../../payments/PaymentForm";
 import { calendarAppointmentPaymentQuery, netAppointmentPayment } from "./calendarAppointmentPaymentQuery";
 import { VisitCalculationPanel } from "./VisitCalculationPanel";
+import { StandaloneAdvanceDialog } from "./StandaloneAdvanceDialog";
 
 export function CalendarAppointmentPayments({ appointment, client, userId, timeZone, currency, dental, canCreate, canViewPlan, preparation, discardPreparation, onPreparationUsed, onFormOpen, openLedger }: {
   appointment: Appointment; client: Client; userId: number; timeZone: string; currency: string;
@@ -27,8 +28,11 @@ export function CalendarAppointmentPayments({ appointment, client, userId, timeZ
   const { business } = useActiveBusiness();
   const { user } = useAuth();
   const [all, setAll] = useState(false);
+
+  const manualFinance = business?.id === appointment.business && isManualDentalFinance(business);
   const [page, setPage] = useState(1);
   const [calculationEditing, setCalculationEditing] = useState(false);
+  const [advanceOpen, setAdvanceOpen] = useState(false);
   const [editor, setEditor] = useState<{ kind: "receipt"; amount?: string; preparation?: PaymentPreparation } | { kind: "refund"; payment: Payment } | null>(null);
   const journal = useQuery(calendarAppointmentPaymentQuery(appointment, client.id, userId, page));
   const queryClient = useQueryClient();
@@ -109,6 +113,7 @@ export function CalendarAppointmentPayments({ appointment, client, userId, timeZ
           {preparation && <Button variant="secondary" onClick={() => setEditor({ kind: "receipt", preparation })}>{t("medical.booking.draft.openPaymentPreparation")}</Button>}
           <Button variant={remaining > 0 ? "secondary" : "primary"} onClick={() => setEditor({ kind: "receipt" })}><Plus size={16} aria-hidden />{t("payments.add")}</Button>
           {remaining > 0 && <Button onClick={() => setEditor({ kind: "receipt", amount: remaining.toFixed(2) })}>{t("calendar.card.payRemaining")}</Button>}
+          {manualFinance && calculated?.remaining != null && <Button variant="secondary" onClick={() => setAdvanceOpen(true)}>{t("standaloneAdvance.title")}</Button>}
         </>}
     </div>
     </section>
@@ -140,6 +145,7 @@ export function CalendarAppointmentPayments({ appointment, client, userId, timeZ
       initialClient={{ id: client.id, label: client.full_name }}
       fixedAppointment={{ id: appointment.id, branchName: appointment.branch_name,
         label: `№ ${appointment.id} · ${appointment.service_name || appointment.booking_reason || t("medical.page.encounter")}` }}
+      visitBalance={editor.kind === "receipt" && manualFinance ? calculated?.remaining : undefined}
       canLinkDeal={false} canLinkAppointment={false} allowMixedReceipt={dental && appointment.status === "completed" && !appointment.visit_plan} onClose={() => {
         if (editor.kind === "receipt" && editor.preparation) onPreparationUsed?.();
         setEditor(null);
@@ -150,5 +156,7 @@ export function CalendarAppointmentPayments({ appointment, client, userId, timeZ
         void calculation.refetch();
       }
       }} />}
+    {advanceOpen && <StandaloneAdvanceDialog business={appointment.business} appointment={appointment.id}
+      onClose={() => setAdvanceOpen(false)} onSaved={() => { setAdvanceOpen(false); void calculation.refetch(); }} />}
   </section>;
 }

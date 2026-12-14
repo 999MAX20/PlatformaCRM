@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { appointmentsApi, type AppointmentReschedulePayload } from "../../api/appointments";
+import { normalizeAppError } from "../../api/appError";
 import { dateInTimeZone, todayInTimeZone } from "../../lib/format";
 import { refreshAppointmentQueries } from "../../lib/appointmentCache";
 import { useI18n } from "../../lib/i18n";
@@ -74,6 +75,7 @@ export function AppointmentRescheduleForm({
   const saving = useRef(false);
   const [reason, setReason] = useState("");
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [refreshRequired, setRefreshRequired] = useState(false);
   useEffect(() => {
     onDirtyChange?.(date !== initialDate || resource !== (appointment.resource ? String(appointment.resource) : "") || !!chosenSlot || !!reason || useServiceDuration || String(branch.branchId || "") !== String(appointment.branch || "") ||
       (customInterval && (duration !== scheduleDuration(appointment) || !!chosenRoom)));
@@ -150,7 +152,7 @@ export function AppointmentRescheduleForm({
       <Button type="button" variant="secondary" disabled={isSubmitting} onClick={onCancel}>
         {t("common.cancel")}
       </Button>
-      <Button form={formId} data-testid="appointment-reschedule-submit" type="submit" isLoading={isSubmitting} disabled={!canReschedule || !!unchanged || !durationValid || slots.isFetching || refreshing || !branch.ready || !selectedSlot || !resource || slots.isError}>
+      <Button form={formId} data-testid="appointment-reschedule-submit" type="submit" isLoading={isSubmitting} disabled={!canReschedule || !!unchanged || !durationValid || slots.isFetching || refreshing || refreshRequired || !branch.ready || !selectedSlot || !resource || slots.isError}>
         {t(editSchedule ? "common.save" : "appointments.reschedule")}
       </Button>
     </div>
@@ -162,7 +164,7 @@ export function AppointmentRescheduleForm({
       className={editSchedule ? "space-y-3" : "space-y-4"}
       onSubmit={async (event) => {
         event.preventDefault();
-        if (!canReschedule || saving.current || isSubmitting || refreshing || unchanged || !durationValid || slots.isFetching) return;
+        if (!canReschedule || saving.current || isSubmitting || refreshing || refreshRequired || unchanged || !durationValid || slots.isFetching) return;
         if (!branch.ready || !resource || !selectedSlot || slots.isError) {
           setSubmitError(t("appointment.selectSlotError"));
           return;
@@ -181,6 +183,8 @@ export function AppointmentRescheduleForm({
             reason: reason.trim(),
           });
         } catch (error) {
+          const { category } = normalizeAppError(error);
+          setRefreshRequired(["conflict", "offline", "temporary", "internal"].includes(category));
           setSubmitError(getRecoverableMessage(error));
         } finally {
           saving.current = false;
@@ -236,7 +240,7 @@ export function AppointmentRescheduleForm({
       </div>
       {serviceId !== null && <label className="flex min-h-11 items-center gap-2 text-sm">
         <input type="checkbox" checked={useServiceDuration} disabled={isSubmitting || !canReschedule}
-          onChange={event => { setUseServiceDuration(event.target.checked); setSlot(""); setSubmitError(null); }} />
+          onChange={event => { setUseServiceDuration(event.target.checked); setSlot(""); if (!refreshRequired) setSubmitError(null); }} />
         {t("appointments.useServiceDuration")}
       </label>}
       {customInterval && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -269,6 +273,7 @@ export function AppointmentRescheduleForm({
       <Textarea label={t("appointments.rescheduleReason")} value={reason} disabled={isSubmitting} className={editSchedule ? "min-h-16" : undefined} rows={editSchedule ? 2 : undefined} onChange={(event) => setReason(event.target.value)} placeholder={t("appointments.rescheduleReasonPlaceholder")} />
       {submitError || slots.error ? (
         <ErrorState
+          inFlow
           message={submitError || getRecoverableMessage(slots.error)}
           action={<Button type="button" variant="secondary" isLoading={refreshing} onClick={async () => {
             setRefreshing(true);
@@ -284,6 +289,7 @@ export function AppointmentRescheduleForm({
               setExpectedVersion(current.updated_at);
               setUseServiceDuration(false);
               setSlot(editSchedule ? null : "");
+              setRefreshRequired(false);
               setSubmitError(null);
               await slots.refetch();
             } catch (error) {

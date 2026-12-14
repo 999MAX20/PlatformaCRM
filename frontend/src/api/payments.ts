@@ -9,6 +9,7 @@ export type Payment = {
   reason: string; created_at: string; actor_name: string; can_refund: boolean;
   link: { kind: "deal" | "appointment" | "plan"; id: number } | null;
   advance_branch?: number | null;
+  remainder_review?: { state: "pending" | "accepted" | "resolved"; balance: string; can_keep: boolean } | null;
 };
 export type PaymentDraft = {
   business: number; submission_id: string; client?: number; deal?: number;
@@ -23,6 +24,10 @@ export type MixedReceiptDraft = {
   business: number; client: number; appointment?: number; plan?: number; expected_revision?: number; submission_id: string; currency: string;
   occurred_at: string; note: string; payments: { amount: string; method: PaymentMethod }[];
 };
+export type ReceivedPaymentDraft = {
+  business: number; appointment: number; submission_id: string; occurred_at: string; confirmed_received: true;
+  payments: { amount: string; method: PaymentMethod; reference: string }[];
+};
 export type PaymentOption = { id: number; label: string; occurred_at?: string | null };
 export type PaymentOptionKind = "client" | "deal" | "appointment";
 type AppointmentPaymentPage = PaginatedResponse<Payment> & { totals: { currency: string; received: string; refunded: string }[] };
@@ -31,9 +36,14 @@ export class AppointmentPaymentsUnavailable extends Error {}
 
 type VisitCalculationLine = { procedure_id: string; service_id: number; name: string };
 type VisitCalculationScope = { business: number; appointment: number };
+export type StandaloneAdvanceCommand = { allocation: number; basis: string } |
+  { receipt: number; amount: string; expected_debt: string; expected_available: string; basis: string };
+type StandaloneAdvanceOptions = { remaining: string | null;
+  receipts: { id: number; available: string; occurred_at: string }[];
+  reversible: { id: number; receipt: number; amount: string }[] };
 type ConfirmedVisitBalance = {
   source_version: number; currency: string; total: string;
-  paid: string | null; remaining: string | null; overpaid?: string | null;
+  paid: string | null; remaining: string | null; overpaid?: string | null; applied_advance?: string | null;
 };
 export type VisitCalculation =
   | { state: "unavailable" }
@@ -56,6 +66,18 @@ export const paymentsApi = {
     (await apiClient.get<Blob>(`${path}preliminary-receipt/`, { params: { business, appointment, language }, responseType: "blob", signal })).data,
   patientReconciliation: async (business: number, client: number, start: string, end: string, language: string, signal?: AbortSignal) =>
     (await apiClient.get<Blob>(`${path}patient-reconciliation/`, { params: { business, client, start, end, language }, responseType: "blob", signal })).data,
+
+  recordReceived: async (data: ReceivedPaymentDraft) =>
+    (await apiClient.post<{ payment_ids: number[]; applied: string; pending: string; remaining: string | null }>(
+      `${path}received-payments/`, data)).data,
+  keepRemainder: async (business: number, id: number, basis: string, key: string) =>
+    (await apiClient.post(`${path}${id}/keep-remainder/`, { business, basis },
+      { headers: { "Idempotency-Key": key } })).data,
+  standaloneAdvanceOptions: async (params: VisitCalculationScope, signal?: AbortSignal) =>
+    (await apiClient.get<StandaloneAdvanceOptions>(`${path}standalone-advance/`, { params, signal })).data,
+  changeStandaloneAdvance: async (scope: VisitCalculationScope, command: StandaloneAdvanceCommand, key: string) =>
+    (await apiClient.post(`${path}standalone-advance/`, { ...scope, ...command },
+      { headers: { "Idempotency-Key": key } })).data,
   visitDebt: async (params: VisitCalculationScope, signal?: AbortSignal) =>
     (await apiClient.get<{ remaining: string | null }>(`${path}visit-debt/`, { params, signal })).data,
   document: async (business: number, payment: number, language: string, signal?: AbortSignal, layout?: PaymentDocumentLayout) =>

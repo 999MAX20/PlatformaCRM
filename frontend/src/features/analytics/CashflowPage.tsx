@@ -216,6 +216,12 @@ function CashflowWorkspace({ business, userId }: { business: Business; userId: I
           onClick={() => backgroundExport.mutate()}>{t("financeCashflow.exportBackground")}</Button>} />
     </>}
     {data?.state === "ready" && <>
+      {data.rows.length === 0 && (filters.branch || filters.method || filters.doctor_id || filters.registrar_id) &&
+        <StatusNotice tone="info" title={t("financeCashflow.emptySelection")} action={
+          <Button variant="secondary" disabled={busy} onClick={() =>
+            show({ start: filters.start, end: filters.end, group_by: filters.group_by })}>
+            {t("financeCashflow.resetFilters")}
+          </Button>} />}
       <FlowTotals totals={data.totals} kind={kind} onSelect={value => {
         change({ kind: value, grouped: false, bucket: "" });
         document.getElementById("fin-operations")?.scrollIntoView({ block: "nearest" });

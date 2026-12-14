@@ -9,8 +9,7 @@ from apps.accounts.models import User
 from apps.activities.models import ActivityEvent
 from apps.activities.taxonomy import ActivityEvents
 from apps.bots.models import Bot, BotConversation
-from apps.businesses.access import ensure_default_roles
-from apps.businesses.models import Business, BusinessMember, BusinessRole, RolePermission
+from apps.businesses.models import Business, BusinessMember
 from apps.clients.models import Client
 from apps.conversations.models import Conversation
 from apps.core.models import AuditLog
@@ -27,14 +26,11 @@ class ClientArchiveDependencyTests(TestCase):
         cls.owner = User.objects.create_user(username="archive-owner", email="archive-owner@example.test")
         cls.business = Business.objects.create(owner=cls.owner, name="Archive", slug="archive-dependencies")
         BusinessMember.objects.create(business=cls.business, user=cls.owner, role=BusinessMember.Roles.OWNER)
-        ensure_default_roles(cls.business)
         cls.viewer = User.objects.create_user(username="archive-viewer", email="archive-viewer@example.test")
-        role = BusinessRole.objects.create(
-            business=cls.business, name="Client editor", preset_key="custom",
+        cls.viewer_member = BusinessMember.objects.create(
+            business=cls.business, user=cls.viewer, role=BusinessMember.Roles.MANAGER,
+            crm_access={"clients": {"view": "business", "update": "business"}},
         )
-        for action in ("view", "update", "delete"):
-            RolePermission.objects.create(business_role=role, resource="clients", action=action, is_allowed=action != "delete")
-        BusinessMember.objects.create(business=cls.business, user=cls.viewer, role=BusinessMember.Roles.MANAGER, business_role=role)
         cls.other_owner = User.objects.create_user(username="archive-other", email="archive-other@example.test")
         cls.other_business = Business.objects.create(owner=cls.other_owner, name="Other", slug="archive-other")
         BusinessMember.objects.create(business=cls.other_business, user=cls.other_owner, role=BusinessMember.Roles.OWNER)
@@ -183,10 +179,8 @@ class ClientArchiveDependencyTests(TestCase):
                 self.assertFalse(client.is_archived)
 
     def test_explicit_archive_permission_allows_both_routes(self):
-        membership = BusinessMember.objects.get(business=self.business, user=self.viewer)
-        RolePermission.objects.filter(
-            business_role=membership.business_role, resource="clients", action="delete",
-        ).update(is_allowed=True)
+        self.viewer_member.crm_access["clients"]["delete"] = "business"
+        self.viewer_member.save(update_fields=["crm_access"])
         self.api.force_authenticate(self.viewer)
         for route, expected in (("post", 200), ("delete", 204)):
             with self.subTest(route=route):
@@ -202,9 +196,8 @@ class ClientArchiveDependencyTests(TestCase):
             self.assertEqual(self.archive(client, route).status_code, 404)
 
     def test_hidden_child_blocks_without_disclosing_its_fields_or_count(self):
-        role = BusinessRole.objects.get(business=self.business, name="Client editor")
-        role.permissions.filter(resource="clients", action="delete").update(is_allowed=True)
-        RolePermission.objects.create(business_role=role, resource="tasks", action="view", is_allowed=False)
+        self.viewer_member.crm_access["clients"]["delete"] = "business"
+        self.viewer_member.save(update_fields=["crm_access"])
         self.api.force_authenticate(self.viewer)
         client = self.make_client()
         task = self.make_work("task", client, "open")

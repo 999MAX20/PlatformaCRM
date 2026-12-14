@@ -87,7 +87,7 @@ class OwnerDashboardAnalyticsTests(TestCase):
         self.assertEqual(response.data["open_tasks"], 2)
         self.assertEqual(response.data["overdue_tasks"], 1)
         self.assertIsNone(response.data["revenue_estimate"])
-        self.assertEqual(response.data["operational_values"]["completed_services_estimate"], "15000")
+        self.assertEqual(Decimal(response.data["operational_values"]["completed_services_estimate"]), Decimal("15000.00"))
         self.assertEqual(response.data["financial"]["state"], "unavailable")
         self.assertEqual(response.data["leads_by_source"][0]["source"], Lead.Sources.WEBSITE)
         self.assertIn("business_pulse", response.data)
@@ -271,7 +271,10 @@ class OwnerDashboardAnalyticsTests(TestCase):
             password="pass",
             role=User.Roles.BUSINESS_MANAGER,
         )
-        BusinessMember.objects.create(business=self.business, user=manager, role=BusinessMember.Roles.MANAGER)
+        BusinessMember.objects.create(business=self.business, user=manager, role=BusinessMember.Roles.MANAGER, crm_access={
+            "analytics": {"view": "own", "team_performance": "own"}, "leads": {"view": "own"},
+            "deals": {"view": "own"}, "tasks": {"view": "own"}, "billing": {"view": "business"},
+        })
         BusinessMember.objects.create(business=self.business, user=other_manager, role=BusinessMember.Roles.MANAGER)
         manager_lead = Lead.objects.create(
             business=self.business,

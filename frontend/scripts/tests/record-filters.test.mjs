@@ -88,3 +88,12 @@ test("card return preserves list context and rejects external or unrelated desti
     assert.equal(recordReturnPath(value), "/app/appointments");
   }
 });
+
+test("card return preserves authorized legacy route shapes and rejects unrelated paths", () => {
+  for (const source of ["/app/leads/12?page=2", "/app/deals?deal=15&page=2", "/app/deals/15", "/app/leads?lead=12"]) {
+    assert.equal(recordReturnPath(source), source);
+  }
+  for (const source of ["/app/deals/15/edit", "/app/leads/create", "/app/leads/12/../../settings", "/app/deals/15#unsafe"]) {
+    assert.equal(recordReturnPath(source), "/app/appointments");
+  }
+});

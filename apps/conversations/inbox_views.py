@@ -28,6 +28,7 @@ from apps.bots.inbox_service import (
 )
 from apps.bots.models import BotConversation, BotMessage
 from apps.businesses.access import Actions, Resources, assert_can, can_edit_client_notes
+from apps.businesses.assignment_policy import assignment_candidates
 from apps.businesses.capabilities import assert_resource_enabled
 from apps.clients.models import Client
 from apps.clients.serializers import ClientSerializer
@@ -239,6 +240,13 @@ class InboxConversationViewSet(ReadOnlyModelViewSet):
 
         conversation = assign_conversation(conversation, assignee, actor=request.user)
         return Response(self.get_serializer(conversation).data)
+
+    @assign.mapping.get
+    def assigned_employee_options(self, request, pk=None):
+        conversation = self.get_object()
+        assert_can(request.user, conversation.business, Resources.CONVERSATIONS, Actions.UPDATE, obj=conversation)
+        candidates = assignment_candidates(actor=request.user, business=conversation.business, resource=Resources.CONVERSATIONS)
+        return Response([{"id": item.user_id, "name": item.user.full_name or item.user.username} for item in candidates])
 
     @action(detail=True, methods=["post"])
     def handoff(self, request, pk=None):

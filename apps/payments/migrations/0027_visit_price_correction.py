@@ -16,7 +16,7 @@ class Migration(migrations.Migration):
         ("branches", "0008_equipment_absence_reasons"),
         ("businesses", "0021_colleague_access"),
         ("medical", "0069_dental_record_numbers"),
-        ("payments", "0024_post_cash_expense"),
+        ("payments", "0026_received_payment_remainder"),
         ("scheduling", "0023_booking_reference_fields"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]

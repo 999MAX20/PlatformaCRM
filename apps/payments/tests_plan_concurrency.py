@@ -67,6 +67,60 @@ class PlanMoneyConcurrencyTests(TransactionTestCase):
         self.assertEqual(PlanAllocation.objects.count(), 1)
         self.assertEqual(net_allocated(PlanAllocation.objects.all()), Decimal(100))
 
+    @override_settings(DENTAL_MEDICAL_RELEASE_ENABLED=True, DENTAL_FINANCIAL_EVENTS_ENABLED=True)
+    def test_confirmed_overpayment_rejects_duplicate_evidence_under_concurrency(self):
+        from rest_framework.test import APIClient
+        from apps.medical.tests_patient_services import key
+        from .models import PaymentRemainderReview
+        from .tests_visit_calculations import VisitCalculationTests
+
+        class Clinic:
+            pass
+
+        with override_settings(MEDICAL_DATA_KEYS={"test": key(7)}, MEDICAL_DATA_ACTIVE_KEY_ID="test",
+                               MEDICAL_IDENTITY_INDEX_KEY=key(8)):
+            VisitCalculationTests.setUpTestData.__func__(Clinic)
+            clinic = Clinic
+            clinic.business.financial_source_mode = "manual"
+            clinic.business.save(update_fields=["financial_source_mode"])
+            scope = {"business": clinic.business.pk, "appointment": clinic.appointment.pk}
+            client = APIClient()
+            client.force_authenticate(clinic.owner)
+            response = client.post("/api/client-payments/visit-calculation/", scope | {
+                "source_version": clinic.source.pk, "consent": True,
+                "amounts": [{"procedure_id": pid, "amount": value}
+                            for pid, value in zip(clinic.procedures, ("60000", "40000"))],
+            }, format="json")
+            self.assertEqual(response.status_code, 200, response.data)
+
+            def capture():
+                api = APIClient()
+                api.force_authenticate(clinic.owner)
+                result = api.post("/api/client-payments/received-payments/", scope | {
+                    "submission_id": str(uuid4()), "occurred_at": timezone.now(), "confirmed_received": True,
+                    "payments": [{"amount": "70000", "method": "cash", "reference": "Concurrency cash"},
+                                 {"amount": "40000", "method": "card", "reference": "Concurrency card"}],
+                }, format="json")
+                return result.status_code, result.data
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                barrier = Barrier(2)
+
+                def run():
+                    connections.close_all()
+                    try:
+                        barrier.wait(timeout=20)
+                        return capture()
+                    finally:
+                        connections.close_all()
+
+                outcomes = [pool.submit(run), pool.submit(run)]
+                results = [outcome.result(timeout=30) for outcome in outcomes]
+            self.assertEqual(sorted(status for status, _ in results), [201, 409], results)
+            self.assertEqual(Payment.objects.filter(business=clinic.business).count(), 2)
+            self.assertEqual(PaymentRemainderReview.objects.get(receipt__business=clinic.business).amount, Decimal(10000))
+            self.assertEqual(client.get("/api/client-payments/visit-debt/", scope).data, {"remaining": "0.00"})
+
     @override_settings(DENTAL_FINANCIAL_EVENTS_ENABLED=True, GOOGLE_CALENDAR_ENABLED=False)
     def test_two_visit_completions_cannot_spend_more_than_the_shared_advance(self):
         self.business.business_type = Business.BusinessTypes.DENTISTRY

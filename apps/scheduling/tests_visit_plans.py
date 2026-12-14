@@ -7,8 +7,8 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
-from apps.businesses.access import ensure_default_roles
-from apps.businesses.models import Business, BusinessMember, BusinessRole
+from apps.businesses.access import Actions, Resources
+from apps.businesses.models import Business, BusinessMember
 from apps.clients.models import Client
 from apps.core.domain_errors import InvalidTransition, IdempotencyConflict
 from apps.core.models import CRMCommandIdempotency
@@ -24,9 +24,9 @@ class VisitPlanTests(TestCase):
         cls.owner = User.objects.create_user(username="plan-owner", email="plan-owner@example.test", role="business_owner")
         cls.staff = User.objects.create_user(username="plan-staff", email="plan-staff@example.test", role="staff")
         cls.business = Business.objects.create(owner=cls.owner, name="Plans", slug="plans", timezone="UTC")
-        ensure_default_roles(cls.business)
-        cls.role = BusinessRole.objects.get(business=cls.business, preset_key="specialist")
-        BusinessMember.objects.create(business=cls.business, user=cls.staff, role="specialist", business_role=cls.role)
+        cls.staff_member = BusinessMember.objects.create(
+            business=cls.business, user=cls.staff, role="specialist",
+        )
         cls.customer = Client.objects.create(business=cls.business, full_name="Client")
         cls.service = Service.objects.create(business=cls.business, name="Service", duration_minutes=30, price_from=100)
         cls.resource = Resource.objects.create(business=cls.business, name="Specialist", linked_user=cls.staff)
@@ -112,13 +112,14 @@ class VisitPlanTests(TestCase):
                 self.make(**overrides)
         self.assertFalse(VisitPlan.objects.exists())
 
-    def permissions(self, scope="own", *, create=True, clients=True):
-        rights = {"appointments": {"view": scope, "update": scope}}
-        if create:
-            rights["appointments"]["create"] = scope
-        if clients:
-            rights["clients"] = {"view": "business"}
-        BusinessMember.objects.filter(business=self.business, user=self.staff).update(crm_access=rights)
+    def permissions(self, appointment_scope="own"):
+        self.staff_member.crm_access = {
+            Resources.APPOINTMENTS: {
+                action: appointment_scope for action in (Actions.VIEW, Actions.CREATE, Actions.UPDATE)
+            },
+            Resources.CLIENTS: {Actions.VIEW: "business"},
+        }
+        self.staff_member.save(update_fields=["crm_access"])
 
     def test_own_cannot_gain_access_from_responsible_or_empty_plan(self):
         self.permissions()
@@ -246,9 +247,8 @@ class VisitPlanTests(TestCase):
 
     def test_own_and_team_candidates_match_sql_and_object_policy(self):
         from apps.scheduling.plan_selectors import readable_plans
-        self.permissions()
         for scope in ("own", "team"):
-            self.permissions(scope)
+            self.permissions(appointment_scope=scope)
             plan, _ = self.make(actor=self.staff, steps=[{"service": self.service, "resource": self.resource}], idempotency_key=scope)
             self.assertEqual(len(visible_steps(plan, self.staff)), 1)
             self.assertTrue(readable_plans(business=self.business, actor=self.staff).filter(pk=plan.pk).exists())
@@ -274,7 +274,8 @@ class VisitPlanTests(TestCase):
     def test_replay_rechecks_creation_permission_and_current_projection(self):
         self.permissions()
         plan, _ = self.make(actor=self.staff, steps=[{"service": self.service, "resource": self.resource}])
-        self.permissions(create=False)
+        del self.staff_member.crm_access[Resources.APPOINTMENTS][Actions.CREATE]
+        self.staff_member.save(update_fields=["crm_access"])
         with self.assertRaises(PermissionDenied):
             self.make(actor=self.staff, steps=[{"service": self.service, "resource": self.resource}])
         self.assertEqual(VisitPlan.objects.count(), 1)
@@ -297,7 +298,8 @@ class VisitPlanTests(TestCase):
         appointment = plan.steps.get().appointment
         self.assertEqual(appointment_crm_card(appointment, actor=self.owner)["appointment"]["visit_plan"], plan.pk)
         self.permissions()
-        self.permissions(clients=False)
+        del self.staff_member.crm_access[Resources.CLIENTS]
+        self.staff_member.save(update_fields=["crm_access"])
         self.assertIsNone(appointment_crm_card(appointment, actor=self.staff)["appointment"]["visit_plan"])
 
     def test_history_is_paginated_and_never_exposes_audit_snapshots(self):

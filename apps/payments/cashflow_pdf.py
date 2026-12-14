@@ -104,6 +104,9 @@ def render_cashflow_pdf(payload, *, totals, group, language):
         if row["source_date"] != row["posting_date"]:
             date += f'<br/>{labels["source_date"]} {_line(row["source_date"])}'
         operation = f'{labels["kinds"][row["kind"]]} #{row.get("expense") or row["payment"]}<br/>{labels["fact"]} #{row["id"]}'
+        if row.get("expense_shift") is not None:
+            shift_label = {"ru": "Смена", "kk": "Ауысым", "en": "Shift"}[language]
+            operation += f'<br/>{shift_label} #{row["expense_shift"]}'
         people = []
         if row["doctor_id"] is not None:
             doctor = row["doctor_name"] or f'#{row["doctor_id"]}'
@@ -111,7 +114,7 @@ def render_cashflow_pdf(payload, *, totals, group, language):
         if row.get("registrar_id") is not None:
             registrar = row["registrar_name"] or f'#{row["registrar_id"]}'
             people.append(f'{labels["registrar"]} {_line(registrar)}')
-        amount = f'-{row["amount"]}' if row["kind"] == "refund" else row["amount"]
+        amount = row["amount"] if row["kind"] == "receipt" else f'-{row["amount"]}'
         cells.append([
             Paragraph(date, regular),
             Paragraph(operation, regular),

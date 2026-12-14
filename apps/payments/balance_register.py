@@ -9,7 +9,7 @@ from django.db.models import Case, F, Q, When
 from apps.analytics.manual_finance import ACCRUAL_KINDS, ACCRUAL_REDUCTIONS, ACCRUAL_REVERSAL
 from apps.scheduling.models import Appointment
 
-from .models import FinancialEvent, Payment, PlanAllocation, PlanCreditTransfer, PlanRemainderDecision
+from .models import FinancialEvent, Payment, PaymentRemainderReview, PlanAllocation, PlanCreditTransfer, PlanRemainderDecision
 from .posted_facts import posted_facts_until, snapshot_cutoff
 
 
@@ -78,7 +78,8 @@ def _debt_rows(events, business, cutoff, branch):
     missing_cash = set(Payment.objects.filter(business=business, appointment_id__in=people, plan__isnull=True,
         created_at__lt=cutoff, occurred_at__lt=cutoff).exclude(financialevent__business=business,
         financialevent__currency="KZT").values_list("appointment_id", flat=True).distinct())
-    missing_allocations = set(PlanAllocation.objects.filter(appointment_id__in=people, terms__plan__business=business,
+    missing_allocations = set(PlanAllocation.objects.filter(
+        Q(terms__plan__business=business) | Q(terms__isnull=True), appointment_id__in=people,
         receipt__business=business, created_at__lt=cutoff).exclude(financialevent__business=business,
         financialevent__currency="KZT").values_list("appointment_id", flat=True).distinct())
     result = []
@@ -87,8 +88,8 @@ def _debt_rows(events, business, cutoff, branch):
             continue
         is_plan = kind == Kinds.PLAN_CHARGE
         row.reversed = reversals[visit]
-        row.applied = allocations[visit] if is_plan else manual[visit]
-        incomplete = visit in (missing_allocations if is_plan else missing_cash)
+        row.applied = allocations[visit] + (ZERO if is_plan else manual[visit])
+        incomplete = visit in missing_allocations or (not is_plan and visit in missing_cash)
         amount = row.principal - row.reversed - row.applied
         if incomplete or amount > ZERO:
             result.append(_display(row, people[visit], balance=amount,
@@ -109,10 +110,13 @@ def _advance_rows(events, business, cutoff, branch):
 
     receipts = _advance_receipts(business).filter(pk__in=advances)
     people = {pk: (client, name) for pk, client, name in receipts.values_list("pk", "client_id", "client__full_name")}
+    pending_reviews = set(PaymentRemainderReview.objects.filter(receipt_id__in=people).filter(
+        Q(accepted_at__isnull=True) | Q(accepted_at__gte=cutoff)).values_list("receipt_id", flat=True))
     missing_refunds = set(Payment.objects.filter(business=business, original_id__in=people,
         created_at__lt=cutoff, occurred_at__lt=cutoff).exclude(financialevent__business=business,
         financialevent__currency="KZT").values_list("original_id", flat=True).distinct())
-    missing_allocations = set(PlanAllocation.objects.filter(receipt_id__in=people, terms__plan__business=business,
+    missing_allocations = set(PlanAllocation.objects.filter(
+        Q(terms__plan__business=business) | Q(terms__isnull=True), receipt_id__in=people,
         appointment__business=business, created_at__lt=cutoff).exclude(financialevent__business=business,
         financialevent__currency="KZT").values_list("receipt_id", flat=True).distinct())
     special = set(PlanCreditTransfer.objects.filter(receipt_id__in=people,
@@ -131,7 +135,11 @@ def _advance_rows(events, business, cutoff, branch):
             issue = "missing_source"
         elif receipt in special or amount < ZERO:
             issue = "review_required"
-        result.append(_display(row, people[receipt], balance=amount, issue=issue))
+        pending = not issue and receipt in pending_reviews and amount > ZERO
+        rendered = _display(row, people[receipt], balance=amount, issue="pending_review" if pending else issue)
+        if pending:
+            rendered["pending_amount"] = format(amount, ".2f")
+        result.append(rendered)
     return result
 
 

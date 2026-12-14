@@ -8,6 +8,7 @@ import { importWorkspaceApi, importEntities, type ImportWorkspace, type ImportSo
 import { getApiErrorMessage } from "../../api/client";
 import { normalizeAppError } from "../../api/appError";
 import { Button } from "../../components/ui/Button";
+import { EntityExportButton } from "../../components/crm/EntityExportButton";
 import { Card } from "../../components/ui/Card";
 import { Select } from "../../components/ui/Select";
 import { Modal } from "../../components/ui/Modal";
@@ -17,10 +18,33 @@ import { useActiveBusiness } from "../../hooks/useBusiness";
 import { useI18n } from "../../lib/i18n";
 import { hasPermission } from "../../lib/permissions";
 import { useAuth } from "../auth/AuthProvider";
+import type { CustomFieldEntityType } from "../../types";
 import { SourceMapping } from "./SourceMapping";
 import { SourceRows } from "./SourceRows";
 import { ImportPreview } from "./ImportPreview";
 import { ImportProfiles, ImportActivationAction } from "./ImportActions";
+
+const exportOptions: Record<ImportEntity, { kind: CustomFieldEntityType; resource: string }> = {
+  clients: { kind: "client", resource: "clients" },
+  services: { kind: "service", resource: "settings" },
+  specialists: { kind: "specialist", resource: "settings" },
+  appointments: { kind: "appointment", resource: "appointments" },
+};
+
+function WorkspaceExport({ businessId }: { businessId: number }) {
+  const { user } = useAuth();
+  const { t } = useI18n();
+  const available = importEntities.filter(entity => hasPermission(user, businessId, exportOptions[entity].resource));
+  if (!available.length) return null;
+
+  return <details className="rounded-control border border-platforma-border bg-surface-card p-3">
+    <summary className="platforma-focus-ring cursor-pointer text-sm font-semibold">{t("importWorkspace.exportCsv")}</summary>
+    <div className="mt-3 flex flex-wrap gap-2">
+      {available.map(entity => <EntityExportButton key={entity} business={businessId}
+        kind={exportOptions[entity].kind} label={t(`importWorkspace.${entity}`)} />)}
+    </div>
+  </details>;
+}
 
 export function ImportWorkspacePage() {
   const { business, isLoading } = useActiveBusiness(); const { user } = useAuth();
@@ -100,6 +124,7 @@ function WorkspacePage({ businessId, timezone }: { businessId: number; timezone:
   return <main className="mx-auto w-full max-w-[1440px] space-y-4 py-4">
     <input ref={uploadRef} hidden type="file" accept=".csv,.xlsx" multiple disabled={dirty || busy} aria-label={label("upload")} onChange={event => { const files = Array.from(event.target.files || []); event.target.value = ""; void upload(files); }} />
     <header className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-3"><Link to="/app/integrations" aria-label={t("nav.integrations")} className="rounded-control p-2 text-platforma-muted hover:bg-surface-hover"><ArrowLeft size={20} /></Link><h1 className="text-xl font-semibold text-platforma-text">{label("title")}</h1></div><Button disabled={dirty || busy} onClick={() => { uploadMode.current = "new"; uploadRef.current?.click(); }}><Plus size={16} />{label("new")}</Button></header>
+    <WorkspaceExport businessId={businessId} />
     {(error || workspace.error || history.error) && <ImportErrorNotice error={error || workspace.error || history.error} message={getApiErrorMessage(error || workspace.error || history.error)} action={canRefresh ? <Button size="sm" variant="secondary" disabled={busy || dirty} onClick={() => { setError(null); if (id) void workspace.refetch(); void history.refetch(); }}>{label("reload")}</Button> : undefined} />}
     {requestBusy && <LoadingState label={label("processing")} />}
     {operationBusy && <div role="status" className="flex flex-wrap items-center gap-3 rounded-control border border-platforma-border bg-surface-card p-3 text-sm"><span>{label(`operation.${data?.operation.action}`)} · {data?.operation.total_rows} {label("rowsCount")}</span><Button variant="secondary" size="sm" disabled={requestBusy} onClick={async () => {

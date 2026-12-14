@@ -3,20 +3,22 @@ from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
-from django.db.models import Count, Exists, OuterRef, Q
+from django.db.models import Count, Exists, OuterRef, Q, Sum
 from django.utils import timezone
 from rest_framework import serializers
 
 from apps.analytics.crm_metrics import _scoped, _visible_performance_members, _performance_scope
 from apps.analytics.financial_metrics import financial_report
 from apps.bots.models import BotConversation
-from apps.businesses.access import Actions, Resources, can
+from apps.businesses.access import Actions, Resources, can, can_view_sensitive_field
 from apps.businesses.capabilities import resource_is_enabled
+from apps.businesses.models import RolePermission
 from apps.core.date_ranges import parse_bounded_date_range
 from apps.core.work_queues import overdue_tasks_queryset
 from apps.crm.models import Deal
 from apps.leads.models import Lead
 from apps.scheduling.models import Appointment
+from apps.scheduling.valuation import appointment_price_expression
 from apps.tasks.models import Task
 
 
@@ -53,6 +55,28 @@ def _by(queryset, field):
     return {row[field]: row["count"] for row in queryset.order_by().values(field).annotate(count=Count("pk", distinct=True))}
 
 
+def lead_conversion_cohort(leads, deals, bounds):
+    # Count a lead once, and only if a visible deal existed by the period end.
+    return _during(leads, "created_at", bounds).annotate(
+        has_deal=Exists(deals.filter(lead_id=OuterRef("pk"), created_at__lt=bounds[1])))
+
+
+def won_deals_in_period(deals, bounds):
+    return _during(deals.filter(status=Deal.Statuses.WON), "won_at", bounds)
+
+
+def can_view_service_estimate(user, business):
+    return (can(user, business, Resources.ANALYTICS, Actions.VIEW).scope == RolePermission.Scopes.BUSINESS
+            and can_view_sensitive_field(user, business, Resources.PAYMENTS, "amount"))
+
+
+def service_estimate(appointments, completed_count):
+    prices = appointments.filter(status=Appointment.Statuses.COMPLETED).aggregate(
+        amount=Sum(appointment_price_expression()), known=Count(appointment_price_expression()))
+    return {"known_amount": format(prices["amount"], ".2f") if prices["amount"] is not None else None,
+            "unknown_prices": completed_count - prices["known"]}
+
+
 def count_repeat_visit_clients(appointments, business):
     return (appointments.filter(status=Appointment.Statuses.COMPLETED, client__business=business)
             .order_by().values("client_id").annotate(visits=Count("pk", distinct=True)).filter(visits__gte=2).count())
@@ -71,13 +95,10 @@ def build_analytics_workspace(business, *, user, start_date, end_date, now=None,
     }
     scoped = {resource: _scoped(model.objects.filter(business=business), user, business, resource)
               for resource, model in models.items()}
-    leads = _during(scoped[Resources.LEADS], "created_at", bounds)
     deals = scoped[Resources.DEALS]
-    # One lead counts once, even with several deals. Conversions after the report
-    # end are excluded; a visible deal must reference a visible cohort lead.
-    leads = leads.annotate(has_deal=Exists(deals.filter(lead_id=OuterRef("pk"), created_at__lt=bounds[1])))
+    leads = lead_conversion_cohort(scoped[Resources.LEADS], deals, bounds)
     appointments = _during(scoped[Resources.APPOINTMENTS], "start_at", bounds)
-    won = _during(deals.filter(status=Deal.Statuses.WON), "won_at", bounds)
+    won = won_deals_in_period(deals, bounds)
     lost = _during(deals.filter(status=Deal.Statuses.LOST), "lost_at", bounds)
     current_deals = deals.filter(is_archived=False, status=Deal.Statuses.OPEN)
     tasks = scoped[Resources.TASKS].filter(is_archived=False).exclude(status__in=[Task.Statuses.DONE, Task.Statuses.CANCELLED])
@@ -130,6 +151,8 @@ def build_analytics_workspace(business, *, user, start_date, end_date, now=None,
             "no_show_rate": _rate(appointment_counts.get(Appointment.Statuses.NO_SHOW, 0), appointment_total)
                             if availability[Resources.APPOINTMENTS] else None,
         },
+        "service_estimate": service_estimate(appointments, appointment_counts.get("completed", 0))
+            if availability[Resources.APPOINTMENTS] and can_view_service_estimate(user, business) else None,
         "sources": source_rows, "services": service_rows, "record_sources": record_sources,
         "team": team,
         "current": {

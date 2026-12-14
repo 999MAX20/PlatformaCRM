@@ -48,6 +48,7 @@ export function VisitCalculationPanel({ data, business, appointment, onConfirmed
       <li className="flex flex-wrap justify-between gap-x-3 py-2" key={row.procedure_id}>
         <span className="min-w-0 break-words">{row.name}</span><strong>{amount(row.amount)}</strong>
       </li>)}</ul>
+    {data.applied_advance && Number(data.applied_advance) > 0 && <p>{t("financeBalances.advances.applied")} {amount(data.applied_advance)}</p>}
     {data.state === "confirmed" && data.price_correction && <dl className="space-y-1 text-sm">
       <div className="flex flex-wrap justify-between gap-x-3"><dt>{t("visitCorrection.original")}</dt>
         <dd>{amount(data.price_correction.original_total)}</dd></div>

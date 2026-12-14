@@ -264,6 +264,7 @@ export const inbox: Record<string, string> = {
     "Назначить этот диалог на себя, чтобы было понятно, кто отвечает клиенту.",
   "conversations.takeDialog": "Взять диалог",
   "conversations.assign": "Назначить",
+  "conversations.assignEmployee": "Назначить сотрудника",
   "conversations.pauseBotTooltip": "Поставить бота на паузу в этом диалоге.",
   "conversations.enableBotTooltip": "Включить бота обратно для этого диалога.",
   "conversations.handoffTooltip":

@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { paymentsApi, type MixedReceiptDraft, type Payment, type PaymentDraft, type PaymentMethod, type PaymentOption } from "../../api/payments";
+import { paymentsApi, type MixedReceiptDraft, type Payment, type PaymentDraft, type PaymentMethod, type PaymentOption, type ReceivedPaymentDraft } from "../../api/payments";
 import { getApiErrorMessage } from "../../api/client";
 import { normalizeAppError } from "../../api/appError";
 import { visitPlansApi } from "../../api/visitPlans";
@@ -33,7 +33,7 @@ const paymentMethods = ["cash", "card", "transfer", "other"] as const;
 
 export type PaymentPreparation = { amount: string; method: PaymentMethod; note: string; token?: string };
 
-export function PaymentForm({ booking = false, businessId, currency, initialClient, initialAmount, preparation, fixedAppointment, original, plan, canLinkDeal, canLinkAppointment, allowMixedReceipt = false, manualVisit = false, debtRepayment, advance, onClose, onSaved }: {
+export function PaymentForm({ booking = false, businessId, currency, initialClient, initialAmount, preparation, fixedAppointment, original, plan, canLinkDeal, canLinkAppointment, allowMixedReceipt = false, manualVisit = false, visitBalance, debtRepayment, advance, onClose, onSaved }: {
   booking?: boolean;
   businessId: number; currency: string; initialClient?: PaymentOption; original?: Payment;
   initialAmount?: string;
@@ -41,6 +41,7 @@ export function PaymentForm({ booking = false, businessId, currency, initialClie
   fixedAppointment?: PaymentOption & { branchName?: string | null };
   plan?: { id: number; revision: number; total: string; remaining: string; appointments: PaymentOption[] };
   debtRepayment?: { remaining: string; onRefresh: () => void };
+  visitBalance?: string | null;
   advance?: { branches: PaymentOption[] };
   canLinkDeal: boolean; canLinkAppointment: boolean; allowMixedReceipt?: boolean; manualVisit?: boolean; onClose: () => void; onSaved: () => void;
 }) {
@@ -57,18 +58,21 @@ export function PaymentForm({ booking = false, businessId, currency, initialClie
   const [extraPayments, setExtraPayments] = useState<{ key: string; amount: string; method: PaymentMethod }[]>([]);
   const [note, setNote] = useState(preparation?.note || "");
   const [reason, setReason] = useState("");
+  const [alreadyReceived, setAlreadyReceived] = useState(false);
+  const [references, setReferences] = useState<Record<string, string>>({});
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [uncertain, setUncertain] = useState(false);
   const bookingForm = useRef<HTMLFormElement>(null);
   const bookingError = useRef<HTMLParagraphElement>(null);
   const [revision, setRevision] = useState(plan?.revision);
   const [stale, setStale] = useState(false);
-  const attempt = useRef<PaymentDraft | MixedReceiptDraft | null>(null);
+  const attempt = useRef<PaymentDraft | MixedReceiptDraft | ReceivedPaymentDraft | null>(null);
   const submitting = useRef(false);
   const [dirty, setDirty] = useState(false);
   const mutation = useMutation({
-    mutationFn: async (draft: PaymentDraft | MixedReceiptDraft) => {
-      if ("payments" in draft) await paymentsApi.mixedReceipt(draft);
+    mutationFn: async (draft: PaymentDraft | MixedReceiptDraft | ReceivedPaymentDraft) => {
+      if ("confirmed_received" in draft) await paymentsApi.recordReceived(draft);
+      else if ("payments" in draft) await paymentsApi.mixedReceipt(draft);
       else await paymentsApi.create(draft);
     },
     onSettled: () => { submitting.current = false; },
@@ -105,7 +109,10 @@ export function PaymentForm({ booking = false, businessId, currency, initialClie
     value, label: t((manualVisit || debtRepayment || advance) && value === "transfer" ? "financePilot.transfer" : `payments.method.${value}`),
   }));
   const mixed = allowMixedReceipt && currency === "KZT" && (fixedAppointment || plan) && !original && !preparation;
-  const rows = [{ amount, method }, ...extraPayments];
+  const rows = [{ key: "first", amount, method }, ...extraPayments];
+  const canRecordReceived = Boolean(manualVisit && fixedAppointment && !original && !preparation && !plan &&
+    visitBalance != null && currency === "KZT");
+  const recordReceived = canRecordReceived && alreadyReceived;
   const mixedTotal = mixed && extraPayments.length && rows.every(row => validAmount(row.amount))
     ? rows.reduce((total, row) => total + Math.round(Number(row.amount.replace(",", ".")) * 100), 0) / 100 : null;
   const obsoletePreparation = normalizeAppError(mutation.error).code === "booking_preparation_changed";
@@ -134,10 +141,14 @@ export function PaymentForm({ booking = false, businessId, currency, initialClie
     if (mixed) for (const row of extraPayments) {
       if (!validAmount(row.amount)) errors[row.key] = t("payments.amountInvalid");
     }
+    if (!recordReceived && visitBalance != null && (mixedTotal ?? (enteredCents === null ? 0 : enteredCents / 100)) > Number(visitBalance)) {
+      errors.form = t("financePilot.debtLimit");
+    }
     if (original && Number(amount.replace(",", ".")) > Number(original.remaining_amount)) errors.amount = t("payments.refundLimit", { amount: original.remaining_amount, currency: original.currency });
     if (!date || !Number.isFinite(new Date(date).getTime()) || new Date(date).getTime() > Date.now()) errors.date = t("payments.dateInvalid");
     if (original && new Date(date).getTime() < new Date(original.occurred_at).getTime()) errors.date = t("payments.refundDateInvalid");
     if (original && !reason.trim()) errors.reason = t("payments.required");
+    if (recordReceived && rows.some(row => !references[row.key]?.trim())) errors.form = t("paymentReview.referencesRequired");
     setFieldErrors(errors);
     if (Object.keys(errors).length) return;
     const payload: PaymentDraft = {
@@ -151,7 +162,11 @@ export function PaymentForm({ booking = false, businessId, currency, initialClie
         ...(linkKind === "deal" && link ? { deal: link.id } : {}),
         ...(fixedAppointment ? { appointment: fixedAppointment.id } : linkKind === "appointment" && link ? { appointment: link.id } : {}) }),
     };
-    const draft: PaymentDraft | MixedReceiptDraft = mixed && extraPayments.length ? {
+    const draft: PaymentDraft | MixedReceiptDraft | ReceivedPaymentDraft = recordReceived && fixedAppointment ? {
+      business: businessId, appointment: fixedAppointment.id, occurred_at: payload.occurred_at,
+      submission_id: payload.submission_id, confirmed_received: true,
+      payments: rows.map(row => ({ amount: row.amount.replace(",", "."), method: row.method, reference: references[row.key].trim() })),
+    } : mixed && extraPayments.length ? {
       business: businessId, client: client!.id, appointment: payload.appointment,
       plan: payload.plan, expected_revision: payload.expected_revision,
       currency, submission_id: payload.submission_id, occurred_at: payload.occurred_at, note,
@@ -271,6 +286,18 @@ export function PaymentForm({ booking = false, businessId, currency, initialClie
             {t("payments.tenderTotal", { amount: money(mixedTotal, currency, language) })}
           </p>}
         </>}
+        {canRecordReceived && <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input className="platforma-focus-ring h-5 w-5 shrink-0 accent-brand-600" type="checkbox" checked={alreadyReceived}
+            onChange={event => { setAlreadyReceived(event.target.checked); setFieldErrors({}); }} />
+          {t("paymentReview.alreadyReceived")}
+        </label>}
+        {recordReceived && <div className="space-y-3">
+          {rows.map((row, index) => <Input key={row.key} required maxLength={250}
+            label={t("paymentReview.reference", { number: index + 1, method: t(`payments.method.${row.method}`) })}
+            value={references[row.key] ?? ""} onChange={event =>
+              setReferences(current => ({ ...current, [row.key]: event.target.value }))} />)}
+          <p className="text-sm">{t("paymentReview.reviewNotice")}</p>
+        </div>}
         {original && <Textarea label={t("payments.reason")} value={reason} maxLength={500} required error={fieldErrors.reason} onChange={(e) => setReason(e.target.value)} />}
         {!showReference && <Textarea label={t(booking ? "crmCard.comment" : "payments.note")} value={note}
           placeholder={booking ? t("booking.optional") : undefined} maxLength={1000} onChange={(e) => setNote(e.target.value)} />}

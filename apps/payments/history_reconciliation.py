@@ -75,7 +75,8 @@ def reconcile_dental_history(business, *, start_date, end_date, issue_limit=10,
     payments = Payment.objects.filter(business=business, source="manual", occurred_at__gte=start, occurred_at__lt=end)
     calculations = VisitCalculation.objects.filter(appointment__business=business,
         confirmed_at__gte=start, confirmed_at__lt=end)
-    allocations = PlanAllocation.objects.filter(terms__plan__business=business, receipt__business=business,
+    allocations = PlanAllocation.objects.filter(Q(terms__plan__business=business) | Q(terms__isnull=True),
+        receipt__business=business,
         appointment__business=business, created_at__gte=start, created_at__lt=end)
     if branch_id is not None:
         location = {"appointment__branch_id": branch_id, "appointment__branch__business": business}
@@ -86,7 +87,7 @@ def reconcile_dental_history(business, *, start_date, end_date, issue_limit=10,
         payments = payments.filter(kind=Payment.Kinds.RECEIPT if source == "receipts" else Payment.Kinds.REFUND)
     if source in ("allocations", "allocation_reversals"):
         allocations = allocations.filter(reversal_of__isnull=source == "allocations")
-    kzt_allocations = allocations.filter(terms__currency="KZT", receipt__currency="KZT")
+    kzt_allocations = allocations.filter(Q(terms__currency="KZT") | Q(terms__isnull=True), receipt__currency="KZT")
     receipts, refunds = (payments.filter(currency="KZT", kind=kind) for kind in (Payment.Kinds.RECEIPT, Payment.Kinds.REFUND))
     sources = {
         "receipts": (receipts, "amount", "occurred_at", FinancialEvent.Kinds.RECEIPT),
@@ -111,7 +112,7 @@ def reconcile_dental_history(business, *, start_date, end_date, issue_limit=10,
         "scope": "manual_cash_confirmed_visit_calculations_and_plan_allocations",
         "other_currency_payments": payments.exclude(currency="KZT").count() if source in (None, "receipts", "refunds") else 0,
         "other_currency_calculations": calculations.exclude(currency="KZT").count() if source in (None, "charges") else 0,
-        "other_currency_allocations": allocations.exclude(terms__currency="KZT", receipt__currency="KZT").count()
+        "other_currency_allocations": (allocations.count() - kzt_allocations.count())
         if source in (None, "allocations", "allocation_reversals") else 0,
         **{key: result[0] for key, result in reconciled.items()},
         "by_branch": {key: result[1] for key, result in reconciled.items()},

@@ -264,6 +264,7 @@ export const inbox: Record<string, string> = {
     "Assign this conversation to yourself so it is clear who replies to the client.",
   "conversations.takeDialog": "Take conversation",
   "conversations.assign": "Assign",
+  "conversations.assignEmployee": "Assign an employee",
   "conversations.pauseBotTooltip": "Pause the bot in this conversation.",
   "conversations.enableBotTooltip":
     "Enable the bot again for this conversation.",

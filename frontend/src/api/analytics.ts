@@ -2,6 +2,7 @@ import { createCrudApi } from "./crud";
 import { apiClient } from "./client";
 import type { AnalyticsEvent, AnalyticsReportSummary, Id, OwnerDashboardMetrics, ReportWidget, ScheduledReport, TeamPerformanceMetrics } from "../types";
 import type { CashflowShift, CashflowShiftCheck, CashflowShiftScope } from "../types/analyticsWorkspace";
+import type { WorkspaceEntity, WorkspaceEntityKind } from "../types/analyticsWorkspace";
 import type { AccrualRegister, AnalyticsPeriod, AnalyticsWorkspace, BalanceFilters, BalanceRegister, BalanceReport, CashflowFilters, CashflowReport, FinancialReconciliation, FinanceOverviewFilters, FinanceOverviewReport, MaterialCostFilters, MaterialCostReport, ReconciliationFilters, ReconciliationInputDraft, ReconciliationStatementResult, WorkspaceRecord, WorkspaceRecordFilter } from "../types/analyticsWorkspace";
 
 export const analyticsApi = {
@@ -51,6 +52,12 @@ export const analyticsApi = {
   records: async (business: Id, period: AnalyticsPeriod, filters: WorkspaceRecordFilter, page: number, pageSize: number, signal?: AbortSignal) => {
     const { data } = await apiClient.get<{ count: number; results: WorkspaceRecord[] }>("/api/analytics/reports/records/", {
       params: { business, ...period, ...filters, page, page_size: pageSize }, signal,
+    });
+    return data;
+  },
+  crmEntities: async (business: Id, period: AnalyticsPeriod, kind: WorkspaceEntityKind, page: number, pageSize: number, signal?: AbortSignal) => {
+    const { data } = await apiClient.get<{ count: number; results: WorkspaceEntity[] }>("/api/analytics/reports/crm-entities/", {
+      params: { business, ...period, kind, page, page_size: pageSize }, signal,
     });
     return data;
   },

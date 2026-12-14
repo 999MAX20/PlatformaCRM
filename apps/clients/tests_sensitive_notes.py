@@ -9,7 +9,7 @@ from rest_framework.test import APIClient
 
 from apps.accounts.models import User
 from apps.activities.models import Segment, SegmentFilter
-from apps.businesses.models import Business, BusinessMember, BusinessRole, RolePermission
+from apps.businesses.models import Business, BusinessMember
 from apps.clients.models import Client
 from apps.clients.serializers import ClientSerializer
 from apps.leads.models import Lead
@@ -27,11 +27,13 @@ class ClientSensitiveNotesTests(TestCase):
         cls.manager = User.objects.create_user(username="notes-manager", email="notes-manager@example.test")
         cls.business = Business.objects.create(owner=cls.owner, name="Notes", slug="notes-access")
         for user, role in ((cls.owner, "owner"), (cls.operator, "operator"), (cls.manager, "manager")):
-            custom = BusinessRole.objects.create(business=cls.business, name=f"Custom {role}")
-            for resource in ("clients", "leads"):
-                for action in ("view", "create", "update"):
-                    RolePermission.objects.create(business_role=custom, resource=resource, action=action, scope="business")
-            BusinessMember.objects.create(business=cls.business, user=user, role=role, business_role=custom)
+            access = {
+                resource: dict.fromkeys(("view", "create", "update"), "business")
+                for resource in ("clients", "leads")
+            }
+            if role == "manager":
+                access["clients"]["view_notes"] = "business"
+            BusinessMember.objects.create(business=cls.business, user=user, role=role, crm_access=access)
         cls.secret = "AUD03 confidential client note"
         cls.customer = Client.objects.create(business=cls.business, full_name="Visible customer", notes=cls.secret)
         cls.lead = Lead.objects.create(business=cls.business, client=cls.customer, responsible_user=cls.operator)
@@ -123,7 +125,10 @@ class ClientSensitiveNotesTests(TestCase):
         download = self.api.get(path)
         self.assertEqual(download.status_code, 200)
         self.assertEqual(b"".join(download.streaming_content), original)
-        BusinessMember.objects.filter(business=self.business, user=self.manager).update(role="operator")
+        member = BusinessMember.objects.get(business=self.business, user=self.manager)
+        member.role = "operator"
+        del member.crm_access["clients"]["view_notes"]
+        member.save(update_fields=["role", "crm_access"])
         download = self.api.get(path)
         self.assertEqual(download.status_code, 200)
         rows = list(csv.DictReader(io.StringIO(b"".join(download.streaming_content).decode())))

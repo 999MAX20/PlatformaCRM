@@ -89,24 +89,67 @@ test('four files, custom field, correction, preview, confirm and real consumers'
  await page.getByRole('dialog').getByRole('checkbox').check();await page.getByRole('dialog').getByRole('button',{name:text('activateConfirm'),exact:true}).click();
  await expect(page.getByRole('dialog').getByText(text('activated'),{exact:true})).toBeVisible();
  await page.getByRole('dialog').getByRole('button',{name:text('close'),exact:true}).last().click();
+ await page.getByText('Export CSV', { exact: true }).click();
+ const exportResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/export/clients/');
+ const download = page.waitForEvent('download', { timeout: 45000 });
+ await page.getByRole('button', { name: text('clients'), exact: true }).click();
+ const exportStatus = (await exportResponse).status();
+ expect([200, 202]).toContain(exportStatus);
+ if (exportStatus === 202) {
+   await page.getByRole('button', { name: text('download'), exact: true }).click({ timeout: 35000 });
+ }
+ const file = await download;
+ const csv = fs.readFileSync(await file.path(), 'utf8');
+ expect(csv).toContain('Transfer Client Edited');
+ expect(csv).toContain('Silver');
  await page.goto(`/app/clients?search=Transfer`);
  await expect(page.getByRole('columnheader',{name:'Loyalty',exact:true})).toBeVisible();await expect(page.getByRole('gridcell',{name:'Silver',exact:true})).toBeVisible();
- await choose(page,page.getByRole('combobox',{name:new RegExp('^'+text('customFilter')+' ')}),'Loyalty');
- await page.getByRole('textbox',{name:text('value'),exact:true}).fill('Silver');await page.getByRole('button',{name:text('applyFilter'),exact:true}).click();
- await expect(page.getByRole('gridcell',{name:'Silver',exact:true})).toBeVisible();
- const downloaded=page.waitForEvent('download');await page.getByRole('button',{name:text('exportAll'),exact:true}).click();
- const file=await downloaded;const csv=fs.readFileSync(await file.path(),'utf8');expect(csv).toContain('Transfer Client Edited');expect(csv).toContain('Silver');
- await page.getByRole('textbox',{name:text('value'),exact:true}).fill('Missing');await page.getByRole('button',{name:text('applyFilter'),exact:true}).click();
- await expect(page.getByRole('gridcell',{name:'Silver',exact:true})).not.toBeVisible();
- await page.getByRole('button',{name:text('resetFilter'),exact:true}).click();await expect(page.getByRole('gridcell',{name:'Silver',exact:true})).toBeVisible();
- await page.locator('summary').filter({hasText:text('columns')}).click();await page.getByRole('checkbox',{name:'Loyalty',exact:true}).uncheck();
- await expect(page.getByRole('columnheader',{name:'Loyalty',exact:true})).not.toBeVisible();await page.getByRole('checkbox',{name:'Loyalty',exact:true}).check();
+ const filters = page.getByRole('button', { name: /^Filters/ });
+ await filters.click();
+ const filterDialog = page.getByRole('dialog', { name: 'Filters' });
+ await choose(page, filterDialog.getByRole('combobox', { name: new RegExp('^' + text('customFilter')) }), 'Loyalty');
+ const applyClientFieldFilter = async (value) => {
+   await filterDialog.getByRole('textbox', { name: text('value'), exact: true }).fill(value);
+   const response = page.waitForResponse(response => {
+     const url = new URL(response.url());
+     return url.pathname === '/api/clients/' && url.searchParams.get('custom_value') === value && response.ok();
+   });
+   await filterDialog.getByRole('button', { name: 'Apply', exact: true }).click();
+   await response;
+   await expect(page).not.toHaveURL(/custom_value=/);
+ };
+ await applyClientFieldFilter('Silver');
+ await expect(page.getByRole('gridcell', { name: 'Silver', exact: true })).toBeVisible();
+
+
+
+ await filters.click();
+ await applyClientFieldFilter('Missing');
+ await expect(page.getByRole('gridcell', { name: 'Silver', exact: true })).not.toBeVisible();
+ await filters.click();
+ await filterDialog.getByRole('button', { name: 'Reset', exact: true }).click();
+ await filterDialog.getByRole('button', { name: 'Apply', exact: true }).click();
+ await expect(page.getByRole('gridcell', { name: 'Silver', exact: true })).toBeVisible();
+
+ const columns = page.getByRole('button', { name: 'Columns', exact: true });
+ await columns.click();
+ const loyaltyColumn = page.getByRole('checkbox', { name: 'Loyalty', exact: true });
+ await loyaltyColumn.uncheck();
+ await expect(page.getByRole('columnheader', { name: 'Loyalty', exact: true })).not.toBeVisible();
+ await loyaltyColumn.check();
  await page.goto(`/app/business/services?service=${service.id}`);
- await expect(page.getByTestId('service-edit-modal')).toBeVisible();
- await expect(page.getByRole('spinbutton',{name:'Rating',exact:true})).toHaveValue('4');
- await page.getByRole('spinbutton',{name:'Rating',exact:true}).fill('5');
+ const serviceDialog = page.getByRole('dialog', { name: 'Edit service' });
+ await expect(serviceDialog).toBeVisible();
+ await expect(serviceDialog.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('Transfer Service');
+ const rating = serviceDialog.getByRole('spinbutton', { name: 'Rating', exact: true });
+ await expect(rating).toHaveValue('4');
+ await rating.fill('5');
+ await expect(serviceDialog.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
  const customSaved=page.waitForResponse(r=>r.url().includes('/custom-field-values/bulk-upsert/')&&r.request().method()==='POST');
- await page.getByRole('button',{name:'Save fields',exact:true}).click();expect((await customSaved).ok()).toBeTruthy();
+ await serviceDialog.getByRole('button',{name:'Save fields',exact:true}).click();expect((await customSaved).ok()).toBeTruthy();
+ await expect(serviceDialog.getByRole('button', { name: 'Save fields', exact: true })).toBeDisabled();
+ await page.reload();
+ await expect(rating).toHaveValue('5');
  await page.screenshot({path:`${output}/ui-service.png`,fullPage:true});
  await page.goto('/app/calendar?date=2026-12-14&view=week');
  await page.locator('[data-calendar-day="2026-12-14"]').click();
@@ -154,6 +197,7 @@ test('source errors, exclusion, unsaved navigation and recovery',async({page})=>
 test('view-only member cannot open transfer workspace',async({page})=>{
  await login(page,'en','import-viewer@example.test');
  await expect(page.getByRole('button',{name:text('new'),exact:true})).not.toBeVisible();
+ await expect(page.getByText('Export CSV', { exact: true })).not.toBeVisible();
  await expect(page.locator('main')).not.toContainText(text('history'));
 });
 
