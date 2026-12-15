@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "asOf": "2026-12-11",
+  "asOf": "2026-12-16",
   "archivePolicy": "Historical evidence only; excluded from default search. No task or requirement authority.",
   "externalSpecifications": [
     {
@@ -57,6 +57,7 @@
     {"path": "output/finance-dental-20261208/ACCEPTANCE-MATRIX-113.md", "role": "evidence", "relatedDocument": "docs/current/acceptance.md"}
   ],
   "documents": [
+    {"path": "docs/current/crm-improvements.md", "role": "contract"},
     {"path": "docs/current/ai-agents-production-spec.md", "role": "contract"},
     {"path": "docs/current/dental-entity-pages-reference-spec.md", "role": "contract"},
     {"path": "docs/current/google-sign-in.md", "role": "contract"},

@@ -15,6 +15,7 @@
 
 | ТЗ | Действующая опора в репозитории |
 | --- | --- |
+| **[Единое ТЗ на доработки CRM](current/crm-improvements.md)** | Новые требования по модулям, приоритеты, сценарии и критерии приёмки. Первый раздел — ИИ-агенты и Formy. |
 | CRM и Market | [Принятый объём CRM и зависимости](current/roadmap.md#синхронизация-с-объединённым-тз--29102026) |
 | Стоматология DENTAL-MCS | [Решения и состояние профиля и карточки пациента](current/roadmap.md#crm-d04-и-dental-mcs), [матрица К00–К18](testing/task-state/DENTAL-MCS-20261122.md), [ТЗ страниц пациента и приёма](current/dental-entity-pages-reference-spec.md) |
 | Finance Master 1.3 и Smart Inventory 1.1 | [Утверждённые финансовые и складские правила, открытые условия](current/acceptance.md#финансы-kpi-и-склад--master-13) |
