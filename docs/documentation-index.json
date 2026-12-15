@@ -58,6 +58,7 @@
   ],
   "documents": [
     {"path": "docs/current/crm-improvements.md", "role": "contract"},
+    {"path": "docs/current/assets/inbox-v1/Inbox.html", "role": "reference", "relatedDocument": "docs/current/crm-improvements.md"},
     {"path": "docs/current/ai-agents-production-spec.md", "role": "contract"},
     {"path": "docs/current/dental-entity-pages-reference-spec.md", "role": "contract"},
     {"path": "docs/current/google-sign-in.md", "role": "contract"},
