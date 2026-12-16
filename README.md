@@ -115,6 +115,11 @@ null; пока сотрудник не выбран, запись передаё
 Для проверки работы очереди отдельно от HTTP используйте `python manage.py inbox_scheduler_check`.
 Переход рабочей службы на новый профиль требует отдельной приёмки.
 
+По [CRM-003](docs/current/operations.md#контакты-и-расходы-ии-crm-003)
+новые события сообщений YCloud требуют единых ключей коннекторов для приёма и
+обработки. Сначала обновляются worker. Для пилота новые денежные ограничения
+не включены. Параметры резерва OpenRouter предназначены для будущего выпуска.
+
 Source archive (Linux/WSL): `bash scripts/make_clean_archive.sh [name.zip]`.
 Requires rsync and Python3; no separate zip executable. It packages source/docs
 and declared env templates under zani/, excluding runtime/private artifacts and

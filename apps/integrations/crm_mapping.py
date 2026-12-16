@@ -64,6 +64,10 @@ def record_message_received_event(*, conversation, message, provider=None, conne
     }
     if extra_payload:
         payload.update(extra_payload)
+    if provider == "whatsapp":
+        # The original message is available through the permission-scoped Inbox.
+        payload.pop("external_user_id", None)
+        payload.pop("text", None)
     event, created = normalize_business_event(
         business=conversation.business,
         connector=connector,

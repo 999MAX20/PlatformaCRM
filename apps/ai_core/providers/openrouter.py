@@ -28,6 +28,7 @@ def _verify_monthly_key_limit(base_url, api_key, ceiling):
         raise AIProviderError(code="budget_unverified", retryable=False)
     if remaining <= 0:
         raise AIProviderError(code="budget_limited", retryable=False)
+    return remaining
 
 
 class OpenRouterProvider(OpenAICompatibleProvider):
@@ -42,6 +43,8 @@ class OpenRouterProvider(OpenAICompatibleProvider):
     def assert_spend_limit(self):
         configured = settings.OPENROUTER_MONTHLY_CAP_USD
         if configured == "":
+            if settings.OPENROUTER_RESERVE_BUDGET:
+                raise AIProviderError(code="budget_unverified", retryable=False)
             return
         try:
             ceiling = Decimal(str(configured))
@@ -49,11 +52,17 @@ class OpenRouterProvider(OpenAICompatibleProvider):
             raise AIProviderError(code="budget_unverified", retryable=False) from None
         if not ceiling.is_finite() or ceiling <= 0:
             raise AIProviderError(code="budget_unverified", retryable=False)
-        _verify_monthly_key_limit(self.base_url, self.api_key, ceiling)
+        return _verify_monthly_key_limit(self.base_url, self.api_key, ceiling)
 
     @contextmanager
-    def dispatch(self, timeout_seconds):
+    def dispatch(self, timeout_seconds, *, audio=False):
         """One metered dispatch per key. Never authorize on an unavailable cache or meter."""
+        if settings.OPENROUTER_RESERVE_BUDGET:
+            from apps.ai_core.providers.openrouter_budget import reserved_attempt
+
+            with reserved_attempt(self, timeout_seconds, audio=audio):
+                yield
+            return
         if settings.OPENROUTER_MONTHLY_CAP_USD == "":
             yield
             return

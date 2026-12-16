@@ -140,7 +140,6 @@ def _save_parsed_inbound_message(channel, payload, parsed, *, booking_contact_en
             channel=BotChannel.Channels.WHATSAPP,
             direction=IntegrationEventLog.Directions.INBOUND,
             payload_json={
-                "payload": safe_payload,
                 "conversation_id": conversation.id,
                 "message_id": existing_message.id,
                 "duplicate": True,
@@ -170,7 +169,6 @@ def _save_parsed_inbound_message(channel, payload, parsed, *, booking_contact_en
             channel=BotChannel.Channels.WHATSAPP,
             direction=IntegrationEventLog.Directions.INBOUND,
             payload_json={
-                "payload": safe_payload,
                 "conversation_id": conversation.id,
                 "message_id": message.id,
                 "duplicate": True,
@@ -211,7 +209,7 @@ def _save_parsed_inbound_message(channel, payload, parsed, *, booking_contact_en
         provider=BotChannel.Channels.WHATSAPP,
         channel=BotChannel.Channels.WHATSAPP,
         direction=IntegrationEventLog.Directions.INBOUND,
-        payload_json={"payload": safe_payload, "conversation_id": conversation.id, "message_id": message.id},
+        payload_json={"conversation_id": conversation.id, "message_id": message.id},
         status=IntegrationEventLog.Statuses.PROCESSED,
     )
     if inbound_media or expired:

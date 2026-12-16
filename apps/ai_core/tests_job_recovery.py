@@ -84,6 +84,45 @@ class AIJobRecoveryTests(TestCase):
             self.assertEqual(replay.data["job"]["result_json"], {})
             dispatch.assert_called_once()
 
+    @override_settings(AI_QUEUE_LIVE_REQUESTS=False)
+    def test_direct_response_is_withheld_after_source_revocation(self):
+        api = APIClient()
+        api.force_authenticate(self.owner)
+
+        def revoke(**kwargs):
+            BusinessCapability.objects.update_or_create(business=self.business, module_key="clients", defaults={"is_enabled": False})
+            return AIClientResult("Private result", "model"), AIRequestLog(id=1)
+
+        with patch("apps.ai_core.views.run_ai_request", side_effect=revoke):
+            response = api.post("/api/ai/assistant/chat/", {"business": self.business.pk, "message": "Summary"}, format="json")
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn("Private result", str(response.data))
+
+    def test_worker_rejects_branch_change_even_when_counts_are_identical(self):
+        from apps.branches.models import Branch, BranchAccess
+        from apps.businesses.access import Actions, Resources
+
+        staff = User.objects.create_user(username="assistant-reader", role=User.Roles.STAFF)
+        member = BusinessMember.objects.create(business=self.business, user=staff, role="staff",
+            crm_access={Resources.AI_ASSISTANT: {Actions.SUGGEST: "business"}})
+        grant = BranchAccess.objects.create(member=member)
+        first, second = [Branch.objects.create(business=self.business, name=name) for name in ("Север", "Юг")]
+        grant.branches.add(first)
+        job = self.job()
+        AIJob.objects.filter(pk=job.pk).update(user=staff)
+
+        def move(**kwargs):
+            grant.branches.set([second])
+            return AIClientResult("Private result", "model"), AIRequestLog.objects.create(
+                business=self.business, user=staff, prompt_type="crm_assistant")
+
+        with patch("apps.ai_core.services.run_ai_request", side_effect=move) as provider:
+            saved = process_ai_job(job.pk)
+            provider.assert_called_once()
+        self.assertEqual(saved.status, "failed")
+        self.assertFalse(saved.result_json)
+        self.assertIsNone(saved.next_retry_at)
+
     def test_legacy_result_without_scope_proof_is_not_disclosed(self):
         job = self.job(status="succeeded", result_json={"answer": "Legacy result"})
         api = APIClient()

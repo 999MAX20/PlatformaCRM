@@ -14,7 +14,7 @@ from apps.ai_core.communication_policy import communication_policy, style_instru
 from apps.ai_core.model_call_monitor import call_surface, observe_model_call
 from apps.ai_core.prompt_service import build_prompt
 from apps.ai_core.grounding import ANSWER_CONTRACT, source_catalog, validate_answer
-from apps.ai_core.job_access import crm_result_fingerprint
+from apps.ai_core.job_access import assert_result_current, crm_result_fingerprint
 from apps.ai_core.assistant import assert_business_access, build_crm_context
 from apps.businesses.access import Actions, Resources, assert_can
 from apps.billing.models import UsageCounter
@@ -56,6 +56,12 @@ def _run_ai_request(
 ):
     assert_entitlement_allows(business, EntitlementMetrics.AI_REQUESTS)
     runtime_context = dict(input_json or {})
+    if source == AIRequestLog.Sources.BOT:
+        from apps.ai_core.inbox_privacy import without_contacts
+
+        user_input = without_contacts(user_input)
+        runtime_context = without_contacts(runtime_context)
+        input_json = dict(runtime_context)
     scenario = "analyst" if prompt_type in {"business_event_analyst", "business_history_analyst"} else "employee" if prompt_type in {"crm_assistant", "daily_summary", "crm_action_plan", "agent_turn_plan", "voice_chat"} else None
     scenario_config = None
     if source == AIRequestLog.Sources.CRM and scenario:
@@ -210,7 +216,7 @@ def _run_ai_request(
             **conversation_binding(),
             **({"_agent": agent_binding(business)} if scenario_config else {}),
         },
-        output_text=result.output_text,
+        output_text=without_contacts(result.output_text) if source == AIRequestLog.Sources.BOT else result.output_text,
         model=result.model,
         tokens_used=result.tokens_used,
     )
@@ -332,6 +338,8 @@ def process_ai_job(job_id):
                     prompt_type=job.prompt_type, user_input=job.input_json.get("user_input", ""),
                     input_json=runtime_context, allow_mock=False,
                 )
+                if snapshot:
+                    assert_result_current(job.business, job.user, snapshot)
                 result_json = {
                     "answer": result.output_text, "provider": result.provider, "model": result.model,
                     "tokens_used": result.tokens_used, "log_id": log.id, "is_mock": result.is_mock,

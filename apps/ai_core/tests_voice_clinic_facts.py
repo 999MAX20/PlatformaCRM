@@ -134,6 +134,19 @@ class ClinicFactsTests(TestCase):
         self.assertIn("Accessible branch · 11:00–17:00", hours["response"])
         self.assertIn("Default branch doctor (11:00–16:00)", shifts["response"])
 
+    def test_clinic_plans_question_does_not_send_a_patient_sample_to_router(self):
+        Client.objects.create(business=self.business, full_name="Ирина Орлова")
+        Client.objects.create(business=self.other_business, full_name="Светлана Курова")
+        route = {"intent": "answer", "read": {"entity": "clinic_facts", "query": "doctor_count"}}
+        with patch("apps.ai_core.services.generate_text", return_value=output(route)) as provider:
+            response = self.ask("Какие планы у клиники по расширению команды докторов?")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(provider.called)
+        for call in provider.call_args_list:
+            prompt = str(call.args[0].messages)
+            self.assertNotIn("Орлова", prompt)
+            self.assertNotIn("Курова", prompt)
+
     def test_paraphrase_routes_to_a_registered_source_and_a_grounded_zero(self):
         self.doctor("outside-roster", self.other_business, self.foreign_branch)
         route = {"intent": "answer", "read": {"entity": "clinic_facts", "query": "doctor_count"}}

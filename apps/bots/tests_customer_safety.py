@@ -408,6 +408,19 @@ class CustomerProviderBoundaryTests(TestCase):
         return run_ai_request(business=self.business, prompt_type="bot_suggest_reply", user_input="Price question",
             source=AIRequestLog.Sources.BOT, input_json={"bot_id": self.bot.pk, "conversation_id": self.conversation.pk})
 
+    def test_contact_in_message_and_memory_is_absent_from_model_and_log(self):
+        text = "Перезвоните +7 (701) 222-33-44 или напишите irina@example.test"
+        with patch("apps.ai_core.services.generate_text", return_value=AIClientResult(output_text="Ответ", model="test")) as generate:
+            _, log = run_ai_request(business=self.business, prompt_type="bot_suggest_reply", user_input=text,
+                source=AIRequestLog.Sources.BOT, input_json={"bot_id": self.bot.pk, "conversation_id": self.conversation.pk,
+                "external_user_id": "+77010009988",
+                "messages": [{"direction": "inbound", "text": text}], "conversation_memory": {"summary": [text]}})
+        for value in (str(generate.call_args.args[0].messages), str(log.input_json)):
+            self.assertNotIn("222-33-44", value)
+            self.assertNotIn("77010009988", value)
+            self.assertNotIn("irina@example.test", value)
+            self.assertIn("Перезвоните", value)
+
     def test_limit_stops_actual_provider_boundary_and_handoffs(self):
         self.bot.settings_json["customer_safety"] = {"calls_per_24h": 1}
         self.bot.save()

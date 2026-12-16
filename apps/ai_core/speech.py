@@ -127,7 +127,7 @@ def transcribe_audio(content, language="auto", *, keyterms=()):
             open_call = elevenlabs_speech.open_request
         else:
             provider = OpenRouterProvider()
-            guard = provider.dispatch(settings.VOICE_HTTP_TIMEOUT_SECONDS)
+            guard = provider.dispatch(settings.VOICE_HTTP_TIMEOUT_SECONDS, audio=True)
             endpoint, payload = _speech_request(content, language)
             call = request.Request(provider.base_url.rstrip("/") + endpoint,
                 data=json.dumps(payload).encode(), headers=provider._headers(), method="POST")

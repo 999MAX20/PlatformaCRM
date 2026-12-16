@@ -10,6 +10,7 @@ from rest_framework.views import APIView
 
 from apps.ai_core.analyst import build_event_analyst_brief
 from apps.ai_core.assistant import assert_business_access, build_crm_context
+from apps.ai_core.job_access import assert_result_current, crm_result_fingerprint
 from apps.ai_core.audit import audit_ai_tool_execution, audit_approval_decision, audit_approval_request_created
 from apps.ai_core.models import AIJob, AIToolCallLog, AIRequestLog, AgentProfile, BusinessKnowledgeItem
 from apps.ai_core.models import ApprovalRequest
@@ -222,6 +223,7 @@ class AIAssistantChatView(APIView):
                 },
                 status=202,
             )
+        snapshot = crm_result_fingerprint(business, request.user, crm_context)
         result, log = run_ai_request(
             business=business,
             user=request.user,
@@ -231,6 +233,7 @@ class AIAssistantChatView(APIView):
             input_json={"crm_context": crm_context},
             allow_mock=True,
         )
+        assert_result_current(business, request.user, snapshot)
         return Response(
             {
                 "answer": result.output_text,

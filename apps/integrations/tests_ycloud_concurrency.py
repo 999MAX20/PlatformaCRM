@@ -103,6 +103,7 @@ class YCloudConcurrencyTests(YCloudConcurrencyFixtures):
         self.assertEqual(events.count(), 2)
         for event in events:
             self.assertNotIn(marker, json.dumps(event.payload, ensure_ascii=False))
+            self.assertNotIn(conversation.external_user_id, str(event.payload))
             self.assertEqual(event.payload["whatsappInboundMessage"]["text"]["body"], PRIVATE_MESSAGE)
         self.assertEqual(conversation.messages.count(), 1)
 

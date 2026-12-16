@@ -7,6 +7,7 @@ from rest_framework.exceptions import APIException
 from apps.integrations.channel_boundary import lock_channel_business
 from apps.bots.models import BotChannel, BotMessage
 from apps.integrations.ycloud import client, contact_sync, onboarding
+from apps.integrations.ycloud.message_envelope import open_message
 from apps.integrations.ycloud.models import YCloudConnection, YCloudEvent
 
 
@@ -48,6 +49,7 @@ def _store_event(event_id):
 
     try:
         with transaction.atomic():
+            payload = open_message(event)
             if event.kind == "whatsapp.business_account.updated":
                 account = event.payload["whatsappBusinessAccount"]
                 raw_time = event.payload.get("createTime")
@@ -66,19 +68,24 @@ def _store_event(event_id):
                 elif update == "PARTNER_ADDED":
                     onboarding.confirm(connection, account, event_time=event_time or event.created_at)
             elif event.kind == "whatsapp.inbound_message.received":
-                inbound(connection, event.payload["whatsappInboundMessage"], defer_pipeline=defer_reply)
+                inbound(connection, payload["whatsappInboundMessage"], defer_pipeline=defer_reply)
             elif event.kind == "whatsapp.smb.history":
                 from apps.integrations.ycloud.history import record_history
-                record_history(connection, event.payload)
+                record_history(connection, payload)
             elif event.kind == contact_sync.EVENT_KIND:
                 contact_sync.record(connection, event.payload[contact_sync.EVENT_KEY])
                 event.payload = {}
             elif event.kind in {"whatsapp.smb.message.echoes", "whatsapp.smb.message.created"}:
                 from apps.integrations.ycloud.coexistence import record_app_message
-                record_app_message(connection, event.payload["whatsappMessage"])
+                record_app_message(connection, payload["whatsappMessage"])
             else:
                 from apps.integrations.ycloud.dispatch import apply_status
-                apply_status(connection, event.payload["whatsappMessage"])
+                apply_status(connection, payload["whatsappMessage"])
+        # Keep the durable reply reference only. Failed events still need their envelope for retry.
+        if "sealed_message" in event.payload:
+            event.payload = {key: {} for key in payload}
+            if reply:
+                event.payload["whatsappInboundMessage"]["sendTime"] = payload["whatsappInboundMessage"]["sendTime"]
         event.status = "pending" if reply else "processed"
         if reply:
             event.payload["inbox_reply"] = reply

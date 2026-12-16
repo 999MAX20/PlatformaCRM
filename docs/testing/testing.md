@@ -648,6 +648,22 @@ uptime, RPO/RTO, live monitoring or a production rollback. Those require the nam
 target environment and operator acceptance. The drill does not change data-retention
 policy or apply migrations to any working database.
 
+## CRM-003 shared reservation drill
+
+Run from the canonical root. The script starts disposable loopback Redis
+instances, uses synthetic keys and intercepts provider HTTP in the children.
+It does not access a working database or change pilot settings.
+
+```powershell
+.venv/Scripts/python.exe scripts/verify_openrouter_reservations.py --redis-server "output/crm-s04-20261014/deps/redis/Redis-7.4.9-Windows-x64-msys2/redis-server.exe"
+```
+
+Two processes contend for one key. An audio operation uses six of ten
+synthetic cents. Attempts to spend five more must not transmit text, even
+with a stale meter. A separate HTTP 402 case must produce exactly one POST
+across the original call and retry. Recheck real usage and cross-host Redis
+configuration separately before activating the guard in production.
+
 ## CRM-002 restricted Inbox scheduler
 
 Run from the canonical root with the same native PostgreSQL and Redis dependencies

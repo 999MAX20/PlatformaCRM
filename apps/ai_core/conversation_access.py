@@ -128,6 +128,14 @@ def memory_access_fingerprint(*, business, agent, user=None):
             "is_active", "crm_access").first()
         payload["membership"] = membership
         payload["owner"] = Business.objects.filter(pk=business.pk).values_list("owner_id", flat=True).first()
+        if payload["owner"] != user.pk:
+            from apps.branches.access import accessible_branches
+
+            # Equal CRM totals do not prove that these are still the same permitted branches.
+            payload["branches"] = list(accessible_branches(user, business).order_by("pk")
+                                       .values_list("pk", "is_active", "archived_at"))
+            payload["position"] = BusinessMember.objects.filter(business=business, user=user).values(
+                "role", "staff_position").first()
         payload["account"] = get_user_model().objects.filter(pk=user.pk).values("is_active", "role", "is_staff", "is_superuser").first()
         payload["team"] = sorted(team_user_ids_for(user, business))
         payload["capabilities"] = {**default_capabilities(business.business_type),

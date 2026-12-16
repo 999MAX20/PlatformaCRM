@@ -21,6 +21,19 @@ def crm_result_fingerprint(business, user, context):
     return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
+def assert_result_current(business, user, snapshot):
+    from django.contrib.auth import get_user_model
+    from apps.businesses.models import Business
+
+    actor = get_user_model().objects.filter(pk=user.pk, is_active=True).first()
+    current = Business.objects.filter(pk=business.pk).first()
+    if not actor or not current:
+        raise PermissionDenied("Assistant access changed.")
+    assert_can(actor, current, Resources.AI_ASSISTANT, Actions.SUGGEST)
+    if crm_result_fingerprint(current, actor, build_crm_context(current, user=actor)) != snapshot:
+        raise PermissionDenied("Assistant sources or access changed. Submit a new request.")
+
+
 def job_result_for_user(job, user):
     if (job.status != AIJob.Statuses.SUCCEEDED or job.source != AIRequestLog.Sources.CRM
             or job.prompt_type == "agent_conversation" or not getattr(user, "is_active", False) or job.user_id != user.pk):
@@ -33,10 +46,7 @@ def job_result_for_user(job, user):
     runtime = job.input_json.get("runtime_context") or {}
     try:
         with bind_runtime(runtime.get("_agent", {})):
-            assert_can(user, job.business, Resources.AI_ASSISTANT, Actions.SUGGEST)
-            current = crm_result_fingerprint(job.business, user, build_crm_context(job.business, user=user))
+            assert_result_current(job.business, user, stored)
     except (PermissionDenied, ModuleDisabled):
-        return {}
-    if current != stored:
         return {}
     return {field: value for field, value in job.result_json.items() if field != "_scope_fingerprint"}

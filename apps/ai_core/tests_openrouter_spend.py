@@ -25,6 +25,28 @@ class OpenRouterSpendTests(SimpleTestCase):
     def generate(self, prompt="Private request"):
         return OpenRouterProvider().generate_text(prompt, model="unit-test-model", temperature=0.2, timeout_seconds=2)
 
+    @override_settings(OPENROUTER_MONTHLY_CAP_USD="", OPENROUTER_RESERVE_BUDGET=False)
+    def test_pilot_requires_no_new_budget_settings(self):
+        with patch("urllib.request.urlopen", return_value=response({"choices": [{"message": {"content": "ok"}}]})) as send:
+            self.assertEqual(self.generate().output_text, "ok")
+        send.assert_called_once()
+        self.assertEqual(send.call_args.args[0].get_method(), "POST")
+
+    @override_settings(OPENROUTER_RESERVE_BUDGET=True, VOICE_INPUT_ENABLED=True,
+                       VOICE_TRANSCRIPTION_PROVIDER="openrouter")
+    def test_shared_reservations_fail_closed_without_verified_config_or_shared_storage(self):
+        for value in ("", "NaN", "-1", "0", "1e-80", "0.1"):
+            with self.subTest(value=value), override_settings(OPENROUTER_TEXT_RESERVE_USD=value,
+                    OPENROUTER_AUDIO_RESERVE_USD=value), patch("urllib.request.urlopen") as send:
+                for call in (self.generate, lambda: transcribe_audio(audio_bytes())):
+                    with self.assertRaises(AIProviderError) as caught:
+                        call()
+                    self.assertEqual(caught.exception.code, "budget_unverified")
+                    self.assertFalse(caught.exception.retryable)
+                send.assert_not_called()
+        with override_settings(OPENROUTER_MONTHLY_CAP_USD=""), self.assertRaises(AIProviderError):
+            OpenRouterProvider().assert_spend_limit()
+
     def test_valid_key_precedes_generation_and_preserves_stricter_routing(self):
         result = response({"choices": [{"message": {"content": "Reply"}}]})
         prompt = build_prompt("voice_chat", "Private request")

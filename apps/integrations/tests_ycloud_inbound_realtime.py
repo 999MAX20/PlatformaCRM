@@ -86,6 +86,38 @@ class YCloudInboundRealtimeTests(TransactionTestCase):
             self.assertEqual(self.post(receipt).status_code, 204)
             enqueue.assert_called_once()
 
+    def test_contact_is_private_in_event_replay_and_technical_logs(self):
+        from apps.integrations.models import BusinessEvent, IntegrationEventLog
+
+        self.bind()
+        phone, name = "+77012223344", "Ирина Орлова"
+        data = self.incoming(customerProfile={"name": name}, text={"body": f"Мой номер {phone}"})
+        events = [self.accept({**data, "id": key}) for key in ("one", "two")]
+        for event in events:
+            self.assertNotIn(phone, str(event.payload))
+            self.assertNotIn(name, str(event.payload))
+        self.assertEqual(process_due(), 2)
+        message = BotMessage.objects.get(direction="inbound")
+        self.assertEqual(message.conversation.external_user_id, phone)
+        self.assertEqual(message.text, f"Мой номер {phone}")
+        received = BusinessEvent.objects.get(event_type="message.received")
+        self.assertNotIn(phone, str(received.payload_json))
+        logs = IntegrationEventLog.objects.filter(provider="whatsapp", direction="inbound")
+        self.assertTrue(logs.filter(payload_json__duplicate=True).exists())
+        for log in logs:
+            self.assertNotIn(phone, str(log.payload_json))
+            self.assertNotIn(name, str(log.payload_json))
+
+    def test_envelope_from_another_signed_event_is_not_processed(self):
+        self.bind()
+        first = self.accept(self.incoming())
+        second = self.accept({**self.incoming(wamid="wamid.second"), "id": "second"})
+        YCloudEvent.objects.filter(pk=second.pk).update(payload=first.payload)
+        self.assertFalse(_store_event(second.pk))
+        second.refresh_from_db()
+        self.assertEqual(second.error_code, "binding_conflict")
+        self.assertFalse(BotMessage.objects.exists())
+
     def test_publish_failure_keeps_ack_and_periodic_recovery(self):
         self.bind()
         with patch.object(process_ycloud_inbound, "apply_async", side_effect=OperationalError("offline")):
