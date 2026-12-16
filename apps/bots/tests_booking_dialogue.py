@@ -46,7 +46,8 @@ class DialogueTests(TestCase):
         self.api = APIClient()
         self.api.force_authenticate(self.business.owner)
         self.url = f"/api/bots/{self.bot.pk}/preview/"
-        self.slots = [{**self.slot, "start_at": self.start.replace(hour=h, minute=m).isoformat()}
+        self.slots = [{**self.slot, "start_at": self.start.replace(hour=h, minute=m).isoformat(),
+                       "end_at": (self.start.replace(hour=h, minute=m) + timedelta(minutes=30)).isoformat()}
                       for h, m in ((15, 30), (16, 0), (16, 30))]
         store_offered_slots(conversation=self.conversation, scheduling_context={"next_available_slots": self.slots},
                             runtime_fingerprint=agent_runtime_fingerprint(self.conversation), offer_message_id=self.offer.pk)
@@ -97,6 +98,169 @@ class DialogueTests(TestCase):
         self.assertNotIn("16:00", preview["reply"])
         self.assertIn("Фамилия", preview["reply"])
         self.no_writes()
+
+    def start_intake(self):
+        first = self.preview("1", self.offer_token())
+        self.assertEqual(self.handle("1").status, "needs_intake")
+        self.assertIn("15:30", self.sent_text)
+        self.no_writes()
+        return first["booking_intake_token"]
+
+    def check_reselection(self, text, index, clock):
+        with patch("apps.ai_core.services.generate_text") as model:
+            token = self.start_intake()
+            preview = self.preview(text, token)
+            inbox = self.handle(text)
+            self.no_writes()
+            self.assertEqual(preview["outcome"], "booking_intake")
+            self.assertEqual(inbox.status, "needs_intake")
+            self.assertEqual(self.conversation.metadata_json["auto_booking"]["selected_slot"], self.slots[index])
+            self.assertEqual(self.sent_text, preview["reply"])
+            self.assertIn(clock, self.sent_text)
+            self.assertNotIn("15:30", self.sent_text)
+            self.assertIn("Фамилия", self.sent_text)
+            self.assertIn(clock, self.preview("Омарова Алия", preview["booking_intake_token"])["reply"])
+            self.no_writes()
+            self.assertEqual(self.handle("Омарова Алия").status, "booked")
+        model.assert_not_called()
+        self.assertIn(clock, self.sent_text)
+        visit = Appointment.objects.get()
+        self.assertEqual(visit.start_at, self.start.replace(hour=16, minute=30 if index == 2 else 0))
+        self.assertEqual(visit.resource, self.resource)
+        self.assertEqual(visit.client.full_name, "Омарова Алия")
+        self.assertEqual(Client.objects.count(), self.initial_clients + 1)
+
+    def test_switch_to_third_instead_of_name(self):
+        self.check_reselection("Третий Вариант", 2, "16:30")
+
+    def test_lowercase_switch_instead_of_name(self):
+        self.check_reselection("третий вариант", 2, "16:30")
+
+    def test_switch_to_second_instead_of_name(self):
+        self.check_reselection("Второй Вариант", 1, "16:00")
+
+    def test_intake_replay_returns_same_visit_and_redacts_contact(self):
+        token = self.start_intake()
+        name = "Омарова Алия"
+        self.assertEqual(self.preview(name, token)["outcome"], "booking_confirmed")
+        self.no_writes()
+        result = self.handle(name)
+        self.assertEqual(result.status, "booked")
+        self.assertIn("15:30", self.sent_text)
+        self.assertNotIn(name, self.sent_text)
+        self.assertTrue(self.inbound.payload_json["booking_contact_input"])
+        with patch("apps.bots.inbox_service.send_outbound_message") as send:
+            replay = maybe_run_auto_pipeline(conversation=self.conversation, message=self.inbound, channel=self.channel)
+        send.assert_not_called()
+        self.assertEqual(replay.booking.appointment, result.booking.appointment)
+        visit = Appointment.objects.get()
+        self.assertEqual(visit.resource, self.resource)
+        self.assertEqual(visit.start_at, self.start.replace(hour=15, minute=30))
+        self.assertEqual(visit.client.full_name, name)
+        self.assertEqual(Client.objects.count(), self.initial_clients + 1)
+
+    def test_busy_replacement_does_not_reuse_original_slot(self):
+        token = self.start_intake()
+        start = self.start.replace(hour=16, minute=30)
+        Appointment.objects.create(business=self.business, client=self.client, service=self.service,
+            resource=self.resource, branch=self.branch, start_at=start, end_at=start + timedelta(minutes=30))
+        self.assertTrue(self.preview("Третий Вариант", token)["handoff_required"])
+        self.assertEqual(self.handle("Третий Вариант").status, "needs_review")
+        self.assertNotIn("selected_slot", self.conversation.metadata_json["auto_booking"])
+        self.assertEqual(Appointment.objects.count(), 1)
+        self.assertEqual(Client.objects.count(), self.initial_clients)
+
+    def test_ambiguous_replacement_stops_before_booking(self):
+        token = self.start_intake()
+        text = "Второй Или Третий"
+        preview = self.preview(text, token)
+        self.assertEqual(self.handle(text).status, "intake_cancelled")
+        self.assertEqual(preview["reply"].count("?"), 1)
+        self.assertNotIn("booking_intake_token", preview)
+        self.assertNotIn("selected_slot", self.conversation.metadata_json["auto_booking"])
+        self.no_writes()
+
+    def test_staff_and_branch_names_do_not_create_clients(self):
+        self.resource.name = "Сериков Марат"
+        self.resource.save()
+        self.branch.name = "Северный Центр"
+        self.branch.save()
+        token = self.start_intake()
+        for text in (self.resource.name, self.branch.name):
+            self.assertEqual(self.preview(text, token)["outcome"], "booking_intake")
+            self.assertEqual(self.handle(text).status, "needs_intake")
+            self.no_writes()
+
+    def test_intake_handoff_before_contact(self):
+        token = self.start_intake()
+        text = "Можете позвать администратора?"
+        self.assertEqual(self.preview(text, token)["reason"], "human_request")
+        self.assertEqual(self.handle(text).reason, "human_request")
+        self.assertTrue(self.conversation.handoff_required)
+        self.assertNotIn("selected_slot", self.conversation.metadata_json["auto_booking"])
+        self.no_writes()
+
+    def test_intake_refusal_clears_choice_in_both_channels(self):
+        token = self.start_intake()
+        text = "Не хочу записываться"
+        preview = self.preview(text, token)
+        inbox = self.handle(text)
+        self.assertEqual(preview["reason"], "booking_declined")
+        self.assertNotIn("booking_intake_token", preview)
+        self.assertEqual(inbox.reason, "booking_declined")
+        self.assertIn("Запись не создана", preview["reply"])
+        self.assertFalse(self.conversation.metadata_json["auto_booking"]["offered_slots"])
+        self.no_writes()
+
+    def test_urgent_during_intake_stops_both_channels(self):
+        token = self.start_intake()
+        text = "Мне трудно дышать"
+        preview = self.preview(text, token)
+        self.assertTrue(preview["handoff_required"])
+        self.assertEqual(preview["reason"], "medical_urgent")
+        self.assertEqual(self.handle(text).reason, "medical_urgent")
+        self.assertTrue(self.conversation.handoff_required)
+        self.assertNotIn("selected_slot", self.conversation.metadata_json["auto_booking"])
+        self.no_writes()
+
+    def test_intake_stale_price_is_not_quoted(self):
+        token = self.start_intake()
+        self.service.price_from = 8000
+        self.service.save()
+        text = "Сколько стоит?"
+        preview = self.preview(text, token)
+        self.assertTrue(preview["handoff_required"])
+        self.assertEqual(self.handle(text).status, "needs_review")
+        self.assertNotIn("5 000", preview["reply"] + self.sent_text)
+        self.no_writes()
+
+    def test_new_time_from_first_slot_uses_same_calendar(self):
+        token = self.start_intake()
+        text = "А давайте лучше на 13.00"
+        preview = self.preview(text, token)
+        inbox = self.handle(text)
+        self.assertEqual(inbox.reply_message.text, preview["reply"])
+        self.assertIn("13:00", preview["reply"])
+        offer = self.conversation.metadata_json["auto_booking"]
+        self.assertNotIn("selected_slot", offer)
+        slot, = offer["offered_slots"]
+        for field in ("resource_id", "service_id", "branch_id"):
+            self.assertEqual(slot[field], self.slot[field])
+        self.no_writes()
+
+    def test_intake_price_question_keeps_selection_and_does_not_call_model(self):
+        with patch("apps.ai_core.services.generate_text") as model:
+            token = self.start_intake()
+            text = "А сколько будет стоить?"
+            preview = self.preview(text, token)
+            self.assertEqual(self.handle(text).status, "needs_intake")
+            self.no_writes()
+            self.assertIn("от 5 000 тенге", self.sent_text)
+            self.assertEqual(self.sent_text, preview["reply"])
+            self.assertEqual(preview["booking_intake_token"], token)
+            self.assertEqual(self.handle("Омарова Алия").status, "booked")
+            self.assertEqual(Appointment.objects.get().start_at, self.start.replace(hour=15, minute=30))
+        model.assert_not_called()
 
     def test_change_while_waiting_for_name_reuses_offer_without_disclosing_input(self):
         with patch("apps.ai_core.services.generate_text") as model:

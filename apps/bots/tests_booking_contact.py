@@ -65,13 +65,15 @@ class BookingContactTests(TestCase):
             return decisions[-1]
 
         with patch("apps.conversations.auto_pipeline.qualify_conversation") as qualify, \
-             patch("apps.bots.inbox_service.send_outbound_message", return_value=None), \
+             patch("apps.bots.inbox_service.send_outbound_message", return_value=None) as outbound, \
              patch("apps.integrations.whatsapp.maybe_run_auto_pipeline", side_effect=run):
             _, message = _save_parsed_inbound_message(self.channel, {"text": text}, {
                 "sender_id": self.conversation.external_user_id, "text": text,
                 "message_id": f"test-inbound-{self.conversation.messages.count()}",
             })
         qualify.assert_not_called()
+        self.sent_text = outbound.call_args.args[1] if outbound.called and len(outbound.call_args.args) > 1 else ""
+        self.inbound = message
         self.conversation.refresh_from_db()
         if message.payload_json.get("booking_contact_input"):
             self.assertNotIn(text, message.text)
@@ -135,9 +137,13 @@ class BookingContactTests(TestCase):
     def test_returning_contact_books_without_asking_or_overwriting_details(self):
         self.client.phone = "+7 (700) 000-00-09"
         self.client.save(update_fields=["phone"])
+        previous = Client.objects.values().get(pk=self.client.pk)
+        count = Client.objects.count()
         result = self.handle("1 вариант подходит")
         self.assertEqual(result.status, "booked", self.conversation.metadata_json.get("auto_booking"))
         self.assertEqual(Appointment.objects.get(source_conversation=self.conversation).client, self.client)
+        self.assertEqual(Client.objects.count(), count)
+        self.assertEqual(Client.objects.values().get(pk=self.client.pk), previous)
         self.assertFalse(PatientProfile.objects.exists())
 
     def test_busy_slot_rolls_back_new_client_and_patient(self):

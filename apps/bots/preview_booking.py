@@ -2,35 +2,28 @@
 from datetime import datetime
 
 from django.core import signing
-from django.utils import timezone
-from rest_framework.exceptions import APIException, ValidationError
+from rest_framework.exceptions import APIException
 
 from apps.bots.ai import get_agent_profile
 from apps.bots.automation_policy import verify_automatic_creation_consent
+from apps.bots.booking_dialogue import offered_slot_available
 from apps.bots.customer_language import customer_reply_language
 from apps.bots.runtime_configuration import agent_runtime_fingerprint
-from apps.branches.bot_context import public_branches
-from apps.branches.models import Branch
-from apps.branches.schedule import booking_terms
 from apps.businesses.access import Resources
 from apps.businesses.capabilities import resource_is_enabled
 from apps.conversations.booking import BOOKING_META_KEY, _select_offered_slot, format_booking_offer
-from apps.conversations.booking_contact import assert_intake_allowed, intake_prompt, parse_intake, requested_fields
-from apps.scheduling.availability import business_zone, get_available_slots
-from apps.scheduling.models import Resource
-from apps.services.models import Service
+from apps.conversations.booking_contact import assert_intake_allowed, intake_prompt, intake_retry, parse_intake, requested_fields
+from apps.conversations.booking_reply import intake_option
+from apps.scheduling.availability import business_zone
 
 
 SALT = "agent-preview-booking-offer"
 SELECTION_COPY = {
     "ru": {"expired": "Варианты устарели. Запросите свободное время ещё раз.",
-           "invalid": "Проверьте формат данных и отправьте их ещё раз.",
            "confirmed": "В симуляции агент подтвердил бы запись на {slot}. Визит в CRM не создан."},
     "kk": {"expired": "Ұсынылған уақыттар ескірді. Бос уақытты қайта сұраңыз.",
-           "invalid": "Деректердің пішімін тексеріп, қайта жіберіңіз.",
            "confirmed": "Сынақ чатында агент {slot} уақытына жазылуды растар еді. CRM-де қабылдау жасалған жоқ."},
     "en": {"expired": "These options expired. Ask for available times again.",
-           "invalid": "Check the format and send the details again.",
            "confirmed": "In the test chat, the agent would confirm the appointment for {slot}. No CRM appointment was created."},
 }
 
@@ -82,15 +75,15 @@ def continue_preview_booking(conversation, config, offer, token, text):
         language = offer["language"]
         copy = SELECTION_COPY[language]
         conversation._preview_language = language
-        from apps.conversations.booking_reply import booking_interruption
-        if booking_interruption(text):
-            from apps.conversations.booking import intake_cancellation_text
-            return {"outcome": "booking_selection", "reply": intake_cancellation_text(conversation)}
+        replacement = intake_option(text, offer.get("slots", []))
+        if replacement:
+            selected = replacement
+            token = signing.dumps({**offer, "selected_slot": selected}, salt=SALT, compress=True)
         if not preview_intake_fields(conversation, config) or not _can_book(conversation, config, selected, intake=True):
             return staff
-        if not parse_intake(conversation, text):
-            return {"outcome": "booking_intake", "reply": f"{copy['invalid']}\n\n{intake_prompt(conversation)}",
-                    "booking_intake_token": token}
+        if replacement or not parse_intake(conversation, text):
+            return {"outcome": "booking_intake", "reply": intake_retry(conversation, selected, text),
+                    "booking_intake_token": token, "booking_selected_at": _slot_label(conversation, selected)}
         return {"outcome": "booking_confirmed", "reply": copy["confirmed"].format(slot=_slot_label(conversation, selected)),
                 "simulated_actions": ["create_client", "create_appointment"]}
 
@@ -105,8 +98,7 @@ def continue_preview_booking(conversation, config, offer, token, text):
     if config.appointment_creation_policy != "automatic" or not _can_book(conversation, config, slot, intake=bool(fields)):
         return staff
     if fields:
-        intake = signing.dumps({"bot": offer["bot"], "user": offer["user"], "configuration": offer["configuration"],
-                                "selected_slot": slot, "language": language}, salt=SALT, compress=True)
+        intake = signing.dumps({**offer, "selected_slot": slot, "language": language}, salt=SALT, compress=True)
         return {"outcome": "booking_intake", "reply": intake_prompt(conversation, slot=slot), "booking_intake_token": intake,
                 "booking_selected_at": _slot_label(conversation, slot)}
     return {"outcome": "booking_confirmed", "reply": copy["confirmed"].format(slot=_slot_label(conversation, slot)),
@@ -125,26 +117,4 @@ def _can_book(conversation, config, slot, *, intake):
             assert_intake_allowed(conversation, actor=actor, slot=slot)
     except APIException:
         return False
-    return _available(conversation, slot)
-
-
-def _available(conversation, slot):
-    business = conversation.business
-    service = Service.objects.filter(pk=slot["service_id"], business=business, is_active=True, is_archived=False).first()
-    resource = Resource.objects.filter(pk=slot["resource_id"], business=business, is_active=True, retired_at__isnull=True).first()
-    branch = public_branches(conversation).filter(pk=slot.get("branch_id")).first() if slot.get("branch_id") else None
-    if not service or not resource or (slot.get("branch_id") and not branch):
-        return False
-    if branch is None and Branch.objects.filter(business=business).exists():
-        return False
-    start = datetime.fromisoformat(slot["start_at"])
-    if start <= timezone.now():
-        return False
-    try:
-        _, duration, price = booking_terms(business, service, resource, branch)
-        if duration != slot.get("duration_minutes") or (str(price) if price is not None else None) != slot.get("price_from"):
-            return False
-        return start in get_available_slots(business, service, start.astimezone(business_zone(business)).date(),
-                                            resource=resource, branch=branch)
-    except (ValueError, ValidationError):
-        return False
+    return offered_slot_available(conversation, slot)

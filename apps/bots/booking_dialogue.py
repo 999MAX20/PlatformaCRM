@@ -3,7 +3,7 @@ import re
 from datetime import datetime, timedelta
 
 from django.utils import timezone
-from rest_framework.exceptions import APIException
+from rest_framework.exceptions import APIException, ValidationError
 
 from apps.bots.customer_language import customer_reply_language
 from apps.bots.customer_intent import PRICE_QUESTION, public_topics
@@ -17,7 +17,7 @@ from apps.businesses.access import Resources
 from apps.businesses.capabilities import resource_is_enabled
 from apps.conversations.appointment_requests import appointment_request_kind
 from apps.conversations.booking import append_booking_offer
-from apps.conversations.booking_reply import interrupt_offer
+from apps.conversations.booking_reply import ambiguous_option, explicit_option, interrupt_offer
 from apps.scheduling.availability import business_zone, get_available_slots
 from apps.scheduling.models import Resource
 from apps.services.models import Service
@@ -55,6 +55,12 @@ def follow_up(conversation, config, offer, fingerprint, text, *, pending, collec
     preference = ""
     if collecting:
         # Never send a private intake message to a provider, even if it seems conversational.
+        choice = explicit_option(text)
+        if choice:
+            slots = offer.get("slots" if conversation.pk is None else "offered_slots", [])
+            return ("", None) if choice <= len(slots) else ("changed", None)
+        if ambiguous_option(text):
+            return "changed", None
         if re.search(r"\b(?:попозже|позднее|later|кейінірек)\b", text.casefold()):
             preference = "later"
         elif re.search(r"\b(?:пораньше|раньше|earlier|ертерек)\b", text.casefold()):
@@ -65,6 +71,30 @@ def follow_up(conversation, config, offer, fingerprint, text, *, pending, collec
         conversation._booking_options = options
         return "", None
     return interruption, None
+
+
+def offered_slot_available(conversation, slot):
+    """Revalidate an exact offered choice before asking for private details or quoting its price."""
+    business = conversation.business
+    service = Service.objects.filter(pk=slot["service_id"], business=business, is_active=True, is_archived=False).first()
+    resource = Resource.objects.filter(pk=slot["resource_id"], business=business, resource_type="staff",
+                                       is_active=True, retired_at__isnull=True).first()
+    branch = public_branches(conversation).filter(pk=slot.get("branch_id")).first() if slot.get("branch_id") else None
+    if not service or not resource or (slot.get("branch_id") and not branch):
+        return False
+    if branch is None and Branch.objects.filter(business=business).exists():
+        return False
+    start = datetime.fromisoformat(slot["start_at"])
+    if start <= timezone.now():
+        return False
+    try:
+        _, duration, price = booking_terms(business, service, resource, branch)
+        if duration != slot.get("duration_minutes") or (str(price) if price is not None else None) != slot.get("price_from"):
+            return False
+        return start in get_available_slots(business, service, start.astimezone(business_zone(business)).date(),
+                                            resource=resource, branch=branch)
+    except (ValueError, ValidationError):
+        return False
 
 
 def _available(conversation, slots, day, text):

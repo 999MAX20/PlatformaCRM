@@ -69,6 +69,14 @@ class BookingBoundaryTests(TestCase):
         self.assertEqual(Appointment.objects.filter(source_conversation=self.conversation).count(), 1)
 
     def test_names_and_control_replies(self):
+        for value in ("Третий Вариант", "Второй Или Третий", "Нужен Доктор", "Свободное Время",
+                      "Другой Филиал", "Second Option", "Үшінші Нұсқа", "Добрый День", "Кто Принимает"):
+            self.assertIsNone(contact_name(value), value)
+        for text in ("Можете позвать администратора?", "Можно живого человека, пожалуйста?",
+                     "Оператормен байланыстырыңызшы", "Could I speak to a human?", "I would like to talk to a human"):
+            self.assertEqual(obvious_risk(text), "human_request", text)
+        for text in ("Не надо звать администратора", "Какой график у администратора?", "What does the manager do?"):
+            self.assertEqual(obvious_risk(text), "", text)
         for value in ("Нет", "Не надо", "Отмените пожалуйста", "No thanks", "Cancel", "Керек емес", "Бас тарту"):
             with self.subTest(value=value):
                 self.assertEqual(booking_interruption(value), "declined")

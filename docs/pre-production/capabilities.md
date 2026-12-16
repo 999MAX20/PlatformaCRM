@@ -1035,6 +1035,11 @@ restoration preserving specialist/history, auth/MFA/session/reset and races.
 Existing security fixes are integrated, not a new permission model. No live pilot
 or production readiness claim. [Evidence](../testing/task-state/PRIMARY-SESSION.md#pilot-access-20261031--two-business-onboarding-and-access).
 
+При сборе ФИО клиент WhatsApp может повторно выбрать вариант времени или
+уточнить стоимость выбранной услуги. Inbox и тестовый чат проверяют предложение
+локально. Новый выбор требует данных клиента, а тестовый чат только моделирует
+результат. [CRM-001, границы проверки](../testing/task-state/PRIMARY-SESSION.md#crm-001-ответ-во-время-сбора-фио).
+
 YCloud TP Lite, 29.10: локально реализованы подключение одного WhatsApp API-номера,
 подписанный приём, текстовый обмен через существующий Inbox и статусы доставки.
 Изолированные backend/PG/readiness и frontend build/browser результаты —

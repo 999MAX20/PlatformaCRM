@@ -22,7 +22,10 @@ from apps.scheduling.models import Appointment, Resource
 from apps.scheduling.services import handle_appointment_created, validate_appointment_availability
 from apps.scheduling.availability import business_zone
 from apps.services.models import Service
-from apps.conversations.booking_contact import assert_intake_allowed, existing_booking_client, intake_fields, intake_prompt, parse_intake
+from apps.conversations.booking_contact import (
+    assert_intake_allowed, existing_booking_client, intake_fields, intake_prompt, intake_retry, parse_intake,
+)
+from apps.conversations.booking_reply import booking_interruption, explicit_option, intake_option
 
 
 BOOKING_META_KEY = "auto_booking"
@@ -68,14 +71,13 @@ def intake_cancellation_text(conversation):
 
 def maybe_create_appointment_from_reply(*, conversation: BotConversation, message: BotMessage) -> BookingResult:
     assert_resource_enabled(conversation.business, Resources.APPOINTMENTS)
-    from apps.branches.models import Branch
-    if Branch.objects.filter(business=conversation.business).exists():
-        from apps.branches.bot_context import remember_branch_reply
-        remember_branch_reply(conversation, message)
     meta = (conversation.metadata_json or {}).get(BOOKING_META_KEY) or {}
     collecting = bool(intake_fields(conversation) and meta.get("status") == "needs_intake")
-    from apps.conversations.booking_reply import booking_interruption
-    if collecting and booking_interruption(message.text):
+    from apps.branches.models import Branch
+    if not collecting and Branch.objects.filter(business=conversation.business).exists():
+        from apps.branches.bot_context import remember_branch_reply
+        remember_branch_reply(conversation, message)
+    if collecting and not explicit_option(message.text) and booking_interruption(message.text):
         from apps.bots.inbox_service import send_outbound_message
         store_offered_slots(conversation=conversation, scheduling_context={})
         _save_booking_meta(conversation, status="intake_cancelled")
@@ -261,6 +263,22 @@ def append_booking_offer(conversation, context, text, *, max_chars, enabled):
     return text[:max_chars].rstrip(), []
 
 
+def _ask_for_details(conversation, message, slot, fingerprint, *, collecting):
+    from apps.bots.automation_policy import automatic_creation_actor
+    from apps.bots.booking_dialogue import offered_slot_available
+    from apps.bots.inbox_service import send_outbound_message
+
+    actor = automatic_creation_actor(conversation, {"create_client", "create_appointment"}, expected_fingerprint=fingerprint)
+    assert_intake_allowed(conversation, actor=actor, slot=slot)
+    if not offered_slot_available(conversation, slot):
+        raise ValueError("The selected slot is no longer available.")
+    _save_booking_meta(conversation, status="needs_intake", slot=slot)
+    question = intake_retry(conversation, slot, message.text) if collecting else intake_prompt(conversation, slot=slot)
+    prompt = send_outbound_message(conversation, question, user=None, sender_type=BotMessage.SenderTypes.SYSTEM,
+                                   idempotency_key=f"booking-intake:{message.pk}", runtime_fingerprint=fingerprint)
+    return BookingResult(status="needs_intake", confirmation_message=prompt)
+
+
 @transaction.atomic
 def _commit_selected_slot(*, conversation, message, slot, collecting=False):
     from apps.bots.automation_policy import automatic_creation_actor
@@ -268,10 +286,18 @@ def _commit_selected_slot(*, conversation, message, slot, collecting=False):
     from rest_framework.exceptions import APIException
 
     # Same business lock/order as availability writes; the conversation serializes replay.
+    previous_offer = (conversation.metadata_json or {}).get(BOOKING_META_KEY)
     Business.objects.select_for_update().get(pk=conversation.business_id)
     conversation = BotConversation.objects.select_for_update(of=("self",)).select_related("business", "bot", "client", "lead").get(pk=conversation.pk)
     meta = (conversation.metadata_json or {}).get(BOOKING_META_KEY) or {}
     fingerprint = meta.get("runtime_fingerprint")
+    replacement = None
+    if collecting:
+        if meta != previous_offer or meta.get("status") != "needs_intake" or meta.get("selected_slot") != slot:
+            return BookingResult(status="requires_staff", reason="The booking selection has changed.")
+        replacement = intake_option(message.text, meta.get("offered_slots") or [])
+        if replacement:
+            slot = replacement
     if not fingerprint or slot not in (meta.get("offered_slots") or []):
         return BookingResult(status="requires_staff", reason="Review current booking options before creating an appointment.")
     if not meta.get("offered_at") or datetime.fromisoformat(meta["offered_at"]) + timedelta(hours=1) <= timezone.now():
@@ -289,7 +315,7 @@ def _commit_selected_slot(*, conversation, message, slot, collecting=False):
             raise ValueError("The selected slot is no longer valid.")
         slot_key = _slot_key(slot)
         old_id = (meta.get("booked_slots") or {}).get(slot_key)
-        if old_id:
+        if old_id and not collecting:
             appointment = Appointment.objects.filter(pk=old_id, business=conversation.business, client=conversation.client).first()
             if appointment:
                 return BookingResult(status="booked", reason="Previously created appointment.", appointment=appointment)
@@ -302,18 +328,19 @@ def _commit_selected_slot(*, conversation, message, slot, collecting=False):
             if branch is None or choice not in ("any", branch.pk):
                 raise ValueError("Review the selected branch before booking.")
         with transaction.atomic():
-            if intake_fields(conversation) and not conversation.client_id:
+            needs_contact = intake_fields(conversation) and not conversation.client_id
+            if collecting and not needs_contact:
+                raise ValueError("Booking intake is no longer enabled.")
+            if needs_contact:
+                data = parse_intake(conversation, message.text) if collecting and not replacement else None
+                if collecting and data is None:
+                    return _ask_for_details(conversation, message, slot, fingerprint, collecting=True)
                 client = existing_booking_client(conversation)
                 if client is None:
+                    if data is None:
+                        return _ask_for_details(conversation, message, slot, fingerprint, collecting=False)
                     automatic_creation_actor(conversation, {"create_client", "create_appointment"}, expected_fingerprint=fingerprint)
                     assert_intake_allowed(conversation, actor=actor, slot=slot)
-                    data = parse_intake(conversation, message.text) if collecting else None
-                    if data is None:
-                        _save_booking_meta(conversation, status="needs_intake", slot=slot)
-                        prompt = send_outbound_message(conversation, intake_prompt(conversation, slot=slot), user=None,
-                            sender_type=BotMessage.SenderTypes.SYSTEM,
-                            idempotency_key=f"booking-intake:{message.pk}", runtime_fingerprint=fingerprint)
-                        return BookingResult(status="needs_intake", confirmation_message=prompt)
                     from apps.conversations.booking_contact import create_booking_client
                     client = create_booking_client(conversation, actor=actor, data=data, slot=slot)
                 from apps.businesses.access import Actions, assert_can
@@ -400,6 +427,11 @@ def _save_booking_meta(conversation: BotConversation, *, status: str, appointmen
             "updated_at": timezone.now().isoformat(),
         }
     )
+    if status in {"intake_cancelled", "intake_expired"} or (
+        status == "requires_staff" and (metadata.get(BOOKING_META_KEY) or {}).get("status") == "needs_intake"
+    ):
+        booking_meta.pop("selected_slot", None)
+        booking_meta["offered_slots"] = []
     metadata[BOOKING_META_KEY] = booking_meta
     conversation.metadata_json = metadata
     conversation.save(update_fields=["metadata_json", "updated_at"])

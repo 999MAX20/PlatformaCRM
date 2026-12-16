@@ -106,6 +106,10 @@ null; пока сотрудник не выбран, запись передаё
 Миграция проверена только в изоляции, к рабочей БД не применялась.
 [Граница локальной проверки](docs/testing/evidence/remediation-c09-20261104.md).
 
+При автозаписи в WhatsApp клиент может изменить номер варианта во время сбора
+ФИО. Агент сверяет расписание и запрашивает данные для нового времени.
+[Сценарии и ограничения CRM-001](docs/testing/task-state/PRIMARY-SESSION.md#crm-001-ответ-во-время-сбора-фио).
+
 Source archive (Linux/WSL): `bash scripts/make_clean_archive.sh [name.zip]`.
 Requires rsync and Python3; no separate zip executable. It packages source/docs
 and declared env templates under zani/, excluding runtime/private artifacts and

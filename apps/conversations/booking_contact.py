@@ -122,6 +122,26 @@ def intake_prompt(conversation, *, slot=None):
     return "\n".join((header, *(labels[FIELDS.index(field)] for field in fields)))
 
 
+def intake_retry(conversation, slot, text):
+    from apps.bots.customer_facts import minimum_price_label
+    from apps.bots.customer_language import customer_reply_language
+    from apps.conversations.booking_reply import intake_price_question
+
+    prompt = intake_prompt(conversation, slot=slot)
+    if not intake_price_question(text):
+        return prompt
+    language = customer_reply_language(conversation)
+    value = slot.get("price_from")
+    if value is None:
+        answer = {"ru": "Стоимость услуги пока не указана.", "kk": "Қызмет бағасы көрсетілмеген.",
+                  "en": "The service price is not listed yet."}[language]
+    else:
+        price = minimum_price_label(value, conversation.business.currency, language)
+        answer = {"ru": f"Стоимость услуги — {price}.", "kk": f"Қызмет бағасы — {price}.",
+                  "en": f"The service costs {price}."}[language]
+    return f"{answer}\n{prompt}"
+
+
 def assert_intake_allowed(conversation, *, actor, slot):
     from django.conf import settings
     from apps.medical.identity_crypto import MedicalKeyUnavailable, _key, _keyring
@@ -154,10 +174,18 @@ def parse_intake(conversation, text):
         return None
     # A catalogue choice can look like a title-cased name. Compare locally
     # so contact input is never used as a lookup parameter in SQL logs.
+    from apps.branches.models import Branch
+    from apps.scheduling.models import Resource
     from apps.services.models import Service
-    services = Service.objects.filter(business_id=conversation.business_id, is_active=True, is_archived=False)
+    business_id = conversation.business_id
+    catalogs = (
+        Service.objects.filter(business_id=business_id, is_active=True, is_archived=False),
+        Resource.objects.filter(business_id=business_id, resource_type="staff", is_active=True, retired_at__isnull=True),
+        Branch.objects.filter(business_id=business_id),
+    )
     candidate = data["full_name"].casefold()
-    if any(" ".join(name.split()).casefold() == candidate for name in services.values_list("name", flat=True)):
+    if any(" ".join(name.split()).casefold() == candidate
+           for catalog in catalogs for name in catalog.values_list("name", flat=True).iterator()):
         return None
     data["phone"] = (sender_phone(conversation) or _phone(data.get("phone"))) if "phone" in intake_fields(conversation) else ""
     if "phone" in fields and not data["phone"]:
