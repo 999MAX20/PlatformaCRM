@@ -189,6 +189,23 @@ class YCloudMediaTests(TestCase):
         turn = AgentTurn.objects.get(idempotency_key=f"message:{job.message_id}")
         self.assertEqual(turn.plan_json["provider_failure"], {"stage": "qualification", "code": "invalid_response"})
 
+    def test_expired_media_does_not_trigger_a_late_agent_response(self):
+        self.allow(supports_audio_messages=True)
+        self.receive(self.media("audio", filename="", mime="audio/ogg"))
+        job = YCloudInboundMedia.objects.get()
+        message = job.message
+        message.payload_json["inbound_media"]["status"] = "ready"
+        message.save(update_fields=["payload_json"])
+        job.state = "notify"
+        job.save(update_fields=["state"])
+        later = timezone.now() + timezone.timedelta(minutes=16)
+        with patch("django.utils.timezone.now", return_value=later), \
+             patch("apps.conversations.inbound_media.process_agent_media") as agent:
+            self.assertEqual(process_ycloud_media.run(), 1)
+            self.assertEqual(process_ycloud_media.run(), 0)
+            agent.assert_not_called()
+        self.assertTrue(job.message.conversation.handoff_required)
+
     def test_audio_dispatch_failure_recovers_through_beat(self):
         with patch.object(process_ycloud_media, "apply_async", side_effect=OperationalError("unavailable")):
             with self.captureOnCommitCallbacks(execute=True):

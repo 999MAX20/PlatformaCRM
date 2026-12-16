@@ -6,7 +6,10 @@ from apps.bots.outbound_delivery import deliver_outbound_message, process_due_ou
 @shared_task(name="bots.process_due_inbound_batches", queue="integrations")
 def process_due_inbound_batches_task():
     from apps.bots.inbound_batching import process_due_batches
-    return {"processed": sum(result is not None for result in process_due_batches())}
+    from apps.core.inbox_scheduler import record_poll
+    result = {"processed": sum(result is not None for result in process_due_batches())}
+    record_poll("inbound-message-batches", "completed")
+    return result
 
 
 @shared_task(name="bots.resume_answered_handoffs", queue="default")

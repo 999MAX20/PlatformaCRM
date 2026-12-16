@@ -110,6 +110,11 @@ null; пока сотрудник не выбран, запись передаё
 ФИО. Агент сверяет расписание и запрашивает данные для нового времени.
 [Сценарии и ограничения CRM-001](docs/testing/task-state/PRIMARY-SESSION.md#crm-001-ответ-во-время-сбора-фио).
 
+Для восстановления Inbox добавлен [ограниченный профиль Celery Beat](docs/current/operations.md#восстановление-inbox-crm-002).
+Через 15 минут с сообщения клиента автоматический ответ отменяется.
+Для проверки работы очереди отдельно от HTTP используйте `python manage.py inbox_scheduler_check`.
+Переход рабочей службы на новый профиль требует отдельной приёмки.
+
 Source archive (Linux/WSL): `bash scripts/make_clean_archive.sh [name.zip]`.
 Requires rsync and Python3; no separate zip executable. It packages source/docs
 and declared env templates under zani/, excluding runtime/private artifacts and

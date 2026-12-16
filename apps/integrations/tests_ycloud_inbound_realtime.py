@@ -2,6 +2,7 @@ from unittest.mock import patch
 
 from django.db import connection
 from django.test import TransactionTestCase, override_settings
+from django.utils import timezone
 from kombu.exceptions import OperationalError
 
 from apps.bots.models import BotMessage
@@ -106,3 +107,88 @@ class YCloudInboundRealtimeTests(TransactionTestCase):
             self.assertEqual(process_due(), 0)
         self.assertEqual(agent.call_args.kwargs["message"].pk, message.pk)
         self.assertEqual(BotMessage.objects.filter(direction="inbound").count(), 1)
+
+    def test_recovery_just_before_the_deadline_is_still_eligible_once(self):
+        self.bind()
+        now = timezone.now()
+        sent = now - timezone.timedelta(minutes=14, seconds=59)
+        with patch("django.utils.timezone.now", return_value=now), \
+             patch("apps.integrations.whatsapp.maybe_run_auto_pipeline",
+                   return_value=AutoPipelineDecision(status="qualified_only", reason="")) as agent:
+            event = self.accept(self.incoming(sendTime=sent.isoformat()))
+            self.assertEqual(process_due(), 1)
+            self.assertEqual(process_due(), 0)
+            agent.assert_called_once()
+        event.refresh_from_db()
+        self.assertEqual((event.status, event.error_code), ("processed", ""))
+
+    def test_expired_after_accepted_reply_does_not_request_a_second_answer(self):
+        self.bind()
+        event = self.accept(self.incoming())
+        self.assertTrue(_store_event(event.pk))
+        inbound = BotMessage.objects.get()
+        BotMessage.objects.create(conversation=inbound.conversation, direction="outbound", sender_type="bot",
+                                  status="accepted", payload_json={"in_reply_to_message_id": inbound.pk})
+        with patch("django.utils.timezone.now", return_value=timezone.now() + timezone.timedelta(minutes=16)), \
+             patch("apps.integrations.whatsapp.maybe_run_auto_pipeline") as agent:
+            process_due()
+            agent.assert_not_called()
+        event.refresh_from_db()
+        inbound.conversation.refresh_from_db()
+        self.assertEqual(event.error_code, "inbox_already_answered")
+        self.assertFalse(inbound.conversation.handoff_required)
+        self.assertEqual(BotMessage.objects.count(), 2)
+
+    def test_recovered_inbound_uses_provider_time_not_new_database_time(self):
+        self.bind()
+        sent = timezone.now() - timezone.timedelta(minutes=16)
+        event = self.accept(self.incoming(sendTime=sent.isoformat()))
+        with patch("apps.integrations.whatsapp.maybe_run_auto_pipeline") as agent, \
+             patch("apps.integrations.whatsapp.run_automations_for_event") as automation:
+            self.assertEqual(process_due(), 1)
+            self.assertEqual(process_due(), 0)
+            agent.assert_not_called()
+            automation.assert_not_called()
+        event.refresh_from_db()
+        self.assertEqual((event.status, event.error_code), ("processed", "inbox_reply_expired"))
+        message = BotMessage.objects.get()
+        self.assertEqual(message.payload_json["inbox_source_at"], sent.isoformat())
+        self.assertTrue(message.conversation.handoff_required)
+
+    def test_pending_private_message_recovers_time_from_signed_event(self):
+        self.bind()
+        sent = timezone.now() - timezone.timedelta(minutes=16)
+        event = self.accept(self.incoming(sendTime=sent.isoformat()))
+        self.assertTrue(_store_event(event.pk))
+        BotMessage.objects.update(payload_json={"booking_contact_input": True})
+        with patch("apps.integrations.whatsapp.maybe_run_auto_pipeline") as agent:
+            process_due()
+            agent.assert_not_called()
+        self.assertEqual(BotMessage.objects.get().payload_json,
+                         {"booking_contact_input": True, "inbox_source_at": sent.isoformat()})
+        event.refresh_from_db()
+        self.assertEqual(event.error_code, "inbox_reply_expired")
+
+    def test_wait_after_inbox_commit_does_not_restart_the_clock(self):
+        self.bind()
+        event = self.accept(self.incoming())
+        self.assertTrue(_store_event(event.pk))
+        later = timezone.now() + timezone.timedelta(minutes=15)
+        with patch("django.utils.timezone.now", return_value=later), \
+             patch("apps.integrations.whatsapp.maybe_run_auto_pipeline") as agent:
+            process_due()
+            agent.assert_not_called()
+        self.assertTrue(BotMessage.objects.get().conversation.handoff_required)
+
+    def test_staff_response_during_worker_interruption_prevents_agent_reentry(self):
+        self.bind()
+        event = self.accept(self.incoming())
+        self.assertTrue(_store_event(event.pk))
+        inbox = BotMessage.objects.get().conversation
+        BotMessage.objects.create(conversation=inbox, direction="outbound", sender_type="manager", status="sent")
+        with patch("apps.integrations.whatsapp.maybe_run_auto_pipeline") as agent:
+            process_due()
+            agent.assert_not_called()
+        event.refresh_from_db()
+        self.assertEqual(event.error_code, "inbox_staff_intervened")
+        self.assertEqual(inbox.messages.count(), 2)

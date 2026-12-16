@@ -648,6 +648,18 @@ uptime, RPO/RTO, live monitoring or a production rollback. Those require the nam
 target environment and operator acceptance. The drill does not change data-retention
 policy or apply migrations to any working database.
 
+## CRM-002 restricted Inbox scheduler
+
+Run from the canonical root with the same native PostgreSQL and Redis dependencies
+as S04. The drill owns its temporary databases, blocks external connections in
+the scenario processes and uses synthetic signed messages. It checks recovery
+without immediate tasks, restarts Beat and requires fresh publication and worker
+completion for all three polls. Check the log path printed by the command.
+
+```powershell
+.venv/Scripts/python.exe scripts/verify_inbox_scheduler.py --pg-bin "C:/Program Files/PostgreSQL/17/bin" --redis-server "output/crm-s04-20261014/deps/redis/Redis-7.4.9-Windows-x64-msys2/redis-server.exe"
+```
+
 ## S04 PostgreSQL/Redis recovery drill
 
 `scripts/verify_recovery_s04.py` runs synthetic data in a new native PostgreSQL

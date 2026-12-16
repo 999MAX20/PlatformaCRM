@@ -99,6 +99,7 @@ def _store_event(event_id):
 
 
 def _process_inbox_reply(event_id):
+    from apps.ai_core.inbox_recovery import reply_expired, review_overdue, source_time
     from apps.integrations.whatsapp import maybe_run_auto_pipeline
 
     now = timezone.now()
@@ -120,9 +121,22 @@ def _process_inbox_reply(event_id):
             pk=reply["message_id"], direction=BotMessage.Directions.INBOUND, conversation__bot_id=channel.bot_id,
             conversation__business_id=channel.bot.business_id, conversation__channel=channel.channel,
         )
-        result = maybe_run_auto_pipeline(conversation=message.conversation, message=message, channel=channel)
-        if result.status in {"skipped_preparing", "skipped_failed"}:
-            raise client.YCloudError("reply_interrupted")
+        # Older private intake messages retained the time only in the signed event.
+        if not message.payload_json.get("inbox_source_at"):
+            original = event.payload.get("whatsappInboundMessage", {}).get("sendTime")
+            restored = {**message.payload_json, "inbox_source_at": original or event.created_at.isoformat()}
+            if not BotMessage.objects.filter(pk=message.pk, payload_json=message.payload_json).update(payload_json=restored):
+                raise client.YCloudError("message_changed", retryable=True)
+            message.payload_json = restored
+        reason = ""
+        if reply_expired(message):
+            reason = review_overdue(message)
+        elif message.conversation.messages.filter(sender_type="manager", created_at__gte=source_time(message)).exists():
+            reason = "inbox_staff_intervened"
+        else:
+            result = maybe_run_auto_pipeline(conversation=message.conversation, message=message, channel=channel)
+            if result.status in {"skipped_preparing", "skipped_failed"}:
+                raise client.YCloudError("reply_interrupted")
     except Exception as exc:
         event.attempts += 1
         event.error_code = exc.code if isinstance(exc, client.YCloudError) else "reply_processing_failed"
@@ -131,7 +145,7 @@ def _process_inbox_reply(event_id):
         event.next_attempt_at = now + timezone.timedelta(seconds=min(30 * 2 ** event.attempts, 1800))
     else:
         event.status = "processed"
-        event.error_code = ""
+        event.error_code = reason
         event.next_attempt_at = now
         event.payload.pop("inbox_reply")
     pending.filter(next_attempt_at=lease).update(status=event.status, attempts=event.attempts,
@@ -169,7 +183,10 @@ def inbound(connection, data, *, defer_pipeline):
         mode="ycloud", channel_id=channel.pk, bot_id=channel.bot_id, business_id=channel.bot.business_id,
     ), booking_contact_encrypted=data.get("booking_contact_encrypted", ""), inbound_media=media, defer_pipeline=defer_pipeline)
     if media and (message.payload_json or {}).get("inbound_media"):
+        from apps.ai_core.inbox_recovery import reply_expired, review_overdue
         from apps.integrations.ycloud.media_jobs import enqueue
+        if reply_expired(message):
+            review_overdue(message)
         enqueue(connection, message, media)
     return conversation, message
 

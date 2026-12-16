@@ -53,6 +53,35 @@ class InboundBatchTests(TestCase):
         AgentTurn.objects.update(updated_at=timezone.now() - timedelta(hours=1))
         return inbound
 
+    def test_late_batch_requests_staff_without_automatic_effects(self):
+        message = self.enqueue("Booking question")
+        self.due()
+        BotMessage.objects.filter(pk=message.pk).update(created_at=timezone.now() - timedelta(minutes=16))
+        with patch("apps.conversations.auto_pipeline._run_auto_pipeline") as pipeline:
+            self.assertEqual(process_due_batches()[0].reason, "inbox_reply_expired")
+            self.assertEqual(process_due_batches(), [])
+            pipeline.assert_not_called()
+        self.conversation.refresh_from_db()
+        self.assertTrue(self.conversation.handoff_required)
+        self.assertEqual(self.conversation.messages.count(), 1)
+
+    def test_later_fragment_does_not_extend_the_first_deadline(self):
+        first = self.enqueue("Earlier request")
+        self.enqueue("Another question")
+        first.payload_json["inbox_source_at"] = (timezone.now() - timedelta(minutes=16)).isoformat()
+        first.save(update_fields=["payload_json"])
+        InboundMessageBatch.objects.update(due_at=timezone.now())
+        with patch("apps.conversations.auto_pipeline._run_auto_pipeline") as pipeline:
+            self.assertEqual(process_due_batches()[0].reason, "inbox_reply_expired")
+            pipeline.assert_not_called()
+
+    def test_fresh_message_does_not_reactivate_overdue_group(self):
+        self.enqueue("Earlier request")
+        InboundMessageBatch.objects.update(started_at=timezone.now() - timedelta(minutes=16))
+        fresh = self.enqueue("New question")
+        batch = InboundMessageBatch.objects.get()
+        self.assertEqual((batch.first_message_id, batch.last_message_id), (fresh.pk, fresh.pk))
+
     def test_interrupt_without_pending_batch_is_handed_off_once(self):
         from apps.notifications.models import Notification
 

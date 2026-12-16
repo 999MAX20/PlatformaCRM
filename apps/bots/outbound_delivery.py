@@ -90,11 +90,13 @@ def create_outbound_message(
     from apps.ai_core.inbox_runtime import inbound_binding, assert_current_inbound
     memory_fingerprint = memory_access_fingerprint(business=conversation.business, agent=conversation.bot)
     notice_binding = inbound_binding() if handoff_notice else None
+    system_binding = inbound_binding() if sender_type == BotMessage.SenderTypes.SYSTEM and user is None else None
     if handoff_notice:
         if sender_type != BotMessage.SenderTypes.SYSTEM or user is not None or not notice_binding:
             raise ValidationError("Customer handoff notices require a current automatic inbound request.")
         assert_current_inbound(conversation)
     binding = inbound_binding() if sender_type == BotMessage.SenderTypes.BOT else None
+    batch_ids = (binding or system_binding or {}).get("batch_message_ids")
     if binding:
         assert_current_inbound(conversation)
     if sender_type == BotMessage.SenderTypes.BOT and not runtime_fingerprint:
@@ -120,6 +122,8 @@ def create_outbound_message(
                     "sent_by_user_id": user.id if user and user.is_authenticated else None,
                     "delivery_mode": "outbox",
                     "memory_access_fingerprint": memory_fingerprint,
+                    **({"automatic_batch_ids": batch_ids} if batch_ids else {}),
+                    **({"automatic_inbound_id": system_binding["message_id"]} if system_binding else {}),
                     **({"customer_handoff_notice": notice_binding["message_id"],
                         "customer_handoff_epoch": notice_binding["epoch"]} if notice_binding else {}),
                     **({"in_reply_to_message_id": binding["message_id"], "memory_epoch": binding["epoch"], "memory_revision": binding["revision"]} if binding else {}),
@@ -212,6 +216,16 @@ def deliver_outbound_message(message_id):
         return BotMessage.objects.filter(id=message_id).first()
 
     conversation = message.conversation
+    payload = message.payload_json or {}
+    origin = payload.get("in_reply_to_message_id") or payload.get("customer_handoff_notice") or payload.get("automatic_inbound_id")
+    if origin and message.sender_type != BotMessage.SenderTypes.MANAGER:
+        from apps.ai_core.inbox_recovery import reply_expired, review_overdue
+        inbound = conversation.messages.filter(pk=origin, direction="inbound").first()
+        if not inbound or reply_expired(inbound, payload.get("automatic_batch_ids", ())):
+            if inbound:
+                review_overdue(inbound, exclude_outbound=message.pk)
+            return _finish_delivery(message, result={"ok": False, "retryable": False,
+                "reason": "Automatic reply expired. Review the conversation before responding."})
     if (message.payload_json or {}).get("customer_handoff_notice"):
         from apps.bots.handoff_notice import notice_is_current
         if not notice_is_current(message):

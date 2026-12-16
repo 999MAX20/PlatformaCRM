@@ -6,6 +6,7 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
 from apps.ai_core.conversation_access import inbox_memory_conversation
+from apps.ai_core.inbox_recovery import AUTO_REPLY_WINDOW, reply_expired, review_overdue
 from apps.ai_core.inbox_runtime import inbound_binding, run_inbound_once
 from apps.bots.ai_settings import INBOUND_WAIT_SECONDS
 from apps.bots.models import BotConversation, BotMessage, InboundMessageBatch
@@ -56,6 +57,7 @@ def queue_inbound(*, conversation, message, channel=None):
     fingerprint = agent_runtime_fingerprint(conversation)
     staff_id = _staff_message_id(conversation)
     reusable = bool(batch and batch.pending and batch.runtime_fingerprint == fingerprint
+                    and batch.started_at + AUTO_REPLY_WINDOW > now
                     and batch.memory_epoch == thread.memory_epoch and batch.revision == thread.revision
                     and batch.staff_message_id == staff_id)
     started = batch.started_at if reusable else now
@@ -91,6 +93,8 @@ def process_batch(conversation_id):
                 or binding["epoch"] != batch.memory_epoch or binding["revision"] != batch.revision + 1
                 or _staff_message_id(current) != batch.staff_message_id):
             return AutoPipelineDecision(status="skipped_configuration_changed", reason="Waiting batch was cancelled by a state change.")
+        if reply_expired(message, message_ids):
+            return AutoPipelineDecision(status="needs_review", reason=review_overdue(message))
         return _run_auto_pipeline(**kwargs)
 
     def admitted():

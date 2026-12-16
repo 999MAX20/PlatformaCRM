@@ -2,6 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.test import TestCase
+from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.ai_core.ai_client import AIClientResult
@@ -72,6 +73,22 @@ class RuntimeConfigurationTests(TestCase):
                     _send_auto_reply(conversation=self.conversation, config=AutoPipelineConfig(), decision=decision)
                 send.assert_not_called()
                 self.assertIn("configuration changed", decision.reply_error)
+
+    def test_outbox_rechecks_original_deadline_for_bot_and_system_notices(self):
+        for sender, key in (("bot", "in_reply_to_message_id"), ("system", "customer_handoff_notice"),
+                            ("system", "automatic_inbound_id")):
+            with self.subTest(sender=sender, key=key):
+                message = BotMessage.objects.create(conversation=self.conversation, direction="outbound",
+                    sender_type=sender, text="Reply", status="queued", payload_json={key: self.message.pk})
+                with patch("django.utils.timezone.now", return_value=self.message.created_at + timezone.timedelta(minutes=15)), \
+                     patch("apps.bots.outbound_delivery.send_message") as provider:
+                    result = deliver_outbound_message(message.pk)
+                provider.assert_not_called()
+                self.assertEqual(result.status, "failed")
+                self.assertIn("expired", result.error_text)
+                self.assertIsNone(result.delivery_next_retry_at)
+        self.conversation.refresh_from_db()
+        self.assertTrue(self.conversation.handoff_required)
 
     def test_queued_old_reply_is_not_sent_after_knowledge_edit(self):
         fingerprint = agent_runtime_fingerprint(self.conversation)

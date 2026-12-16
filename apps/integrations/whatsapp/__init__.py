@@ -126,6 +126,9 @@ def _save_parsed_inbound_message(channel, payload, parsed, *, booking_contact_en
             contact_payload = {"booking_contact_input": True,
                 "booking_contact_encrypted": booking_contact_encrypted or seal_intake_message(conversation, text)}
         text = PRIVATE_MESSAGE
+    if defer_pipeline and payload.get("ycloud_sent_at"):
+        # The private contact envelope deliberately omits the original provider payload.
+        contact_payload["inbox_source_at"] = payload["ycloud_sent_at"]
     if inbound_media:
         contact_payload["inbound_media"] = {"kind": inbound_media["kind"], "status": "pending"}
         if private_intake:
@@ -181,8 +184,10 @@ def _save_parsed_inbound_message(channel, payload, parsed, *, booking_contact_en
     from apps.conversations.appointment_change import STATE_KEY, is_change_confirmation
     from apps.conversations.appointment_requests import appointment_request_kind
     from apps.notifications.delivery import CANCEL_WORDS, _normalize_reply
+    from apps.ai_core.inbox_recovery import reply_expired
+    expired = bool(defer_pipeline and reply_expired(message))
     # Change requests go through Inbox consent, including old one-word replies.
-    if (not inbound_media and not appointment_request_kind(message.text, allow_short=True) and not is_change_confirmation(message.text)
+    if (not expired and not inbound_media and not appointment_request_kind(message.text, allow_short=True) and not is_change_confirmation(message.text)
             and not (conversation.metadata_json or {}).get(STATE_KEY)
             and _normalize_reply(message.text) not in CANCEL_WORDS):
         handle_appointment_followup_reply(
@@ -209,7 +214,7 @@ def _save_parsed_inbound_message(channel, payload, parsed, *, booking_contact_en
         payload_json={"payload": safe_payload, "conversation_id": conversation.id, "message_id": message.id},
         status=IntegrationEventLog.Statuses.PROCESSED,
     )
-    if inbound_media:
+    if inbound_media or expired:
         return conversation, message
     run_automations_for_event(
         business=conversation.business,

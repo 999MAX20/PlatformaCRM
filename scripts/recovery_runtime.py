@@ -77,7 +77,7 @@ class RecoveryRuntime:
         if code:
             raise subprocess.CalledProcessError(code, args)
 
-    def start(self):
+    def start(self, *, migration_timeout=120):
         (self.directory / "s04-runtime.json").write_text(json.dumps({
             "pg_port": self.pg_port, "redis_port": self.redis_port,
         }), encoding="utf-8")
@@ -89,7 +89,7 @@ class RecoveryRuntime:
         for database in ("s04_source", "s04_restored"):
             self.run([self.pg("createdb"), "-h", "127.0.0.1", "-p", str(self.pg_port), "-U", "codex_s04", database])
         self.start_redis()
-        self.run([sys.executable, "manage.py", "migrate", "--noinput", "--verbosity", "0"])
+        self.run([sys.executable, "manage.py", "migrate", "--noinput", "--verbosity", "0"], timeout=migration_timeout)
 
     def start_redis(self):
         self.redis = subprocess.Popen([
@@ -151,12 +151,12 @@ class RecoveryRuntime:
 
 
 @contextmanager
-def recovery_runtime(*, pg_bin, redis_server, logs):
+def recovery_runtime(*, pg_bin, redis_server, logs, migration_timeout=120):
     # No database URL input: callers cannot accidentally select a working DB.
     with isolated_runtime(python=sys.executable) as isolated:
         runtime = RecoveryRuntime(isolated.database_path.parent, dict(isolated.environment), pg_bin, redis_server, logs)
         try:
-            runtime.start()
+            runtime.start(migration_timeout=migration_timeout)
             yield runtime
         finally:
             runtime.close()

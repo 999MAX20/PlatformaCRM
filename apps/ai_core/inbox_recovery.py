@@ -4,6 +4,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 from apps.ai_core.models import AgentConversation, AgentTurn
 from apps.bots.models import BotConversation, BotMessage
@@ -11,6 +12,55 @@ from apps.bots.models import BotConversation, BotMessage
 
 # A conservative stale-work threshold, not a customer response SLA.
 STALE_AFTER = timedelta(minutes=15)
+
+# Owner decision CRM-002. Independent of the lease for interrupted turns.
+AUTO_REPLY_WINDOW = timedelta(minutes=15)
+
+
+def source_time(message):
+    payload = message.payload_json or {}
+    stamp = payload.get("inbox_source_at") or (payload.get("whatsapp_payload") or {}).get("ycloud_sent_at")
+    if stamp is None:
+        return message.created_at
+    try:
+        sent = parse_datetime(stamp)
+    except (TypeError, ValueError):
+        return None
+    return min(sent, message.created_at) if sent and timezone.is_aware(sent) else None
+
+
+def reply_expired(message, batch_ids=()):
+    sent = source_time(message)
+    if sent is None or sent + AUTO_REPLY_WINDOW <= timezone.now():
+        return True
+    earlier = set(batch_ids) - {message.pk}
+    if not earlier:
+        return False
+    fragments = list(message.conversation.messages.filter(pk__in=earlier, direction="inbound"))
+    return len(fragments) != len(earlier) or any(reply_expired(fragment) for fragment in fragments)
+
+
+@transaction.atomic
+def review_overdue(message, *, exclude_outbound=None):
+    """Keep a late request visible without replaying an action or sending a notice."""
+    from apps.bots.inbox_service import handoff_conversation
+    from apps.bots.safety_state import _locked
+
+    inbox = _locked(message.conversation)
+    sent = source_time(message)
+    other = inbox.messages.filter(direction="inbound").exclude(pk=message.pk).order_by("-pk").first()
+    if other and (other.pk > message.pk or (sent and (source_time(other) or other.created_at) > sent)):
+        return "inbox_superseded"
+    replies = inbox.messages.filter(direction="outbound", created_at__gte=sent or message.created_at)
+    if exclude_outbound:
+        replies = replies.exclude(pk=exclude_outbound)
+    if replies.filter(Q(sender_type="manager") | Q(payload_json__in_reply_to_message_id=message.pk)
+                      | Q(payload_json__automatic_inbound_id=message.pk),
+                      status__in=["accepted", "sent", "delivered", "read"]).exists():
+        return "inbox_already_answered"
+    if inbox.status == BotConversation.Statuses.OPEN and not inbox.is_archived and not inbox.handoff_required:
+        handoff_conversation(inbox, reason="Прошло 15 минут с сообщения клиента. Проверьте историю и ответьте вручную.")
+    return "inbox_reply_expired"
 
 
 def recover_inbox_turns(*, limit=20):

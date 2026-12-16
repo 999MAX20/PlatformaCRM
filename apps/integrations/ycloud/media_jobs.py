@@ -71,10 +71,14 @@ def _load(jobs):
 
 
 def _ai_enabled(job):
+    from apps.ai_core.inbox_recovery import reply_expired, review_overdue
     from apps.conversations.auto_pipeline import resolve_auto_pipeline_config
     from apps.bots.lifecycle import conversation_ai_block_reason
 
     channel = _valid_route(job)
+    if reply_expired(job.message):
+        review_overdue(job.message)
+        return False
     conversation = job.message.conversation
     config = resolve_auto_pipeline_config(conversation=conversation, channel=channel)
     return (conversation.bot.settings_json.get(SETTING_BY_KIND.get(job.kind, "supports_files")) is True

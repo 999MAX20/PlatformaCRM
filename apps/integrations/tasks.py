@@ -40,8 +40,11 @@ def process_google_calendars():
 
 @shared_task(name="integrations.process_ycloud_events")
 def process_ycloud_events():
+    from apps.core.inbox_scheduler import record_poll
     from apps.integrations.ycloud.events import process_due
-    return process_due()
+    result = process_due()
+    record_poll("ycloud-events", "completed")
+    return result
 
 
 @shared_task(name="integrations.process_ycloud_inbound", soft_time_limit=240, time_limit=270)
@@ -64,7 +67,10 @@ def process_ycloud_media(job_id=None):
     from apps.integrations.ycloud.media_jobs import process_due, process_media
 
     if job_id is None:
-        return process_due()
+        from apps.core.inbox_scheduler import record_poll
+        result = process_due()
+        record_poll("ycloud-media", "completed")
+        return result
     if configured():
         process_media(job_id)
 
